@@ -223,8 +223,12 @@ def apply_checks(layer: QgsVectorLayer, ft: dict, refs: dict, caption=lambda s: 
     önce kaldırılır, böylece başvurular bu projedeki katmanlara göre yenilenir.
     Eklenen alanın dizinini döndürür.
     """
+    return apply_check_expression(layer, build_check_expression(ft, refs, caption, fast_ids))
+
+
+def apply_check_expression(layer: QgsVectorLayer, expression: str) -> int:
+    """Kontrol ifadesini sanal alan, uyarı kısıtı ve tablo vurgusu olarak kurar."""
     _remove_check_field(layer)
-    expression = build_check_expression(ft, refs, caption, fast_ids)
     field = QgsField(CHECK_FIELD, FIELD_STRING, "string")
     index = layer.addExpressionField(expression, field)
     layer.setFieldAlias(index, CHECK_ALIAS)
@@ -283,10 +287,11 @@ class _LayerIndex:
         self._wired = set()
 
     def _dirty(self, layer_id):
-        self._cache.pop(layer_id, None)
+        for key in [k for k in self._cache if k[0] == layer_id]:
+            self._cache.pop(key, None)
 
     def _forget(self, layer_id):
-        self._cache.pop(layer_id, None)
+        self._dirty(layer_id)
         self._wired.discard(layer_id)
 
     def _wire(self, layer):
@@ -300,23 +305,38 @@ class _LayerIndex:
         layer.willBeDeleted.connect(lambda lid=lid: self._forget(lid))
 
     def get(self, layer):
+        index, geoms, _ = self.get_typed(layer, None)
+        return index, geoms
+
+    def get_typed(self, layer, attribute):
+        """Dizin, geometriler ve (attribute verilirse) nesne başına o alanın değeri."""
         self._wire(layer)
-        key = (layer.featureCount(), layer.isEditable())
-        entry = self._cache.get(layer.id())
+        # featureCount() her katman için ayrı SQLite bağlantısı açar; 88 katmanlı resmî
+        # şemada Windows dosya sınırına dayanır. Önbellek sinyallerle temizlenir.
+        key = (layer.isEditable(), attribute)
+        cache_key = (layer.id(), attribute)
+        entry = self._cache.get(cache_key)
         if entry is not None and entry[0] == key:
-            return entry[1], entry[2]
+            return entry[1], entry[2], entry[3]
+        request = QgsFeatureRequest()
+        if attribute:
+            request.setSubsetOfAttributes([attribute], layer.fields())
+        else:
+            request.setNoAttributes()
         index = QgsSpatialIndex()
-        geoms = {}
-        for feature in layer.getFeatures(QgsFeatureRequest().setNoAttributes()):
+        geoms, values = {}, {}
+        for feature in layer.getFeatures(request):
             if not feature.hasGeometry():
                 continue
             geom = feature.geometry()
             if not geom.isGeosValid():
                 geom = geom.makeValid()
             geoms[feature.id()] = geom
+            if attribute:
+                values[feature.id()] = feature.attribute(attribute)
             index.addFeature(feature.id(), geom.boundingBox())
-        self._cache[layer.id()] = (key, index, geoms)
-        return index, geoms
+        self._cache[cache_key] = (key, index, geoms, values)
+        return index, geoms, values
 
     def clear(self):
         self._cache.clear()
@@ -390,15 +410,72 @@ def nip_platform_orani(platform_id, feature, parent):
     return min(1.0, covered / geom.length())
 
 
+@qgsfunction(args="auto", group="PLN3113 NİP", usesgeometry=True, referenced_columns=["mpyy_tur"], handlesnull=True)
+def nip_cakisma_tur(layer_id, mosaic_csv, feature, parent):
+    """<h3>nip_cakisma_tur(alan_katman_kimliği, 'TürA,TürB,...')</h3>
+    Birleşik şemada: nesnenin türü listedeyse, listedeki türlerden ortak alanı en az
+    1 m² olan nesneler için "çakışma: Tür" etiketleri. PLN3113 NİP eklentisi."""
+    turler = set(str(mosaic_csv).split(","))
+    kendi = feature.attribute("mpyy_tur") if feature is not None else None
+    if kendi not in turler:
+        return []
+    geom = _source_geometry(feature)
+    layer = _main_thread_layer(layer_id)
+    if geom is None or layer is None:
+        return []
+    index, geoms, values = _INDEX.get_typed(layer, "mpyy_tur")
+    engine = QgsGeometry.createGeometryEngine(geom.constGet())
+    engine.prepareGeometry()
+    found = []
+    for fid in index.intersects(geom.boundingBox()):
+        if fid == feature.id() or values.get(fid) not in turler:
+            continue
+        other = geoms.get(fid)
+        if other is None or not engine.intersects(other.constGet()):
+            continue
+        if geom.intersection(other).area() >= MIN_OVERLAP_AREA:
+            tur = values[fid]
+            label = "aynı türde çakışma" if tur == kendi else "çakışma: " + _tur_adi(tur)
+            if label not in found:
+                found.append(label)
+    return found
+
+
+@qgsfunction(args="auto", group="PLN3113 NİP", usesgeometry=True, referenced_columns=[], handlesnull=True)
+def nip_platform_orani_tur(layer_id, tur, feature, parent):
+    """<h3>nip_platform_orani_tur(alan_katman_kimliği, 'DigerYolNesneleri')</h3>
+    Çizginin, alan katmanındaki verilen türden poligonlar üzerinde kalan uzunluk oranı."""
+    geom = _source_geometry(feature)
+    layer = _main_thread_layer(layer_id)
+    if geom is None or layer is None or geom.length() <= 0:
+        return None
+    index, geoms, values = _INDEX.get_typed(layer, "mpyy_tur")
+    parts = [geoms[f] for f in index.intersects(geom.boundingBox()) if values.get(f) == tur and f in geoms]
+    if not parts:
+        return 0.0
+    return min(1.0, geom.intersection(QgsGeometry.unaryUnion(parts)).length() / geom.length())
+
+
+def _tur_adi(tur):
+    from .nip_birlesik import tur_etiketi
+    return tur_etiketi(tur)
+
+
+def _caption(code):
+    import re
+    text = re.sub(r"(?<=[a-zçğıöşü0-9])(?=[A-ZÇĞİÖŞÜ])", " ", str(code))
+    return re.sub(r"(?<=[A-Za-z])(?=[0-9])|(?<=[0-9])(?=[A-Za-z])", " ", text).strip()
+
+
 def register_functions():
     """Eklenti yüklenirken çağrılır; unload sonrası yeniden yüklemede işlevleri geri kaydeder."""
-    for func in (nip_cakisma, nip_platform_orani):
+    for func in (nip_cakisma, nip_platform_orani, nip_cakisma_tur, nip_platform_orani_tur):
         if not QgsExpression.isFunctionName(func.name()):
             QgsExpression.registerFunction(func)
 
 
 def unregister_functions():
-    for name in ("nip_cakisma", "nip_platform_orani"):
+    for name in ("nip_cakisma", "nip_platform_orani", "nip_cakisma_tur", "nip_platform_orani_tur"):
         if QgsExpression.isFunctionName(name):
             QgsExpression.unregisterFunction(name)
     _INDEX.clear()

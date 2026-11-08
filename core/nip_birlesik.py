@@ -1,0 +1,912 @@
+# -*- coding: utf-8 -*-
+"""Birleşik MPYY 1.1.7 NİP çalışma ortamı: üç katman (alan, çizgi, nokta).
+
+Resmî şema her MPYY nesne türü için ayrı tablo kurar (87 katman); öğrenci
+her kullanım için ayrı katman açar, planda hiç olmayan türler de lejantta
+durur. Birleşik şemada geometri başına tek katman vardır:
+
+- nip_alan (MultiPolygon), nip_cizgi (MultiLineString), nip_nokta (Point)
+- "fonksiyon": Ek-1e plan fonksiyonu (aramalı açılır liste). Seçilen
+  fonksiyondan "mpyy_tur" (XSD nesne türü) ve türün kod alanları (ör.
+  EgitimTesisTip = EgitimAlani) kendiliğinden dolar.
+- Her türün XSD alanları katmanda bulunur; form yalnız seçilen türün alanlarını
+  gösterir. Stil, her türün resmî e-Plan SLD'sinin "mpyy_tur" kuralı altında
+  birleştirilmesidir; lejant yalnız çizilmiş türleri gösterir.
+- e-Plan teslimi için alg_birlesik_disa_aktar nesneleri resmî 87 tabloya dağıtır.
+"""
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import re
+import sqlite3
+import uuid
+from functools import lru_cache
+from pathlib import Path
+
+from osgeo import ogr
+from qgis.core import (
+    Qgis,
+    QgsAttributeEditorContainer,
+    QgsAttributeEditorField,
+    QgsDefaultValue,
+    QgsEditFormConfig,
+    QgsEditorWidgetSetup,
+    QgsExpression,
+    QgsFeatureRequest,
+    QgsOptionalExpression,
+    QgsProject,
+    QgsRuleBasedRenderer,
+    QgsVectorLayer,
+)
+from qgis.PyQt.QtCore import QTimer
+
+from .sld_xml import cocuk, dom, metin, tum
+from .nip_checks import (
+    MIN_LINE_LENGTH,
+    MIN_OVERLAP_AREA,
+    MIN_PART_AREA,
+    MOSAIC_TYPES,
+    PLAN_BOUNDARY_TYPE,
+    ROAD_CENTER_TYPE,
+    ROAD_PLATFORM_TYPE,
+    _q,
+    apply_check_expression,
+)
+from .nip_workspace import (
+    HIERARCHY_PATH,
+    YOLORTA_EK_ADLAR,
+    YOLORTA_EK_ALANLAR,
+    YOLORTA_VARSAYILAN,
+    enkesit_duzenleyici,
+    kayitli_sinir_yazilari,
+    sinir_yazilari,
+    yedek_sembol,
+    yol_genisligi_ifadesi,
+    yolorta_etiketi,
+    NUMERIC_RULES,
+    SCHEMA_PATH,
+    SLD_DIR,
+    _OGR_FIELD,
+    _crs_srs,
+    _expr_string,
+    apply_sld_to_layer,
+    caption,
+)
+
+KIND = "MPYY_BIRLESIK"
+GROUP_NAME = "MPYY 1.1.7 NİP (Birleşik: alan, çizgi, nokta)"
+KATALOG = "nip_fonksiyon_katalogu"
+UST_TABLO = "nip_ust_gruplar"
+ALT_TABLO = "nip_alt_siniflar"
+FONK = "fonksiyon"
+UST = "ust_grup"
+ALT = "alt_sinif"
+CIZIM_ALANLARI = (("cizen", ogr.OFTString, "Çizen"), ("ilk_tarih", ogr.OFTDateTime, "İlk çizim"),
+                  ("son_tarih", ogr.OFTDateTime, "Son düzenleme"))
+# Türkçe tür adları: katalogdan çıkarılamayan ya da daha açık ad isteyen türler
+_TUR_ADI = {
+    "Yolorta": "YOL ORTA AKSI",
+    "DigerYolNesneleri": "YOL PLATFORMU (TAŞIT YOLU, REFÜJ, KALDIRIM)",
+    "AdaKenari": "ADA KENARI",
+    "AraziKullanimiDevamEttirilerekKorunacakAlanlar": "DOĞAL VE EKOLOJİK YAPISI KORUNACAK ALANLAR",
+    "BogaziciSinirlari": "BOĞAZİÇİ SINIRLARI",
+    "BoruHatti": "BORU HATTI",
+    "BuyuksehirSiniri": "BÜYÜKŞEHİR SINIRI",
+    "DonusumKonutAlanlari": "DÖNÜŞÜM VE TOPLU KONUT ALANI SINIRLARI",
+    "EnerjiDagitimDepolama": "ENERJİ DAĞITIM VE DEPOLAMA ALANLARI",
+    "EnerjiUretim": "ENERJİ ÜRETİM ALANLARI",
+    "EtaplamaSiniri": "ETAPLAMA SINIRI",
+    "GelismeKonut": "GELİŞME KONUT ALANI",
+    "IcmeKullanmaSuyuKoruma": "İÇME VE KULLANMA SUYU KORUMA ALANLARI",
+    "IlanEdilenClsmaAlan": "İLAN EDİLEN ÇALIŞMA ALANLARI (OSB, SERBEST BÖLGE, TGB)",
+    "KentselCalisma": "KENTSEL ÇALIŞMA ALANLARI",
+    "KentselDonusumSinirlari": "KENTSEL DÖNÜŞÜM SINIRLARI",
+    "KiyiKorumaYapilari": "KIYI KORUMA YAPILARI",
+    "ManiaSiniri": "MANİA SINIRI",
+    "MevcutKonut": "MEVCUT KONUT ALANI",
+    "MilliPark": "MİLLİ PARK VE DOĞA KORUMA ALANLARI",
+    "OckHassasAlan": "ÖÇK HASSAS ALANLARI",
+    "OzelEkosistem": "ÖZEL EKOSİSTEM ALANLARI",
+    "OzelKanunlarlaBelirlenenAlan": "ÖZEL KANUNLARLA BELİRLENEN ALAN",
+    "SitAlanlari": "SİT ALANLARI",
+    "SosyalKulturelAlan": "SOSYAL VE KÜLTÜREL TESİS ALANLARI",
+    "SulakAlan": "SULAK ALANLAR",
+    "SulamaHatti": "SULAMA HATTI",
+    "Tarim": "TARIM ALANLARI",
+    "TeknikAltyapi": "TEKNİK ALTYAPI ALANLARI",
+    "Terminal": "TERMİNAL VE İSTASYONLAR",
+    "TmKtkgbAlan": "KÜLTÜR VE TURİZM KORUMA VE GELİŞİM BÖLGESİ / TURİZM MERKEZİ",
+    "YapayAda": "YAPAY ADA",
+    "YeraltiSuKaynakKoruma": "YER ALTI SU KAYNAKLARI KORUMA ALANLARI",
+    "YolDuzenlemeAlanlari": "YOL DÜZENLEME ALANLARI",
+}
+# Şemadan üretilen katalog satırlarındaki kodların Türkçe adları
+_KOD_ADI = {
+    "Onerilen": "ÖNERİLEN", "Korunan": "KORUNAN", "Duzeltilen": "DÜZELTİLEN", "IfrazHatti": "İFRAZ HATTI",
+    "KademeHatti": "KADEME HATTI", "KavsakDuzenlemeAlani": "KAVŞAK DÜZENLEME ALANI",
+    "TasitKontrolluBolge": "TAŞIT KONTROLLÜ BÖLGE", "YayaBolgesi": "YAYA BÖLGESİ", "SinirKapisi": "SINIR KAPISI",
+}
+# Yeni nesnede seçili gelen değerler: (üst konu grubu, alt sınıf, plan fonksiyonu)
+VARSAYILAN = {
+    "alan": ("ALAN KULLANIMLARI", None, None),
+    "cizgi": ("ALAN KULLANIMLARI", "KARAYOLLARI", "BİRİNCİ DERECE YOL"),
+}
+TUR = "mpyy_tur"
+SINIF_PROPERTY = "nip/birlesik"
+
+SINIFLAR = {
+    "alan": {"tablo": "nip_alan", "ad": "Alanlar", "geom": ("MultiPolygon", "Polygon"),
+             "ogr": ogr.wkbMultiPolygon, "uri": "MultiPolygon"},
+    "cizgi": {"tablo": "nip_cizgi", "ad": "Çizgiler", "geom": ("LineString", "MultiLineString"),
+              "ogr": ogr.wkbMultiLineString, "uri": "MultiLineString"},
+    "nokta": {"tablo": "nip_nokta", "ad": "Noktalar", "geom": ("Point", "MultiPoint"),
+              "ogr": ogr.wkbPoint, "uri": "Point"},
+}
+
+_YOL_TIPI_ADI = {
+    "ERİŞME KONTROLLÜ KARAYOLU (OTOYOL)": "ErismeKontrolluKarayoluOtoyol",
+    "BİRİNCİ DERECE YOL": "1DereceYol",
+    "İKİNCİ DERECE YOL": "2DereceYol",
+}
+_PLATFORM_SATIRLARI = (("TAŞIT YOLU", "TasitYolu"), ("REFÜJ", "Refuj"), ("KALDIRIM", "Kaldirim"))
+# Ek-1e'de kaydı olmayan türlerin üst konu grubu ve alt sınıfı
+_SEMA_GRUBU = {
+    "BuyuksehirSiniri": ("SINIRLAR", "İDARİ SINIRLAR"),
+    "ManiaSiniri": ("SINIRLAR", "YAPI SINIRLAMASI GETİRİLEREK KORUNACAK ALANLAR"),
+    "TmKtkgbAlan": ("SINIRLAR", "ÖZEL KANUNLARLA BELİRLENEN ALAN VE SINIRLAR"),
+    "OzelKanunlarlaBelirlenenAlan": ("SINIRLAR", "ÖZEL KANUNLARLA BELİRLENEN ALAN VE SINIRLAR"),
+    "YolDuzenlemeAlanlari": ("ALAN KULLANIMLARI", "KARAYOLLARI"),
+}
+
+
+# ---------------------------------------------------------------------------
+# Şema ve katalog
+# ---------------------------------------------------------------------------
+@lru_cache(maxsize=None)
+def _schema() -> dict:
+    with open(SCHEMA_PATH, encoding="utf-8") as f:
+        return json.load(f)["levels"]["NIP"]
+
+
+def turler(sinif: str) -> list[dict]:
+    geoms = SINIFLAR[sinif]["geom"]
+    return [ft for ft in _schema()["feature_types"] if ft["geometry"] in geoms]
+
+
+def tur_kaydi(tur: str) -> dict | None:
+    return next((ft for ft in _schema()["feature_types"] if ft["name"] == tur), None)
+
+
+def fiziksel_ad(sinif: str, ad: str) -> str:
+    """Türün alan adının birleşik katmandaki sütun adı (büyük/küçük harf farkı giderilir)."""
+    for f in birlesik_alanlar(sinif):
+        if f["name"].lower() == ad.lower():
+            return f["name"]
+    return ad
+
+
+def sinif_of(tur: str) -> str | None:
+    ft = tur_kaydi(tur)
+    if ft is None:
+        return None
+    return next((k for k, v in SINIFLAR.items() if ft["geometry"] in v["geom"]), None)
+
+
+def birlesik_alanlar(sinif: str) -> list[dict]:
+    """Sınıftaki bütün türlerin XSD alanlarının birleşimi (ad başına bir kez)."""
+    # GeoPackage alan adları büyük/küçük harf duyarsızdır (Ilkod / IlKod tek sütun).
+    seen, out = set(), []
+    if sinif == "cizgi":
+        # Enkesit alanları YolGenisligi'nden önce (yeni nesnede varsayılanlar sırayla hesaplanır).
+        for ad, tip, _ in YOLORTA_EK_ALANLAR:
+            seen.add(ad.lower())
+            out.append({"name": ad, "type": tip, "required": False, "ek": True})
+    for ft in turler(sinif):
+        for f in ft["fields"]:
+            if f["name"].lower() not in seen:
+                seen.add(f["name"].lower())
+                out.append(f)
+    return out
+
+
+@lru_cache(maxsize=None)
+def sld_kosullari(tur: str) -> dict:
+    """SLD kural başlığı -> {alan: kod} (PropertyIsEqualTo, And içinde de)."""
+    path = SLD_DIR / f"{tur}.sld"
+    if not path.exists():
+        return {}
+    out = {}
+    for rule in tum(dom(path.read_text(encoding="utf-8")), "Rule"):
+        title = metin(cocuk(rule, "Title"))
+        flt = cocuk(rule, "ogc:Filter")
+        if not title or flt is None:
+            continue
+        kos = {}
+        for eq in tum(flt, "ogc:PropertyIsEqualTo"):
+            ad, kod = cocuk(eq, "ogc:PropertyName"), cocuk(eq, "ogc:Literal")
+            if ad is not None and kod is not None:
+                kos[metin(ad)] = metin(kod)
+        if kos:
+            out.setdefault(title, kos)
+    return out
+
+
+@lru_cache(maxsize=None)
+def katalog_satirlari() -> tuple:
+    """Ek-1e NİP kayıtlarından geometri sınıfı başına plan fonksiyonu satırları.
+
+    Her satır: anahtar ("FONKSİYON|alan"), fonksiyon, geometri, mpyy_tur,
+    kosullar (JSON), detay_sinifi, detay_alt_sinifi, kaynak ("Ek-1e" ya da "şema").
+    """
+    with open(HIERARCHY_PATH, encoding="utf-8") as f:
+        kayitlar = [r for r in json.load(f)["records"] if r["plan_kademesi"] == "NIP"]
+    satirlar, adlar = [], set()
+
+    def ekle(fonk, sinif, tur, kos, sinif_adi="", alt="", kaynak="Ek-1e", sld=""):
+        anahtar = f"{fonk}|{sinif}"
+        if anahtar in adlar:
+            fonk = f"{fonk} ({caption(tur)})"
+            anahtar = f"{fonk}|{sinif}"
+        if anahtar in adlar:
+            return
+        adlar.add(anahtar)
+        satirlar.append({"anahtar": anahtar, "fonksiyon": fonk, "geometri": sinif, "mpyy_tur": tur,
+                         "kosullar": json.dumps(kos, ensure_ascii=False), "detay_sinifi": sinif_adi,
+                         "detay_alt_sinifi": alt, "kaynak": kaynak, "sld_kurali": sld})
+
+    for r in kayitlar:
+        tip = r["plan_gml_tipi"]
+        if "+" in tip:  # NİP yolları: Yolorta + AdaKenari + DigerYolNesneleri
+            kod = _YOL_TIPI_ADI.get(r["sembol_adi"])
+            ekle(r["sembol_adi"], "cizgi", "Yolorta", {"YolTip": kod} if kod else {},
+                 r["detay_sinifi"], r["detay_alt_sinifi"])
+            continue
+        sinif = sinif_of(tip)
+        if sinif is None:
+            continue
+        kos = sld_kosullari(tip).get(r["sld_kurali"], {})
+        ekle(r["sembol_adi"], sinif, tip, kos, r["detay_sinifi"], r["detay_alt_sinifi"], sld=r["sld_kurali"])
+
+    for ad, kod in _PLATFORM_SATIRLARI:
+        ekle(ad, "alan", ROAD_PLATFORM_TYPE, {"DigerYolNesneTip": kod}, "ALAN KULLANIMLARI", "KARAYOLLARI", "şema")
+    codelists = _schema()["codelists"]
+    for kod in codelists.get("AdaKenariCizgiTip", []):
+        ekle(f"ADA KENARI ({_KOD_ADI.get(kod, caption(kod).upper())})", "cizgi", "AdaKenari", {"AdaKenariCizgiTip": kod},
+             "ALAN KULLANIMLARI", "KARAYOLLARI", "şema")
+
+    temsil = {s["mpyy_tur"] for s in satirlar}
+    for ft in _schema()["feature_types"]:
+        sinif = sinif_of(ft["name"])
+        if sinif is None or ft["name"] in temsil:
+            continue
+        grup, alt = _SEMA_GRUBU.get(ft["name"], ("ŞEMADAKİ DİĞER TÜRLER", caption(ft["name"]).upper()))
+        enum = next((f for f in ft["fields"] if f["type"] == "enum" and f.get("required")), None)
+        if enum and codelists.get(enum.get("codelist")):
+            for kod in codelists[enum["codelist"]]:
+                ekle(f"{_TUR_ADI.get(ft['name'], caption(ft['name']).upper())}: "
+                     f"{_KOD_ADI.get(kod, caption(kod).upper())}", sinif, ft["name"],
+                     {enum["name"]: kod}, grup, alt, kaynak="şema")
+        else:
+            ekle(_TUR_ADI.get(ft["name"], caption(ft["name"]).upper()), sinif, ft["name"], {}, grup, alt,
+                 kaynak="şema")
+    return tuple(satirlar)
+
+
+@lru_cache(maxsize=None)
+def tur_etiketi(tur: str) -> str:
+    """Türün lejant ve formdaki Türkçe adı: tek fonksiyonluysa o, yoksa ortak alt sınıf."""
+    if tur in _TUR_ADI:
+        return _TUR_ADI[tur]
+    rows = [r for r in katalog_satirlari() if r["mpyy_tur"] == tur]
+    if len(rows) == 1:
+        return rows[0]["fonksiyon"]
+    altlar = {r["detay_alt_sinifi"] for r in rows if r["kaynak"] == "Ek-1e" and r["detay_alt_sinifi"]}
+    if len(altlar) == 1:
+        return altlar.pop()
+    return caption(tur).upper()
+
+
+def alt_kural_etiketi(tur: str, baslik: str, filtre: str) -> str:
+    """SLD alt kuralının Türkçe adı: aynı kurala bağlı katalog fonksiyonu, yoksa koda uyan satır."""
+    rows = [r for r in katalog_satirlari() if r["mpyy_tur"] == tur]
+    for r in rows:
+        if baslik and r["sld_kurali"] == baslik:
+            return r["fonksiyon"]
+    kod = re.findall(r"\"?([A-Za-z_][A-Za-z0-9_]*)\"?\s*=\s*'([^']+)'", filtre or "")
+    if kod:
+        for r in rows:
+            if json.loads(r["kosullar"]) == dict(kod):
+                return r["fonksiyon"]
+        return caption(kod[-1][1]).upper()
+    return (baslik or "").replace("_", " ")
+
+
+def varsayilan_ust_grup(sinif: str) -> str:
+    """Yeni nesnede seçili gelecek üst konu grubu: sınıfta en çok fonksiyonu olan grup."""
+    from collections import Counter
+    sayac = Counter(r["detay_sinifi"] for r in katalog_satirlari() if r["geometri"] == sinif)
+    return sayac.most_common(1)[0][0] if sayac else ""
+
+
+def fonksiyon_satiri(tur: str, nitelik: dict, sinif: str | None = None) -> dict | None:
+    """fonksiyon_bul ile aynı seçim; katalog satırının tamamı (grup ve alt sınıf için)."""
+    ad = fonksiyon_bul(tur, nitelik, sinif)
+    return next((s for s in katalog_satirlari() if s["fonksiyon"] == ad), None) if ad else None
+
+
+def fonksiyon_bul(tur: str, nitelik: dict, sinif: str | None = None) -> str | None:
+    """Tür ve kod alanlarına uyan katalog fonksiyonu (yol aracı için)."""
+    genel = ilk = None
+    for s in katalog_satirlari():
+        if s["mpyy_tur"] != tur or (sinif and s["geometri"] != sinif):
+            continue
+        kos = json.loads(s["kosullar"])
+        if kos and all(str(nitelik.get(k)) == str(v) for k, v in kos.items()):
+            return s["fonksiyon"]
+        if not kos and genel is None:
+            genel = s["fonksiyon"]
+        if ilk is None:
+            ilk = s["fonksiyon"]
+    # Koşula uyan satır yoksa: koşulsuz satır, o da yoksa türün ilk satırı
+    return genel or ilk
+
+
+# ---------------------------------------------------------------------------
+# GeoPackage üretimi
+# ---------------------------------------------------------------------------
+def create_birlesik_workspace(output_path: str, crs="EPSG:5253") -> str:
+    """Birleşik (üç katmanlı) MPYY 1.1.7 NİP GeoPackage'ı üretir."""
+    output = Path(output_path).resolve()
+    if output.exists():
+        raise FileExistsError(f"Hedef dosya zaten mevcut: {output}")
+    if output.suffix.lower() != ".gpkg":
+        raise ValueError("Çıktı uzantısı .gpkg olmalıdır.")
+    srs = _crs_srs(crs)
+    staging = output.parent / (".nip-" + uuid.uuid4().hex)
+    staging.mkdir(parents=True, exist_ok=True)
+    staged = staging / "dataset.gpkg"
+    try:
+        ds = ogr.GetDriverByName("GPKG").CreateDataSource(str(staged))
+        if ds is None:
+            raise RuntimeError("GeoPackage oluşturulamadı.")
+        for sinif, spec in SINIFLAR.items():
+            lyr = ds.CreateLayer(spec["tablo"], srs, spec["ogr"],
+                                 options=["FID=fid", "GEOMETRY_NAME=geom", "SPATIAL_INDEX=YES"])
+            # Sıra önemli: yeni nesnede varsayılanlar alan sırasıyla hesaplanır; tür, grup ve alt
+            # sınıf fonksiyondan türetildiği için fonksiyon önce gelir.
+            for ad, w in ((FONK, 254), (TUR, 64), (UST, 128), (ALT, 128)):
+                d = ogr.FieldDefn(ad, ogr.OFTString)
+                d.SetWidth(w)
+                lyr.CreateField(d)
+            for ad, tip, _ in CIZIM_ALANLARI:
+                lyr.CreateField(ogr.FieldDefn(ad, tip))
+            for f in birlesik_alanlar(sinif):
+                if lyr.CreateField(ogr.FieldDefn(f["name"], _OGR_FIELD[f["type"]])) != 0:
+                    raise RuntimeError(f"Alan oluşturulamadı: {spec['tablo']}.{f['name']}")
+        kat = ds.CreateLayer(KATALOG, None, ogr.wkbNone, options=["FID=fid"])
+        for ad in ("anahtar", "fonksiyon", "geometri", "mpyy_tur", "kosullar", "detay_sinifi",
+                   "detay_alt_sinifi", "kaynak", "sld_kurali"):
+            kat.CreateField(ogr.FieldDefn(ad, ogr.OFTString))
+        for s in katalog_satirlari():
+            feat = ogr.Feature(kat.GetLayerDefn())
+            for k, v in s.items():
+                feat.SetField(k, v)
+            kat.CreateFeature(feat)
+        # Açılır listeler için tekrarsız üst grup ve alt sınıf tabloları
+        ust_t = ds.CreateLayer(UST_TABLO, None, ogr.wkbNone, options=["FID=fid"])
+        alt_t = ds.CreateLayer(ALT_TABLO, None, ogr.wkbNone, options=["FID=fid"])
+        for ad in ("geometri", UST):
+            ust_t.CreateField(ogr.FieldDefn(ad, ogr.OFTString))
+        for ad in ("geometri", UST, ALT):
+            alt_t.CreateField(ogr.FieldDefn(ad, ogr.OFTString))
+        ust_g, alt_g = [], []
+        for s in katalog_satirlari():
+            u = (s["geometri"], s["detay_sinifi"])
+            a = (s["geometri"], s["detay_sinifi"], s["detay_alt_sinifi"])
+            if u not in ust_g:
+                ust_g.append(u)
+            if a not in alt_g:
+                alt_g.append(a)
+        for tablo, satirlar, adlar in ((ust_t, ust_g, ("geometri", UST)), (alt_t, alt_g, ("geometri", UST, ALT))):
+            for satir in satirlar:
+                feat = ogr.Feature(tablo.GetLayerDefn())
+                for ad, v in zip(adlar, satir):
+                    feat.SetField(ad, v)
+                tablo.CreateFeature(feat)
+        ds = None
+
+        con = sqlite3.connect(staged)
+        try:
+            con.execute("CREATE TABLE mpyy_metadata (dataset_id TEXT PRIMARY KEY, schema_version INTEGER NOT NULL, "
+                        "workspace_kind TEXT NOT NULL, plan_levels TEXT NOT NULL)")
+            con.execute("INSERT INTO mpyy_metadata VALUES (?, ?, ?, ?)", (str(uuid.uuid4()), 1, KIND, "NIP"))
+            con.execute(
+                "CREATE TABLE layer_styles (id INTEGER PRIMARY KEY AUTOINCREMENT, f_table_catalog TEXT(256), "
+                "f_table_schema TEXT(256), f_table_name TEXT(256), f_geometry_column TEXT(256), styleName TEXT(30), "
+                "styleQML TEXT, styleSLD TEXT, useAsDefault BOOLEAN, description TEXT, owner TEXT(30), ui TEXT(30), "
+                "update_time DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))")
+            con.execute("INSERT INTO gpkg_contents(table_name, data_type, identifier) "
+                        "VALUES ('layer_styles', 'attributes', 'layer_styles')")
+            con.commit()
+        finally:
+            con.close()
+        os.replace(staged, output)
+    finally:
+        if staging.exists():
+            for item in staging.glob("*"):
+                with contextlib.suppress(OSError):
+                    item.unlink()
+            with contextlib.suppress(OSError):
+                staging.rmdir()
+
+    refs = {s: _expr_string(SINIFLAR[s]["tablo"]) for s in SINIFLAR}
+    tablolar = {k: QgsVectorLayer(f"{output}|layername={t}", t, "ogr")
+                for k, t in (("katalog", KATALOG), ("ust", UST_TABLO), ("alt", ALT_TABLO))}
+    for sinif, spec in SINIFLAR.items():
+        lyr = QgsVectorLayer(f"{output}|layername={spec['tablo']}", spec["tablo"], "ogr")
+        if not lyr.isValid():
+            continue
+        configure_birlesik_layer(lyr, sinif, tablolar, _expr_string(KATALOG), refs, tam_stil=True)
+        with contextlib.suppress(Exception):
+            lyr.saveStyleToDatabase("MPYY 1.1.7 Birleşik", "MPYY 1.1.7 Birleşik NİP formu ve stili", True, "")
+    return str(output)
+
+
+# ---------------------------------------------------------------------------
+# Form, varsayılanlar, stil
+# ---------------------------------------------------------------------------
+def _layout_drag_drop():
+    if hasattr(Qgis, "AttributeFormLayout"):
+        return Qgis.AttributeFormLayout.DragAndDrop
+    return QgsEditFormConfig.EditorLayout.TabLayout
+
+
+def _container(name, parent, groupbox=True):
+    c = QgsAttributeEditorContainer(name, parent)
+    if hasattr(Qgis, "AttributeEditorContainerType"):
+        c.setType(Qgis.AttributeEditorContainerType.GroupBox if groupbox else Qgis.AttributeEditorContainerType.Tab)
+    else:
+        c.setIsGroupBox(groupbox)
+    return c
+
+
+def _deger_listesi(tablo: QgsVectorLayer, anahtar: str, filtre: str) -> QgsEditorWidgetSetup:
+    """Tam genişlikte açılır liste (ValueRelation); filtre current_value() ile canlı süzülür."""
+    return QgsEditorWidgetSetup("ValueRelation", {
+        "Layer": tablo.id(), "LayerName": tablo.name(), "LayerSource": tablo.source(),
+        "LayerProviderName": "ogr", "Key": anahtar, "Value": anahtar, "FilterExpression": filtre,
+        "AllowNull": True, "OrderByValue": True, "AllowMulti": False, "UseCompleter": False,
+    })
+
+
+def configure_birlesik_layer(layer: QgsVectorLayer, sinif: str, tablolar: dict, katalog_ref: str,
+                             refs: dict, fast_ids: dict | None = None, tam_stil: bool = False) -> None:
+    """Formu, fonksiyon listelerini, varsayılan değerleri, kontrolü ve stili kurar.
+
+    tablolar: {"katalog", "ust", "alt"} -> fonksiyon kataloğu, üst grup ve alt sınıf tabloları.
+    """
+    fields = layer.fields()
+    codelists = _schema()["codelists"]
+    alanlar = birlesik_alanlar(sinif)
+    i = fields.indexFromName("fid")
+    if i >= 0:
+        layer.setEditorWidgetSetup(i, QgsEditorWidgetSetup("Hidden", {}))
+
+    # Yerel 5000 şablonundaki gibi: önce üst konu grubu, sonra alt sınıf, en son o alt
+    # sınıfın plan fonksiyonları. Seçilmeyen basamak süzmez (bütün liste görünür).
+    geo = f"\"geometri\" = '{sinif}'"
+    ust_secili = f"current_value('{UST}')"
+    alt_secili = f"current_value('{ALT}')"
+    ui, ai, fi = fields.indexFromName(UST), fields.indexFromName(ALT), fields.indexFromName(FONK)
+    layer.setFieldAlias(ui, "Üst konu grubu")
+    layer.setFieldAlias(ai, "Alt sınıf")
+    layer.setFieldAlias(fi, "Plan fonksiyonu (Ek-1e)")
+    layer.setEditorWidgetSetup(ui, _deger_listesi(tablolar["ust"], UST, geo))
+    layer.setEditorWidgetSetup(ai, _deger_listesi(
+        tablolar["alt"], ALT, f"{geo} AND ({ust_secili} IS NULL OR \"{UST}\" = {ust_secili})"))
+    katalog = tablolar["katalog"]
+    layer.setEditorWidgetSetup(fi, QgsEditorWidgetSetup("ValueRelation", {
+        "Layer": katalog.id(), "LayerName": katalog.name(), "LayerSource": katalog.source(),
+        "LayerProviderName": "ogr", "Key": "fonksiyon", "Value": "fonksiyon",
+        "FilterExpression": (f"{geo} AND ({ust_secili} IS NULL OR \"detay_sinifi\" = {ust_secili}) "
+                             f"AND ({alt_secili} IS NULL OR \"detay_alt_sinifi\" = {alt_secili})"),
+        "AllowNull": True, "OrderByValue": True, "AllowMulti": False, "UseCompleter": False,
+    }))
+    satir = f"get_feature({katalog_ref}, 'anahtar', \"{FONK}\" || '|{sinif}')"
+    # Fonksiyonu araçla yazılmış ya da aktarılmış nesnede grup ve sınıf fonksiyondan dolar;
+    # güncellemede uygulanmaz, yoksa formda seçilen grup eski fonksiyona geri dönerdi.
+    # Yeni nesnede üst konu grubu varsayılan olarak seçili gelir (alan ve çizgide ALAN
+    # KULLANIMLARI); öğrenci değiştirebilir.
+    v_ust, v_alt, v_fonk = VARSAYILAN.get(sinif, (varsayilan_ust_grup(sinif), None, None))
+    layer.setDefaultValueDefinition(ui, QgsDefaultValue(
+        f"coalesce(\"{UST}\", attribute({satir}, 'detay_sinifi'), {_q(v_ust or '')})", False))
+    alt_yedek = f", {_q(v_alt)}" if v_alt else ""
+    layer.setDefaultValueDefinition(ai, QgsDefaultValue(
+        f"coalesce(\"{ALT}\", attribute({satir}, 'detay_alt_sinifi'){alt_yedek})", False))
+    if v_fonk:
+        # Çizgide yeni nesne 1. derece yol olarak gelir (Yolorta, YolTip = 1DereceYol).
+        layer.setDefaultValueDefinition(fi, QgsDefaultValue(f"coalesce(\"{FONK}\", {_q(v_fonk)})", False))
+    ti = fields.indexFromName(TUR)
+    layer.setFieldAlias(ti, "MPYY nesne türü")
+    layer.setDefaultValueDefinition(ti, QgsDefaultValue(f"attribute({satir}, 'mpyy_tur')", True))
+    cfg = layer.editFormConfig()
+    cfg.setReadOnly(ti, True)
+
+    kosullu = set()
+    for s in katalog_satirlari():
+        if s["geometri"] == sinif:
+            kosullu |= set(json.loads(s["kosullar"]))
+    for f in alanlar:
+        idx = fields.indexFromName(f["name"])
+        if idx < 0:
+            continue
+        layer.setFieldAlias(idx, next((a for n, _, a in YOLORTA_EK_ALANLAR if n == f["name"]), caption(f["name"])))
+        if f["type"] == "enum" and f.get("codelist") in codelists:
+            entries = [{"(boş)": "{2839923C-8B7D-419E-B84B-CA2FE9B80EC7}"}] + \
+                [{caption(c): c} for c in codelists[f["codelist"]]]
+            layer.setEditorWidgetSetup(idx, QgsEditorWidgetSetup("ValueMap", {"map": entries}))
+        elif f["type"] == "dateTime":
+            layer.setEditorWidgetSetup(idx, QgsEditorWidgetSetup("DateTime", {
+                "allow_null": True, "calendar_popup": True, "display_format": "dd.MM.yyyy",
+                "field_format": "yyyy-MM-ddTHH:mm:ss", "field_iso_format": True}))
+        if f["name"] in NUMERIC_RULES:
+            mn, mx, step, prec, _ = NUMERIC_RULES[f["name"]]
+            layer.setEditorWidgetSetup(idx, QgsEditorWidgetSetup("Range", {
+                "Min": mn, "Max": mx, "Step": step, "Precision": prec, "Style": "SpinBox", "AllowNull": True}))
+        if f["name"] in kosullu:
+            # Fonksiyonun belirlediği kod; fonksiyon belirlemiyorsa öğrencinin seçimi korunur.
+            layer.setDefaultValueDefinition(idx, QgsDefaultValue(
+                f"coalesce(map_get(json_to_map(attribute({satir}, 'kosullar')), '{f['name']}'), \"{f['name']}\")", True))
+    if sinif == "cizgi":
+        yi = fields.indexFromName("YolGenisligi")
+        # Enkesit alanları yalnız Yolorta'da doldurulur; diğer türlerde ifade mevcut değeri korur.
+        layer.setDefaultValueDefinition(yi, QgsDefaultValue(yol_genisligi_ifadesi(), True))
+        cfg.setReadOnly(yi, True)  # genişlik enkesitten hesaplanır
+        layer.setFieldAlias(yi, "Yol genişliği (m, enkesitten)")
+        for ad, deger in YOLORTA_VARSAYILAN.items():
+            # Yalnız Yolorta'da; diğer çizgi türlerinde enkesit boş kalır.
+            layer.setDefaultValueDefinition(fields.indexFromName(ad), QgsDefaultValue(
+                f"CASE WHEN \"{TUR}\" = 'Yolorta' THEN coalesce(\"{ad}\", {deger!r}) ELSE \"{ad}\" END", False))
+        for ad, _, _ in YOLORTA_EK_ALANLAR:
+            layer.setEditorWidgetSetup(fields.indexFromName(ad), enkesit_duzenleyici(ad))
+    layer.setEditFormConfig(cfg)
+
+    # Çizim bilgisi: çizen, ilk çizim ve son düzenleme (yerel 5000 şablonundaki gibi)
+    for ad, _, alias in CIZIM_ALANLARI:
+        idx = fields.indexFromName(ad)
+        if idx < 0:
+            continue
+        layer.setFieldAlias(idx, alias)
+        cfg.setReadOnly(idx, True)
+    if fields.indexFromName("cizen") >= 0:
+        layer.setDefaultValueDefinition(fields.indexFromName("cizen"), QgsDefaultValue("@user_full_name", False))
+        layer.setDefaultValueDefinition(fields.indexFromName("ilk_tarih"), QgsDefaultValue("now()", False))
+        layer.setDefaultValueDefinition(fields.indexFromName("son_tarih"), QgsDefaultValue("now()", True))
+        for ad in ("ilk_tarih", "son_tarih"):
+            layer.setEditorWidgetSetup(fields.indexFromName(ad), QgsEditorWidgetSetup("DateTime", {
+                "allow_null": True, "calendar_popup": False, "display_format": "dd.MM.yyyy HH:mm",
+                "field_iso_format": False}))
+    layer.setEditFormConfig(cfg)
+
+    apply_check_expression(layer, build_birlesik_check_expression(sinif, refs, fast_ids, katalog_ref))
+    _olcu_alani(layer, sinif)
+    _build_form(layer, sinif)
+    layer.setCustomProperty(SINIF_PROPERTY, sinif)
+    if tam_stil:
+        layer.setRenderer(tam_renderer(sinif).clone())
+    if sinif == "cizgi":
+        yolorta_etiketi(layer, f"\"{TUR}\" = 'Yolorta'")
+    if tam_stil:
+        sinir_yazilari(layer, _SINIR_YAZILARI.get(sinif, []))
+
+
+def _olcu_alani(layer: QgsVectorLayer, sinif: str) -> None:
+    """Alan katmanında "Alan (ha)", çizgi katmanında "Uzunluk (m)" sanal alanı (izdüşüm biriminde)."""
+    from qgis.core import QgsField
+    from .compat import FIELD_DOUBLE
+    ad, ifade, alias = {"alan": ("alan_ha", "round(area($geometry) / 10000, 4)", "Alan (ha)"),
+                        "cizgi": ("uzunluk_m", "round(length($geometry), 1)", "Uzunluk (m)")}.get(sinif, (None,) * 3)
+    if ad is None:
+        return
+    fields = layer.fields()
+    for i in range(fields.count() - 1, -1, -1):
+        if fields.at(i).name() == ad:
+            layer.removeExpressionField(i)
+    idx = layer.addExpressionField(ifade, QgsField(ad, FIELD_DOUBLE, "double"))
+    layer.setFieldAlias(idx, alias)
+
+
+def _build_form(layer, sinif):
+    cfg = layer.editFormConfig()
+    cfg.setLayout(_layout_drag_drop())
+    root = cfg.invisibleRootContainer()
+    root.clear()
+    fields = layer.fields()
+
+    def add(container, name):
+        idx = fields.indexFromName(name)
+        if idx >= 0:
+            container.addChildElement(QgsAttributeEditorField(name, idx, container))
+
+    genel = _container("Plan fonksiyonu", root)
+    for name in (UST, ALT, FONK, TUR, "Kontrol"):
+        add(genel, name)
+    root.addChildElement(genel)
+    for ft in turler(sinif):
+        c = _container(tur_etiketi(ft["name"]), root)
+        c.setVisibilityExpression(QgsOptionalExpression(QgsExpression(f"\"{TUR}\" = '{ft['name']}'")))
+        if ft["name"] == ROAD_CENTER_TYPE:
+            # Önce yol tipi ve enkesit, en altta hesaplanan genişlik
+            add(c, "YolTip")
+            for ad in YOLORTA_EK_ADLAR:
+                add(c, ad)
+            add(c, "YolGenisligi")
+        else:
+            for f in ft["fields"]:
+                if f["name"] != "symbolizer":
+                    add(c, fiziksel_ad(sinif, f["name"]))
+        root.addChildElement(c)
+    bilgi = _container("Çizim bilgisi", root)
+    for name in ("alan_ha", "uzunluk_m", "cizen", "ilk_tarih", "son_tarih"):
+        add(bilgi, name)
+    root.addChildElement(bilgi)
+    layer.setEditFormConfig(cfg)
+
+    config = layer.attributeTableConfig()
+    config.update(fields)
+    cols = config.columns()
+    order = {"Kontrol": 0, FONK: 1, TUR: 2, "alan_ha": 3, "uzunluk_m": 3, UST: 4, ALT: 5}
+    cols.sort(key=lambda c: order.get(c.name, 6))
+    config.setColumns(cols)
+    layer.setAttributeTableConfig(config)
+
+
+_SINIR_YAZILARI: dict = {}  # sınıf -> [(süzgeç, yazı, renk)], tam_renderer() doldurur
+_RENDERER_CACHE = {}
+
+
+def tam_renderer(sinif: str) -> QgsRuleBasedRenderer:
+    """Sınıfın bütün türlerinin e-Plan SLD'lerini "mpyy_tur" kuralları altında birleştirir."""
+    if sinif in _RENDERER_CACHE:
+        return _RENDERER_CACHE[sinif]
+    _SINIR_YAZILARI[sinif] = []
+    root = QgsRuleBasedRenderer.Rule(None)
+    for ft in turler(sinif):
+        uri = SINIFLAR[sinif]["uri"] + "?crs=EPSG:5253&" + "&".join(
+            f"field={f['name']}:{'double' if f['type'] in ('double',) else 'integer' if f['type'] in ('int', 'long') else 'string'}"
+            for f in ft["fields"])
+        mem = QgsVectorLayer(uri, ft["name"], "memory")
+        ust = QgsRuleBasedRenderer.Rule(None, 0, 0, f"\"{TUR}\" = '{ft['name']}'", tur_etiketi(ft["name"]))
+        rb = None
+        if apply_sld_to_layer(mem, ft["name"]) and mem.renderer() is not None:
+            rb = QgsRuleBasedRenderer.convertFromRenderer(mem.renderer())
+        if rb is None:  # SLD QGIS'e yüklenemedi (ör. Yolorta yalnız etiket taşır): sade sembol
+            ust.setSymbol(yedek_sembol(ft["geometry"]))
+            root.appendChild(ust)
+            continue
+        tur_suzgeci = f"\"{TUR}\" = '{ft['name']}'"
+        _SINIR_YAZILARI.setdefault(sinif, []).extend(
+            (f"{tur_suzgeci} AND ({k})" if k else tur_suzgeci, yazi, renk)
+            for k, yazi, renk in kayitli_sinir_yazilari(mem))
+        cocuklar = rb.rootRule().children()
+        if len(cocuklar) == 1 and not cocuklar[0].filterExpression():
+            ust.setSymbol(cocuklar[0].symbol().clone() if cocuklar[0].symbol() else None)
+            for alt in cocuklar[0].children():
+                ust.appendChild(alt.clone())
+        else:
+            for c in cocuklar:
+                ust.appendChild(c.clone())
+        for c in ust.children():
+            # Alt kural, katalogdaki Türkçe fonksiyon adıyla (SLD başlığı ya da kod eşleşmesi).
+            baslik = "" if (c.label() or "").strip().isdigit() else c.label()
+            c.setLabel(alt_kural_etiketi(ft["name"], baslik, c.filterExpression()))
+        root.appendChild(ust)
+    renderer = QgsRuleBasedRenderer(root)
+    _RENDERER_CACHE[sinif] = renderer
+    return renderer
+
+
+def lejant_daralt(layer: QgsVectorLayer) -> int:
+    """Stili yalnız katmanda çizilmiş türlere ve kullanılan alt kurallara indirir.
+
+    Tire'de fay sakınım alanı yoksa lejantta görünmez; çizildiği anda eklenir.
+    Döndürür: kalan tür sayısı.
+    """
+    sinif = layer.customProperty(SINIF_PROPERTY)
+    if not sinif:
+        return 0
+    tam = tam_renderer(sinif)
+    ti = layer.fields().indexFromName(TUR)
+    # Kural süzgeçleri yalnız kod alanlarına bakar; "Kontrol" sanal alanı okunmaz.
+    adlar = [f.name() for f in layer.fields() if f.name() != "Kontrol"]
+    req = QgsFeatureRequest().setSubsetOfAttributes(adlar, layer.fields())
+    req.setFlags(QgsFeatureRequest.Flag.NoGeometry)
+    var = {}
+    for f in layer.getFeatures(req):
+        var.setdefault(f.attribute(ti), []).append(f)
+    from qgis.core import QgsExpressionContext, QgsExpressionContextUtils
+    ctx = QgsExpressionContext(QgsExpressionContextUtils.globalProjectLayerScopes(layer))
+    root = QgsRuleBasedRenderer.Rule(None)
+    for ust in tam.rootRule().children():
+        tur = ust.filterExpression().split("'")[1]
+        if tur not in var:
+            continue
+        yeni = ust.clone()
+        for alt in list(yeni.children()):
+            if not alt.filterExpression():
+                continue
+            e = QgsExpression(alt.filterExpression())
+            kullanilan = False
+            for f in var[tur]:
+                ctx.setFeature(f)
+                if e.evaluate(ctx):
+                    kullanilan = True
+                    break
+            if not kullanilan:
+                yeni.removeChild(alt)
+        root.appendChild(yeni)
+    layer.setRenderer(QgsRuleBasedRenderer(root))
+    layer.triggerRepaint()
+    with contextlib.suppress(Exception):
+        from qgis.utils import iface
+        if iface is not None and iface.layerTreeView() is not None:
+            iface.layerTreeView().refreshLayerSymbology(layer.id())
+    return len(var)
+
+
+_LEJANT_ZAMANLAYICI = {}
+
+
+def lejanti_izle(layer: QgsVectorLayer) -> None:
+    """Katman değiştikçe (yarım saniye gecikmeyle) lejantı daraltır."""
+    timer = QTimer()
+    timer.setSingleShot(True)
+    timer.setInterval(500)
+    lid = layer.id()
+
+    def calis():
+        lyr = QgsProject.instance().mapLayer(lid)
+        if lyr is not None:
+            lejant_daralt(lyr)
+    timer.timeout.connect(calis)
+    _LEJANT_ZAMANLAYICI[lid] = timer
+    for sig in (layer.featureAdded, layer.featureDeleted, layer.attributeValueChanged,
+                layer.afterCommitChanges, layer.afterRollBack, layer.dataChanged):
+        sig.connect(lambda *_a, t=timer: t.start())
+    layer.willBeDeleted.connect(lambda lid=lid: _LEJANT_ZAMANLAYICI.pop(lid, None))
+
+
+# ---------------------------------------------------------------------------
+# Yükleme
+# ---------------------------------------------------------------------------
+def load_birlesik_layers(path: str, project: QgsProject | None = None, **kwargs) -> dict:
+    project = project or QgsProject.instance()
+    gpkg = str(Path(path).resolve())
+    root = project.layerTreeRoot()
+    group = root.findGroup(GROUP_NAME) or root.insertGroup(0, GROUP_NAME)
+    tablolar_k = {
+        "katalog": QgsVectorLayer(f"{gpkg}|layername={KATALOG}", "Ek-1e plan fonksiyonları", "ogr"),
+        "ust": QgsVectorLayer(f"{gpkg}|layername={UST_TABLO}", "Üst konu grupları", "ogr"),
+        "alt": QgsVectorLayer(f"{gpkg}|layername={ALT_TABLO}", "Alt sınıflar", "ogr"),
+    }
+    katalog = tablolar_k["katalog"]
+    for t in tablolar_k.values():
+        project.addMapLayer(t, False)
+    loaded = {}
+    for sinif in ("nokta", "cizgi", "alan"):
+        spec = SINIFLAR[sinif]
+        lyr = QgsVectorLayer(f"{gpkg}|layername={spec['tablo']}", spec["ad"], "ogr")
+        if not lyr.isValid():
+            continue
+        project.addMapLayer(lyr, False)
+        group.addLayer(lyr)
+        loaded[sinif] = lyr
+    tablolar = group.findGroup("Tablolar") or group.addGroup("Tablolar")
+    for t in tablolar_k.values():
+        tablolar.addLayer(t)
+    tablolar.setExpanded(False)
+    yakalamayi_ac(project)
+    refs = {s: _expr_string(lyr.id()) for s, lyr in loaded.items()}
+    fast = {s: lyr.id() for s, lyr in loaded.items()}
+    for sinif, lyr in loaded.items():
+        configure_birlesik_layer(lyr, sinif, tablolar_k, _expr_string(katalog.id()), refs, fast)
+        lejant_daralt(lyr)
+        lejanti_izle(lyr)
+    loaded.update(tablolar_k)
+    return {lyr.name(): lyr for lyr in loaded.values()}
+
+
+def yakalamayi_ac(project: QgsProject) -> bool:
+    """Projede yakalama kapalıysa açar (köşe + kenar + kesişim, 12 piksel) ve topolojik
+    düzenlemeyi etkinleştirir: komşu adalar boşluk ve bindirme olmadan birbirine bağlanır.
+    Kullanıcının açık yakalama ayarına dokunmaz. Açtıysa True döner."""
+    from qgis.core import QgsSnappingConfig, QgsTolerance
+    cfg = project.snappingConfig()
+    if cfg.enabled():
+        return False
+    cfg.setEnabled(True)
+    if hasattr(Qgis, "SnappingMode"):
+        cfg.setMode(Qgis.SnappingMode.AllLayers)
+    else:
+        cfg.setMode(QgsSnappingConfig.SnappingMode.AllLayers)
+    if hasattr(Qgis, "SnappingType"):
+        cfg.setTypeFlag(Qgis.SnappingType.Vertex | Qgis.SnappingType.Segment)
+    else:
+        cfg.setTypeFlag(QgsSnappingConfig.SnappingTypes(QgsSnappingConfig.VertexFlag | QgsSnappingConfig.SegmentFlag))
+    cfg.setTolerance(12)
+    cfg.setUnits(Qgis.MapToolUnit.Pixels if hasattr(Qgis, "MapToolUnit") else QgsTolerance.UnitType.Pixels)
+    cfg.setIntersectionSnapping(True)
+    project.setSnappingConfig(cfg)
+    project.setTopologicalEditing(True)
+    return True
+
+
+def birlesik_katman(sinif: str, project: QgsProject | None = None):
+    project = project or QgsProject.instance()
+    for lyr in project.mapLayers().values():
+        if isinstance(lyr, QgsVectorLayer) and lyr.customProperty(SINIF_PROPERTY) == sinif:
+            return lyr
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Kontrol ifadesi
+# ---------------------------------------------------------------------------
+def build_birlesik_check_expression(sinif: str, refs: dict, fast_ids: dict | None = None,
+                                    katalog_ref: str | None = None) -> str:
+    terms = ["CASE WHEN $geometry IS NULL OR is_empty($geometry) THEN 'geometri yok' END",
+             f"CASE WHEN \"{FONK}\" IS NULL OR \"{FONK}\" = '' THEN 'plan fonksiyonu seçilmedi' END",
+             f"CASE WHEN \"{FONK}\" IS NOT NULL AND \"{TUR}\" IS NULL THEN 'fonksiyon katalogda yok' END"]
+    if katalog_ref:
+        satir = f"get_feature({katalog_ref}, 'anahtar', \"{FONK}\" || '|{sinif}')"
+        terms.append(
+            f"CASE WHEN \"{FONK}\" IS NOT NULL AND ((\"{UST}\" IS NOT NULL AND \"{UST}\" <> "
+            f"attribute({satir}, 'detay_sinifi')) OR (\"{ALT}\" IS NOT NULL AND \"{ALT}\" <> "
+            f"attribute({satir}, 'detay_alt_sinifi'))) THEN 'üst grup/alt sınıf plan fonksiyonuyla uyuşmuyor' END")
+    if sinif == "alan":
+        terms += [
+            "CASE WHEN NOT is_valid($geometry) THEN 'geçersiz geometri (kendini kesen kenar ya da hatalı halka)' END",
+            "CASE WHEN array_min(array_foreach(generate_series(1, num_geometries($geometry)), "
+            f"area(geometry_n($geometry, @element)))) < {MIN_PART_AREA} "
+            f"THEN {_q(f'çok küçük parça (< {MIN_PART_AREA:g} m²)')} END",
+        ]
+    elif sinif == "cizgi":
+        terms += ["CASE WHEN NOT is_valid($geometry) THEN 'geçersiz geometri' END",
+                  f"CASE WHEN length($geometry) < {MIN_LINE_LENGTH} "
+                  f"THEN {_q(f'çok kısa çizgi (< {MIN_LINE_LENGTH:g} m)')} END"]
+    for ft in turler(sinif):
+        for f in ft["fields"]:
+            if f["name"] == "symbolizer" or not f.get("required"):
+                continue
+            ad = fiziksel_ad(sinif, f["name"])
+            terms.append(f"CASE WHEN \"{TUR}\" = '{ft['name']}' AND (\"{ad}\" IS NULL OR "
+                         f"trim(to_string(\"{ad}\")) = '') THEN {_q('eksik: ' + caption(f['name']))} END")
+    mozaik = ", ".join(_q(t) for t in MOSAIC_TYPES)
+    fast = None
+    if sinif == "alan" and "alan" in refs:
+        if fast_ids and "alan" in fast_ids:
+            fast = f"coalesce(try(nip_cakisma_tur({_q(fast_ids['alan'])}, {_q(','.join(MOSAIC_TYPES))}), array()), array())"
+        else:
+            terms.append(
+                f"CASE WHEN \"{TUR}\" IN ({mozaik}) AND try(with_variable('nip_id', $id, coalesce(aggregate("
+                f"{refs['alan']}, 'max', area(intersection($geometry, geometry(@parent))), filter:=$id <> @nip_id "
+                f"AND \"{TUR}\" IN ({mozaik}) AND intersects($geometry, geometry(@parent))), 0)), 0) >= "
+                f"{MIN_OVERLAP_AREA} THEN 'arazi kullanımları çakışıyor' END")
+        plan = f"aggregate({refs['alan']}, 'collect', $geometry, filter:=\"{TUR}\" = '{PLAN_BOUNDARY_TYPE}')"
+        terms.append(f"CASE WHEN \"{TUR}\" IN ({mozaik}) AND try(area(difference($geometry, {plan})) >= "
+                     f"{MIN_OVERLAP_AREA}, false) THEN 'plan sınırı dışına taşıyor' END")
+    if sinif == "cizgi" and "alan" in refs:
+        if fast_ids and "alan" in fast_ids:
+            oran = f"try(nip_platform_orani_tur({_q(fast_ids['alan'])}, {_q(ROAD_PLATFORM_TYPE)}), 1)"
+        else:
+            platform = (f"aggregate({refs['alan']}, 'collect', $geometry, filter:=\"{TUR}\" = '{ROAD_PLATFORM_TYPE}' "
+                        "AND intersects($geometry, geometry(@parent)))")
+            oran = f"coalesce(try(length(intersection($geometry, {platform})) / length($geometry), 0), 0)"
+        terms.append(f"CASE WHEN \"{TUR}\" = '{ROAD_CENTER_TYPE}' AND {oran} < 0.9 THEN 'yol platformu üretilmemiş' END")
+    body = ",\n".join(terms)
+    items = f"array_filter(array(\n{body}\n), @element IS NOT NULL)"
+    if fast:
+        items = f"array_cat({items}, {fast})"
+    return f"nullif(array_to_string({items}, ' | '), '')"

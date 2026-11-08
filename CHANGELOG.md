@@ -5,6 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Eklendi
+- **Birleşik MPYY şeması** (veritabanı sayfasında üçüncü seçenek): resmî MPYY 1.1.7 şeması geometri başına tek katmanda, `nip_alan`, `nip_cizgi`, `nip_nokta`. Her nesneye Ek-1e'den plan fonksiyonu yerel 5000 şablonundaki gibi alt alta üç açılır listeyle seçilir: üst konu grubu, alt sınıf, plan fonksiyonu (214 satır; her liste bir öncekine göre süzülür); MPYY nesne türü (`mpyy_tur`) ve tür kodları (ör. EgitimTesisTip = EgitimAlani) fonksiyondan kendiliğinden dolar, form yalnız o türün alanlarını gösterir. Stil, her türün resmî e-Plan SLD'sinin tür kuralı altında birleşimidir; lejant yalnız çizilmiş türleri ve kullanılan alt kuralları gösterir, çizildikçe güncellenir. Kontrol sütunu, MPYY Yol Çiz, kavşak yuvarlama, Yolorta'dan Platform ve NİP Denetimi bu şemayla da çalışır.
+- **Birleşik → Resmî MPYY 1.1.7 aktarımı** (`pln3113:nip_birlesik_disa_aktar`, panelde "Resmî MPYY'ye aktar (e-Plan)"): nesneleri XSD tablolarına dağıtır; plan fonksiyonu, Kontrol ve Yolorta enkesit alanları atılır, tek parçalı XSD tiplerinde çok parçalı geometri bölünür.
+- Yolorta'ya (resmî ve birleşik şemada) yol enkesiti alanları: sol ve sağ şerit sayısı, şerit, refüj, sol ve sağ kaldırım genişliği. YolGenisligi bunlardan hesaplanır; MPYY Yol Çiz bu alanları doldurur, Yolorta'dan Platform enkesiti bu alanlardan okur. Bu alanlar XSD dışıdır, e-Plan aktarımında atılır.
+- Yolorta aksına genişlik etiketi ("12 m").
+- Birleşik şemada yeni nesnede üst konu grubu "ALAN KULLANIMLARI" seçili gelir; çizgide alt sınıf "KARAYOLLARI" ve plan fonksiyonu "BİRİNCİ DERECE YOL" (Yolorta, YolTip 1DereceYol). Hepsi değiştirilebilir.
+- Lejant, form grupları ve Kontrol mesajları Türkçe resmî adlarla: tür adı katalogdan ("EĞİTİM TESİSLERİ ALANI", "MEVCUT KONUT ALANI"), alt kural Ek-1e fonksiyon adıyla ("PARK VE YEŞİL ALAN").
+- Kontrol, üst grup ya da alt sınıf seçilen plan fonksiyonuyla uyuşmadığında uyarır.
+- Birleşik şemada "Alan (ha)" ve "Uzunluk (m)" sanal sütunları; çizen, ilk çizim ve son düzenleme alanları (yerel 5000 şablonundaki gibi).
+- Birleşik veritabanı yüklenince projede yakalama kapalıysa açılır (köşe, kenar ve kesişim, 12 piksel) ve topolojik düzenleme etkinleşir; komşu adalar boşluk ve bindirme olmadan bağlanır.
+- e-Plan merkez sembolleri küçük adalarda poligon sınırında kırpılmaz.
+- e-Plan SLD'lerindeki `wkt://` çizgi işaretleri (tarama çizgileri; sınır boyunca "KA", askerî bölge harfleri gibi) gömülü SVG işaretine çevrilir; sınır işaretleri SLD'deki aralıkla dizilir (QGIS aralığı 0 bırakıp işaretleri üst üste basıyor, sınır kalın bir şerit gibi görünüyordu). Bakanlığın yayımlamadığı merkez sembolleri (`mpyy-eksik-sembol`, ör. kentsel arkeolojik sit, askerî alan, tsunami) MPYY Studio'nun Ek-1e katalog görseliyle gösterilir; katalogda olmayanlar gri "?". SLD'lerdeki `uom="metre"` boyutları MPYY Studio ile aynı kuralla milimetre olarak alınır.
+- Kavşak yuvarlandıktan sonra kavşak bölgesinde birbirine değen aynı türden platform parçaları (taşıt yolu, kaldırım, refüj) tek poligonda birleştirilir; kavşağın içinde parça sınırı çizgisi kalmaz.
+- Yolorta formunda şerit sayıları kaydırıcı, şerit genişliği standart değerlerden açılır liste (2,75-4,00 m); refüj ve kaldırım sayı kutusu.
+- Yolorta'dan Platform aracında kaldırım ve refüj değerleri yalnız Yolorta'nın enkesit alanları boşsa kullanılır (varsayılan kaldırım 2 m).
+- Yolorta'da yol genişliği enkesitten hesaplanır ve formda salt okunurdur. Yeni Yolorta varsayılan enkesitle gelir: sol 1 + sağ 1 şerit, şerit genişliği 3,50 m, refüj 0, sol ve sağ kaldırım 2 m (YolGenisligi 11 m). Refüj 0 iken refüj poligonu üretilmez. Enkesit alanları tabloda YolGenisligi'nden önce gelir (resmî ve birleşik şemada).
+
+### Düzeltildi
+- e-Plan merkez sembolleri haritada kara daire olarak çiziliyordu: QGIS'in SLD içe aktarıcısı `ttf://Aile#0xKOD` sembollerini tanımaz. Semboller artık SLD'den okunup QGIS yazı tipi işaretine çevrilir. Yazı tipleri MPYY Studio eklentisinden yüklenir (`plugin_dependencies=MPYY Studio`); eklenti kurulu değilse uyarı verilir. Yazı tiplerinin yeniden dağıtım hakkı doğrulanmadığı için pln3113_nip onları içermez.
+- e-Plan'ın Yolorta SLD'si aks çizmediği için Yolorta katmanı stilsiz kalıyordu; SLD'si yüklenemeyen türler sade bir yedek stille (Yolorta: gri kesik-noktalı aks) gösterilir.
+- Kavşak yuvarlamada kavşak içinde dış kenar çizgileri kalıyordu: parçalar arasındaki sıfır kalınlıklı çatlaklar köşe kollarını "sınırda" gösteriyordu, dar açıda bordür dolgusu ada köşesinin ötesine taşıyordu. Ada köşesi artık bordürden önce hesaplanır, çatlaklar 1 cm'lik kapanışla kapatılır, 0,5 m'den kısa kenar artıkları silinir.
+- L kavşakta (iki yol aynı noktada düz uçla bittiğinde) dış köşeye içe oyuk bir yay oyuluyor, kenar çizgisi dış sınırın bir kısmını kaplamıyordu. Dış köşe çentiği artık doldurulur; köşe sivri kalır, kenar dış sınırı tam kaplar.
+- Eğik kavşaklarda (ör. 75°, 60°) bordür köşeleri yuvarlanmıyordu: kapanışın eğik kenarlarda bıraktığı kıl inceliğindeki şeritler dolguyu kavşak bölgesinin sınırına bağlıyor, dolgu reddediliyordu.
+- Kentsel sit ve diğer sit, idari sınırların SLD glifi köşelerde taşıyor ve ölçekle küçülmüyordu. Bu sınırlar artık MPYY Studio'nun Ek-1e katalog ölçüleriyle çizilir: çizgi + nokta öbeği, 1:5000'e göre zemin metresi. KS, KA, TS gibi yazılar sınır boyunca tekrarlanır.
+- Yol sayfası, 1. aşama: paneldeki kaldırım ve refüj genişlikleri algoritmaya gönderilmiyordu; sütun seçilmediğinde bordür çizgisi hiç üretilmiyordu. Algoritmaya varsayılan kaldırım ve refüj parametreleri eklendi.
+- Yol sayfası, 2. aşama (Kavşak Kırpma) kavşak çevresinde yalnızca 20 m'lik bir boşluk açıyordu; köşe yayı olmadığı için sınırlar kapanmıyor, 3. aşama poligon üretemiyordu. Aşama artık MPYY Yol Çiz'in kavşak motorunu kullanır: platform 1. aşamanın ölçüleriyle kurulur, kavşak içindeki çizgiler silinir, ada köşesi R, bordür R + kaldırım yarıçapıyla yuvarlanır. Çıktı her ada için kapalı dış sınır, sürekli bordür ve refüj kenarlarıdır; panelde parametre "Köşe (ada) yarıçapı" (varsayılan 8 m).
+- Hızlı kontrol işlevi her katman için nesne sayısı sorgulayarak 88 katmanlı resmî veritabanında SQLite bağlantı sınırına dayanıyordu ("unable to open database file"); önbellek artık yalnız sinyallerle yenilenir.
+
 ## [1.3.0] - 2026-11-07
 
 ### Eklendi

@@ -37,7 +37,7 @@ from ..core.nip_checks import (
     ROAD_CENTER_TYPE,
     ROAD_PLATFORM_TYPE,
 )
-from ..core.nip_workspace import caption, get_nip_schema
+from ..core.nip_workspace import SCHEMA_BIRLESIK, caption, detect_nip_schema, get_nip_schema
 
 _POLY = ("MultiPolygon", "Polygon")
 _LINE = ("LineString", "MultiLineString")
@@ -83,7 +83,7 @@ class NipDenetimAlgorithm(QgsProcessingAlgorithm):
 
     def shortHelpString(self):
         return (
-            "MPYY 1.1.7 NİP GeoPackage'ını baştan sona denetler ve bulguları bir katmana yazar:\n"
+            "MPYY 1.1.7 NİP GeoPackage'ını (resmî 87 tablo ya da birleşik alan/çizgi/nokta) baştan sona denetler ve bulguları bir katmana yazar:\n"
             "• geçersiz geometri (yeriyle), boş geometri, çok küçük parça "
             f"(< {MIN_PART_AREA:g} m²), çok kısa çizgi (< {MIN_LINE_LENGTH:g} m);\n"
             "• zorunlu özniteliği boş nesneler;\n"
@@ -109,16 +109,31 @@ class NipDenetimAlgorithm(QgsProcessingAlgorithm):
         schema = get_nip_schema()
         types = {ft["name"]: ft for ft in schema["feature_types"] if ft["geometry"] in _POLY + _LINE}
 
-        layers = {}
-        for name in types:
-            # Varsayılan stil yüklenmez: içindeki "Kontrol" sanal alanı her nesnede
-            # yeniden hesaplanır ve denetimi on katına kadar yavaşlatır.
-            options = QgsVectorLayer.LayerOptions(QgsProject.instance().transformContext())
-            options.loadDefaultStyle = False
-            layer = QgsVectorLayer(f"{path}|layername={name}", name, "ogr", options)
-            if layer.isValid():
-                layers[name] = layer
-        if not layers:
+        # Varsayılan stil yüklenmez: içindeki "Kontrol" sanal alanı her nesnede
+        # yeniden hesaplanır ve denetimi on katına kadar yavaşlatır.
+        options = QgsVectorLayer.LayerOptions(QgsProject.instance().transformContext())
+        options.loadDefaultStyle = False
+        layers = {}      # tür -> katman
+        filtreler = {}   # tür -> süzgeç (birleşik şemada "mpyy_tur" = 'Tür')
+        tursuz = []      # birleşik şemada plan fonksiyonu seçilmemiş nesneler
+        if detect_nip_schema(path) == SCHEMA_BIRLESIK:
+            from ..core.nip_birlesik import SINIFLAR, TUR
+            for sinif in ("alan", "cizgi"):
+                layer = QgsVectorLayer(f"{path}|layername={SINIFLAR[sinif]['tablo']}", sinif, "ogr", options)
+                if not layer.isValid():
+                    continue
+                for value in layer.uniqueValues(layer.fields().indexOf(TUR)):
+                    if value in types:
+                        layers[value] = layer
+                        filtreler[value] = f"\"{TUR}\" = '{value}'"
+                req = QgsFeatureRequest().setFilterExpression(f"\"{TUR}\" IS NULL OR \"{TUR}\" = ''")
+                tursuz += [(sinif, f.id(), f.geometry()) for f in layer.getFeatures(req.setNoAttributes())]
+        else:
+            for name in types:
+                layer = QgsVectorLayer(f"{path}|layername={name}", name, "ogr", options)
+                if layer.isValid():
+                    layers[name] = layer
+        if not layers and not tursuz:
             raise QgsProcessingException("Dosyada MPYY 1.1.7 NİP katmanı bulunamadı.")
         crs = next(iter(layers.values())).crs()
         if crs.isGeographic():
@@ -160,7 +175,11 @@ class NipDenetimAlgorithm(QgsProcessingAlgorithm):
             ft = types[name]
             required = [f["name"] for f in ft["fields"] if f.get("required") and f["name"] != "symbolizer"]
             is_poly = ft["geometry"] in _POLY
+            adlar = {f.name().lower(): f.name() for f in layer.fields()}
+            required = [adlar.get(r.lower(), r) for r in required]
             request = QgsFeatureRequest().setSubsetOfAttributes(required, layer.fields())
+            if name in filtreler:
+                request.setFilterExpression(filtreler[name])
             for feature in layer.getFeatures(request):
                 fid = feature.id()
                 geom = feature.geometry()
@@ -188,6 +207,10 @@ class NipDenetimAlgorithm(QgsProcessingAlgorithm):
                     plan_parts.append(valid)
                 elif name == ROAD_CENTER_TYPE:
                     roads.append((fid, geom))
+
+        for sinif, fid, geom in tursuz:
+            bulgu(geom, "nip_" + sinif, fid, "plan fonksiyonu seçilmedi",
+                  "Nesneye Ek-1e plan fonksiyonu atanmamış", pad=2.0)
 
         # Çakışmalar: tüm zemin katmanları tek bir uzamsal dizinde.
         index = QgsSpatialIndex()

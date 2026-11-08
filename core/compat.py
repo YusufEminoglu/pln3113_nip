@@ -26,3 +26,8 @@ if hasattr(Qgis, "JoinStyle"):
     JOIN_MITER = Qgis.JoinStyle.Miter
 else:
     JOIN_MITER = QgsGeometry.JoinStyle.JoinStyleMiter
+
+if hasattr(Qgis, "EndCapStyle"):
+    CAP_FLAT = Qgis.EndCapStyle.Flat
+else:
+    CAP_FLAT = QgsGeometry.EndCapStyle.CapFlat

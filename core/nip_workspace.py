@@ -50,6 +50,7 @@ YEREL_LOOKUPS_PATH = YEREL_RESOURCE_DIR / "lookups.json"
 
 SCHEMA_MPYY_117 = "mpyy_117"
 SCHEMA_YEREL_NIP = "yerel_nip"
+SCHEMA_BIRLESIK = "mpyy_birlesik"
 
 KIND = "MPYY_XSD"
 SCHEMA_VERSION = 5
@@ -89,6 +90,49 @@ NUMERIC_RULES = {
     "Genislik": (0.0, 1000.0, 0.5, 2, "Genişlik negatif olamaz (metre)."),
     "Yogunluk": (0.0, 5000.0, 1.0, 1, "Nüfus yoğunluğu negatif olamaz (kişi/ha)."),
 }
+
+
+# Yolorta için XSD dışı yol enkesiti alanları (yerel 5000 şablonundaki gibi);
+# e-Plan'a dışa aktarımda atılır.
+YOLORTA_EK_ALANLAR = (
+    ("SolSeritSayisi", "int", "Sol şerit sayısı"),
+    ("SagSeritSayisi", "int", "Sağ şerit sayısı"),
+    ("SeritGenisligi", "double", "Şerit genişliği (m)"),
+    ("RefujGenisligi", "double", "Refüj genişliği (m)"),
+    ("SolKaldirimGenisligi", "double", "Sol kaldırım (m)"),
+    ("SagKaldirimGenisligi", "double", "Sağ kaldırım (m)"),
+)
+YOLORTA_EK_ADLAR = tuple(a for a, _, _ in YOLORTA_EK_ALANLAR)
+# Yeni Yolorta'nın varsayılan enkesiti: 1 + 1 şerit x 3,50 m, refüj 0, kaldırım 2 + 2 m = 11 m.
+# Refüj 0 iken refüj poligonu üretilmez.
+YOLORTA_VARSAYILAN = {"SolSeritSayisi": 1, "SagSeritSayisi": 1, "SeritGenisligi": 3.5,
+                      "RefujGenisligi": 0.0, "SolKaldirimGenisligi": 2.0, "SagKaldirimGenisligi": 2.0}
+
+
+def enkesit_duzenleyici(ad: str) -> QgsEditorWidgetSetup:
+    """Yolorta enkesit alanının form düzenleyicisi: şerit sayıları kaydırıcı, şerit genişliği
+    standart değerlerden açılır liste (QGIS kaydırıcısı ondalık değeri tam sayıya yuvarlar),
+    refüj ve kaldırım kesin değer için sayı kutusu."""
+    if ad in ("SolSeritSayisi", "SagSeritSayisi"):
+        cfg = {"Min": 0, "Max": 6, "Step": 1, "Style": "Slider"}
+    elif ad == "SeritGenisligi":
+        return QgsEditorWidgetSetup("ValueMap", {"map": [
+            {f"{v:.2f} m".replace(".", ","): v} for v in (2.75, 3.0, 3.25, 3.5, 3.75, 4.0)]})
+    else:
+        cfg = {"Min": 0.0, "Max": 30.0, "Step": 0.25, "Precision": 2, "Style": "SpinBox"}
+    cfg["AllowNull"] = True
+    return QgsEditorWidgetSetup("Range", cfg)
+
+
+def yol_genisligi_ifadesi(guard: str = "") -> str:
+    """Enkesit alanlarından YolGenisligi; alanlar boşsa elle girilen değer korunur."""
+    kosul = (f"{guard} AND " if guard else "") + (
+        '"SeritGenisligi" IS NOT NULL AND ("SolSeritSayisi" IS NOT NULL OR "SagSeritSayisi" IS NOT NULL)')
+    return (
+        f"CASE WHEN {kosul} THEN round((coalesce(\"SolSeritSayisi\", 0) + coalesce(\"SagSeritSayisi\", 0)) "
+        "* \"SeritGenisligi\" + coalesce(\"RefujGenisligi\", 0) + coalesce(\"SolKaldirimGenisligi\", 0) "
+        "+ coalesce(\"SagKaldirimGenisligi\", 0), 2) ELSE \"YolGenisligi\" END"
+    )
 
 
 def caption(code: str) -> str:
@@ -206,6 +250,22 @@ def configure_nip_layer(layer: QgsVectorLayer, ft: dict, codelists: dict) -> Non
         )
         layer.setConstraintExpression(idx, f'"{fname}" IS NULL OR ("{fname}" >= {min_v} AND "{fname}" <= {max_v})', reason)
 
+    # Yolorta: XSD dışı yol enkesiti alanları ve YolGenisligi hesabı
+    if ft["name"] == "Yolorta" and fields.indexFromName("SeritGenisligi") >= 0:
+        from qgis.core import QgsDefaultValue
+        for ad, tip, alias in YOLORTA_EK_ALANLAR:
+            idx = fields.indexFromName(ad)
+            layer.setFieldAlias(idx, alias)
+            layer.setEditorWidgetSetup(idx, enkesit_duzenleyici(ad))
+        for ad, deger in YOLORTA_VARSAYILAN.items():
+            layer.setDefaultValueDefinition(fields.indexFromName(ad), QgsDefaultValue(repr(deger), False))
+        yi = fields.indexFromName("YolGenisligi")
+        layer.setDefaultValueDefinition(yi, QgsDefaultValue(yol_genisligi_ifadesi(), True))
+        cfg = layer.editFormConfig()
+        cfg.setReadOnly(yi, True)  # genişlik enkesitten hesaplanır
+        layer.setEditFormConfig(cfg)
+        layer.setFieldAlias(yi, "Yol genişliği (m, enkesitten)")
+
 
 def apply_sld_to_layer(layer: QgsVectorLayer, tname: str) -> bool:
     """Katmanda resmî e-Plan SLD stilini uygular ve taramaları gömer."""
@@ -213,11 +273,18 @@ def apply_sld_to_layer(layer: QgsVectorLayer, tname: str) -> bool:
     if not sld_path.exists():
         return False
     text = sld_path.read_text(encoding="utf-8").replace("mpyy-tarama:", TARAMA_DIR.resolve().as_uri() + "/")
+    with contextlib.suppress(Exception):
+        from .eplan_fonts import sld_aile_esle
+        text = sld_aile_esle(text)
     with tempfile.TemporaryDirectory() as folder:
         tmp_file = Path(folder) / f"{tname}.sld"
         tmp_file.write_text(text, encoding="utf-8")
         msg, ok = layer.loadSldStyle(str(tmp_file))
         if ok and layer.renderer():
+            # QGIS SLD içe aktarıcısı ttf:// merkez sembollerini daireye çevirir; geri yazı tipine.
+            from .sld_font_markers import ttf_isaretlerini_uygula
+            ttf_isaretlerini_uygula(layer.renderer(), text)
+            studio_katalogu(layer, tname)
             symbol = layer.renderer().symbol() if hasattr(layer.renderer(), "symbol") else None
             if symbol:
                 _embed_images(symbol)
@@ -228,8 +295,130 @@ def apply_sld_to_layer(layer: QgsVectorLayer, tname: str) -> bool:
         return ok
 
 
-def create_mpyy_117_workspace(output_path: str, crs="EPSG:5253") -> str:
-    """Bakanlığın MPYY 1.1.7 (nip.V.1.1.7.xsd) şemasına %100 uygun boş NİP GeoPackage üretir."""
+PLAN_OLCEGI = 5000  # NİP; katalogdaki pafta milimetresi bu ölçekle zemin metresine çevrilir
+SINIR_YAZISI_PROPERTY = "nip/sinir_yazilari"
+SINIR_YAZISI_TEKRAR_MM = 40  # MPYY Studio ile aynı: "uygun aralıklarla sınır üzerine yazılır"
+
+
+def studio_katalogu(layer: QgsVectorLayer, tname: str) -> None:
+    """MPYY Studio'nun Ek-1e katalog düzeltmelerini uygular.
+
+    e-Plan SLD'leri bazı sınırları (sit alanları, idari sınırlar) tek bir glifle çizer;
+    glif köşelerde taşar ve ölçekle küçülmez. MPYY Studio bunları katalog ölçüleriyle
+    (çizgi + nokta öbeği, 1:5000'de zemin metresi) yeniden çizer; aynısı burada da
+    kullanılır. Sınırda tekrarlanan yazılar (KS, KA, TS ...) katmanın özel özelliğine
+    {kural süzgeci: [yazı, renk]} olarak yazılır, sinir_yazilari() etiketlere çevirir.
+
+    Sembolojiye referans ölçek verilmez: QGIS referans ölçeği zemin metresi birimli
+    sınır desenine de uygular ve sınır yakın ölçekte kat kat kalınlaşır.
+    """
+    if layer.renderer() is None:
+        return
+    with contextlib.suppress(Exception):
+        from planx_mpyy_studio.core.mpyy_detail_catalog import apply_catalog_overrides
+        _, _, sinir, _ = apply_catalog_overrides(layer, "NIP", tname)
+        renderer = layer.renderer()
+        if sinir and isinstance(renderer, QgsRuleBasedRenderer):
+            yazilar = {r.filterExpression(): list(sinir[r.label()]) for r in renderer.rootRule().children()
+                       if r.label() in sinir}
+            layer.setCustomProperty(SINIR_YAZISI_PROPERTY, json.dumps(yazilar, ensure_ascii=False))
+
+
+def sinir_yazilari(layer: QgsVectorLayer, girdiler) -> None:
+    """Sınır yazılarını (süzgeç, yazı, "r/g/b") poligon çevresinde tekrarlayan etiket kuralları.
+
+    Katmanda etiket varsa korunur; kurallar onun yanına eklenir.
+    """
+    from qgis.core import QgsPalLayerSettings, QgsRuleBasedLabeling, QgsTextFormat, QgsVectorLayerSimpleLabeling
+    from qgis.PyQt.QtGui import QColor, QFont
+    girdiler = [g for g in girdiler if g[1]]
+    if not girdiler:
+        return
+    mevcut = layer.labeling() if layer.labelsEnabled() else None
+    if isinstance(mevcut, QgsRuleBasedLabeling):
+        root = mevcut.rootRule().clone()
+    else:
+        root = QgsRuleBasedLabeling.Rule(None)
+        if isinstance(mevcut, QgsVectorLayerSimpleLabeling):
+            root.appendChild(QgsRuleBasedLabeling.Rule(QgsPalLayerSettings(mevcut.settings())))
+    carpan = PLAN_OLCEGI / 1000.0
+    for suzgec, yazi, renk in girdiler:
+        ayar = QgsPalLayerSettings()
+        ayar.isExpression = True
+        ayar.fieldName = "'" + yazi.replace("'", "''") + "'"
+        if hasattr(Qgis, "LabelPlacement"):
+            ayar.placement = Qgis.LabelPlacement.PerimeterCurved
+        else:
+            ayar.placement = QgsPalLayerSettings.Placement.PerimeterCurved
+        ayar.repeatDistance = SINIR_YAZISI_TEKRAR_MM * carpan
+        ayar.repeatDistanceUnit = Qgis.RenderUnit.MetersInMapUnits
+        fmt = QgsTextFormat()
+        fmt.setFont(QFont("DejaVu Sans"))
+        fmt.setSizeUnit(Qgis.RenderUnit.MetersInMapUnits)
+        fmt.setSize(3 * carpan)
+        fmt.setColor(QColor(*[int(v) for v in renk.split("/")]))
+        ayar.setFormat(fmt)
+        kural = QgsRuleBasedLabeling.Rule(ayar)
+        kural.setFilterExpression(suzgec)
+        kural.setDescription(yazi)
+        root.appendChild(kural)
+    layer.setLabeling(QgsRuleBasedLabeling(root))
+    layer.setLabelsEnabled(True)
+
+
+def kayitli_sinir_yazilari(layer: QgsVectorLayer) -> list:
+    """studio_katalogu()'nun katmana yazdığı sınır yazıları: [(süzgeç, yazı, renk)]."""
+    with contextlib.suppress(Exception):
+        return [(k, v[0], v[1]) for k, v in json.loads(layer.customProperty(SINIR_YAZISI_PROPERTY) or "{}").items()]
+    return []
+
+
+def yedek_sembol(geometri: str):
+    """SLD'si QGIS'e yüklenemeyen türler için görünür, sade bir sembol.
+
+    e-Plan'ın Yolorta SLD'si aksı çizmez (yalnız 1:2000 altında genişlik etiketi
+    taşır); öğrenci aksı görsün diye gri kesik-noktalı çizgi kullanılır.
+    """
+    from qgis.core import QgsFillSymbol, QgsLineSymbol, QgsMarkerSymbol
+    if geometri in ("LineString", "MultiLineString"):
+        return QgsLineSymbol.createSimple({"color": "#6b7280", "width": "0.35", "line_style": "dash dot"})
+    if geometri in ("Point", "MultiPoint"):
+        return QgsMarkerSymbol.createSimple({"name": "circle", "color": "#374151", "size": "2"})
+    return QgsFillSymbol.createSimple({"color": "0,0,0,0", "outline_color": "#374151", "outline_width": "0.4"})
+
+
+def yolorta_etiketi(layer: QgsVectorLayer, filtre: str = "") -> None:
+    """Yolorta aksına genişlik etiketi ("12 m"), e-Plan gösterimindeki gibi aks üzerinde."""
+    from qgis.core import QgsPalLayerSettings, QgsTextBufferSettings, QgsTextFormat, QgsVectorLayerSimpleLabeling
+    from qgis.PyQt.QtGui import QColor
+    ayar = QgsPalLayerSettings()
+    kosul = f"{filtre} AND " if filtre else ""
+    ayar.fieldName = f"CASE WHEN {kosul}\"YolGenisligi\" IS NOT NULL THEN format_number(\"YolGenisligi\", 0) || ' m' END"
+    ayar.isExpression = True
+    if hasattr(Qgis, "LabelPlacement"):
+        ayar.placement = Qgis.LabelPlacement.Line
+    else:
+        ayar.placement = QgsPalLayerSettings.Placement.Line
+    fmt = QgsTextFormat()
+    fmt.setSize(8)
+    fmt.setColor(QColor("#111827"))
+    buf = QgsTextBufferSettings()
+    buf.setEnabled(True)
+    buf.setSize(0.8)
+    buf.setColor(QColor("white"))
+    fmt.setBuffer(buf)
+    ayar.setFormat(fmt)
+    layer.setLabeling(QgsVectorLayerSimpleLabeling(ayar))
+    layer.setLabelsEnabled(True)
+
+
+def create_mpyy_117_workspace(output_path: str, crs="EPSG:5253", ek_alanlar: bool = True) -> str:
+    """Bakanlığın MPYY 1.1.7 (nip.V.1.1.7.xsd) şemasına uygun boş NİP GeoPackage üretir.
+
+    ek_alanlar: Yolorta tablosuna XSD dışı yol enkesiti alanları (şerit sayıları,
+    şerit/refüj/kaldırım genişlikleri) eklenir; YolGenisligi bunlardan hesaplanır.
+    e-Plan teslim dosyası için False verilir (yalnız XSD alanları).
+    """
     output = Path(output_path).resolve()
     if output.exists():
         raise FileExistsError(f"Hedef dosya zaten mevcut: {output}")
@@ -262,6 +451,12 @@ def create_mpyy_117_workspace(output_path: str, crs="EPSG:5253") -> str:
             if any(f["name"] == "symbolizer" for f in ft["fields"]):
                 fields.append([f for f in ft["fields"] if f["name"] == "symbolizer"][0])
 
+            # Enkesit alanları YolGenisligi'nden önce: yeni nesnede varsayılanlar alan
+            # sırasıyla hesaplanır, genişlik enkesitten sonra hesaplanmalı.
+            if ek_alanlar and ft["name"] == "Yolorta":
+                for ad, tip, _ in YOLORTA_EK_ALANLAR:
+                    if layer.CreateField(ogr.FieldDefn(ad, _OGR_FIELD[tip])) != 0:
+                        raise RuntimeError(f"Alan oluşturulamadı: Yolorta.{ad}")
             for f_info in fields:
                 field_defn = ogr.FieldDefn(f_info["name"], _OGR_FIELD[f_info["type"]])
                 if layer.CreateField(field_defn) != 0:
@@ -349,7 +544,12 @@ def create_mpyy_117_workspace(output_path: str, crs="EPSG:5253") -> str:
         if not lyr.isValid():
             continue
         configure_nip_layer(lyr, ft, codelists)
-        apply_sld_to_layer(lyr, tname)
+        if not apply_sld_to_layer(lyr, tname) and ft["geometry"]:
+            from qgis.core import QgsSingleSymbolRenderer
+            lyr.setRenderer(QgsSingleSymbolRenderer(yedek_sembol(ft["geometry"])))
+        if tname == "Yolorta":
+            yolorta_etiketi(lyr)
+        sinir_yazilari(lyr, kayitli_sinir_yazilari(lyr))
         if ft["geometry"]:
             apply_checks(lyr, ft, name_refs, caption)
         with contextlib.suppress(Exception):
@@ -594,7 +794,10 @@ def load_yerel_nip_layers(
 
 
 def create_nip_workspace(output_path: str, crs="EPSG:5253", schema_type=SCHEMA_MPYY_117) -> str:
-    """1/5000 NİP çizim veritabanını oluşturur (MPYY 1.1.7 veya Yerel Şablon)."""
+    """1/5000 NİP çizim veritabanını oluşturur (MPYY 1.1.7, birleşik MPYY veya yerel şablon)."""
+    if str(schema_type).lower() == SCHEMA_BIRLESIK:
+        from .nip_birlesik import create_birlesik_workspace
+        return create_birlesik_workspace(output_path, crs=crs)
     if str(schema_type).lower() in ("yerel_nip", "yerel", "mpyynipdb", "1", "klasik"):
         return create_yerel_nip_workspace(output_path, crs=crs)
     return create_mpyy_117_workspace(output_path, crs=crs)
@@ -606,6 +809,8 @@ def detect_nip_schema(path: str) -> str:
         con = sqlite3.connect(path)
         tables = [r[0] for r in con.execute("SELECT table_name FROM gpkg_contents").fetchall()]
         con.close()
+        if "nip_alan" in tables and "nip_fonksiyon_katalogu" in tables:
+            return SCHEMA_BIRLESIK
         if "mpyy_detay_katalogu" in tables or "GelismeKonut" in tables:
             return SCHEMA_MPYY_117
         if "alanlar-5000" in tables:
@@ -676,6 +881,9 @@ def load_nip_layers(path: str, project: QgsProject | None = None, schema_type: s
     """Seçilen veya otomatik algılanan şemaya göre katmanları projeye yükler."""
     if not schema_type:
         schema_type = detect_nip_schema(path)
+    if str(schema_type).lower() == SCHEMA_BIRLESIK:
+        from .nip_birlesik import load_birlesik_layers
+        return load_birlesik_layers(path, project=project)
     if str(schema_type).lower() in ("yerel_nip", "yerel", "mpyynipdb", "1", "klasik"):
         return load_yerel_nip_layers(path, project=project, **kwargs)
     return load_mpyy_117_layers(path, project=project, **kwargs)

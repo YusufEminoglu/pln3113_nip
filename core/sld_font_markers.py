@@ -1,0 +1,320 @@
+# -*- coding: utf-8 -*-
+"""e-Plan SLD'lerindeki, QGIS'in SLD içe aktarıcısının tanımadığı işaretleri düzeltir.
+
+1. ttf://Aile#0xKOD (GeoServer yazı tipi işareti): QGIS daire koyar; burada
+   QgsFontMarkerSymbolLayer'a çevrilir. Yazı tipi MPYY Studio'dan yüklenir.
+2. wkt://MULTILINESTRING(...) (GeoServer çizgi işareti: tarama çizgileri, sınırdaki
+   "KA", "AYB" gibi harfler): QGIS daire koyar; burada aynı çizgilerden üretilen
+   gömülü SVG işaretine çevrilir.
+3. mpyy-eksik-sembol:Ad.svg (Bakanlığın yayımlamadığı merkez sembolleri): MPYY
+   Studio'nun Ek-1e katalog görseli gömülür; katalogda yoksa gri "?".
+4. uom="metre": Bakanlık SLD'lerinde yanlış bildirilmiştir (2,8344672 "metre" tam
+   1 mm'nin punto karşılığıdır); MPYY Studio gibi aynı sayı milimetre olarak alınır.
+
+Bir kuraldaki bütün <Mark> öğeleri belge sırasıyla, içe aktarıcının ürettiği
+SimpleMarker katmanlarıyla eşlenir; ttf ve wkt işaretleri aynı kuralda karışık
+olabilir.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import re
+from functools import lru_cache
+from pathlib import Path
+
+from qgis.core import (
+    Qgis,
+    QgsFontMarkerSymbolLayer,
+    QgsRuleBasedRenderer,
+    QgsSvgMarkerSymbolLayer,
+)
+from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtGui import QColor
+
+from .sld_xml import cocuk, dom, metin, tum
+
+_TTF = re.compile(r"ttf://([^#]+)#0x([0-9a-fA-F]+)")
+_EKSIK = "mpyy-eksik-sembol:"
+
+
+# ---------------------------------------------------------------------------
+# SLD'den işaret tanımları
+# ---------------------------------------------------------------------------
+def _css(parent, ad):
+    if parent is None:
+        return ""
+    for css in tum(parent, "CssParameter"):
+        if css.attribute("name") == ad and metin(css):
+            return metin(css)
+    return ""
+
+
+def wkt_svg(wkt: str, renk: str) -> str:
+    """wkt://MULTILINESTRING işaretinden gömülü SVG ("base64:..."); y ekseni yukarı."""
+    cizgiler = []
+    for grup in re.findall(r"\(([^()]+)\)", wkt):
+        noktalar = []
+        for parca in grup.split(","):
+            xy = parca.split()
+            if len(xy) >= 2:
+                noktalar.append((float(xy[0]), float(xy[1])))
+        if noktalar:
+            cizgiler.append(noktalar)
+    if not cizgiler:
+        return ""
+    xs = [x for c in cizgiler for x, _ in c]
+    ys = [y for c in cizgiler for _, y in c]
+    minx, maxx, miny, maxy = min(xs), max(xs), min(ys), max(ys)
+    boy = max(maxx - minx, maxy - miny, 1e-6)
+    pay = boy * 0.08
+    kalinlik = boy * 0.07
+    polys = "".join(
+        '<polyline points="' + " ".join(f"{x - minx + pay:.4f},{maxy - y + pay:.4f}" for x, y in c) + '"/>'
+        for c in cizgiler)
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {maxx - minx + 2 * pay:.4f} '
+           f'{maxy - miny + 2 * pay:.4f}"><g fill="none" stroke="{renk}" stroke-width="{kalinlik:.4f}" '
+           f'stroke-linecap="round" stroke-linejoin="round">{polys}</g></svg>')
+    return "base64:" + base64.b64encode(svg.encode("utf-8")).decode("ascii")
+
+
+def sld_isaretleri(text: str) -> list:
+    """SLD kuralları sırasıyla: [(başlık, [işaret, ...]), ...]; işaret belge sırasıyla
+    ("ttf", aile, karakter, boyut, renk, diziliş) | ("wkt", svg, diziliş) | ("diger", diziliş);
+    diziliş: sınır boyunca (aralık, kaydırma) ya da None."""
+    out = []
+    for rule in tum(dom(text), "Rule"):
+        kural_rengi = ""
+        for css in tum(rule, "CssParameter"):
+            if css.attribute("name") == "stroke" and metin(css):
+                kural_rengi = metin(css)
+                break
+        isaretler = []
+        for mark in tum(rule, "Mark"):
+            wkn = metin(cocuk(mark, "WellKnownName"))
+            graphic = mark.parentNode().toElement()
+            boyut = metin(cocuk(graphic, "Size")) if not graphic.isNull() else ""
+            # GraphicStroke içindeki işaretin dizilişi: Stroke'un dasharray (işaret + boşluk) ve dashoffset'i
+            stroke = graphic.parentNode().parentNode().toElement() if not graphic.isNull() else None
+            dizilis = None
+            if stroke is not None and not stroke.isNull() and graphic.parentNode().toElement().tagName() == "GraphicStroke":
+                dash = [float(v) for v in re.split(r"[\s,]+", _css(stroke, "stroke-dasharray")) if v]
+                ofs = _css(stroke, "stroke-dashoffset")
+                if dash and sum(dash) > 0:
+                    dizilis = (sum(dash), float(ofs) if ofs else 0.0)
+                elif boyut:
+                    # dasharray yoksa GeoServer işaretleri boyutları kadar aralıkla uç uca dizer.
+                    dizilis = (float(boyut), 0.0)
+            m = _TTF.match(wkn)
+            if m:
+                renk = _css(cocuk(mark, "Fill"), "fill") or "#000000"
+                isaretler.append(("ttf", m.group(1).strip(), chr(int(m.group(2), 16)),
+                                  float(boyut) if boyut else 10.0, renk, dizilis))
+            elif wkn.startswith("wkt://"):
+                renk = (_css(cocuk(mark, "Stroke"), "stroke") or _css(cocuk(mark, "Fill"), "fill")
+                        or kural_rengi or "#000000")
+                isaretler.append(("wkt", wkt_svg(wkn[6:], renk), dizilis))
+            else:
+                isaretler.append(("diger", dizilis))
+        out.append((metin(cocuk(rule, "Title")), isaretler))
+    return out
+
+
+def sld_ttf_isaretleri(text: str, aile_esle=None) -> list:
+    """Yalnız ttf işaretleri: [(başlık, [(aile, karakter, boyut, renk), ...]), ...]."""
+    out = []
+    for baslik, isaretler in sld_isaretleri(text):
+        out.append((baslik, [((aile_esle or {}).get(i[1], i[1]), i[2], i[3], i[4])
+                             for i in isaretler if i[0] == "ttf"]))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# MPYY Studio katalog görselleri (eksik merkez sembolleri)
+# ---------------------------------------------------------------------------
+@lru_cache(maxsize=None)
+def _studio_svg_haritasi() -> dict:
+    """{"KentselArkeolojikSitAlani.svg": (png yolu, boy/en)} — MPYY Studio kataloğundan."""
+    from .eplan_fonts import studio_font_klasoru
+    fonts = studio_font_klasoru()
+    if fonts is None:
+        return {}
+    kok = fonts.parents[1]
+    katalog = kok / "styles" / "mpyy_detail_catalog"
+    try:
+        kararlar = json.loads((katalog / "decisions.json").read_text(encoding="utf-8"))
+        semboller = json.loads((katalog / "symbols.json").read_text(encoding="utf-8"))["symbols"]
+    except (OSError, ValueError, KeyError):
+        return {}
+    out = {}
+    for anahtar, giris in kararlar.get("symbols", {}).items():
+        dosya = semboller.get(anahtar, {})
+        if not dosya.get("file"):
+            continue
+        en, boy = (dosya.get("pixels") or [1, 1])[:2]
+        for ad in giris.get("svg", []):
+            out[ad] = (kok / dosya["file"], boy / en if en else 1.0)
+    return out
+
+
+def eksik_sembol_gorseli(ad: str):
+    """("base64:...", boy/en) ya da None."""
+    giris = _studio_svg_haritasi().get(ad)
+    if not giris or not Path(giris[0]).is_file():
+        return None
+    return "base64:" + base64.b64encode(Path(giris[0]).read_bytes()).decode("ascii"), giris[1]
+
+
+# ---------------------------------------------------------------------------
+# Sembol düzeltmeleri
+# ---------------------------------------------------------------------------
+def _daireler(symbol, acc, ust=None):
+    """Sembol ağacındaki SimpleMarker katmanları (alt sembol, sıra) — SLD işaretlerinin yerleri."""
+    if symbol is None:
+        return acc
+    for i in range(symbol.symbolLayerCount()):
+        layer = symbol.symbolLayer(i)
+        if layer.layerType() == "SimpleMarker":
+            acc.append((symbol, i, layer, ust))
+        if layer.layerType() == "CentroidFill" and hasattr(layer, "setClipPoints"):
+            # e-Plan'da merkez sembolü küçük adada da tam görünür; poligonla kırpılmaz.
+            layer.setClipPoints(False)
+            if hasattr(layer, "setClipOnCurrentPartOnly"):
+                layer.setClipOnCurrentPartOnly(False)
+        _daireler(layer.subSymbol(), acc, layer)
+    return acc
+
+
+def _font_katmani(daire, aile, karakter, boyut, renk):
+    font = QgsFontMarkerSymbolLayer(aile, karakter, boyut, QColor(renk))
+    font.setSizeUnit(daire.sizeUnit())
+    font.setSizeMapUnitScale(daire.sizeMapUnitScale())
+    font.setStrokeWidth(0)
+    font.setStrokeColor(QColor(Qt.GlobalColor.transparent))
+    font.setOffset(daire.offset())
+    font.setOffsetUnit(daire.offsetUnit())
+    return font
+
+
+def _svg_katmani(daire, svg):
+    katman = QgsSvgMarkerSymbolLayer(svg, daire.size(), daire.angle())
+    katman.setSizeUnit(daire.sizeUnit())
+    katman.setSizeMapUnitScale(daire.sizeMapUnitScale())
+    katman.setOffset(daire.offset())
+    katman.setOffsetUnit(daire.offsetUnit())
+    return katman
+
+
+def _eksik_sembolleri_doldur(symbol) -> int:
+    if symbol is None:
+        return 0
+    sayi = 0
+    for i in range(symbol.symbolLayerCount()):
+        layer = symbol.symbolLayer(i)
+        yol = str(layer.path()) if hasattr(layer, "path") else ""
+        if _EKSIK in yol:
+            ad = yol.split(_EKSIK, 1)[1].rsplit("/", 1)[-1]
+            gorsel = eksik_sembol_gorseli(ad)
+            if gorsel and hasattr(layer, "setFixedAspectRatio"):
+                layer.setPath(gorsel[0])
+                layer.setFixedAspectRatio(gorsel[1])
+                layer.setSize(10.0)  # yazı tipi merkez sembolleriyle aynı ölçekte (mm)
+                layer.setSizeUnit(_birimler()[1])
+            else:  # MPYY Studio kataloğunda da yok: gri soru işareti
+                soru = QgsFontMarkerSymbolLayer("DejaVu Sans", "?", layer.size(), QColor("#8a8f96"), layer.angle())
+                soru.setSizeUnit(layer.sizeUnit())
+                symbol.changeSymbolLayer(i, soru)
+            sayi += 1
+            continue
+        sayi += _eksik_sembolleri_doldur(layer.subSymbol())
+    return sayi
+
+
+def _birimler():
+    if hasattr(Qgis, "RenderUnit"):
+        return Qgis.RenderUnit.MetersInMapUnits, Qgis.RenderUnit.Millimeters
+    from qgis.core import QgsUnitTypes
+    return QgsUnitTypes.RenderMetersInMapUnits, QgsUnitTypes.RenderMillimeters
+
+
+def _metre_mm(symbol) -> None:
+    """MetersInMapUnits -> Millimeters, aynı sayı (MPYY Studio ile aynı kural)."""
+    if symbol is None:
+        return
+    metre, mm = _birimler()
+    for i in range(symbol.symbolLayerCount()):
+        layer = symbol.symbolLayer(i)
+        if hasattr(layer, "outputUnit") and layer.outputUnit() == metre:
+            layer.setOutputUnit(mm)
+        if hasattr(layer, "strokeWidthUnit") and layer.strokeWidthUnit() == metre:
+            layer.setStrokeWidthUnit(mm)
+        _metre_mm(layer.subSymbol())
+
+
+def _dizilis_uygula(ust, dizilis, daire) -> None:
+    """GraphicStroke işaretinin aralığı: içe aktarıcı aralığı 0 bırakır, işaretler üst üste
+    basılıp kalın bir çizgi olur. SLD'deki dasharray toplamı aralık, dashoffset kaydırmadır."""
+    if ust is None or dizilis is None or ust.layerType() != "MarkerLine":
+        return
+    aralik, kaydirma = dizilis
+    if hasattr(Qgis, "MarkerLinePlacement"):
+        ust.setPlacements(Qgis.MarkerLinePlacement.Interval)
+    else:
+        from qgis.core import QgsTemplatedLineSymbolLayerBase
+        ust.setPlacement(QgsTemplatedLineSymbolLayerBase.Interval)
+    ust.setInterval(aralik)
+    ust.setIntervalUnit(daire.sizeUnit())
+    ust.setOffsetAlongLine(kaydirma)
+    ust.setOffsetAlongLineUnit(daire.sizeUnit())
+
+
+def _bos_kesik_desen(symbol) -> None:
+    """İçe aktarıcının ürettiği [0] kesik desenini (görünmeyen ya da bozuk çizgi) düz çizgiye çevirir."""
+    if symbol is None:
+        return
+    for i in range(symbol.symbolLayerCount()):
+        layer = symbol.symbolLayer(i)
+        if (layer.layerType() == "SimpleLine" and layer.useCustomDashPattern()
+                and not any(v > 0 for v in layer.customDashVector())):
+            layer.setUseCustomDashPattern(False)
+            layer.setPenStyle(Qt.PenStyle.SolidLine)
+        _bos_kesik_desen(layer.subSymbol())
+
+
+def _hedefler(renderer):
+    if isinstance(renderer, QgsRuleBasedRenderer):
+        return [r for r in renderer.rootRule().descendants() if r.symbol() is not None]
+    if hasattr(renderer, "symbol") and renderer.symbol() is not None:
+        return [renderer]
+    return []
+
+
+def sld_isaretlerini_uygula(renderer, text: str) -> dict:
+    """SLD'den yüklenmiş stilde ttf/wkt işaretlerini, eksik sembolleri ve birimleri düzeltir."""
+    kurallar = sld_isaretleri(text)
+    hedefler = _hedefler(renderer)
+    sayac = {"ttf": 0, "wkt": 0, "eksik": 0}
+    if len(hedefler) == len(kurallar):
+        eslesme = list(zip(hedefler, (i for _, i in kurallar)))
+    else:  # sıra tutmuyorsa başlığa göre
+        by_title = {t: i for t, i in kurallar}
+        eslesme = [(r, by_title.get(r.label(), [])) for r in hedefler if hasattr(r, "label")]
+    for hedef, isaretler in eslesme:
+        for (sym, idx, daire, ust), isaret in zip(_daireler(hedef.symbol(), []), isaretler):
+            _dizilis_uygula(ust, isaret[-1], daire)
+            if isaret[0] == "ttf":
+                sym.changeSymbolLayer(idx, _font_katmani(daire, *isaret[1:5]))
+                sayac["ttf"] += 1
+            elif isaret[0] == "wkt" and isaret[1]:
+                sym.changeSymbolLayer(idx, _svg_katmani(daire, isaret[1]))
+                sayac["wkt"] += 1
+    for hedef in hedefler:
+        sayac["eksik"] += _eksik_sembolleri_doldur(hedef.symbol())
+        _bos_kesik_desen(hedef.symbol())
+        _metre_mm(hedef.symbol())
+    return sayac
+
+
+def ttf_isaretlerini_uygula(renderer, text: str, aile_esle=None) -> int:
+    """Geriye dönük ad: bütün düzeltmeleri uygular, çevrilen ttf sayısını döndürür."""
+    return sld_isaretlerini_uygula(renderer, text)["ttf"]

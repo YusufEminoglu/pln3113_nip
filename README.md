@@ -19,9 +19,9 @@
 
 ---
 
-## 🛠️ Modül ve Araç Envanteri (21 Processing Algoritması)
+## 🛠️ Modül ve Araç Envanteri (22 Processing Algoritması)
 
-Eklenti paneli 8 sayfadan oluşur (Geometri, Veritabanı, Yol/Kavşak, Nüfus, NİP & DOP, Saha/Yapı, Network, Rehber). Hesaplar 7 grupta toplanan 21 QGIS Processing algoritmasıyla yapılır; hepsi `pln3113` sağlayıcısı altında Processing araç kutusunda ve model tasarımcısında da kullanılabilir.
+Eklenti paneli 8 sayfadan oluşur (Geometri, Veritabanı, Yol/Kavşak, Nüfus, NİP & DOP, Saha/Yapı, Network, Rehber). Hesaplar 7 grupta toplanan 22 QGIS Processing algoritmasıyla yapılır; hepsi `pln3113` sağlayıcısı altında Processing araç kutusunda ve model tasarımcısında da kullanılabilir.
 
 ### 1. 🧹 Geometri Onarımı ve Topolojik Temizlik
 - **Self-Intersection & Geçersizlik Onarımı:** Dışarıdan içe aktarılan veya çizim sırasında bozulan plan poligonlarını GEOS `makeValid` ve hassas tampon toleranslarıyla topolojik olarak onarır.
@@ -33,6 +33,8 @@ Eklenti paneli 8 sayfadan oluşur (Geometri, Veritabanı, Yol/Kavşak, Nüfus, N
   - **MPYY 1.1.7 Standart Veritabanı:** 87 resmî plan fonksiyon tablosu, MPGM kodlaması ve 1-tıkla resmî QML stil entegrasyonu.
   - **Yerel NİP İlişkisel Şablon:** 7 temel planlama tablosu (Arazi Kullanım, Ulaşım, Donatı, Kentsel Dönüşüm, Eşikler vb.), ilişkisel lookup indeksleri ve hazır tematik stiller.
 - **Taşınabilirlik:** Tek bir `.gpkg` dosyası üzerinden tüm stüdyo ekibinin aynı veri standardında çalışmasını garanti eder.
+- **Birleşik MPYY şeması (alan, çizgi, nokta):** Resmî şemanın 87 tablosu yerine geometri başına tek katman. Öğrenci bütün planı alan katmanında çizer, her nesneye Ek-1e'den plan fonksiyonunu üç açılır listeyle seçer (üst konu grubu, alt sınıf, plan fonksiyonu); MPYY türü ve kodları kendiliğinden dolar, form yalnız o türün alanlarını gösterir. Lejantta yalnız çizilen türler görünür (planda olmayan fay sakınım alanı lejantta da yoktur). e-Plan teslimi için "Resmî MPYY'ye aktar" nesneleri 87 XSD tablosuna dağıtır.
+- **e-Plan merkez sembolleri:** Resmî SLD'lerdeki yazı tipi sembolleri (NIP_10_2, uygulama_imar_06_2 vb.) QGIS yazı tipi işaretine çevrilir. Yazı tipleri **MPYY Studio** eklentisinden yüklenir; bu eklenti kurulu olmalıdır.
 - **⚠ Kontrol sütunu (MPYY 1.1.7):** Her çizim katmanının öznitelik tablosunun başında, nesnedeki sorunları yazan bir sanal alan bulunur: geçersiz geometri, 50 m²'den küçük parça, 1 m'den kısa çizgi, boş zorunlu öznitelik, aynı katmanda ya da başka bir arazi kullanımıyla/yol platformuyla çakışma (ortak alan ≥ 1 m²; kenar paylaşmak çakışma değildir), plan sınırı dışına taşma, platformu üretilmemiş Yolorta. Çizim engellenmez; sorunlu satırlar tabloda kırmızı, formda uyarı olarak görünür ve öğrenci tabloyu bu sütuna göre süzerek düzeltir. Kurallar katman stiliyle GeoPackage'a kaydedilir, XSD şemasına sütun eklenmez. Sınır, koruma, afet tehlike, havza ve mania gibi bindirme katmanları arazi kullanımıyla çakışabilir.
 - **NİP Denetimi (`pln3113:nip_mpyy_denetim`):** Bütün GeoPackage'ı birlikte tarar; geçersiz geometrinin yerini, çakışan ortak alanı, plan sınırı içinde hiçbir kullanıma ayrılmamış boşlukları ve diğer bulguları tek bir katmana yazar. Kayıtlı veriyi okur.
 

@@ -37,6 +37,7 @@ class NipEklentiPlugin:
         self.initProcessing()
         from .core.nip_checks import register_functions
         register_functions()
+        self._eplan_fontlari()
 
         icon_path = os.path.join(PLUGIN_DIR, "icons", "icon.png")
         icon = QIcon(icon_path) if os.path.exists(icon_path) else QIcon()
@@ -55,6 +56,22 @@ class NipEklentiPlugin:
         self.action_guide.setToolTip("A'dan Z'ye NİP analiz ve metodoloji el kitabını aç")
         self.action_guide.triggered.connect(self.open_guide)
         self.iface.addPluginToMenu(MENU_NAME, self.action_guide)
+
+    def _eplan_fontlari(self):
+        """Merkez sembolü yazı tiplerini MPYY Studio'dan yükler; yoksa kullanıcıyı uyarır."""
+        from .core.eplan_fonts import eplan_fontlarini_yukle
+        try:
+            sonuc = eplan_fontlarini_yukle()
+        except Exception as exc:  # yazı tipi yüklenemezse eklenti yine açılır
+            sonuc = {"studio": None, "eksik": [str(exc)]}
+        if sonuc["studio"] is None:
+            self.iface.messageBar().pushWarning(
+                "PLN3113 NİP",
+                "e-Plan merkez sembolleri için MPYY Studio eklentisi gerekli. Eklentiler menüsünden "
+                "'MPYY Studio'yu kurun; kurulana kadar semboller düz daire olarak görünür.")
+        elif sonuc["eksik"]:
+            self.iface.messageBar().pushWarning(
+                "PLN3113 NİP", "MPYY Studio'da bulunamayan e-Plan yazı tipleri: " + ", ".join(sonuc["eksik"]))
 
     def open_dock(self):
         """Dock panelini ekrana getirir."""

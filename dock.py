@@ -80,6 +80,7 @@ from .core.nip_workspace import (
     create_nip_workspace,
     load_nip_layers,
     SCHEMA_MPYY_117,
+    SCHEMA_BIRLESIK,
     SCHEMA_YEREL_NIP,
     create_nip_drawing_workspace,
     find_mpyy_layer,
@@ -891,6 +892,7 @@ class TireNipDockWidget(QDockWidget):
         # Şema Seçici (MPYY 1.1.7 vs Yerel NİP)
         self.cmb_db_schema = QComboBox()
         self.cmb_db_schema.addItem("🏛️ Resmî MPYY 1.1.7 XSD (87 katman)", SCHEMA_MPYY_117)
+        self.cmb_db_schema.addItem("🧩 Birleşik MPYY (alan, çizgi, nokta)", SCHEMA_BIRLESIK)
         self.cmb_db_schema.addItem("📐 PLN3113 Yerel NİP (MpyyNipDB 1/5000)", SCHEMA_YEREL_NIP)
         self.cmb_db_schema.setToolTip("Resmî MPYY 1.1.7 XSD şeması (Bakanlık e-Plan & Ek-1e, 87 katman) veya "
                                       "PLN3113 yerel NİP şablonu (5 katman + tablo + QML)")
@@ -963,6 +965,15 @@ class TireNipDockWidget(QDockWidget):
         self.btn_nip_audit.clicked.connect(self._on_run_nip_audit)
         layout.addWidget(self.btn_nip_audit)
 
+        self.btn_birlesik_aktar = QPushButton("📤 Resmî MPYY'ye aktar (e-Plan)")
+        self.btn_birlesik_aktar.setToolTip(
+            "Birleşik şemada çizilen planı MPYY 1.1.7 XSD tablolarına dağıtır; "
+            "plan fonksiyonu, Kontrol ve Yolorta enkesit alanları atılır.")
+        self.btn_birlesik_aktar.setObjectName("SecondaryButton")
+        self.btn_birlesik_aktar.setCursor(_POINTING_HAND)
+        self.btn_birlesik_aktar.clicked.connect(self._on_birlesik_aktar)
+        layout.addWidget(self.btn_birlesik_aktar)
+
         # Bilgilendirme Kartı: Üretilecek Katman Şeması
         self.box_schema = QGroupBox("Oluşturulacak Katmanlar")
         schema_lay = QVBoxLayout(self.box_schema)
@@ -985,6 +996,23 @@ class TireNipDockWidget(QDockWidget):
 
     def _on_db_schema_changed(self, index=0):
         schema_type = self.cmb_db_schema.currentData()
+        if schema_type == SCHEMA_BIRLESIK:
+            self.btn_create_db.setText("🚀 Veritabanını Oluştur")
+            self.btn_create_db.setToolTip("Birleşik MPYY 1.1.7 NİP veritabanını oluştur ve katmanları yükle")
+            self.box_schema.setTitle("Oluşturulacak Katmanlar")
+            self.box_schema.setToolTip("Resmî MPYY 1.1.7 şeması, geometri başına tek katmanda")
+            self.schema_html.setText(
+                "<div style='font-size:8.5pt; line-height:1.45;'>"
+                "• <b>Alanlar, Çizgiler, Noktalar</b>: bütün planı üç katmanda çizersiniz. Her nesneye "
+                "Ek-1e listesinden plan fonksiyonu seçilir; MPYY türü ve tür kodları kendiliğinden dolar, "
+                "form yalnız o türün alanlarını gösterir.<br/>"
+                "• <b>Lejant</b>: yalnız çizdiğiniz türler görünür; resmî e-Plan SLD stilleri.<br/>"
+                "• <b>Yolorta</b>: şerit sayıları, şerit, refüj ve kaldırım genişlikleri; YolGenisligi bunlardan hesaplanır.<br/>"
+                "• <b>e-Plan teslimi</b>: 'Resmî MPYY'ye aktar' nesneleri 87 XSD tablosuna dağıtır."
+                "</div>"
+            )
+            self.chk_db_setup_relations.setEnabled(False)
+            return
         if schema_type == SCHEMA_YEREL_NIP:
             self.btn_create_db.setText("🚀 Veritabanını Oluştur")
             self.btn_create_db.setToolTip("PLN3113 yerel NİP veritabanını oluştur ve katmanları yükle")
@@ -1060,7 +1088,8 @@ class TireNipDockWidget(QDockWidget):
                 )
                 loaded_names = list(layers_dict.keys())
 
-            schema_name = "Resmî MPYY 1.1.7 XSD" if schema_type == SCHEMA_MPYY_117 else "PLN3113 Yerel NİP (MpyyNipDB)"
+            schema_name = {SCHEMA_MPYY_117: "Resmî MPYY 1.1.7 XSD", SCHEMA_BIRLESIK: "Birleşik MPYY 1.1.7"}.get(
+                schema_type, "PLN3113 Yerel NİP (MpyyNipDB)")
             msg = (
                 f"1/5000 NİP Çizim Veritabanı ({schema_name}) başarıyla oluşturuldu!\n\n"
                 f"📁 Dosya: {gpkg_path}\n"
@@ -1180,7 +1209,7 @@ class TireNipDockWidget(QDockWidget):
 
         # 2. Bölüm: Kavşak Geometrisi & Yaklaşım Kırpma
         box_kavsak = QGroupBox("2. Aşama: Kavşak Kırpma")
-        box_kavsak.setToolTip("Kavşak geometrisi ve yaklaşım kırpma (5 m)")
+        box_kavsak.setToolTip("Kavşak içindeki sınır ve bordür çizgilerini siler, köşeleri yuvarlar")
         lay_kavsak = QVBoxLayout(box_kavsak)
         lay_kavsak.setSpacing(6)
 
@@ -1192,10 +1221,11 @@ class TireNipDockWidget(QDockWidget):
         form_kavsak.addRow("İşlenecek Platform Çizgileri:", self.cmb_kavsak_layer)
 
         self.spn_kavsak_trim = QDoubleSpinBox()
-        self.spn_kavsak_trim.setRange(1.0, 50.0)
-        self.spn_kavsak_trim.setValue(5.0)
+        self.spn_kavsak_trim.setRange(0.0, 50.0)
+        self.spn_kavsak_trim.setValue(8.0)
         self.spn_kavsak_trim.setSuffix(" metre")
-        form_kavsak.addRow("Kavşak Kırpma Mesafesi:", self.spn_kavsak_trim)
+        self.spn_kavsak_trim.setToolTip("Ada köşesi yarıçapı; bordür yayı bu yarıçap + kaldırım genişliğidir. 0: köşe yuvarlanmaz")
+        form_kavsak.addRow("Köşe (ada) yarıçapı:", self.spn_kavsak_trim)
 
         lay_kavsak.addLayout(form_kavsak)
 
@@ -1269,13 +1299,29 @@ class TireNipDockWidget(QDockWidget):
             QMessageBox.warning(self, "MPYY Yol", "Projede bulunamayan katman: " + ", ".join(eksik))
             return
         processing.execAlgorithmDialog("pln3113:nip_mpyy_yol_platform", {
-            "YOLORTA": katmanlar["Yolorta"],
-            "DIGER": katmanlar["DigerYolNesneleri"],
-            "ADA": katmanlar["AdaKenari"],
+            "YOLORTA": getattr(katmanlar["Yolorta"], "layer", katmanlar["Yolorta"]),
+            "DIGER": getattr(katmanlar["DigerYolNesneleri"], "layer", katmanlar["DigerYolNesneleri"]),
+            "ADA": getattr(katmanlar["AdaKenari"], "layer", katmanlar["AdaKenari"]),
         })
 
+    def _nip_gpkg(self):
+        """Yüklü MPYY NİP veritabanının dosyası (resmî ya da birleşik), yoksa paneldeki yol."""
+        from .core.nip_birlesik import birlesik_katman
+        ref = find_mpyy_layer("GelismeKonut") or find_mpyy_layer("PlanSiniri") or birlesik_katman("alan")
+        return ref.source().split("|")[0] if ref is not None else self.txt_db_path.text().strip()
+
+    def _on_birlesik_aktar(self):
+        from .core.nip_workspace import detect_nip_schema
+        gpkg = self._nip_gpkg()
+        if not gpkg or not os.path.exists(gpkg) or detect_nip_schema(gpkg) != SCHEMA_BIRLESIK:
+            QMessageBox.warning(self, "Resmî MPYY'ye aktar", "Yüklü bir birleşik MPYY NİP veritabanı bulunamadı.")
+            return
+        hedef = os.path.splitext(gpkg)[0] + "_eplan_mpyy117.gpkg"
+        processing.execAlgorithmDialog("pln3113:nip_birlesik_disa_aktar", {"INPUT": gpkg, "OUTPUT": hedef})
+
     def _on_run_nip_audit(self):
-        ref = find_mpyy_layer("GelismeKonut") or find_mpyy_layer("PlanSiniri")
+        from .core.nip_birlesik import birlesik_katman
+        ref = find_mpyy_layer("GelismeKonut") or find_mpyy_layer("PlanSiniri") or birlesik_katman("alan")
         gpkg = ref.source().split("|")[0] if ref is not None else self.txt_db_path.text().strip()
         if not gpkg or not os.path.exists(gpkg):
             QMessageBox.warning(self, "NİP Denetimi", "Denetlenecek MPYY 1.1.7 NİP GeoPackage bulunamadı.")
@@ -1341,6 +1387,8 @@ class TireNipDockWidget(QDockWidget):
             'INPUT': layer,
             'FIELD_GENISLIK': width_field if width_field else None,
             'DEFAULT_GENISLIK': default_width,
+            'DEFAULT_KALDIRIM': self.spn_sidewalk_width.value(),
+            'DEFAULT_REFUJ': self.spn_median_width.value(),
             'OUTPUT': 'TEMPORARY_OUTPUT'
         }
 
@@ -1373,14 +1421,9 @@ class TireNipDockWidget(QDockWidget):
             QMessageBox.warning(self, "Uyarı", "Lütfen geçerli bir yol platform katmanı seçin!")
             return
 
-        radius = self.spn_kavsak_trim.value() * 4.0
-        split_dist = self.spn_kavsak_trim.value()
-
         params = {
             'INPUT': layer,
-            'RADIUS': radius,
-            'SPLIT_DIST': split_dist,
-            'TOLERANCE': 0.25,
+            'RADIUS': self.spn_kavsak_trim.value(),
             'OUTPUT': 'TEMPORARY_OUTPUT'
         }
 
@@ -1398,7 +1441,7 @@ class TireNipDockWidget(QDockWidget):
                 self.cmb_poly_road_layer.setLayer(out_layer)
                 QMessageBox.information(
                     self, "Başarılı",
-                    f"Kavşak hatları kırpıldı ve yaklaşımlar parçalandı!\n"
+                    f"Kavşak içindeki çizgiler silindi, köşeler yuvarlandı!\n"
                     f"Üretilen Katman: {out_layer.name()}\n"
                     f"Öğe Sayısı: {out_layer.featureCount()}"
                 )
