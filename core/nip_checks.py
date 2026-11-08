@@ -13,6 +13,8 @@ kaydedildiğinde başka bilgisayarda da çalışır ve XSD şemasına sütun ekl
 """
 from __future__ import annotations
 
+import contextlib
+
 from contextlib import suppress
 
 from qgis.core import (
@@ -344,6 +346,19 @@ class _LayerIndex:
 
 _INDEX = _LayerIndex()
 
+# Yol ağı gibi toplu geometri yazımlarında Kontrol hesapları askıya alınır: her
+# changeGeometry nesneyi bütün alanlarıyla (Kontrol sanal alanı dahil) okuyabilir.
+_ASKIDA = [0]
+
+
+@contextlib.contextmanager
+def kontrolleri_askiya_al():
+    _ASKIDA[0] += 1
+    try:
+        yield
+    finally:
+        _ASKIDA[0] -= 1
+
 
 def _main_thread_layer(layer_id):
     layer = QgsProject.instance().mapLayer(str(layer_id))
@@ -368,6 +383,8 @@ def nip_cakisma(self_id, targets, feature, parent):
     """<h3>nip_cakisma(kendi_katman_kimliği, map(hedef_kimlik, etiket, ...))</h3>
     Nesneyle ortak alanı en az 1 m² olan nesne bulunan hedef katmanların etiketlerini
     dizi olarak döndürür. Kendi katmanında nesnenin kendisi atlanır. PLN3113 NİP eklentisi."""
+    if _ASKIDA[0]:
+        return []
     geom = _source_geometry(feature)
     if geom is None or not targets:
         return []
@@ -398,6 +415,8 @@ def nip_platform_orani(platform_id, feature, parent):
     """<h3>nip_platform_orani(platform_katman_kimliği)</h3>
     Çizginin hedef poligon katmanı (yol platformu) üzerinde kalan uzunluk oranı (0-1).
     PLN3113 NİP eklentisi."""
+    if _ASKIDA[0]:
+        return 1.0
     geom = _source_geometry(feature)
     layer = _main_thread_layer(platform_id)
     if geom is None or layer is None or geom.length() <= 0:
@@ -415,6 +434,8 @@ def nip_cakisma_tur(layer_id, mosaic_csv, feature, parent):
     """<h3>nip_cakisma_tur(alan_katman_kimliği, 'TürA,TürB,...')</h3>
     Birleşik şemada: nesnenin türü listedeyse, listedeki türlerden ortak alanı en az
     1 m² olan nesneler için "çakışma: Tür" etiketleri. PLN3113 NİP eklentisi."""
+    if _ASKIDA[0]:
+        return []
     turler = set(str(mosaic_csv).split(","))
     kendi = feature.attribute("mpyy_tur") if feature is not None else None
     if kendi not in turler:
@@ -445,6 +466,8 @@ def nip_cakisma_tur(layer_id, mosaic_csv, feature, parent):
 def nip_platform_orani_tur(layer_id, tur, feature, parent):
     """<h3>nip_platform_orani_tur(alan_katman_kimliği, 'DigerYolNesneleri')</h3>
     Çizginin, alan katmanındaki verilen türden poligonlar üzerinde kalan uzunluk oranı."""
+    if _ASKIDA[0]:
+        return 1.0
     geom = _source_geometry(feature)
     layer = _main_thread_layer(layer_id)
     if geom is None or layer is None or geom.length() <= 0:

@@ -97,7 +97,9 @@ def test_workspace(tmpdir):
     _ok("çizgi katmanında Yolorta enkesit alanları",
         all(a in cols for a in ("SolSeritSayisi", "SagSeritSayisi", "SeritGenisligi", "RefujGenisligi",
                                 "SolKaldirimGenisligi", "SagKaldirimGenisligi")))
-    _ok("tam stil: alan katmanında 71 tür kuralı", len(nb.tam_renderer("alan").rootRule().children()) == 71)
+    kurallar = nb.tam_renderer("alan").rootRule().children()
+    _ok("tam stil: alan katmanında 71 tür kuralı + 'fonksiyonu seçilmemiş' kuralı",
+        len(kurallar) == 72 and kurallar[-1].label() == nb.SECILMEMIS_ETIKET, str(len(kurallar)))
     sit = [r for r in nb.tam_renderer("alan").rootRule().children() if "'SitAlanlari'" in r.filterExpression()][0]
     ks = [c for c in sit.children() if c.label() == "KENTSEL SİT ALANI"]
     katmanlar = [ks[0].symbol().symbolLayer(i).layerType() for i in range(ks[0].symbol().symbolLayerCount())] if ks else []
@@ -215,8 +217,9 @@ def test_fonksiyon_ve_kontrol(alan, cizgi):
 
     nb.lejant_daralt(alan)
     etiketler = sorted(r.label() for r in alan.renderer().rootRule().children())
-    beklenen = sorted(nb.tur_etiketi(t) for t in ("EgitimTesisAlani", "GelismeKonut", "SitAlanlari", "PlanSiniri"))
-    _ok("lejant yalnız çizilen türler", etiketler == beklenen, str(etiketler))
+    beklenen = sorted([nb.tur_etiketi(t) for t in ("EgitimTesisAlani", "GelismeKonut", "SitAlanlari", "PlanSiniri")]
+                      + [nb.SECILMEMIS_ETIKET])  # fonksiyonsuz nesne de görünür
+    _ok("lejant yalnız çizilen türler (fonksiyonsuz nesne dahil)", etiketler == beklenen, str(etiketler))
     alt = [c.label() for r in alan.renderer().rootRule().children() if r.label() == "EĞİTİM TESİSLERİ ALANI"
            for c in r.children()]
     _ok("lejantta yalnız kullanılan alt kural (EĞİTİM ALANI)", alt == ["EĞİTİM ALANI"], str(alt))
@@ -251,6 +254,13 @@ def test_yol(alan, cizgi):
                                  and f["ust_grup"] == "ALAN KULLANIMLARI" and f["alt_sinif"] == "KARAYOLLARI"
                                  and f["SagKaldirimGenisligi"] == 2.0 for f in yollar))
     kenar = [f for f in cizgi.getFeatures() if f["mpyy_tur"] == "AdaKenari"]
+    platform_n = [f for f in alan.getFeatures() if f["mpyy_tur"] == "DigerYolNesneleri"]
+    _ok("yol aracının yazdığı her nesnede fid ve çizim bilgileri (ilk çizim, son düzenleme) dolu",
+        all(_text(f["fid"]) != "" and _text(f["ilk_tarih"]) != "" and _text(f["son_tarih"]) != ""
+            for f in yollar + kenar + platform_n),
+        str([(f["mpyy_tur"], _text(f["fid"]), _text(f["ilk_tarih"])[:10]) for f in (yollar + kenar + platform_n)][:3]))
+    _ok("ada kenarı ve platforma Yolorta enkesit değeri yazılmaz",
+        all(_text(f["SeritGenisligi"]) == "" and _text(f["SolSeritSayisi"]) == "" for f in kenar))
     tek = 2 * 194.5 - (2 * 8 - math.pi / 2 * 8)
     _ok(f"AdaKenari: 4 sürekli çizgi x {tek:.2f} m, 'ADA KENARI (ONERILEN)'",
         len(kenar) == 4 and all(abs(f.geometry().length() - tek) < 0.1 and f["fonksiyon"].startswith("ADA KENARI")
@@ -266,6 +276,103 @@ def test_yol(alan, cizgi):
         str([_text(f["Kontrol"]) for f in yollar]))
     diger_tur = [f for f in cizgi.getFeatures() if f["mpyy_tur"] not in ("Yolorta", "AdaKenari")]
     _ok("yol aracı başka türdeki çizgilere dokunmaz", not diger_tur)
+
+
+def test_adalar(alan, cizgi):
+    from pln3113_nip.maptools.mpyy_road_tool import adalari_uret
+    from pln3113_nip.core import nip_birlesik as nb
+
+    def adalar():
+        return [f for f in alan.getFeatures() if _text(f["mpyy_tur"]) == "" and f.geometry().area() > 10000]
+
+    def sil(nesneler):
+        alan.startEditing()
+        alan.deleteFeatures([f.id() for f in nesneler])
+        alan.commitChanges()
+
+    print("Ada kenarlarından imar adaları")
+    sonuc = adalari_uret()
+    _ok("plan sınırı yokken X kavşağında kapalı ada yok", sonuc["eklenen"] == 0 and not alan.isEditable(),
+        str({k: v for k, v in sonuc.items() if k != "katman"}))
+    _ciz(alan, _rect(1350, 350, 1650, 650), "PLAN ONAMA SINIRI", Pin=1.0, PlanAdi="Ada testi")
+    sonuc = adalari_uret()
+    yeni = adalar()
+    tek = 144.5 * 144.5 - 64 * (1 - math.pi / 4)
+    _ok(f"sınırla dört ada, her biri {tek:.1f} m² (yol platformu dışında)", sonuc["eklenen"] == 4
+        and len(yeni) == 4 and all(abs(f.geometry().area() - tek) < 5.0 for f in yeni),
+        str([round(f.geometry().area(), 1) for f in yeni]))
+    _ok("katmanı işlem açtı: adalar kaydedildi, fid atandı",
+        sonuc["kaydedildi"] and not alan.isEditable() and all(f.id() > 0 and _text(f["fid"]) != "" for f in yeni),
+        str([_text(f["fid"]) for f in yeni]))
+    _ok("çizim bilgileri dolu (ilk çizim, son düzenleme)",
+        all(_text(f["ilk_tarih"]) != "" and _text(f["son_tarih"]) != "" for f in yeni))
+    _ok("yeni adalar seçili gelir", sorted(alan.selectedFeatureIds()) == sorted(f.id() for f in yeni),
+        f"{sorted(alan.selectedFeatureIds())} {[f.id() for f in yeni]}")
+    _ok("fonksiyonu seçilmemiş adalar haritada görünür (lejantta kendi kuralı)",
+        any(r.label() == nb.SECILMEMIS_ETIKET for r in alan.renderer().rootRule().children()))
+    platform = QgsGeometry.unaryUnion([f.geometry() for f in alan.getFeatures() if f["mpyy_tur"] == "DigerYolNesneleri"])
+    _ok("adalar yol platformuyla bindirmez", all(f.geometry().intersection(platform).area() < 0.01 for f in yeni))
+    _ok("üst grup ALAN KULLANIMLARI, fonksiyon boş, Kontrol 'plan fonksiyonu seçilmedi' der",
+        all(f["ust_grup"] == "ALAN KULLANIMLARI" and _text(f["fonksiyon"]) == ""
+            and "plan fonksiyonu seçilmedi" in _text(f["Kontrol"]) for f in yeni),
+        str([_text(f["Kontrol"]) for f in yeni][:1]))
+    alan.removeSelection()
+    tekrar = adalari_uret()
+    _ok("ikinci çalıştırmada önceden üretilen fonksiyonsuz adalar seçilir, yeniden eklenmez",
+        tekrar["eklenen"] == 0 and tekrar["secilmemis"] == 4 and len(alan.selectedFeatureIds()) == 4,
+        str({k: v for k, v in tekrar.items() if k != "katman"}))
+    sil(yeni)
+
+    # Kullanıcı zaten düzenliyorsa onun yerine kaydedilmez
+    alan.startEditing()
+    acik = adalari_uret()
+    _ok("katman zaten düzenleme kipindeyse adalar kaydedilmez", acik["eklenen"] == 4 and not acik["kaydedildi"]
+        and alan.isEditable())
+    alan.rollBack()
+
+    # Ada kenarı seçimi: yalnız seçili kenara değen adalar
+    cizgi.selectByIds([min(f.id() for f in cizgi.getFeatures() if f["mpyy_tur"] == "AdaKenari")])
+    secimli = adalari_uret()
+    _ok("seçili tek ada kenarı -> yalnız o kenarın adası", secimli["eklenen"] == 1 and secimli["secili_kenar"] == 1,
+        str({k: v for k, v in secimli.items() if k != "katman"}))
+    cizgi.removeSelection()
+    sil(adalar())
+    sinir = [f for f in alan.getFeatures() if _text(f["PlanAdi"]) == "Ada testi"]
+    sil(sinir)
+
+
+def test_canli(alan, cizgi):
+    from qgis.PyQt.QtCore import QEventLoop, QTimer
+    from pln3113_nip.maptools.yol_agi_izleyici import YolAgiIzleyici, yol_agini_guncelle
+
+    print("Yol aksı düzenlenince ağ güncellenir")
+    izleyici = YolAgiIzleyici(gecikme_ms=100)
+    gelen = []
+    izleyici.guncellendi.connect(gelen.append)
+    izleyici.etkin(True)
+    yatay = next(f for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta"
+                 and f.geometry().boundingBox().height() < 1)
+    once = QgsGeometry.unaryUnion([f.geometry() for f in alan.getFeatures() if f["mpyy_tur"] == "DigerYolNesneleri"])
+    cizgi.startEditing()
+    cizgi.beginEditCommand("düğüm taşı")  # Düğüm Aracı da tek komutla geometriyi değiştirir
+    cizgi.changeGeometry(yatay.id(), _line((1300, 500), (1450, 515), (1700, 500)))
+    cizgi.endEditCommand()
+    dongu = QEventLoop()
+    QTimer.singleShot(1500, dongu.quit)
+    dongu.exec()
+    sonra = QgsGeometry.unaryUnion([f.geometry() for f in alan.getFeatures() if f["mpyy_tur"] == "DigerYolNesneleri"])
+    _ok("düğüm taşınınca izleyici ağı kendiliğinden yeniden kurdu (2 yol, 1 kavşak)",
+        len(gelen) == 1 and gelen[0]["yol"] == 2 and gelen[0]["kavsak"] == 1, str(gelen))
+    nokta = QgsGeometry.fromPointXY(QgsPointXY(X0 + 1450, Y0 + 518))  # kıvrık aksın 3 m kuzeyi
+    _ok("platform yeni aksı izler (x = 1450'de aks 15 m kuzeye kaydı)",
+        not once.contains(nokta) and sonra.contains(nokta))
+    kenar = [f for f in cizgi.getFeatures() if f["mpyy_tur"] == "AdaKenari"]
+    ic = sonra.buffer(-0.1, 4)
+    _ok("güncellenen ağda kavşak içinde ada kenarı kalmaz",
+        sum(f.geometry().intersection(ic).length() for f in kenar) < 0.01)
+    izleyici.etkin(False)
+    cizgi.rollBack()
+    yol_agini_guncelle()
 
 
 def test_toplu(alan, cizgi):
@@ -364,6 +471,8 @@ def run_all(tmpdir):
     gpkg, project, alan, cizgi = test_workspace(tmpdir)
     test_fonksiyon_ve_kontrol(alan, cizgi)
     test_yol(alan, cizgi)
+    test_adalar(alan, cizgi)
+    test_canli(alan, cizgi)
     test_toplu(alan, cizgi)
     project.clear()
     test_disa_aktar(gpkg, tmpdir)

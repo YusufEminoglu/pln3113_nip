@@ -311,6 +311,20 @@ def test_map_tool(project):
     print("Harita aracı")
     dlg = YolProfilDialog(None, YolProfili(serit_sayisi=2, refuj=3.0))
     _ok("pencere profili geri verir (2x2x3,5 + 3 + 4 = 21 m)", abs(dlg.profil().toplam_genislik - 21.0) < 1e-9)
+    from pln3113_nip.maptools.mpyy_road_panel import YolProfilPaneli
+    panel = YolProfilPaneli(YolProfili(serit_sayisi=1, serit_genisligi=3.5, sol_kaldirim=2.0, sag_kaldirim=2.0))
+    gelen = []
+    panel.profilDegisti.connect(gelen.append)
+    panel.serit_gen.kaydirici.setValue(panel.serit_gen.kaydirici.maximum())
+    _ok("şerit genişliği kaydırıcısı kutuya ve profile geçer (4,50 m, toplam 13 m)",
+        abs(panel.serit_gen.deger() - 4.5) < 1e-9 and gelen and abs(gelen[-1].toplam_genislik - 13.0) < 1e-9,
+        f"{panel.serit_gen.deger()} {gelen[-1].toplam_genislik if gelen else None}")
+    panel.serit_gen.ayarla(5.2)
+    _ok("kutu kaydırıcı aralığının dışına çıkabilir (5,20 m)", abs(panel.profil().serit_genisligi - 5.2) < 1e-9)
+    panel.sol.ayarla(3.0)
+    _ok("eşit kaldırım işaretliyken sağ kaldırım da 3 m", abs(panel.profil().sag_kaldirim - 3.0) < 1e-9)
+    panel.chk_tek.setChecked(True)
+    _ok("tek yönlüde refüj kapanır", not panel.refuj.isEnabled())
 
     class _Bar:
         def __init__(self):
@@ -343,8 +357,14 @@ def test_map_tool(project):
     yolorta = find_mpyy_layer("Yolorta", project)
     n = yolorta.featureCount()
     tool.noktalar = [QgsPointXY(X0 + 100, Y0 + 950), QgsPointXY(X0 + 250, Y0 + 950)]
-    tool._ciz(QgsPointXY(X0 + 260, Y0 + 950))
+    tool._imlec = QgsPointXY(X0 + 260, Y0 + 950)
+    tool._ciz(tool._imlec)
     _ok("önizleme platformu çizildi", tool.rb_onizleme.asGeometry().area() > 0)
+    once = tool.rb_onizleme.asGeometry().area()
+    tool.profil_ayarla(YolProfili(sol_kaldirim=4.0, sag_kaldirim=4.0))
+    _ok("panelden gelen profil önizlemeyi hemen genişletir (9 m -> 15 m)",
+        abs(tool.rb_onizleme.asGeometry().area() / once - 15.0 / 9.0) < 0.02,
+        f"{once:.0f} -> {tool.rb_onizleme.asGeometry().area():.0f}")
     tool._bitir()
     _ok("araç yolu yazdı ve başarı mesajı verdi",
         yolorta.featureCount() == n + 1 and iface.bar.log and iface.bar.log[-1][0] == "ok", str(iface.bar.log[-1:]))
@@ -432,6 +452,25 @@ def test_kavsak():
         f"{_area(diger, 'Refuj'):.2f}")
     _ok("refüj: platform çakışmasız ve geçerli", overl < 0.01 and valid)
 
+    # İki refüjlü yol kesişir: kavşak kutusu tamamen taşıt yolu, refüjler bordür hizasında biter
+    diger, ada = _mem_layers()
+    iki_refuj = YolProfili(serit_sayisi=2, serit_genisligi=3.5, refuj=2.5, sol_kaldirim=4.75, sag_kaldirim=4.75,
+                           kose_yaricapi=8.0)
+    yol_ekle(_line((300, 500), (700, 500)), iki_refuj, None, diger, ada, yolorta_yaz=False)
+    yol_ekle(_line((500, 300), (500, 700)), iki_refuj, None, diger, ada, yolorta_yaz=False)
+    overl, valid = _platform_ok(diger)
+    kirinti = [round(p_.area(), 2) for f in diger.getFeatures() for p_ in f.geometry().asGeometryCollection()
+               if p_.area() < 50]
+    plat = QgsGeometry.unaryUnion([f.geometry() for f in diger.getFeatures()])
+    halkalar = plat.asPolygon()[1:] if not plat.isMultipart() else []
+    delik = [r for r in halkalar if QgsGeometry.fromPolygonXY([r]).area() > 0.5]
+    if plat.isMultipart():
+        delik.append("çok parçalı")
+    _ok("iki refüjlü yol: kırıntı yok (refüj altı kaldırım, kavşak ortasında refüj karesi), delik yok",
+        not kirinti and not delik and overl < 0.01 and valid, f"{kirinti[:4]} {len(delik)}")
+    _ok("iki refüjlü yol: refüjler bordür hizasında biter, 2 x (400 - 16,5) x 2,5",
+        abs(_area(diger, "Refuj") - 2 * 383.5 * 2.5) < 0.5, f"{_area(diger, 'Refuj'):.2f}")
+
     # 45 derecelik kavşak
     diger, ada = _mem_layers()
     yol_ekle(_line((300, 500), (700, 500)), p, None, diger, ada, yolorta_yaz=False)
@@ -492,6 +531,72 @@ def test_kavsak():
     _ok(f"çevrili ada: kenar tek kapalı halka, {halka:.2f} m", len(kapali) == 1 and abs(kapali[0] - halka) < 0.5,
         str([round(x, 2) for x in kapali]))
     _ok("çevrili ada: 4 kavşak, platform çakışmasız ve geçerli", overl < 0.01 and valid)
+
+    from pln3113_nip.core.mpyy_road import adalari_olustur
+    sonuc = adalari_olustur(ada, diger)
+    tek = 189 * 189 - 4 * 64 * k
+    _ok(f"ada kenarından ada: sınır yokken yalnız çevrili ada, {tek:.1f} m²",
+        len(sonuc["adalar"]) == 1 and abs(sonuc["adalar"][0].area() - tek) < 5.0,
+        str([round(g.area(), 1) for g in sonuc["adalar"]]))
+    sinir = QgsGeometry.fromRect(QgsRectangle(X0 + 350, Y0 + 350, X0 + 650, Y0 + 650))
+    sonuc = adalari_olustur(ada, diger, sinir)
+    plat = QgsGeometry.unaryUnion([f.geometry() for f in diger.getFeatures()])
+    beklenen = sinir.area() - plat.intersection(sinir).area()
+    toplam = sum(g.area() for g in sonuc["adalar"])
+    _ok(f"plan sınırıyla 9 ada; adalar + yol = sınır ({beklenen:.0f} m²)",
+        len(sonuc["adalar"]) == 9 and abs(toplam - beklenen) < 5.0, f"{len(sonuc['adalar'])} ada, {toplam:.0f}")
+    _ok("adalar platformla bindirmez", all(g.intersection(plat).area() < 0.01 for g in sonuc["adalar"]))
+
+    # Yol ağını akslardan yeniden kurma: aks düğümü taşınınca ada yeni bloğa uyar, bilgisi korunur
+    from pln3113_nip.core.mpyy_road import yol_agini_yeniden_kur
+    yolorta = QgsVectorLayer("LineString?crs=EPSG:5253&field=YolTip:string&field=YolGenisligi:double", "Yolorta", "memory")
+    diger, ada = _mem_layers()
+    adalar = QgsVectorLayer("MultiPolygon?crs=EPSG:5253&field=fonksiyon:string", "adalar", "memory")
+    akslar = (((300, 400), (700, 400)), ((300, 600), (700, 600)), ((400, 300), (400, 700)), ((600, 300), (600, 700)))
+    yolorta.startEditing()
+    for a_, b_ in akslar:
+        yol_ekle(_line(a_, b_), p, yolorta, diger, ada)
+    yolorta.commitChanges()
+    blok = adalari_olustur(ada, diger)["adalar"][0]
+    adalar.startEditing()
+    f_ = QgsFeature(adalar.fields())
+    f_.setGeometry(blok)
+    f_.setAttributes(["KONUT"])
+    adalar.addFeature(f_)
+    adalar.commitChanges()
+    ust = next(f for f in yolorta.getFeatures()  # y = 600'deki yatay yol
+               if f.geometry().boundingBox().height() < 1 and f.geometry().boundingBox().yMinimum() > Y0 + 500)
+    yolorta.startEditing()
+    yolorta.changeGeometry(ust.id(), _line((300, 600), (500, 620), (700, 600)))  # orta düğüm 20 m kuzeye
+    yolorta.commitChanges()
+    sonuc = yol_agini_yeniden_kur(yolorta, diger, ada, adalar)
+    yeni = next(adalar.getFeatures())
+    # Bloğun üst kenarı x = 405,5-594,5 arasında yükselir: kenarlarda 20 x 105,5 / 200 = 10,55 m, ortada 20 m
+    beklenen = 35666.1 + 189 * (10.55 + 20) / 2
+    _ok("aks düğümü taşınınca ada yeni bloğa uyar, fonksiyonu korunur",
+        sonuc["guncellenen_ada"] == 1 and yeni["fonksiyon"] == "KONUT"
+        and abs(yeni.geometry().area() - beklenen) < 0.01 * beklenen,
+        f"{sonuc}, {yeni.geometry().area():.0f} (≈{beklenen:.0f})")
+    plat = QgsGeometry.unaryUnion([f.geometry() for f in diger.getFeatures()])
+    overl, valid = _platform_ok(diger)
+    _ok("yeniden kurulan ağ: 4 kavşak, platform geçerli ve çakışmasız, ada ile bindirme yok",
+        sonuc["kavsak"] == 4 and overl < 0.01 and valid and yeni.geometry().intersection(plat).area() < 0.01,
+        str(sonuc))
+
+    # Tek kapalı polyline ile çizilen döngü yol: halkanın içi taşıt yolu dolmaz, ada olur
+    for ad, noktalar in (("saat yönünün tersine", ((400, 400), (600, 400), (600, 600), (400, 600), (400, 400))),
+                         ("saat yönünde", ((400, 400), (400, 600), (600, 600), (600, 400), (400, 400)))):
+        diger, ada = _mem_layers()
+        yol_ekle(_line(*noktalar), p, None, diger, ada, yolorta_yaz=False)
+        sonuc = adalari_olustur(ada, diger)
+        _ok(f"kapalı döngü yol ({ad}): platform 211² - 189² = 8800 m², ada 189² = 35721 m²",
+            abs(_area(diger) - 8800) < 1.0 and len(sonuc["adalar"]) == 1
+            and abs(sonuc["adalar"][0].area() - 35721) < 1.0,
+            f"{_area(diger):.1f}, {[round(g.area(), 1) for g in sonuc['adalar']]}")
+    diger, ada = _mem_layers()
+    yol_ekle(_line((300, 500), (700, 500)), p, None, diger, ada, yolorta_yaz=False)
+    yol_ekle(_line((500, 300), (500, 700)), p, None, diger, ada, yolorta_yaz=False)
+    _ok("tek X kavşağının açık dört yanı ada olmaz", adalari_olustur(ada, diger)["adalar"] == [])
 
     # Yarıçap 0: köşe yuvarlanmaz
     diger, ada = _mem_layers()

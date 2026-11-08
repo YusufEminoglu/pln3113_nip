@@ -20,7 +20,6 @@ from qgis.PyQt.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QComboBox,
-    QDialog,
     QDockWidget,
     QDoubleSpinBox,
     QFileDialog,
@@ -92,8 +91,8 @@ from .core.nip_workspace import (
     find_mpyy_layer,
     load_nip_drawing_layers,
 )
-from .core.mpyy_road import YolProfili
-from .maptools.mpyy_road_tool import MpyyYolCizimAraci, YolProfilDialog
+from .maptools.mpyy_road_panel import YolProfilPaneli
+from .maptools.mpyy_road_tool import MpyyYolCizimAraci
 from .core.symbology_manager import (
     apply_mpyy_qml_style,
     style_detour_barrier,
@@ -1155,11 +1154,51 @@ class TireNipDockWidget(QDockWidget):
         lbl_mpyy.setStyleSheet(text_css("subtle", "8.5pt"))
         lay_mpyy.addWidget(lbl_mpyy)
         self.btn_mpyy_road = QPushButton("🛣 MPYY Yol Çiz")
-        self.btn_mpyy_road.setToolTip("Sol tık: nokta, Backspace: geri al, Sağ tık/Enter: bitir, Esc: iptal")
+        self.btn_mpyy_road.setToolTip(
+            "Enkesit paneli açılır ve çizim başlar. Sol tık: nokta, Backspace: geri al, "
+            "Sağ tık/Enter: yolu yaz, Esc: çizimi temizle. Değerler çizerken de değiştirilebilir.")
         self.btn_mpyy_road.setObjectName("PrimaryButton")
+        self.btn_mpyy_road.setCheckable(True)
         self.btn_mpyy_road.setCursor(_POINTING_HAND)
         self.btn_mpyy_road.clicked.connect(self._on_mpyy_road_draw)
         lay_mpyy.addWidget(self.btn_mpyy_road)
+        # Enkesit paneli: araç etkinken açık; kaydırıcılar çizim sırasında da profili değiştirir.
+        self.pnl_mpyy_profil = YolProfilPaneli()
+        self.pnl_mpyy_profil.setVisible(False)
+        self.pnl_mpyy_profil.profilDegisti.connect(self._on_mpyy_profil_changed)
+        lay_mpyy.addWidget(self.pnl_mpyy_profil)
+        self.btn_mpyy_adalar = QPushButton("🧩 Ada Kenarlarından Adaları Oluştur")
+        self.btn_mpyy_adalar.setToolTip(
+            "Yolların çevrelediği alanlar (kaldırımın iç tarafı) imar adası poligonu olur; ada ile yol "
+            "platformu aynı sınırı paylaşır. Çizgiler katmanında ada kenarı seçiliyse yalnız seçili "
+            "kenarların sınırladığı adalar oluşur, seçim yoksa hepsi. Birleşik şemada adalar alan "
+            "katmanına fonksiyonu boş eklenir ve seçili gelir; resmî şemada geçici katmana yazılır. "
+            "Önceden oluşturulmuş adalar yeniden eklenmez.")
+        self.btn_mpyy_adalar.setObjectName("SecondaryButton")
+        self.btn_mpyy_adalar.setCursor(_POINTING_HAND)
+        self.btn_mpyy_adalar.clicked.connect(self._on_mpyy_adalar)
+        lay_mpyy.addWidget(self.btn_mpyy_adalar)
+        self.chk_mpyy_canli = QCheckBox("Aks düzenlenince ağı güncelle")
+        self.chk_mpyy_canli.setToolTip(
+            "Düğüm Aracı ile bir yol aksının düğümünü taşıyın, çift tıklayıp yeni düğüm ekleyin ya da "
+            "enkesit alanlarını değiştirin: platform, kavşaklar, ada kenarları ve yollara bağlı adalar "
+            "kendiliğinden yeniden kurulur. Adaların fonksiyonu ve bilgileri korunur.")
+        self.chk_mpyy_canli.setChecked(True)
+        self.chk_mpyy_canli.toggled.connect(self._on_mpyy_canli)
+        lay_mpyy.addWidget(self.chk_mpyy_canli)
+        self.btn_mpyy_agi_kur = QPushButton("🔄 Yol Ağını Yeniden Kur")
+        self.btn_mpyy_agi_kur.setToolTip("Platformu ve ada kenarlarını bütün yol akslarından baştan kurar; "
+                                         "adalar yeni blok şekillerine uyar.")
+        self.btn_mpyy_agi_kur.setObjectName("SecondaryButton")
+        self.btn_mpyy_agi_kur.setCursor(_POINTING_HAND)
+        self.btn_mpyy_agi_kur.clicked.connect(self._on_mpyy_agi_kur)
+        lay_mpyy.addWidget(self.btn_mpyy_agi_kur)
+        from .maptools.yol_agi_izleyici import YolAgiIzleyici
+        self._yol_izleyici = YolAgiIzleyici(self)
+        self._yol_izleyici.guncellendi.connect(self._on_yol_agi_guncellendi)
+        self._yol_izleyici.hata.connect(
+            lambda m: self.iface.messageBar().pushWarning("Yol ağı", m) if self.iface else None)
+        self._yol_izleyici.etkin(True)
         self.btn_mpyy_platform = QPushButton("🧱 Yolorta'dan Platform")
         self.btn_mpyy_platform.setToolTip("YolGenisligi değerinden platformu olmayan akslar için platform üretir")
         self.btn_mpyy_platform.setObjectName("SecondaryButton")
@@ -1169,6 +1208,21 @@ class TireNipDockWidget(QDockWidget):
         layout.addWidget(box_mpyy)
 
         # 1. Bölüm: Yol Platformu & Bordür Üretici
+        # MPYY dışı çizgi katmanları için eski üç aşama. MPYY katmanlarında aynı işi MPYY Yol Çiz,
+        # Yolorta'dan Platform ve Ada Kenarlarından Adaları Oluştur yapar; bu yüzden kapalı başlar.
+        from qgis.gui import QgsCollapsibleGroupBox
+        box_eski = QgsCollapsibleGroupBox("Eski yol araçları")
+        box_eski.setToolTip(
+            "Herhangi bir yol aksı çizgi katmanından (ör. CAD ya da OSM aksları) çizgi tabanlı platform, "
+            "kavşak ve poligon üretir. MPYY katmanlarında yukarıdaki MPYY araçlarını kullanın.")
+        lay_eski = QVBoxLayout(box_eski)
+        lbl_eski = QLabel(
+            "MPYY katmanlarıyla çalışıyorsanız bunlara gerek yok: yukarıdaki MPYY Yol Çiz, Yolorta'dan "
+            "Platform ve Ada Kenarlarından Adaları Oluştur aynı işi poligon olarak yapar. Bu üç aşama, "
+            "MPYY dışı bir yol aksı çizgi katmanı (ör. CAD ya da OSM'den gelen) için çizgi tabanlı sonuç üretir.")
+        lbl_eski.setWordWrap(True)
+        lbl_eski.setStyleSheet(text_css("subtle", "8.5pt"))
+        lay_eski.addWidget(lbl_eski)
         box_plat = QGroupBox("1. Aşama: Yol Platformu")
         box_plat.setToolTip("Yol platformu, refüj ve bordür/kaldırım üretimi")
         lay_plat = QVBoxLayout(box_plat)
@@ -1211,7 +1265,7 @@ class TireNipDockWidget(QDockWidget):
         self.btn_run_platform.setCursor(_POINTING_HAND)
         self.btn_run_platform.clicked.connect(self._on_run_road_platform)
         lay_plat.addWidget(self.btn_run_platform)
-        layout.addWidget(box_plat)
+        lay_eski.addWidget(box_plat)
 
         # 2. Bölüm: Kavşak Geometrisi & Yaklaşım Kırpma
         box_kavsak = QGroupBox("2. Aşama: Kavşak Kırpma")
@@ -1241,7 +1295,7 @@ class TireNipDockWidget(QDockWidget):
         self.btn_run_kavsak.setCursor(_POINTING_HAND)
         self.btn_run_kavsak.clicked.connect(self._on_run_kavsak_trim)
         lay_kavsak.addWidget(self.btn_run_kavsak)
-        layout.addWidget(box_kavsak)
+        lay_eski.addWidget(box_kavsak)
 
         # 3. Bölüm: Yol Poligonlaştırma ve Plan Alanı Eşleştirme
         box_poly = QGroupBox("3. Aşama: Poligonlaştırma")
@@ -1268,7 +1322,9 @@ class TireNipDockWidget(QDockWidget):
         self.btn_run_poly.setCursor(_POINTING_HAND)
         self.btn_run_poly.clicked.connect(self._on_run_road_polygonize)
         lay_poly.addWidget(self.btn_run_poly)
-        layout.addWidget(box_poly)
+        lay_eski.addWidget(box_poly)
+        box_eski.setCollapsed(True)
+        layout.addWidget(box_eski)
 
         layout.addStretch()
 
@@ -1278,26 +1334,112 @@ class TireNipDockWidget(QDockWidget):
         return tab
 
     def _on_mpyy_road_draw(self):
+        if getattr(self, "_mpyy_road_tool", None) is not None:
+            self._mpyy_road_stop()
+            return
         katmanlar, eksik = MpyyYolCizimAraci.katmanlari_bul()
         if eksik:
             QMessageBox.warning(
                 self, "MPYY Yol",
                 "Projede bulunamayan katman: " + ", ".join(eksik)
                 + "\n\nÖnce 'NİP Veritabanı' sekmesinden Resmî MPYY 1.1.7 veritabanını oluşturup yükleyin.")
-            return
-        dlg = YolProfilDialog(self, getattr(self, "_mpyy_profil", None) or YolProfili())
-        if dlg.exec() != QDialog.DialogCode.Accepted:
-            return
-        self._mpyy_profil = dlg.profil()
-        hatalar = self._mpyy_profil.dogrula()
-        if hatalar:
-            QMessageBox.warning(self, "MPYY Yol", "\n".join(hatalar))
+            self.btn_mpyy_road.setChecked(False)
             return
         if not self.iface:
+            self.btn_mpyy_road.setChecked(False)
             return
-        self._mpyy_road_tool = MpyyYolCizimAraci(self.iface, self._mpyy_profil)
+        self.pnl_mpyy_profil.setVisible(True)
+        self.btn_mpyy_road.setText("■ Yol çizimini bitir")
+        self._mpyy_road_tool = MpyyYolCizimAraci(self.iface, self.pnl_mpyy_profil.profil())
         self._mpyy_road_tool.mesaj.connect(lambda text: self.iface.statusBarIface().showMessage(text))
-        self.iface.mapCanvas().setMapTool(self._mpyy_road_tool)
+        canvas = self.iface.mapCanvas()
+        canvas.setMapTool(self._mpyy_road_tool)
+        canvas.setFocus()
+        with contextlib.suppress(TypeError, RuntimeError):
+            canvas.mapToolSet.disconnect(self._on_mpyy_tool_changed)
+        canvas.mapToolSet.connect(self._on_mpyy_tool_changed)
+
+    def _on_mpyy_profil_changed(self, profil):
+        tool = getattr(self, "_mpyy_road_tool", None)
+        if tool is not None and not profil.dogrula():
+            tool.profil_ayarla(profil)
+
+    def _mpyy_road_stop(self):
+        """Paneli kapatır, düğmeyi eski haline getirir; araç etkinse bırakılır."""
+        tool = getattr(self, "_mpyy_road_tool", None)
+        self._mpyy_road_tool = None
+        self.pnl_mpyy_profil.setVisible(False)
+        self.btn_mpyy_road.setChecked(False)
+        self.btn_mpyy_road.setText("🛣 MPYY Yol Çiz")
+        if self.iface and tool is not None and self.iface.mapCanvas().mapTool() is tool:
+            self.iface.mapCanvas().unsetMapTool(tool)
+
+    def _on_mpyy_tool_changed(self, new_tool, *_):
+        if new_tool is not getattr(self, "_mpyy_road_tool", None):
+            with contextlib.suppress(TypeError, RuntimeError):
+                self.iface.mapCanvas().mapToolSet.disconnect(self._on_mpyy_tool_changed)
+            self._mpyy_road_stop()
+
+    def _on_mpyy_adalar(self):
+        from .maptools.mpyy_road_tool import adalari_uret
+        try:
+            sonuc = adalari_uret()
+        except Exception as exc:  # öğrenciye açık mesaj
+            QMessageBox.warning(self, "İmar adaları", str(exc))
+            return
+        kapsam = (f"seçili {sonuc['secili_kenar']} ada kenarına değen" if sonuc.get("secili_kenar")
+                  else "yollarla çevrili bütün")
+        satirlar = [f"{kapsam.capitalize()} alanlardan {sonuc['eklenen']} ada oluşturuldu "
+                    f"({sonuc['katman'].name()}). Yeni adalar seçili ve turuncu kesik çizgiyle gösteriliyor."
+                    if sonuc["eklenen"] else f"Yeni ada oluşturulmadı ({sonuc['katman'].name()})."]
+        if sonuc.get("secilmemis"):
+            satirlar.append(f"{sonuc['secilmemis']} ada daha önce oluşturulmuş ama fonksiyonu seçilmemiş: "
+                            "haritada seçili ve turuncu kesik çizgiyle gösteriliyor. Katman düzenleme kipindeyse "
+                            "kaydetmeyi unutmayın.")
+        diger_mevcut = sonuc["mevcut"] - sonuc.get("secilmemis", 0)
+        if diger_mevcut > 0:
+            satirlar.append(f"{diger_mevcut} alanda fonksiyonu seçilmiş bir ada zaten var; yeniden eklenmedi.")
+        if not sonuc["eklenen"] and not sonuc["mevcut"]:
+            satirlar.append("Yollarla her yandan çevrili bir alan bulunamadı. Ada, yolların tamamen "
+                            "çevirdiği alandır; yol ağının kenarında bir yanı açık kalan alanlar (ör. tek bir "
+                            "kavşağın dört yanı) ada olmaz. Bu alanları ada yapmak için yanlarını bir yolla "
+                            "kapatın" + ("." if sonuc["sinir"] else " ya da isterseniz plan onama sınırı çizin."))
+        if sonuc.get("kaydedildi"):
+            satirlar.append("Adalar kaydedildi (fid atandı, çizen ve ilk çizim dolu). Şimdi her adanın "
+                            "plan fonksiyonunu seçin.")
+        elif sonuc["eklenen"] and sonuc["katman"].isEditable():
+            satirlar.append("Katman zaten düzenleme kipinde olduğu için adalar kaydedilmedi; fid, katmanı "
+                            "kaydettiğinizde atanır. Fonksiyonlarını seçip katmanı kaydedin.")
+        if self.iface:
+            self.iface.setActiveLayer(sonuc["katman"])
+        QMessageBox.information(self, "İmar adaları", "\n\n".join(satirlar))
+
+    def _on_mpyy_canli(self, acik):
+        self._yol_izleyici.etkin(acik)
+
+    def _on_yol_agi_guncellendi(self, sonuc):
+        if not self.iface:
+            return
+        metin = f"{sonuc['yol']} yol, {sonuc['kavsak']} kavşak yeniden kuruldu"
+        if sonuc["guncellenen_ada"] or sonuc["yeni_ada"]:
+            metin += f"; {sonuc['guncellenen_ada']} ada yeni şekline uydu"
+            if sonuc["yeni_ada"]:
+                metin += f", {sonuc['yeni_ada']} yeni ada (fonksiyonu seçilmemiş)"
+        if sonuc["kesilen"]:
+            metin += f"; {sonuc['kesilen']} kullanım poligonu yol platformundan kesildi"
+        if sonuc["hata"]:
+            self.iface.messageBar().pushWarning("Yol ağı", metin + ". Sorun: " + "; ".join(sonuc["hata"][:3]))
+        else:
+            self.iface.messageBar().pushSuccess("Yol ağı", metin + ".")
+
+    def _on_mpyy_agi_kur(self):
+        from .maptools.yol_agi_izleyici import yol_agini_guncelle
+        try:
+            sonuc = yol_agini_guncelle()
+        except Exception as exc:  # öğrenciye açık mesaj
+            QMessageBox.warning(self, "Yol ağı", str(exc))
+            return
+        self._on_yol_agi_guncellendi(sonuc)
 
     def _on_mpyy_platform_batch(self):
         katmanlar, eksik = MpyyYolCizimAraci.katmanlari_bul()

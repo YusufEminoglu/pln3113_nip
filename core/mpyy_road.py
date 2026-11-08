@@ -152,6 +152,16 @@ class TurluKatman:
         request.combineFilterExpression(f"\"mpyy_tur\" = '{self.tur}'")
         return self.layer.getFeatures(request)
 
+    def tur_nitelikleri(self, nitelik: dict) -> dict:
+        """Türe ait sabit nitelikler: mpyy_tur, plan fonksiyonu, üst grup ve alt sınıf."""
+        from .nip_birlesik import fonksiyon_satiri
+        out = {"mpyy_tur": self.tur}
+        satir = fonksiyon_satiri(self.tur, {**nitelik, "mpyy_tur": self.tur}, self.sinif)
+        if satir:
+            out.update({"fonksiyon": satir["fonksiyon"], "ust_grup": satir["detay_sinifi"],
+                        "alt_sinif": satir["detay_alt_sinifi"]})
+        return out
+
     def addFeature(self, feature, *args):
         from .nip_birlesik import fonksiyon_satiri
         fields = feature.fields()
@@ -170,7 +180,92 @@ def _alt(katman):
     return getattr(katman, "layer", katman)
 
 
+_TOPLU = [0]
+
+
+class toplu_duzenleme:
+    """Yol motorunun toplu yazımı: Kontrol hesapları askıda, "güncellemede uygula"
+    varsayılanları kapalı.
+
+    Her changeGeometry güncellemede uygulanan varsayılanlar için nesneyi bütün alanlarıyla
+    okur; Kontrol sanal alanının çakışma ve sınır denetimleri her parça için yeniden
+    hesaplanır. Çıkışta değişen ve eklenen nesnelerin son düzenleme tarihi bir kez yazılır,
+    varsayılanlar geri yüklenir. İç içe kullanılabilir; yalnız en dıştaki etkilidir.
+    """
+
+    def __init__(self, katmanlar):
+        self.katmanlar = []
+        for k in katmanlar:
+            if k is not None and all(_alt(k) is not x for x in self.katmanlar):
+                self.katmanlar.append(_alt(k))
+
+    def __enter__(self):
+        _TOPLU[0] += 1
+        self.dis = _TOPLU[0] == 1
+        if not self.dis:
+            return self
+        from .nip_checks import kontrolleri_askiya_al
+        self._askida = kontrolleri_askiya_al()
+        self._askida.__enter__()
+        self._eski = []
+        self._degisen = {id(k): set() for k in self.katmanlar}
+        self._baglar = []
+        from qgis.core import QgsDefaultValue
+        for k in self.katmanlar:
+            for i in range(k.fields().count()):
+                d = k.defaultValueDefinition(i)
+                if d.isValid() and d.applyOnUpdate():
+                    self._eski.append((k, i, d))
+                    k.setDefaultValueDefinition(i, QgsDefaultValue(d.expression(), False))
+            kume = self._degisen[id(k)]
+            for sinyal in (k.geometryChanged, k.featureAdded):
+                yuva = (lambda fid, *_a, kume=kume: kume.add(fid))
+                sinyal.connect(yuva)
+                self._baglar.append((sinyal, yuva))
+        return self
+
+    def __exit__(self, *_):
+        _TOPLU[0] -= 1
+        if not self.dis:
+            return False
+        for sinyal, yuva in self._baglar:
+            try:
+                sinyal.disconnect(yuva)
+            except (TypeError, RuntimeError):
+                pass
+        from qgis.PyQt.QtCore import QDateTime
+        simdi = QDateTime.currentDateTime()
+        for k in self.katmanlar:
+            i = k.fields().indexOf("son_tarih")
+            if i < 0 or not k.isEditable():
+                continue
+            for fid in self._degisen[id(k)]:
+                if k.getFeature(fid).isValid():
+                    k.changeAttributeValue(fid, i, simdi)
+        for k, i, d in self._eski:
+            k.setDefaultValueDefinition(i, d)
+        self._askida.__exit__(None, None, None)
+        return False
+
+
+def _kapali(center: QgsGeometry) -> bool:
+    """Başı ve sonu aynı noktada olan (döngü) aks."""
+    if center is None or center.isEmpty() or center.isMultipart():
+        return False
+    n = center.constGet().nCoordinates()
+    return n > 3 and QgsPointXY(center.vertexAt(0)).distance(QgsPointXY(center.vertexAt(n - 1))) < 1e-6
+
+
 def _side_buffer(center: QgsGeometry, distance: float, side) -> QgsGeometry:
+    if _kapali(center):
+        # Döngü aksında tek taraflı tampon halkanın içini de doldurur; yan, halkanın içi ya da
+        # dışıdır. Saat yönünün tersine çizilen halkada sol yan içtir.
+        halka = QgsGeometry.fromPolygonXY([[QgsPointXY(v) for v in center.asPolyline()]]).makeValid()
+        tampon = center.buffer(distance, _SEGMENTS, CAP_FLAT, JOIN_MITER, _MITER_LIMIT)
+        noktalar = center.asPolyline()
+        alan2 = sum(a.x() * b.y() - b.x() * a.y() for a, b in zip(noktalar, noktalar[1:]))
+        ic = (side == SIDE_LEFT) == (alan2 > 0)
+        return tampon.intersection(halka) if ic else tampon.difference(halka)
     return center.singleSidedBuffer(distance, _SEGMENTS, side, JOIN_MITER, _MITER_LIMIT)
 
 
@@ -266,15 +361,27 @@ def _set(feature, layer, name, value):
 
 
 def _new_feature(layer, geometry, attributes):
+    """Katmanın varsayılan değerleriyle yeni nesne (çizen, ilk çizim, enkesit varsayılanları ...).
+
+    Tür nitelikleri (birleşik şemada mpyy_tur ve plan fonksiyonu) önce verilir; varsayılanlar
+    alan sırasıyla bu bağlamda hesaplanır, ör. ada kenarına Yolorta enkesit değeri yazılmaz.
+    """
+    from qgis.core import QgsVectorLayerUtils
     geometry = QgsGeometry(geometry)
     if QgsWkbTypes.isMultiType(layer.wkbType()):
         geometry.convertToMultiType()
     elif geometry.isMultipart():
         geometry.convertToSingleType()
-    feature = QgsFeature(layer.fields())
-    feature.setGeometry(geometry)
-    for name, value in attributes.items():
-        _set(feature, layer, name, value)
+    attributes = dict(attributes)
+    if hasattr(layer, "tur_nitelikleri"):
+        attributes.update(layer.tur_nitelikleri(attributes))
+    gercek = _alt(layer)
+    fields = gercek.fields()
+    degerler = {fields.indexOf(ad): deger for ad, deger in attributes.items() if fields.indexOf(ad) >= 0}
+    feature = QgsVectorLayerUtils.createFeature(gercek, geometry, degerler)
+    fid = fields.indexOf("fid")
+    if fid >= 0 and fid not in degerler:
+        feature.setAttribute(fid, None)  # GeoPackage anahtarı kayıtta atanır
     return feature
 
 
@@ -283,7 +390,14 @@ class YolYazmaHatasi(RuntimeError):
 
 
 def yol_ekle(center: QgsGeometry, profil: YolProfili, yolorta, diger, ada_kenari,
-             yolorta_yaz: bool = True) -> dict:
+             yolorta_yaz: bool = True, komut: bool = True) -> dict:
+    """Bir yolu üç MPYY katmanına yazar ve kavşakları çözer (bkz. _yol_ekle)."""
+    with toplu_duzenleme([yolorta if yolorta_yaz else None, diger, ada_kenari]):
+        return _yol_ekle(center, profil, yolorta, diger, ada_kenari, yolorta_yaz, komut)
+
+
+def _yol_ekle(center: QgsGeometry, profil: YolProfili, yolorta, diger, ada_kenari,
+              yolorta_yaz: bool = True, komut: bool = True) -> dict:
     """Bir yolu üç MPYY katmanına yazar ve kavşakları çözer.
 
     center katmanların KRS'sinde olmalı (üç katman aynı GeoPackage'tan, aynı
@@ -328,9 +442,10 @@ def yol_ekle(center: QgsGeometry, profil: YolProfili, yolorta, diger, ada_kenari
             if not katman.startEditing():
                 raise YolYazmaHatasi(f"{katman.name()} düzenlemeye açılamadı.")
             acilan.append(katman)
-    for katman in katmanlar:
-        katman.beginEditCommand("MPYY yol platformu")
-    komut_acik = True
+    if komut:  # yol ağı yeniden kurulurken bütün yollar tek geri alma adımıdır
+        for katman in katmanlar:
+            katman.beginEditCommand("MPYY yol platformu")
+    komut_acik = komut
 
     sayac = {"Yolorta": 0, TASIT_YOLU: 0, REFUJ: 0, KALDIRIM: 0, "AdaKenari": 0,
              "degisen_platform": 0, "silinen_platform": 0, "degisen_kenar": 0}
@@ -341,25 +456,36 @@ def yol_ekle(center: QgsGeometry, profil: YolProfili, yolorta, diger, ada_kenari
         var_olan = _features_near(diger, kutu, [NESNE_TIP_ALANI])
         eski_tasit = _union([f.geometry() for f in var_olan if f.attribute(tip_index) == TASIT_YOLU])
         eski_platform = _union([f.geometry() for f in var_olan])
+        # Yol içi: taşıt yolu + refüj. Refüjlü yollar kesiştiğinde kavşak kutusu iki yolun
+        # yol içlerinin ortak alanıdır; refüjler kavşakta kesilir, kutunun tamamı taşıt yoludur.
+        eski_yol_ici = _union([f.geometry() for f in var_olan if f.attribute(tip_index) in (TASIT_YOLU, REFUJ)])
+        yeni_yol_ici = _union([yeni[TASIT_YOLU], yeni[REFUJ]])
+        kavsak_ici = None
+        if eski_yol_ici is not None:
+            kavsak_ici = _polygonal(yeni_yol_ici.intersection(eski_yol_ici))
 
-        # Kavşaklar: yeni taşıt yolunun var olan taşıt yoluyla kesiştiği kutular.
+        # Kavşaklar: iki yolun yol içlerinin kesiştiği kutular (refüj karesi dahil, tek kutu).
         kavsaklar = []
-        if eski_tasit is not None and profil.kose_yaricapi > 0:
-            for parca in yeni[TASIT_YOLU].intersection(eski_tasit).asGeometryCollection():
-                if parca.type() == QgsWkbTypes.GeometryType.PolygonGeometry and parca.area() > 1.0:
+        if kavsak_ici is not None and profil.kose_yaricapi > 0:
+            for parca in kavsak_ici.asGeometryCollection():
+                if parca.type() == QgsWkbTypes.GeometryType.PolygonGeometry and parca.area() > 1.0 \
+                        and eski_tasit is not None and parca.intersects(eski_tasit):
                     kavsaklar.append(QgsGeometry(parca))
 
-        # 1. Yeni taşıt yolu var olan taşıt yolundan çıkarılır (kavşak kutusu var olanda kalır).
-        tasit = yeni[TASIT_YOLU]
+        # 1. Yeni taşıt yolu (kavşak kutusu dahil) var olan taşıt yolundan çıkarılır: kutunun
+        # var olan taşıt yolunda olmayan kısmı (refüjlerin kesiştiği kare) yeni taşıt yoluna girer.
+        tasit = _union([yeni[TASIT_YOLU], kavsak_ici])
         if eski_tasit is not None:
             tasit = _polygonal(tasit.difference(eski_tasit))
 
-        # 2. Var olan kaldırım ve refüj yeni taşıt yolunun geçtiği yerde açılır.
-        if tasit is not None:
+        # 2. Var olan kaldırım ve refüj, yeni yolun yol içinin (taşıt yolu + refüj) geçtiği yerde
+        # açılır; yalnız taşıt yoluyla açılınca refüjün altına denk gelen kaldırım kavşakta kalırdı.
+        acilacak = _union([tasit, yeni[REFUJ]])
+        if acilacak is not None:
             for feature in var_olan:
-                if feature.attribute(tip_index) == TASIT_YOLU or not feature.geometry().intersects(tasit):
+                if feature.attribute(tip_index) == TASIT_YOLU or not feature.geometry().intersects(acilacak):
                     continue
-                kalan = _polygonal(feature.geometry().difference(tasit))
+                kalan = _polygonal(feature.geometry().difference(acilacak))
                 if kalan is None:
                     diger.deleteFeature(feature.id())
                     sayac["silinen_platform"] += 1
@@ -367,13 +493,14 @@ def yol_ekle(center: QgsGeometry, profil: YolProfili, yolorta, diger, ada_kenari
                     diger.changeGeometry(feature.id(), kalan)
                     sayac["degisen_platform"] += 1
 
-        # 3. Yeni refüj ve kaldırım, var olan platformla ve yeni taşıt yoluyla çakışmaz.
-        engel = _union([eski_platform, tasit])
+        # 3. Yeni refüj var olan yol içinde ve kavşak kutusunda biter (burnu karşı yolun bordür
+        # hizasında); yeni kaldırım var olan platformla ve yeni yol içiyle çakışmaz.
         refuj = yeni[REFUJ]
+        engel = _union([eski_yol_ici, tasit])
         if refuj is not None and engel is not None:
             refuj = _polygonal(refuj.difference(engel))
         kaldirim = yeni[KALDIRIM]
-        engel = _union([engel, refuj])
+        engel = _union([eski_platform, tasit, refuj])
         if kaldirim is not None and engel is not None:
             kaldirim = _polygonal(kaldirim.difference(engel))
 
@@ -431,8 +558,9 @@ def yol_ekle(center: QgsGeometry, profil: YolProfili, yolorta, diger, ada_kenari
                 raise YolYazmaHatasi("Yolorta eklenemedi.")
             sayac["Yolorta"] += 1
 
-        for katman in katmanlar:
-            katman.endEditCommand()
+        if komut:
+            for katman in katmanlar:
+                katman.endEditCommand()
         komut_acik = False
         for katman in acilan:
             if not katman.commitChanges():
@@ -492,8 +620,13 @@ def _catlaksiz(geometry):
     gösterip silinmesini engeller."""
     if geometry is None or geometry.isEmpty():
         return geometry
-    kapali = geometry.buffer(0.01, 2, CAP_FLAT, JOIN_MITER, 4.0).buffer(-0.01, 2, CAP_FLAT, JOIN_MITER, 4.0)
-    return _polygonal(kapali) or geometry
+    kapali = _polygonal(geometry.buffer(0.01, 2, CAP_FLAT, JOIN_MITER, 4.0).buffer(-0.01, 2, CAP_FLAT, JOIN_MITER, 4.0))
+    # Kapanış yalnız santimlik çatlakları kapatır, alan kaybettirmez. GEOS tamponu karmaşık
+    # birleşimlerde parça düşürebilir (bükülen yolda kavşakta 9700 m² kayboldu): o zaman
+    # birleşim olduğu gibi kullanılır.
+    if kapali is None or not kapali.isGeosValid() or kapali.area() < geometry.area() - max(0.5, 1e-4 * geometry.area()):
+        return geometry
+    return kapali
 
 
 def _merge_into(layer, features, piece, prefer_types, tip_index):
@@ -781,3 +914,259 @@ def _join_lines(lines, tol: float = 0.01):
         else:
             return None
     return QgsGeometry.fromPolylineXY(chain)
+
+
+# ---------------------------------------------------------------------------
+# Ada kenarlarından imar adaları
+# ---------------------------------------------------------------------------
+def _kirintisiz(geometry, en_az=50.0):
+    """Ada parçalarından 50 m²'den küçük kırıntıları atar (Kontrol: 'çok küçük parça')."""
+    if geometry is None:
+        return None
+    parcalar = [QgsGeometry(p) for p in geometry.asGeometryCollection() if p.area() >= en_az]
+    if not parcalar:
+        return None
+    out = QgsGeometry.collectGeometry(parcalar)
+    out.convertToMultiType()
+    return out
+
+
+def adalari_olustur(ada_kenari, diger, sinir: QgsGeometry | None = None, mevcut: QgsGeometry | None = None,
+                    secili: QgsGeometry | None = None) -> dict:
+    """Ada kenarlarının çevrelediği alanları imar adası poligonu olarak döndürür.
+
+    Ada kenarları (varsa plan onama sınırının kenarıyla birlikte) düğümlenip
+    poligonlaştırılır. Yol platformundan (DigerYolNesneleri) oluşan parçalar
+    atılır; kalan adadan platformla ortak kısım çıkarılır, ada ile yol bindirmez.
+    Sınır verilirse yalnız sınırın içindeki adalar alınır. Yol ağının kenarında
+    açık kalan adalar ancak sınırla kapanır; hiç ada kenarına değmeyen parça (yalnız
+    sınırla çevrili alan) ada sayılmaz. ``mevcut``: daha önce çizilmiş adalar; alanının
+    yarısından fazlası bunlarla örtüşen ada üretilmez, daha azı örtüşüyorsa ortak kısım çıkarılır.
+
+    ``secili``: seçili ada kenarları; verilirse yalnız bunlara değen adalar üretilir.
+
+    Dönüş: {"adalar": [poligon], "yol": atılan yol parçası, "mevcut": atlanan ada}
+    """
+    cizgiler = [f.geometry() for f in ada_kenari.getFeatures() if f.hasGeometry()]
+    kenarlar = _union(cizgiler).buffer(0.05, 2) if cizgiler else None
+    platform = _union([f.geometry() for f in diger.getFeatures() if f.hasGeometry()])
+    sonuc = {"adalar": [], "yol": 0, "mevcut": 0, "mevcut_adalar": []}
+
+    gorulen = []  # aynı ada hem delikten hem kenarlardan bulunur; bir kez sayılır
+
+    secim = secili.buffer(0.5, 2) if secili is not None and not secili.isEmpty() else None
+
+    def ekle(aday):
+        """Adayı mevcut ve önceden bulunan adalarla karşılaştırıp ekler."""
+        if secim is not None and QgsGeometry(aday.constGet().boundary()).intersection(secim).length() < 1.0:
+            return
+        for onceki in gorulen:
+            if aday.intersects(onceki) and aday.intersection(onceki).area() > 0.5 * min(aday.area(), onceki.area()):
+                return
+        gorulen.append(aday)
+        if mevcut is not None and aday.intersects(mevcut):
+            if aday.intersection(mevcut).area() > 0.5 * aday.area():
+                sonuc["mevcut"] += 1
+                sonuc["mevcut_adalar"].append(aday)
+                return
+            # Önceden çizilmiş adayla kısmen örtüşen parça: yalnız boş kalan kısım ada olur.
+            aday = _polygonal(aday.difference(mevcut))
+            if aday is None:
+                return
+        sonuc["adalar"].append(aday)
+
+    # 1. Yollarla tamamen çevrili adalar: platformun içindeki delikler. Ada kenarı halkasının
+    # kusursuz birleşmesine bağlı değildir; ada platformla aynı sınırı paylaşır.
+    if platform is not None:
+        kapali = platform.buffer(0.05, 2, CAP_FLAT, JOIN_MITER, 4.0).buffer(-0.05, 2, CAP_FLAT, JOIN_MITER, 4.0)
+        for parca in kapali.asGeometryCollection():
+            if parca.type() != QgsWkbTypes.GeometryType.PolygonGeometry:
+                continue
+            halkalar = parca.asPolygon()
+            for halka in halkalar[1:]:
+                delik = QgsGeometry.fromPolygonXY([halka])
+                if delik.area() < 1.0:
+                    continue
+                aday = delik.buffer(0.05, 2, CAP_FLAT, JOIN_MITER, 4.0).difference(platform)
+                if sinir is not None and not sinir.isEmpty():
+                    if not sinir.buffer(0.05, 2).contains(delik.pointOnSurface()):
+                        continue
+                    aday = aday.intersection(sinir)
+                aday = _kirintisiz(_polygonal(aday))
+                if aday is not None:
+                    ekle(aday)
+    if sinir is not None and not sinir.isEmpty():
+        for parca in sinir.asGeometryCollection():
+            if parca.type() == QgsWkbTypes.GeometryType.PolygonGeometry:
+                cizgiler.append(QgsGeometry(parca.constGet().boundary()))
+    # 2. Ada kenarı ve plan sınırının çevrelediği adalar (yol ağının kenarı sınırla kapanır).
+    if not cizgiler:
+        return sonuc
+    dugumlu = QgsGeometry.unaryUnion(cizgiler)
+    ic_sinir = sinir.buffer(0.05, 2) if sinir is not None and not sinir.isEmpty() else None
+    for parca in QgsGeometry.polygonize([dugumlu]).asGeometryCollection():
+        aday = QgsGeometry(parca)
+        alan = aday.area()
+        if alan < 1.0:
+            continue
+        if ic_sinir is not None and not ic_sinir.contains(aday.pointOnSurface()):
+            continue
+        if platform is not None and aday.intersects(platform) and aday.intersection(platform).area() > 0.5 * alan:
+            sonuc["yol"] += 1
+            continue
+        # Ada kenarı ile platform sınırı arasında santimlik kıl boşluk kalmasın: ada 5 cm
+        # genişletilip platform ve sınır dışı çıkarılır, ada ile yol ortak sınırı paylaşır.
+        aday = aday.buffer(0.05, 2, CAP_FLAT, JOIN_MITER, 4.0)
+        if platform is not None:
+            aday = aday.difference(platform)
+        if sinir is not None and not sinir.isEmpty():
+            aday = aday.intersection(sinir)
+        aday = _polygonal(aday)
+        if aday is None:
+            continue
+        aday = _kirintisiz(aday)
+        if aday is None:
+            continue
+        # Ada en az bir kenarından ada kenarıyla sınırlanır; yalnız plan sınırıyla çevrili alan ada değildir.
+        if kenarlar is None or QgsGeometry(aday.constGet().boundary()).intersection(kenarlar).length() < 1.0:
+            continue
+        ekle(aday)
+    return sonuc
+
+
+# ---------------------------------------------------------------------------
+# Yol ağını akslardan yeniden kurma (yol düzenlenince platform, kavşak ve adalar izler)
+# ---------------------------------------------------------------------------
+def _ortusme(a: QgsGeometry, b: QgsGeometry) -> float:
+    """Kesişim / birleşim (IoU): iki alanın ne kadar aynı olduğu, 0-1."""
+    if a is None or b is None or not a.intersects(b):
+        return 0.0
+    kesisim = a.intersection(b).area()
+    birlesim = a.area() + b.area() - kesisim
+    return kesisim / birlesim if birlesim > 0 else 0.0
+
+
+def yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar=None, ada_suzgeci=None, sinir=None,
+                          kaldirim: float = 0.0, refuj: float = 0.0, kose: float = 8.0) -> dict:
+    """Yol ağını Yolorta akslarından ve enkesit alanlarından baştan kurar.
+
+    Yol aksları planın iskeletidir: bir aksın düğümü taşınınca, düğüm eklenince ya da
+    enkesiti değişince platform (DigerYolNesneleri) ve ada kenarları silinip bütün
+    akslardan kavşaklarıyla birlikte yeniden üretilir.
+
+    ``adalar``: arazi kullanım (ada) poligonlarının katmanı; ``ada_suzgeci`` hangi nesnelerin
+    ada sayıldığını söyleyen ifade (birleşik şemada mozaik türler ve fonksiyonsuz adalar).
+    Önceki ağın bir bloğuyla örtüşen ada (IoU > 0,9) yeni bloğun şeklini alır, nitelikleri
+    korunur. Yolun böldüğü yeni bloklar fonksiyonsuz ada olarak eklenir. Bir bloğa denk
+    gelmeyen elle çizilmiş kullanım poligonlarının yalnız yeni yol platformuna taşan kısmı kesilir.
+
+    Katmanlar düzenlemede değilse açılır ve sonunda kaydedilir; düzenlemedeyse her katmanda
+    tek geri alma adımı olarak kalır. Dönüş: sayılar.
+    """
+    katmanlar = []
+    for k in (yolorta, diger, ada_kenari, adalar):
+        if k is not None and all(_alt(k) is not x for x in katmanlar):
+            katmanlar.append(_alt(k))
+    sayac = {"yol": 0, "kavsak": 0, "guncellenen_ada": 0, "yeni_ada": 0, "kesilen": 0, "hata": []}
+
+    # Önceki ağın blokları ve onlara bağlı adalar (düzenlemeden önceki platformla)
+    bagli = {}  # ada fid -> eski blok
+    kesilecek = []
+    if adalar is not None:
+        istek = QgsFeatureRequest()
+        if ada_suzgeci:
+            istek.setFilterExpression(ada_suzgeci)
+        eski_bloklar = adalari_olustur(ada_kenari, diger, sinir)["adalar"]
+        for f in adalar.getFeatures(istek):
+            if not f.hasGeometry():
+                continue
+            g = f.geometry()
+            en_iyi = max(eski_bloklar, key=lambda b: _ortusme(g, b), default=None)
+            if en_iyi is not None and _ortusme(g, en_iyi) > 0.9:
+                bagli[f.id()] = en_iyi
+            else:
+                kesilecek.append(f.id())
+
+    acilan = []
+    for katman in katmanlar:
+        if not katman.isEditable():
+            if not katman.startEditing():
+                raise YolYazmaHatasi(f"{katman.name()} düzenlemeye açılamadı.")
+            acilan.append(katman)
+    for katman in katmanlar:
+        katman.beginEditCommand("Yol ağını yeniden kur")
+    toplu = toplu_duzenleme(katmanlar)
+    toplu.__enter__()
+    toplu_acik = True
+    try:
+        # 1. Türetilmiş katmanlar boşaltılır, akslardan baştan kurulur.
+        for katman in (diger, ada_kenari):
+            idler = [f.id() for f in katman.getFeatures(QgsFeatureRequest().setNoAttributes()
+                                                        .setFlags(QgsFeatureRequest.Flag.NoGeometry))]
+            _alt(katman).deleteFeatures(idler)
+        akslar = sorted((f for f in yolorta.getFeatures() if f.hasGeometry()), key=lambda f: f.id())
+        for f in akslar:
+            try:
+                profil = profil_alanlardan(f, kaldirim, refuj, kose)
+                geom = f.geometry()
+                if geom.isMultipart() and len(geom.asGeometryCollection()) == 1:
+                    geom = QgsGeometry(geom.asGeometryCollection()[0])
+                s_ = yol_ekle(geom, profil, None, diger, ada_kenari, yolorta_yaz=False, komut=False)
+                sayac["yol"] += 1
+                sayac["kavsak"] += s_.get("kavsak", 0)
+            except (ValueError, YolYazmaHatasi) as exc:
+                sayac["hata"].append(f"Yolorta {f.id()}: {exc}")
+
+        # 2. Adalar yeni bloklara uyar.
+        if adalar is not None:
+            yeni_bloklar = adalari_olustur(ada_kenari, diger, sinir)["adalar"]
+            kullanilan = set()
+            for fid, eski in bagli.items():
+                adaylar = [(i, _ortusme(eski, b)) for i, b in enumerate(yeni_bloklar) if i not in kullanilan]
+                if not adaylar:
+                    continue
+                i, oran = max(adaylar, key=lambda t: t[1])
+                if oran <= 0.0:
+                    continue
+                kullanilan.add(i)
+                _alt(adalar).changeGeometry(fid, _single_like(adalar, yeni_bloklar[i]))
+                sayac["guncellenen_ada"] += 1
+            if bagli:
+                from qgis.core import QgsVectorLayerUtils
+                for i, blok in enumerate(yeni_bloklar):
+                    if i in kullanilan:
+                        continue
+                    yeni = QgsVectorLayerUtils.createFeature(_alt(adalar), _single_like(adalar, blok))
+                    _alt(adalar).addFeature(yeni)
+                    sayac["yeni_ada"] += 1
+            platform = _union([f.geometry() for f in diger.getFeatures() if f.hasGeometry()])
+            if platform is not None:
+                for fid in kesilecek:
+                    g = _alt(adalar).getFeature(fid).geometry()
+                    if g is None or not g.intersects(platform) or g.intersection(platform).area() < 0.5:
+                        continue
+                    kalan = _polygonal(g.difference(platform))
+                    if kalan is not None:
+                        _alt(adalar).changeGeometry(fid, _single_like(adalar, kalan))
+                        sayac["kesilen"] += 1
+
+        toplu_acik = False
+        toplu.__exit__(None, None, None)  # son düzenleme tarihleri kayıttan önce yazılır
+        for katman in katmanlar:
+            katman.endEditCommand()
+        for katman in acilan:
+            if not katman.commitChanges():
+                raise YolYazmaHatasi(f"{katman.name()} kaydedilemedi: " + "; ".join(katman.commitErrors()))
+    except Exception:
+        if toplu_acik:
+            toplu.__exit__(None, None, None)
+        for katman in katmanlar:
+            if katman.isEditable():
+                katman.destroyEditCommand()
+        for katman in acilan:
+            if katman.isEditable():
+                katman.rollBack()
+        raise
+    for katman in katmanlar:
+        katman.triggerRepaint()
+    return sayac

@@ -703,9 +703,32 @@ def tam_renderer(sinif: str) -> QgsRuleBasedRenderer:
             baslik = "" if (c.label() or "").strip().isdigit() else c.label()
             c.setLabel(alt_kural_etiketi(ft["name"], baslik, c.filterExpression()))
         root.appendChild(ust)
+    root.appendChild(_secilmemis_kurali(sinif))
     renderer = QgsRuleBasedRenderer(root)
     _RENDERER_CACHE[sinif] = renderer
     return renderer
+
+
+SECILMEMIS_SUZGEC = f"coalesce(\"{TUR}\", '') = ''"
+SECILMEMIS_ETIKET = "FONKSİYONU SEÇİLMEMİŞ"
+
+
+def _secilmemis_kurali(sinif: str):
+    """Plan fonksiyonu henüz seçilmemiş nesneler (ör. ada kenarlarından üretilen adalar).
+
+    Tür kuralları mpyy_tur'a göre süzer; türü boş nesne hiçbir kurala girmez ve
+    haritada görünmezdi. Turuncu kesik kenar ve açık dolguyla gösterilir.
+    """
+    from qgis.core import QgsFillSymbol, QgsLineSymbol, QgsMarkerSymbol
+    if sinif == "alan":
+        sembol = QgsFillSymbol.createSimple({"color": "254,243,199,150", "outline_color": "#d97706",
+                                             "outline_width": "0.6", "outline_style": "dash"})
+    elif sinif == "cizgi":
+        sembol = QgsLineSymbol.createSimple({"line_color": "#d97706", "line_width": "0.6", "line_style": "dash"})
+    else:
+        sembol = QgsMarkerSymbol.createSimple({"name": "circle", "color": "#fef3c7", "outline_color": "#d97706",
+                                               "size": "3"})
+    return QgsRuleBasedRenderer.Rule(sembol, 0, 0, SECILMEMIS_SUZGEC, SECILMEMIS_ETIKET)
 
 
 def lejant_daralt(layer: QgsVectorLayer) -> int:
@@ -725,12 +748,15 @@ def lejant_daralt(layer: QgsVectorLayer) -> int:
     req.setFlags(QgsFeatureRequest.Flag.NoGeometry)
     var = {}
     for f in layer.getFeatures(req):
-        var.setdefault(f.attribute(ti), []).append(f)
+        tur = f.attribute(ti)
+        if tur is None or (hasattr(tur, "isNull") and tur.isNull()) or str(tur) == "":
+            tur = None  # fonksiyonu seçilmemiş
+        var.setdefault(tur, []).append(f)
     from qgis.core import QgsExpressionContext, QgsExpressionContextUtils
     ctx = QgsExpressionContext(QgsExpressionContextUtils.globalProjectLayerScopes(layer))
     root = QgsRuleBasedRenderer.Rule(None)
     for ust in tam.rootRule().children():
-        tur = ust.filterExpression().split("'")[1]
+        tur = None if ust.filterExpression() == SECILMEMIS_SUZGEC else ust.filterExpression().split("'")[1]
         if tur not in var:
             continue
         yeni = ust.clone()

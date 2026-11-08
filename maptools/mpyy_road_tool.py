@@ -20,116 +20,34 @@ from qgis.core import (
 from qgis.gui import QgsMapTool, QgsRubberBand
 from qgis.PyQt.QtCore import Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor
-from qgis.PyQt.QtWidgets import (
-    QCheckBox,
-    QComboBox,
-    QDialog,
-    QDialogButtonBox,
-    QDoubleSpinBox,
-    QFormLayout,
-    QLabel,
-    QSpinBox,
-    QVBoxLayout,
-)
+from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox, QVBoxLayout
 
-from ..core.mpyy_road import YOL_TIPLERI, YolProfili, platform_uret, yol_ekle
+from ..core.mpyy_road import YolProfili, platform_uret, yol_ekle
 from ..core.nip_workspace import find_mpyy_layer
+from .mpyy_road_panel import YolProfilPaneli
 
 GEREKLI = ("Yolorta", "DigerYolNesneleri", "AdaKenari")
 
 
 class YolProfilDialog(QDialog):
-    """Yol enkesiti penceresi; toplam genişlik canlı hesaplanır."""
+    """Yol enkesiti penceresi (panel gizliyken ya da panel dışı kullanım için).
+
+    İçerik panelle aynıdır: YolProfilPaneli.
+    """
 
     def __init__(self, parent=None, profil: YolProfili | None = None):
         super().__init__(parent)
         self.setWindowTitle("MPYY Yol Profili")
-        profil = profil or YolProfili()
         lay = QVBoxLayout(self)
-        form = QFormLayout()
-
-        self.cmb_tip = QComboBox()
-        for kod, ad in YOL_TIPLERI:
-            self.cmb_tip.addItem(ad, kod)
-        self.cmb_tip.setCurrentIndex(max(0, self.cmb_tip.findData(profil.yol_tipi)))
-        form.addRow("Yol tipi (YolTip):", self.cmb_tip)
-
-        self.chk_tek = QCheckBox("Tek yönlü")
-        self.chk_tek.setChecked(profil.tek_yon)
-        form.addRow("Yön:", self.chk_tek)
-
-        self.spn_serit = QSpinBox()
-        self.spn_serit.setRange(1, 6)
-        self.spn_serit.setValue(profil.serit_sayisi)
-        form.addRow("Şerit sayısı (her yön):", self.spn_serit)
-
-        def metre(value, maximum=30.0):
-            spin = QDoubleSpinBox()
-            spin.setRange(0.0, maximum)
-            spin.setSingleStep(0.25)
-            spin.setDecimals(2)
-            spin.setSuffix(" m")
-            spin.setValue(value)
-            return spin
-
-        self.spn_serit_gen = metre(profil.serit_genisligi, 10.0)
-        self.spn_serit_gen.setMinimum(1.0)
-        form.addRow("Şerit genişliği:", self.spn_serit_gen)
-        self.spn_refuj = metre(profil.refuj)
-        form.addRow("Orta refüj:", self.spn_refuj)
-        self.spn_sol = metre(profil.sol_kaldirim)
-        form.addRow("Sol kaldırım:", self.spn_sol)
-        self.spn_sag = metre(profil.sag_kaldirim)
-        form.addRow("Sağ kaldırım:", self.spn_sag)
-        self.spn_kose = metre(profil.kose_yaricapi, 50.0)
-        self.spn_kose.setToolTip("Kavşakta ada köşesi yarıçapı; bordür bununla eş merkezli "
-                                 "(yarıçap + kaldırım) yuvarlanır. 0: köşe yuvarlanmaz.")
-        form.addRow("Kavşak köşe yarıçapı:", self.spn_kose)
-        lay.addLayout(form)
-
-        self.lbl_toplam = QLabel()
-        self.lbl_toplam.setWordWrap(True)
-        lay.addWidget(self.lbl_toplam)
-
-        not_lbl = QLabel(
-            "Yolorta'ya YolTip ve toplam genişlik (YolGenisligi), DigerYolNesneleri'ne taşıt yolu, "
-            "refüj ve kaldırım poligonları, AdaKenari'na platformun dış kenarları yazılır. "
-            "Var olan bir yolu kestiğinizde kavşak açılır ve köşeleri yuvarlanır."
-        )
-        not_lbl.setWordWrap(True)
-        lay.addWidget(not_lbl)
-
+        self.panel = YolProfilPaneli(profil)
+        lay.addWidget(self.panel)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         lay.addWidget(buttons)
 
-        for widget in (self.spn_serit, self.spn_serit_gen, self.spn_refuj, self.spn_sol, self.spn_sag):
-            widget.valueChanged.connect(self._guncelle)
-        self.chk_tek.toggled.connect(self._guncelle)
-        self._guncelle()
-
     def profil(self) -> YolProfili:
-        return YolProfili(
-            yol_tipi=self.cmb_tip.currentData(),
-            serit_sayisi=self.spn_serit.value(),
-            serit_genisligi=self.spn_serit_gen.value(),
-            refuj=self.spn_refuj.value(),
-            sol_kaldirim=self.spn_sol.value(),
-            sag_kaldirim=self.spn_sag.value(),
-            tek_yon=self.chk_tek.isChecked(),
-            kose_yaricapi=self.spn_kose.value(),
-        )
-
-    def _guncelle(self, *_):
-        self.spn_refuj.setEnabled(not self.chk_tek.isChecked())
-        p = self.profil()
-        self.lbl_toplam.setText(
-            f"<b>Toplam platform: {p.toplam_genislik:.2f} m</b> "
-            f"(taşıt yolu {p.tasit_genisligi:.2f} m"
-            + ("" if p.tek_yon else f" + refüj {p.refuj:.2f} m")
-            + f" + kaldırım {p.sol_kaldirim:.2f} + {p.sag_kaldirim:.2f} m)"
-        )
+        return self.panel.profil()
 
 
 class MpyyYolCizimAraci(QgsMapTool):
@@ -144,6 +62,14 @@ class MpyyYolCizimAraci(QgsMapTool):
         self.katmanlar = {}
         self.rb_aks = None
         self.rb_onizleme = None
+        self._imlec = None
+
+    def profil_ayarla(self, profil: YolProfili) -> None:
+        """Paneldeki değişiklik: profil çizim sürerken de değişir, önizleme hemen güncellenir."""
+        self.profil = profil
+        if self.rb_aks is not None:
+            self._ciz(self._imlec)
+            self._durum()
 
     # -- yaşam döngüsü -------------------------------------------------
     @staticmethod
@@ -204,7 +130,8 @@ class MpyyYolCizimAraci(QgsMapTool):
 
     def canvasMoveEvent(self, event):
         if self.noktalar and self.rb_aks is not None:
-            self._ciz(self._nokta(event))
+            self._imlec = self._nokta(event)
+            self._ciz(self._imlec)
 
     def keyPressEvent(self, event):
         key = event.key()
@@ -253,6 +180,7 @@ class MpyyYolCizimAraci(QgsMapTool):
 
     def _temizle(self):
         self.noktalar = []
+        self._imlec = None
         if self.rb_aks is not None:
             self.rb_aks.reset(QgsWkbTypes.GeometryType.LineGeometry)
         if self.rb_onizleme is not None:
@@ -278,3 +206,112 @@ class MpyyYolCizimAraci(QgsMapTool):
             + (f"; {sayac['kavsak']} kavşak köşesi yuvarlandı" if sayac.get("kavsak") else ""))
         self._temizle()
         self._durum()
+
+
+def adalari_uret(project=None) -> dict:
+    """Projedeki MPYY yol katmanlarının ada kenarlarından imar adalarını üretir.
+
+    Birleşik şemada adalar alan katmanına fonksiyonu boş olarak eklenir (katman
+    düzenleme kipinde bırakılır; öğrenci fonksiyonu seçip kaydeder, istemezse geri
+    alır). Resmî şemada fonksiyon tablosu bilinmediği için adalar geçici bir
+    "İmar Adaları" katmanına yazılır. Plan onama sınırı (PlanSiniri) varsa yol
+    ağının kenarındaki açık adalar onunla kapanır.
+
+    Dönüş: {"eklenen", "yol", "mevcut", "sinir": bool, "katman": QgsVectorLayer}
+    """
+    from qgis.core import QgsFeature, QgsFeatureRequest, QgsVectorLayer, QgsVectorLayerUtils
+
+    from ..core.mpyy_road import adalari_olustur
+    from ..core.nip_birlesik import birlesik_katman
+    from ..core.nip_checks import MOSAIC_TYPES
+
+    project = project or QgsProject.instance()
+    katmanlar, eksik = MpyyYolCizimAraci.katmanlari_bul()
+    if eksik:
+        raise ValueError("Projede bulunamayan katman: " + ", ".join(eksik))
+    alan = birlesik_katman("alan", project)
+    birlesik = alan is not None and getattr(katmanlar["AdaKenari"], "layer", None) is not None
+
+    def birlesim(geomlar):
+        geomlar = [g for g in geomlar if g is not None and not g.isEmpty()]
+        return QgsGeometry.unaryUnion(geomlar) if geomlar else None
+
+    if birlesik:
+        sinir = birlesim(f.geometry() for f in alan.getFeatures(
+            QgsFeatureRequest().setFilterExpression("\"mpyy_tur\" = 'PlanSiniri'")))
+        mozaik = ", ".join(f"'{t}'" for t in MOSAIC_TYPES if t != "DigerYolNesneleri")
+        mevcut = birlesim(f.geometry() for f in alan.getFeatures(QgsFeatureRequest().setFilterExpression(
+            f"\"mpyy_tur\" IN ({mozaik}) OR \"mpyy_tur\" IS NULL")))
+    else:
+        katman = find_mpyy_layer("PlanSiniri", project)
+        sinir = birlesim(f.geometry() for f in katman.getFeatures()) if katman is not None else None
+        mevcut = None
+    # Çizgi katmanında seçili ada kenarı varsa yalnız onların sınırladığı adalar üretilir.
+    kenar_katmani = getattr(katmanlar["AdaKenari"], "layer", katmanlar["AdaKenari"])
+    tur_alani = kenar_katmani.fields().indexOf("mpyy_tur")
+    secili = [f.geometry() for f in kenar_katmani.selectedFeatures()
+              if f.hasGeometry() and (tur_alani < 0 or f.attribute(tur_alani) == "AdaKenari")]
+    sonuc = adalari_olustur(katmanlar["AdaKenari"], katmanlar["DigerYolNesneleri"], sinir, mevcut,
+                            birlesim(secili) if secili else None)
+    adalar = sonuc["adalar"]
+
+    secilmemis = []
+    if birlesik:
+        hedef = alan
+        # Daha önce üretilmiş ama fonksiyonu seçilmemiş adalar: bulunur ve seçilir, görünsünler.
+        if sonuc["mevcut_adalar"]:
+            tur_i = alan.fields().indexOf("mpyy_tur")
+            istek = QgsFeatureRequest().setFilterExpression("coalesce(\"mpyy_tur\", '') = ''")
+            for f in alan.getFeatures(istek):
+                g = f.geometry()
+                if tur_i >= 0 and f.hasGeometry() and any(
+                        g.intersects(m) and g.intersection(m).area() > 0.5 * m.area() for m in sonuc["mevcut_adalar"]):
+                    secilmemis.append(f.id())
+        eklenenler = []
+        acildi = False
+        if adalar:
+            if not hedef.isEditable():
+                if not hedef.startEditing():
+                    raise ValueError(f"{hedef.name()} düzenlemeye açılamadı.")
+                acildi = True
+            yakala = hedef.featureAdded.connect(eklenenler.append)
+            hedef.beginEditCommand("Ada kenarlarından adalar")
+            for geom in adalar:
+                hedef.addFeature(QgsVectorLayerUtils.createFeature(hedef, geom))
+            hedef.endEditCommand()
+            hedef.featureAdded.disconnect(yakala)
+            if acildi:
+                # Katmanı bu işlem açtıysa kaydedilir: adalar fid alır. Kullanıcı zaten
+                # düzenliyorsa bekleyen değişiklikleri onun yerine kaydedilmez.
+                eski = set(f.id() for f in hedef.getFeatures(QgsFeatureRequest().setNoAttributes()
+                                                              .setFlags(QgsFeatureRequest.Flag.NoGeometry)))
+                if not hedef.commitChanges():
+                    hata = "; ".join(hedef.commitErrors())
+                    hedef.rollBack()
+                    raise ValueError(f"{hedef.name()} kaydedilemedi: {hata}")
+                yeni_idler = set(f.id() for f in hedef.getFeatures(QgsFeatureRequest().setNoAttributes()
+                                                                   .setFlags(QgsFeatureRequest.Flag.NoGeometry)))
+                eklenenler = sorted(yeni_idler - (eski - set(eklenenler)))
+        # Yeni ve önceden üretilmiş fonksiyonsuz adalar seçili gelir; stil "fonksiyonu seçilmemiş"
+        # kuralıyla tazelenir (katman eklentinin eski sürümüyle yüklenmiş olsa da adalar görünür).
+        hedef.selectByIds(eklenenler + secilmemis)
+        from ..core.nip_birlesik import lejant_daralt
+        lejant_daralt(hedef)
+        hedef.triggerRepaint()
+    else:
+        crs = katmanlar["AdaKenari"].crs().authid()
+        hedef = QgsVectorLayer(f"MultiPolygon?crs={crs}&field=ada_no:integer&field=alan_m2:double",
+                               "İmar Adaları (ada kenarlarından)", "memory")
+        ozellikler = []
+        for no, geom in enumerate(adalar, 1):
+            f = QgsFeature(hedef.fields())
+            f.setGeometry(geom)
+            f.setAttributes([no, round(geom.area(), 2)])
+            ozellikler.append(f)
+        hedef.dataProvider().addFeatures(ozellikler)
+        hedef.updateExtents()
+        project.addMapLayer(hedef)
+    return {"eklenen": len(adalar), "yol": sonuc["yol"], "mevcut": sonuc["mevcut"],
+            "kaydedildi": birlesik and bool(adalar) and not hedef.isEditable(),
+            "sinir": sinir is not None, "katman": hedef, "secili_kenar": len(secili),
+            "secilmemis": len(secilmemis)}
