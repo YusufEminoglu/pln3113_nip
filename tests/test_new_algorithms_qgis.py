@@ -303,10 +303,61 @@ def run_all(tmpdir):
     for fn in (test_registration, test_projection, test_cohort, test_allocation):
         fn()
     test_vulnerability(tmpdir)
+    test_yol_asamalari()
     passed = sum(_RESULTS)
     print("-" * 60)
     print(f"  {passed}/{len(_RESULTS)} passed")
     return passed == len(_RESULTS)
+
+
+def test_yol_asamalari():
+    """Yol sekmesi: 1. aşama (ofset çizgileri) -> 2. aşama (kavşak) -> 3. aşama (poligon)."""
+    import math
+
+    import processing
+    from qgis.core import QgsFeature, QgsGeometry, QgsPointXY, QgsRectangle, QgsVectorLayer
+
+    x0, y0 = 500000.0, 4200000.0
+    yol = QgsVectorLayer("LineString?crs=EPSG:5253", "yol", "memory")
+    for a, b in (((300, 450), (700, 450)), ((300, 550), (700, 550)), ((450, 300), (450, 700)), ((550, 300), (550, 700))):
+        f = QgsFeature(yol.fields())
+        f.setGeometry(QgsGeometry.fromPolylineXY([QgsPointXY(x0 + a[0], y0 + a[1]), QgsPointXY(x0 + b[0], y0 + b[1])]))
+        yol.dataProvider().addFeature(f)
+    bir = processing.run(f"{PROVIDER_ID}:nip_yol_platform_uretici", {
+        "INPUT": yol, "DEFAULT_GENISLIK": 15.0, "DEFAULT_KALDIRIM": 2.0, "DEFAULT_REFUJ": 0.0,
+        "OUTPUT": "TEMPORARY_OUTPUT"})["OUTPUT"]
+    turler = sorted(f["type"] for f in bir.getFeatures())
+    _ok("yol 1. aşama: varsayılan kaldırım bordürü üretilir (4 aks, 8 sınır, 8 bordür)",
+        turler.count("center") == 4 and turler.count("yol_siniri") == 8 and turler.count("kaldirim_bordur") == 8,
+        str({t: turler.count(t) for t in set(turler)}))
+    iki = processing.run(f"{PROVIDER_ID}:nip_yol_kavsak_trim", {"INPUT": bir, "RADIUS": 8.0,
+                                                               "OUTPUT": "TEMPORARY_OUTPUT"})["OUTPUT"]
+    dis = [f.geometry() for f in iki.getFeatures() if f["side"] == "outer"]
+    bordur = [f.geometry() for f in iki.getFeatures() if f["type"] == "kaldirim_bordur"]
+    _ok("yol 2. aşama: 9 ada için 9 sürekli dış sınır ve 9 bordür", len(dis) == 9 and len(bordur) == 9,
+        f"dış {len(dis)}, bordür {len(bordur)}")
+    kutular = QgsGeometry.unaryUnion([QgsGeometry.fromRect(QgsRectangle(x0 + jx - 7.4, y0 + jy - 7.4, x0 + jx + 7.4,
+                                                                        y0 + jy + 7.4))
+                                      for jx in (450, 550) for jy in (450, 550)])
+    icte = sum(g.intersection(kutular).length() for g in dis + bordur)
+    _ok("yol 2. aşama: kavşak kutularında (15 x 15 m) sınır/bordür çizgisi kalmaz", icte < 0.01, f"{icte:.2f} m")
+    uc = processing.run(f"{PROVIDER_ID}:nip_yol_poligonlasma_esleme", {
+        "INPUT_LINES": iki, "INPUT_ZONES": _zone_layer(x0, y0), "INCLUDE_MANUAL": True,
+        "OUTPUT": "TEMPORARY_OUTPUT"})["OUTPUT"]
+    alanlar = [f.geometry().area() for f in uc.getFeatures()]
+    beklenen = 85 * 85 - 4 * 64 * (1 - math.pi / 4)
+    _ok(f"yol 3. aşama: çevrili ada poligonu {beklenen:.0f} m²", len(alanlar) == 1 and abs(alanlar[0] - beklenen) < 10,
+        str([round(a) for a in alanlar]))
+
+
+def _zone_layer(x0, y0):
+    from qgis.core import QgsFeature, QgsGeometry, QgsRectangle, QgsVectorLayer
+    plan = QgsVectorLayer("Polygon?crs=EPSG:5253&field=fonk:string", "plan", "memory")
+    f = QgsFeature(plan.fields())
+    f.setGeometry(QgsGeometry.fromRect(QgsRectangle(x0 + 250, y0 + 250, x0 + 750, y0 + 750)))
+    f.setAttributes(["KONUT"])
+    plan.dataProvider().addFeature(f)
+    return plan
 
 
 def main():

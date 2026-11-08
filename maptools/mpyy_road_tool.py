@@ -148,8 +148,17 @@ class MpyyYolCizimAraci(QgsMapTool):
     # -- yaşam döngüsü -------------------------------------------------
     @staticmethod
     def katmanlari_bul():
+        """Resmî şemada üç tablo; birleşik şemada çizgi ve alan katmanlarındaki türler."""
         katmanlar = {ad: find_mpyy_layer(ad) for ad in GEREKLI}
         eksik = [ad for ad, katman in katmanlar.items() if katman is None]
+        if eksik:
+            from ..core.mpyy_road import TurluKatman
+            from ..core.nip_birlesik import birlesik_katman
+            alan, cizgi = birlesik_katman("alan"), birlesik_katman("cizgi")
+            if alan is not None and cizgi is not None:
+                return {"Yolorta": TurluKatman(cizgi, "Yolorta", "cizgi"),
+                        "DigerYolNesneleri": TurluKatman(alan, "DigerYolNesneleri", "alan"),
+                        "AdaKenari": TurluKatman(cizgi, "AdaKenari", "cizgi")}, []
         return katmanlar, eksik
 
     def activate(self):

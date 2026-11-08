@@ -1,7 +1,15 @@
 # -*- coding: utf-8 -*-
-"""2. Kavşak Temizleme, Trim ve Yaklaşım Parçalama Algoritması.
+"""2. Kavşak Kırpma: 1. aşamanın platform çizgilerinde kavşakları çözer.
 
 PLN3113 - Tire NİP Analiz Stüdyosu
+
+1. aşama her yol için aks, iki dış sınır, kaldırım bordürleri ve refüj kenarlarını
+birbirinden bağımsız ofset çizgileri olarak üretir; kavşakta bu çizgiler birbirinin
+üstünden geçer. Bu algoritma her aksı, 1. aşamanın yazdığı ölçülerle (genislik_m,
+kaldırım ve refüj genişlikleri) MPYY Yol Çiz aracının kavşak motoruna verir: platform
+birleşir, kavşak içindeki çizgiler silinir, ada köşeleri R, bordür köşeleri
+R + kaldırım yarıçapıyla yuvarlanır. Çıktıdaki dış sınırlar (side = 'outer') kapalı
+ada halkaları oluşturur; 3. aşama (poligonlaştırma) bunları doğrudan kullanır.
 """
 from __future__ import annotations
 
@@ -11,31 +19,81 @@ from qgis.core import (
     QgsField,
     QgsFields,
     QgsGeometry,
-    QgsPointXY,
     QgsProcessing,
     QgsProcessingAlgorithm,
     QgsProcessingException,
     QgsProcessingParameterFeatureSink,
     QgsProcessingParameterFeatureSource,
     QgsProcessingParameterNumber,
-    QgsSpatialIndex,
-    QgsWkbTypes
+    QgsVectorLayer,
+    QgsWkbTypes,
 )
-from qgis.PyQt.QtCore import QVariant
+
+from ..core.compat import FIELD_DOUBLE, FIELD_LONG, FIELD_STRING
+
+_KALDIRIM_SINIRI = 0.0  # 1. aşamada kaldırım sütunu yoksa bordür çizgisi yoktur
+
+
+def _deger(feature, ad, varsayilan=None):
+    idx = feature.fields().indexOf(ad)
+    if idx < 0:
+        return varsayilan
+    v = feature.attribute(idx)
+    if v is None or (hasattr(v, "isNull") and v.isNull()):
+        return varsayilan
+    return v
+
+
+def _cizgiler(geom):
+    """Geometrinin tek parçalı çizgileri (boş ve noktasal parçalar atlanır)."""
+    if geom is None or geom.isEmpty():
+        return []
+    return [QgsGeometry(p) for p in geom.asGeometryCollection()
+            if QgsWkbTypes.geometryType(p.wkbType()) == QgsWkbTypes.GeometryType.LineGeometry and p.length() > 0.01]
+
+
+def _zincirle(geom, tol=0.3):
+    """Uçları tol içinde çakışan parçaları sürekli çizgilere zincirler.
+
+    mergeLines büyük koordinatlarda (TM, 10^6 m) milimetre altı uç farklarını
+    birleştiremez; bordür onlarca kısa parçaya bölünürdü.
+    """
+    from qgis.core import QgsPointXY
+    kalan = [[QgsPointXY(v) for v in p.vertices()] for p in _cizgiler(geom)]
+    zincirler = []
+    while kalan:
+        zincir = kalan.pop(0)
+        uzadi = True
+        while uzadi:
+            uzadi = False
+            for i, diger in enumerate(kalan):
+                if diger[0].distance(zincir[-1]) <= tol:
+                    zincir = zincir + diger[1:]
+                elif diger[-1].distance(zincir[-1]) <= tol:
+                    zincir = zincir + diger[::-1][1:]
+                elif diger[-1].distance(zincir[0]) <= tol:
+                    zincir = diger[:-1] + zincir
+                elif diger[0].distance(zincir[0]) <= tol:
+                    zincir = diger[::-1][:-1] + zincir
+                else:
+                    continue
+                kalan.pop(i)
+                uzadi = True
+                break
+        zincirler.append(QgsGeometry.fromPolylineXY(zincir))
+    return zincirler
 
 
 class YolKavsakTrimAlgorithm(QgsProcessingAlgorithm):
     INPUT = 'INPUT'
     OUTPUT = 'OUTPUT'
     RADIUS = 'RADIUS'
-    SPLIT_DIST = 'SPLIT_DIST'
-    TOLERANCE = 'TOLERANCE'
 
     def name(self):
         return 'nip_yol_kavsak_trim'
 
     def displayName(self):
-        return '2. Kavşak Temizle ve Yaklaşım Parçala (Trim & Split)'
+        return '2. Kavşak Kırpma ve Köşe Yuvarlama'
 
     def group(self):
         return '03. Yol Platformu ve Geometri Üretimi'
@@ -45,254 +103,153 @@ class YolKavsakTrimAlgorithm(QgsProcessingAlgorithm):
 
     def shortHelpString(self):
         return (
-            "Yol platform katmanındaki merkez hatlarının kesişim noktalarından otomatik kavşak "
-            "tamponları (radius) oluşturur; kavşak içindeki yan yol sınırlarını ve bordür çizgilerini "
-            "kesip temizler (trim). Ardından kavşak çıkış noktalarından itibaren belirlenen yaklaşım "
-            "mesafesinde (split_dist örn: 5m) hatları parçalar."
+            "1. aşamanın (Yol Platformu, Kaldırım ve Refüj Çizgileri) çıktısını alır. Her yol aksı, "
+            "1. aşamanın yazdığı genişlik, kaldırım ve refüj ölçüleriyle yeniden kurulur; kavşaklarda "
+            "platform birleşir, kavşak içinde kalan dış sınır, bordür ve refüj çizgileri silinir, "
+            "ada köşeleri verilen yarıçapla, bordür köşeleri yarıçap + kaldırım genişliğiyle yuvarlanır.\n\n"
+            "Çıktı: aks (center), kapalı dış sınırlar (yol_siniri / outer), bordürler (kaldirim_bordur) "
+            "ve refüj kenarları (refuj). Dış sınırlar 3. aşamada doğrudan poligonlaştırılabilir.\n\n"
+            "Girdide 'type' sütunu yoksa bütün çizgiler aks sayılır ve 12 m genişlik kullanılır."
         )
 
     def initAlgorithm(self, config=None):
         self.addParameter(
             QgsProcessingParameterFeatureSource(
                 self.INPUT,
-                'Girdi Yol Platform Katmanı (Line)',
+                'Girdi Yol Platform Katmanı (1. aşama çıktısı)',
                 [QgsProcessing.SourceType.TypeVectorLine]
             )
         )
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.RADIUS,
-                'Kavşak Temizleme Yarıçapı (m)',
+                'Köşe (ada) yarıçapı (m); 0 ise köşe yuvarlanmaz',
                 QgsProcessingParameterNumber.Type.Double,
-                defaultValue=20.0,
-                minValue=1.0,
-                maxValue=150.0
-            )
-        )
-        self.addParameter(
-            QgsProcessingParameterNumber(
-                self.SPLIT_DIST,
-                'Kavşak Yaklaşım / Ayrım Mesafesi (m)',
-                QgsProcessingParameterNumber.Type.Double,
-                defaultValue=5.0,
-                minValue=0.5,
+                defaultValue=8.0,
+                minValue=0.0,
                 maxValue=50.0
-            )
-        )
-        self.addParameter(
-            QgsProcessingParameterNumber(
-                self.TOLERANCE,
-                'Kesişim Yakalama Toleransı - Snap (m)',
-                QgsProcessingParameterNumber.Type.Double,
-                defaultValue=0.25,
-                minValue=0.01,
-                maxValue=5.0
             )
         )
         self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.OUTPUT,
-                'Temizlenmiş Yol Platform Katmanı (MultiLineString)',
+                'Kavşağı çözülmüş yol çizgileri',
                 QgsProcessing.SourceType.TypeVectorLine
             )
         )
 
+    def _yollar(self, source, feedback):
+        """source_fid -> {aks, genislik, refuj, sol, sag, yolTipi}."""
+        adlar = source.fields().names()
+        tipli = "type" in adlar
+        yollar = {}
+        for f in source.getFeatures():
+            tur = str(_deger(f, "type", "center") or "center").strip().lower() if tipli else "center"
+            anahtar = _deger(f, "source_fid", f.id()) if tipli else f.id()
+            yol = yollar.setdefault(anahtar, {"aks": None, "genislik": 12.0, "refuj": 0.0, "sol": _KALDIRIM_SINIRI,
+                                              "sag": _KALDIRIM_SINIRI, "yolTipi": None})
+            genislik = _deger(f, "genislik_m")
+            yan = str(_deger(f, "side", "") or "").lower()
+            if tur == "center":
+                yol["aks"] = f.geometry()
+                yol["yolTipi"] = _deger(f, "yolTipi")
+                if genislik is not None:
+                    yol["genislik"] = float(genislik)
+            elif tur == "refuj" and genislik is not None:
+                yol["refuj"] = float(genislik)
+            elif tur == "kaldirim_bordur" and genislik is not None:
+                yol["sol" if yan.startswith("left") else "sag"] = float(genislik)
+        eksik = [k for k, y in yollar.items() if y["aks"] is None]
+        if eksik:
+            feedback.pushWarning(f"{len(eksik)} yolun aksı (type = 'center') bulunamadı; atlandı.")
+        return {k: y for k, y in yollar.items() if y["aks"] is not None}
+
     def processAlgorithm(self, parameters, context, feedback):
+        from ..core.mpyy_road import NESNE_TIP_ALANI, REFUJ, TASIT_YOLU, YolProfili, yol_ekle
+
         source = self.parameterAsSource(parameters, self.INPUT, context)
         if not source:
             raise QgsProcessingException("Girdi katmanı bulunamadı!")
-
+        crs = source.sourceCrs()
+        if crs.isGeographic():
+            raise QgsProcessingException("Katman coğrafi KRS'de; yol ölçüleri metre olduğu için izdüşümlü KRS gerekir.")
         radius = self.parameterAsDouble(parameters, self.RADIUS, context)
-        split_dist = self.parameterAsDouble(parameters, self.SPLIT_DIST, context)
-        snap_tolerance = self.parameterAsDouble(parameters, self.TOLERANCE, context)
 
-        fields = QgsFields(source.fields())
-        extra_fields = [
-            ("parent_fid", QVariant.LongLong),
-            ("type_link", QVariant.String),
-            ("parca_no", QVariant.Int),
-            ("length_m", QVariant.Double),
-            ("eligibility", QVariant.Int)
-        ]
-        for fname, fvar in extra_fields:
-            if fields.indexFromName(fname) == -1:
-                fields.append(QgsField(fname, fvar))
+        fields = QgsFields()
+        for ad, tip in (("source_fid", FIELD_LONG), ("yolTipi", FIELD_STRING), ("type", FIELD_STRING),
+                        ("side", FIELD_STRING), ("genislik_m", FIELD_DOUBLE), ("type_link", FIELD_STRING),
+                        ("length_m", FIELD_DOUBLE)):
+            fields.append(QgsField(ad, tip))
+        (sink, dest_id) = self.parameterAsSink(parameters, self.OUTPUT, context, fields,
+                                               QgsWkbTypes.Type.MultiLineString, crs)
 
-        (sink, dest_id) = self.parameterAsSink(
-            parameters,
-            self.OUTPUT,
-            context,
-            fields,
-            QgsWkbTypes.Type.MultiLineString,
-            source.sourceCrs()
-        )
+        yollar = self._yollar(source, feedback)
+        feedback.pushInfo(f"{len(yollar)} yol aksı bulundu.")
+        authid = crs.authid() or "EPSG:5253"
+        diger = QgsVectorLayer(f"MultiPolygon?crs={authid}&field={NESNE_TIP_ALANI}:string", "platform", "memory")
+        ada = QgsVectorLayer(f"LineString?crs={authid}&field=AdaKenariCizgiTip:string&field=CizgiKalinligi:double",
+                             "ada_kenari", "memory")
+        diger.setCrs(crs)
+        ada.setCrs(crs)
+        diger.startEditing()
+        ada.startEditing()
 
-        centers = []
-        others = []
-
-        for f in source.getFeatures():
-            ftype = "unknown"
-            if "type" in [fld.name() for fld in source.fields()]:
-                ftype = str(f["type"] or "unknown").strip().lower()
-            if ftype == "center":
-                centers.append(f)
-            else:
-                others.append(f)
-
-        feedback.pushInfo(f"Toplam {len(centers)} merkez hattı ve {len(others)} yan hat tespit edildi.")
-
-        # 2. Kavşak Bulma
-        junction_buffers = []
-        center_index = QgsSpatialIndex()
-        for f in centers:
-            center_index.insertFeature(f)
-
-        processed_pairs = set()
-        for f1 in centers:
+        kavsak = 0
+        for i, (anahtar, yol) in enumerate(yollar.items()):
             if feedback.isCanceled():
                 break
-            bbox = f1.geometry().boundingBox()
-            bbox.grow(snap_tolerance * 2)
-            candidates = center_index.intersects(bbox)
-
-            for fid2 in candidates:
-                if fid2 == f1.id():
-                    continue
-                pair = tuple(sorted((f1.id(), fid2)))
-                if pair in processed_pairs:
-                    continue
-                processed_pairs.add(pair)
-
-                f2 = next((x for x in centers if x.id() == fid2), None)
-                if not f2:
-                    continue
-
-                geom1 = f1.geometry()
-                geom2 = f2.geometry()
-
-                if geom1.distance(geom2) <= snap_tolerance:
-                    intersect_pt = None
-                    if geom1.intersects(geom2):
-                        intersection = geom1.intersection(geom2)
-                        if not intersection.isEmpty():
-                            intersect_pt = (
-                                intersection.asGeometryCollection()[0]
-                                if intersection.isMultipart()
-                                else intersection
-                            )
-                    else:
-                        shortest = geom1.shortestLine(geom2)
-                        if shortest:
-                            intersect_pt = shortest.centroid()
-
-                    if intersect_pt:
-                        pt_geom = (
-                            QgsGeometry.fromPointXY(intersect_pt)
-                            if isinstance(intersect_pt, QgsPointXY)
-                            else intersect_pt
-                        )
-                        junction_buffers.append(pt_geom.buffer(radius, 8))
-
-        combined_junction_geom = QgsGeometry()
-        if junction_buffers:
-            combined_junction_geom = QgsGeometry.unaryUnion(junction_buffers)
-
-        # 3. Center Hatlarını Aynen Yaz
-        for f in centers:
-            new_f = QgsFeature(fields)
-            geom_c = QgsGeometry(f.geometry())
-            if not geom_c.isMultipart():
-                geom_c.convertToMultiType()
-            new_f.setGeometry(geom_c)
-            vals = list(f.attributes())
-            vals.extend([f.id(), 'center', 0, round(geom_c.length(), 2), 1])
-            new_f.setAttributes(vals)
-            sink.addFeature(new_f, QgsFeatureSink.Flag.FastInsert)
-
-        # 4. Trim ve Yaklaşım Ayrımı
-        feedback.pushInfo(f"Yan hatlar kavşaktan trimleniyor ve {split_dist}m yaklaşım mesafesine göre parçalanıyor...")
-        total_others = len(others)
-
-        for i, f in enumerate(others):
-            if feedback.isCanceled():
-                break
-
-            geom = f.geometry()
-            was_trimmed = False
-
-            if not combined_junction_geom.isEmpty() and geom.intersects(combined_junction_geom):
-                trimmed_geom = geom.difference(combined_junction_geom)
-                was_trimmed = True
-            else:
-                trimmed_geom = geom
-
-            if not trimmed_geom or trimmed_geom.isEmpty():
+            refuj, sol, sag = max(0.0, yol["refuj"]), max(0.0, yol["sol"]), max(0.0, yol["sag"])
+            tasit = yol["genislik"] - refuj - sol - sag
+            if tasit <= 0.5:
+                feedback.pushWarning(f"Yol {anahtar}: kaldırım ve refüj genişliğe sığmıyor; atlandı.")
                 continue
-
-            parts = trimmed_geom.asGeometryCollection() if trimmed_geom.isMultipart() else [trimmed_geom]
-            part_no = 1
-
-            for part in parts:
-                if QgsWkbTypes.geometryType(part.wkbType()) != QgsWkbTypes.GeometryType.LineGeometry:
+            profil = YolProfili(serit_sayisi=1, serit_genisligi=tasit / 2.0, refuj=refuj,
+                                sol_kaldirim=sol, sag_kaldirim=sag, kose_yaricapi=radius)
+            for parca in _cizgiler(yol["aks"]):
+                try:
+                    sonuc = yol_ekle(parca, profil, None, diger, ada, yolorta_yaz=False)
+                except ValueError as e:
+                    feedback.pushWarning(f"Yol {anahtar}: {e}")
                     continue
+                kavsak += sonuc.get("kavsak", 0)
+            feedback.setProgress(int((i + 1) / max(1, len(yollar)) * 90))
+        diger.commitChanges()
+        ada.commitChanges()
+        feedback.pushInfo(f"{kavsak} kavşak çözüldü.")
 
-                line_abstract = part.constGet()
-                length = part.length()
-                final_segments = []
+        def yaz(geom, tur, yan, type_link, yol=None, anahtar=None, genislik=None):
+            for parca in _cizgiler(geom):
+                parca.convertToMultiType()
+                f = QgsFeature(fields)
+                f.setGeometry(parca)
+                f.setAttributes([anahtar, (yol or {}).get("yolTipi"), tur, yan, genislik, type_link,
+                                 round(parca.length(), 2)])
+                sink.addFeature(f, QgsFeatureSink.Flag.FastInsert)
 
-                if was_trimmed and length > (split_dist + 0.1):
-                    p_start = QgsGeometry.fromPointXY(QgsPointXY(line_abstract.startPoint().x(), line_abstract.startPoint().y()))
-                    p_end = QgsGeometry.fromPointXY(QgsPointXY(line_abstract.endPoint().x(), line_abstract.endPoint().y()))
+        for anahtar, yol in yollar.items():
+            yaz(yol["aks"], "center", "none", "center", yol, anahtar, yol["genislik"])
+        for f in ada.getFeatures():
+            yaz(f.geometry(), "yol_siniri", "outer", "ada_kenari")
 
-                    dist_start = p_start.distance(combined_junction_geom) if not combined_junction_geom.isEmpty() else 999.0
-                    dist_end = p_end.distance(combined_junction_geom) if not combined_junction_geom.isEmpty() else 999.0
-
-                    touch_start = dist_start < 0.1
-                    touch_end = dist_end < 0.1
-
-                    if touch_start and touch_end and length > (split_dist * 2):
-                        seg1 = QgsGeometry(line_abstract.curveSubstring(0, split_dist))
-                        seg2 = QgsGeometry(line_abstract.curveSubstring(split_dist, length - split_dist))
-                        seg3 = QgsGeometry(line_abstract.curveSubstring(length - split_dist, length))
-                        final_segments.append((seg1, 'approach_5m'))
-                        final_segments.append((seg2, 'road_segment'))
-                        final_segments.append((seg3, 'approach_5m'))
-                    elif touch_start:
-                        seg1 = QgsGeometry(line_abstract.curveSubstring(0, split_dist))
-                        seg2 = QgsGeometry(line_abstract.curveSubstring(split_dist, length))
-                        final_segments.append((seg1, 'approach_5m'))
-                        final_segments.append((seg2, 'road_segment'))
-                    elif touch_end:
-                        seg1 = QgsGeometry(line_abstract.curveSubstring(0, length - split_dist))
-                        seg2 = QgsGeometry(line_abstract.curveSubstring(length - split_dist, length))
-                        final_segments.append((seg1, 'road_segment'))
-                        final_segments.append((seg2, 'approach_5m'))
-                    else:
-                        final_segments.append((part, 'trimmed_part'))
-                else:
-                    type_str = 'trimmed_part' if was_trimmed else 'original_part'
-                    final_segments.append((part, type_str))
-
-                for seg_geom, seg_type in final_segments:
-                    if not seg_geom or seg_geom.isEmpty():
-                        continue
-                    seg_len = seg_geom.length()
-                    eligible = 1 if seg_len > 1.0 else 0
-
-                    if not seg_geom.isMultipart():
-                        seg_geom.convertToMultiType()
-
-                    new_f = QgsFeature(fields)
-                    new_f.setGeometry(seg_geom)
-                    vals = list(f.attributes())
-                    vals.extend([f.id(), seg_type, part_no, round(seg_len, 2), eligible])
-                    new_f.setAttributes(vals)
-                    sink.addFeature(new_f, QgsFeatureSink.Flag.FastInsert)
-                    part_no += 1
-
-            if total_others > 0 and i % 25 == 0:
-                feedback.setProgress(int(i / total_others * 100))
-
+        parcalar = [f for f in diger.getFeatures() if f.hasGeometry()]
+        platform = QgsGeometry.unaryUnion([f.geometry() for f in parcalar]) if parcalar else None
+        if platform is not None and not platform.isEmpty():
+            # Yalnız dış halkalar: birleşimde kalan sıfır alanlı iç halkalar bordürün üstüne
+            # düşer ve onu parça parça silerdi.
+            halkalar = [QgsGeometry(p.constGet().exteriorRing().clone()) for p in platform.asGeometryCollection()
+                        if QgsWkbTypes.geometryType(p.wkbType()) == QgsWkbTypes.GeometryType.PolygonGeometry]
+            dis = QgsGeometry.unaryUnion(halkalar).buffer(0.02, 2)
+            yol_ici = [f.geometry() for f in parcalar if f.attribute(NESNE_TIP_ALANI) in (TASIT_YOLU, REFUJ)]
+            if yol_ici:
+                # Bordür: taşıt yolu (+ refüj) sınırının platform dışına denk gelmeyen kısmı
+                ty = QgsGeometry.unaryUnion(yol_ici)
+                bordur = QgsGeometry(ty.constGet().boundary()).difference(dis)
+                for zincir in _zincirle(bordur):
+                    yaz(zincir, "kaldirim_bordur", "inner", "bordur")
+            for f in parcalar:
+                if f.attribute(NESNE_TIP_ALANI) == REFUJ:
+                    kenar = QgsGeometry(f.geometry().constGet().boundary())
+                    yaz(kenar, "refuj", "none", "refuj")
         return {self.OUTPUT: dest_id}
 
     def createInstance(self):

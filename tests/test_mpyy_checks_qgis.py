@@ -393,6 +393,11 @@ def test_kavsak():
     beklenen_t = 2 * 400 * 7 - 49 + 4 * 100 * k
     _ok(f"X: taşıt yolu 5551 + 4·10²(1-π/4) = {beklenen_t:.2f} (bordür R = 8 + 2)",
         abs(_area(diger, "TasitYolu") - beklenen_t) < 1.0, f"{_area(diger, 'TasitYolu'):.2f}")
+    ty = [f for f in diger.getFeatures() if f["DigerYolNesneTip"] == "TasitYolu"]
+    degen = [(a.id(), b.id()) for i, a in enumerate(diger.getFeatures()) for b in list(diger.getFeatures())[i + 1:]
+             if a["DigerYolNesneTip"] == b["DigerYolNesneTip"] and a.geometry().intersects(b.geometry())]
+    _ok("X: kavşakta parça sınırı yok (taşıt yolu tek poligon, değen aynı tür parça yok)",
+        len(ty) == 1 and not degen, f"taşıt {len(ty)}, değen {degen}")
     kenar = sorted(round(f.geometry().length(), 2) for f in ada.getFeatures())
     tek = 2 * 194.5 - (2 * 8 - math.pi / 2 * 8)
     _ok(f"X: ada kenarı köşede birleşti, 4 çizgi x {tek:.2f} m",
@@ -450,6 +455,31 @@ def test_kavsak():
     _ok("dar ada: 6 x 400 - 6 x 11 = 2334 m² korunur", abs(kalan - 2334) < 0.5, f"{kalan:.2f}")
     overl, valid = _platform_ok(diger)
     _ok("dar ada: platform çakışmasız ve geçerli", overl < 0.01 and valid)
+
+    # L köşe: iki yol aynı noktada düz uçla biter; dış köşe sivri kalır, kenar dış sınırı tam kaplar
+    diger, ada = _mem_layers()
+    yol_ekle(_line((300, 500), (500, 500)), p, None, diger, ada, yolorta_yaz=False)
+    yol_ekle(_line((500, 500), (500, 700)), p, None, diger, ada, yolorta_yaz=False)
+    overl, valid = _platform_ok(diger)
+    plat = QgsGeometry.unaryUnion([f.geometry() for f in diger.getFeatures()])
+    kose = QgsGeometry.fromRect(QgsRectangle(X0 + 500, Y0 + 494.5, X0 + 505.5, Y0 + 500))
+    _ok("L: dış köşe kare (5,5 x 5,5 m çentik dolu), çakışmasız", kose.difference(plat).area() < 0.01
+        and overl < 0.01 and valid, f"{kose.difference(plat).area():.3f}")
+    ty_kose = QgsGeometry.fromRect(QgsRectangle(X0 + 500, Y0 + 496.5, X0 + 503.5, Y0 + 500))
+    _ok("L: taşıt yolu köşesi de kare (oyuk yay yok)", ty_kose.difference(QgsGeometry.unaryUnion(
+        [f.geometry() for f in diger.getFeatures() if f["DigerYolNesneTip"] == "TasitYolu"])).area() < 0.01)
+    kenar = QgsGeometry.unaryUnion([f.geometry() for f in ada.getFeatures()]).buffer(0.05, 2)
+    dis = QgsGeometry(plat.constGet().exteriorRing().clone()) if not plat.isMultipart() else None
+    eksik = dis.difference(kenar).length() if dis is not None else -1
+    _ok("L: ada kenarı dış sınırı kaplar (yalnız iki yol ucu açık: 2 x 11 m)", abs(eksik - 22) < 1.0, f"{eksik:.1f}")
+
+    # Eğik (75°) kavşak: bordür köşeleri de yuvarlanır (kapanış artığı kıl şeritler reddettirmez)
+    diger, ada = _mem_layers()
+    yol_ekle(_line((300, 500), (700, 500)), p, None, diger, ada, yolorta_yaz=False)
+    s = yol_ekle(_line((450, 310), (550, 690)), p, None, diger, ada, yolorta_yaz=False)
+    overl, valid = _platform_ok(diger)
+    _ok("75°: 4 bordür köşesi yuvarlandı", s.get("kavsak") == 1 and s.get("bordur_kose") == 4, str(s))
+    _ok("75°: platform çakışmasız, 4 ada kenarı", overl < 0.01 and valid and sum(1 for _ in ada.getFeatures()) == 4)
 
     # Dört yolla çevrili ada: kenarı tek kapalı halka
     diger, ada = _mem_layers()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from qgis.core import (
     Qgis,
+    QgsFeatureRequest,
     QgsGeometry,
     QgsProcessing,
     QgsProcessingAlgorithm,
@@ -14,7 +15,7 @@ from qgis.core import (
     QgsProcessingParameterVectorLayer,
 )
 
-from ..core.mpyy_road import YolProfili, yol_ekle
+from ..core.mpyy_road import TurluKatman, profil_alanlardan, yol_ekle
 
 NUM_DOUBLE = (Qgis.ProcessingNumberParameterType.Double if hasattr(Qgis, "ProcessingNumberParameterType")
               else QgsProcessingParameterNumber.Type.Double)
@@ -56,7 +57,9 @@ class MpyyYolPlatformAlgorithm(QgsProcessingAlgorithm):
             "refüj ve kaldırım; AdaKenari'na platformun dış kenarları. Kesişen yollarda kavşak "
             "açılır ve köşeleri verilen yarıçapla yuvarlanır (ada kenarı R, bordür R + kaldırım); "
             "platform parçaları birbiriyle çakışmaz.\n\n"
-            "Taşıt yolu = YolGenisligi − 2 × kaldırım − refüj. YolGenisligi boş ya da buna "
+            "Enkesit Yolorta'nın şerit sayısı, şerit, refüj ve kaldırım alanlarından okunur; bunlar boşsa "
+            "taşıt yolu = YolGenisligi − 2 × kaldırım − refüj. Birleşik şemada çizgi ve alan katmanı seçilir. "
+            "YolGenisligi boş ya da buna "
             "yetmeyen akslar atlanır ve uyarı verilir. Varsayılan olarak yalnız platformu "
             "olmayan akslar işlenir.\n"
             "Yeni yolu haritada çizerek üretmek için paneldeki 'MPYY Yol Çiz' aracını kullanın."
@@ -70,9 +73,11 @@ class MpyyYolPlatformAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(QgsProcessingParameterVectorLayer(
             self.ADA, "AdaKenari", [QgsProcessing.SourceType.TypeVectorLine]))
         self.addParameter(QgsProcessingParameterNumber(
-            self.KALDIRIM, "Her iki yanda kaldırım (m)", NUM_DOUBLE, 0.0, minValue=0.0, maxValue=20.0))
+            self.KALDIRIM, "Kaldırım, her iki yanda (m) — yalnız Yolorta'da kaldırım alanları boşsa",
+            NUM_DOUBLE, 2.0, minValue=0.0, maxValue=20.0))
         self.addParameter(QgsProcessingParameterNumber(
-            self.REFUJ, "Orta refüj (m)", NUM_DOUBLE, 0.0, minValue=0.0, maxValue=50.0))
+            self.REFUJ, "Orta refüj (m) — yalnız Yolorta'da refüj alanı boşsa", NUM_DOUBLE, 0.0,
+            minValue=0.0, maxValue=50.0))
         self.addParameter(QgsProcessingParameterNumber(
             self.KOSE, "Kavşak köşe yarıçapı (m; 0: yuvarlanmaz)", NUM_DOUBLE, 8.0, minValue=0.0, maxValue=50.0))
         self.addParameter(QgsProcessingParameterBoolean(
@@ -90,11 +95,16 @@ class MpyyYolPlatformAlgorithm(QgsProcessingAlgorithm):
         kose = self.parameterAsDouble(parameters, self.KOSE, context)
         if None in (yolorta, diger, ada):
             raise QgsProcessingException("Üç katman da seçilmeli.")
-        for name in ("YolGenisligi", "YolTip"):
+        for name in ("YolTip",):
             if yolorta.fields().indexOf(name) < 0:
                 raise QgsProcessingException(f"Yolorta katmanında {name} alanı yok.")
 
-        akslar = [f for f in yolorta.getFeatures() if f.hasGeometry()]
+        # Birleşik şema: üç tür alan ve çizgi katmanlarındadır, mpyy_tur ile ayrılır.
+        birlesik = yolorta.fields().indexOf("mpyy_tur") >= 0
+        hedef_diger = TurluKatman(diger, "DigerYolNesneleri", "alan") if birlesik else diger
+        hedef_ada = TurluKatman(ada, "AdaKenari", "cizgi") if birlesik else ada
+        kaynak = TurluKatman(yolorta, "Yolorta", "cizgi") if birlesik else yolorta
+        akslar = [f for f in kaynak.getFeatures() if f.hasGeometry()]
         uretilen = atlanan = 0
         for i, feature in enumerate(akslar):
             if feedback.isCanceled():
@@ -102,17 +112,15 @@ class MpyyYolPlatformAlgorithm(QgsProcessingAlgorithm):
             feedback.setProgress(100.0 * i / max(1, len(akslar)))
             geom = feature.geometry()
             if sadece_eksik:
-                platform = [p.geometry() for p in diger.getFeatures(geom.boundingBox())
+                platform = [p.geometry() for p in hedef_diger.getFeatures(QgsFeatureRequest(geom.boundingBox()))
                             if p.hasGeometry() and p.geometry().intersects(geom)]
                 if platform:
                     on = geom.intersection(QgsGeometry.unaryUnion(platform)).length()
                     if on >= 0.9 * geom.length():
                         continue
-            genislik = feature["YolGenisligi"]
-            tip = feature["YolTip"] or "2DereceYol"
             try:
-                profil = YolProfili.genislikten(str(tip), float(genislik), kaldirim, refuj, kose)
-                yol_ekle(geom, profil, None, diger, ada, yolorta_yaz=False)
+                profil = profil_alanlardan(feature, kaldirim, refuj, kose)
+                yol_ekle(geom, profil, None, hedef_diger, hedef_ada, yolorta_yaz=False)
                 uretilen += 1
             except (TypeError, ValueError) as exc:
                 feedback.pushWarning(f"Yolorta #{feature.id()} atlandı: {exc}")

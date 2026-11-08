@@ -32,6 +32,8 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
     FIELD_SOL_KALDIRIM = 'FIELD_SOL_KALDIRIM'
     FIELD_SAG_KALDIRIM = 'FIELD_SAG_KALDIRIM'
     DEFAULT_GENISLIK = 'DEFAULT_GENISLIK'
+    DEFAULT_KALDIRIM = 'DEFAULT_KALDIRIM'
+    DEFAULT_REFUJ = 'DEFAULT_REFUJ'
     OUTPUT = 'OUTPUT'
 
     def name(self):
@@ -119,6 +121,26 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
             )
         )
         self.addParameter(
+            QgsProcessingParameterNumber(
+                self.DEFAULT_KALDIRIM,
+                'Sütun Yoksa Kaldırım Genişliği (m, her iki yan)',
+                QgsProcessingParameterNumber.Type.Double,
+                defaultValue=0.0,
+                minValue=0.0,
+                maxValue=20.0
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterNumber(
+                self.DEFAULT_REFUJ,
+                'Sütun Yoksa Refüj Genişliği (m)',
+                QgsProcessingParameterNumber.Type.Double,
+                defaultValue=0.0,
+                minValue=0.0,
+                maxValue=20.0
+            )
+        )
+        self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.OUTPUT,
                 'Üretilen Yol Platform Katmanı (MultiLineString)',
@@ -137,6 +159,8 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
         col_sol_kald = self.parameterAsString(parameters, self.FIELD_SOL_KALDIRIM, context)
         col_sag_kald = self.parameterAsString(parameters, self.FIELD_SAG_KALDIRIM, context)
         def_genislik = self.parameterAsDouble(parameters, self.DEFAULT_GENISLIK, context)
+        def_kaldirim = self.parameterAsDouble(parameters, self.DEFAULT_KALDIRIM, context)
+        def_refuj = self.parameterAsDouble(parameters, self.DEFAULT_REFUJ, context)
 
         fields = QgsFields()
         fields.append(QgsField("source_fid", QVariant.LongLong))
@@ -176,17 +200,17 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
                 with contextlib.suppress(Exception):
                     genislik = float(feat[col_genislik])
 
-            refuj = 0.0
+            refuj = def_refuj
             if col_refuj and feat[col_refuj] is not None:
                 with contextlib.suppress(Exception):
                     refuj = float(feat[col_refuj])
 
-            sol_kald = 0.0
+            sol_kald = def_kaldirim
             if col_sol_kald and feat[col_sol_kald] is not None:
                 with contextlib.suppress(Exception):
                     sol_kald = float(feat[col_sol_kald])
 
-            sag_kald = 0.0
+            sag_kald = def_kaldirim
             if col_sag_kald and feat[col_sag_kald] is not None:
                 with contextlib.suppress(Exception):
                     sag_kald = float(feat[col_sag_kald])
