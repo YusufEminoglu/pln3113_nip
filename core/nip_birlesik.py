@@ -709,6 +709,10 @@ def tam_renderer(sinif: str) -> QgsRuleBasedRenderer:
             c.setLabel(alt_kural_etiketi(ft["name"], baslik, c.filterExpression()))
         root.appendChild(ust)
     root.appendChild(_secilmemis_kurali(sinif))
+    # Eklentinin kendi sembolleri de (yedek ve "fonksiyonu seçilmemiş") 1:5000 zemin metresinde.
+    from .sld_font_markers import harita_birimine
+    for kural in root.descendants():
+        harita_birimine(kural.symbol())
     renderer = QgsRuleBasedRenderer(root)
     _RENDERER_CACHE[sinif] = renderer
     return renderer

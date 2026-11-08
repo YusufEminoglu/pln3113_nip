@@ -587,12 +587,70 @@ def test_kose_yaricapi(tmpdir):
     project.clear()
 
 
+def test_kaydirici():
+    from qgis.PyQt.QtCore import QPoint, Qt
+    from qgis.PyQt.QtTest import QTest
+    from pln3113_nip.maptools.mpyy_road_panel import OlcuKaydirici
+
+    print("Enkesit kaydırıcısı")
+    olcu = OlcuKaydirici(0.0, 8.0, 0.25)
+    olcu.resize(400, 40)
+    olcu.show()
+    olcu.ayarla(2.0)
+    QgsApplication.processEvents()
+
+    class _Tekerlek:
+        yoksayildi = False
+
+        def ignore(self):
+            self.yoksayildi = True
+    olay = _Tekerlek()
+    olcu.kaydirici.clearFocus()
+    olcu.kaydirici.wheelEvent(olay)
+    olcu.kutu.wheelEvent(olay)
+    _ok("seçili değilken tekerlek değeri değiştirmez, panel kayar", olay.yoksayildi and olcu.deger() == 2.0,
+        f"{olcu.deger()}")
+    k = olcu.kaydirici
+    QTest.mouseClick(k, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     QPoint(int(k.width() * 0.75), k.height() // 2))
+    QgsApplication.processEvents()
+    _ok("çubukta tıklanan yere gider (%75 -> ~6 m)", abs(olcu.deger() - 6.0) <= 0.5, f"{olcu.deger()}")
+    olcu.close()
+
+
+def test_sembol_birimleri():
+    from qgis.core import Qgis
+    from pln3113_nip.core import nip_birlesik as nb
+
+    print("Semboller ve yazılar harita biriminde (1:5000 zemin metresi)")
+    metre = Qgis.RenderUnit.MetersInMapUnits
+    kagit = []
+
+    def tara(sym, yol):
+        for i in range(sym.symbolLayerCount()):
+            k = sym.symbolLayer(i)
+            t = k.layerType()
+            if t in ("FontMarker", "SvgMarker", "SimpleMarker") and k.sizeUnit() != metre:
+                kagit.append(f"{yol}:{t}")
+            if t == "RasterFill" and k.sizeUnit() != metre:
+                kagit.append(f"{yol}:{t}")
+            if k.subSymbol():
+                tara(k.subSymbol(), yol)
+    for sinif in ("alan", "nokta"):
+        for kural in nb.tam_renderer(sinif).rootRule().descendants():
+            if kural.symbol():
+                tara(kural.symbol(), kural.label())
+    _ok("merkez sembolleri ve taramalar zemin metresinde (kâğıt biriminde kalan yok)", not kagit, str(kagit[:5]))
+
+
 def json_kos(satir):
     import json
     return json.loads(satir["kosullar"])
 
 
 def run_all(tmpdir):
+    test_kaydirici()
+    test_sembol_birimleri()
     test_kose_yaricapi(tmpdir)
     test_resmi_sema(tmpdir)
     test_birlesik_fonksiyon(tmpdir)

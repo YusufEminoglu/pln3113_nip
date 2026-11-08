@@ -157,7 +157,13 @@ class KavsakTasimaAraci(QgsMapTool):
             for fid, g in yeni_geometriler.items():
                 if QgsWkbTypes.isMultiType(katman.wkbType()):
                     g.convertToMultiType()
-                katman.changeGeometry(fid, g)
+                if not katman.changeGeometry(fid, g):
+                    katman.destroyEditCommand()
+                    if acildi:
+                        katman.rollBack()
+                    self.iface.messageBar().pushCritical(
+                        "Kavşak / Aks Taşı", f"Aks {fid} taşınamadı: {katman.name()} katmanına yazılamadı. Ağ değiştirilmedi.")
+                    return {}
             katman.endEditCommand()
             if acildi and not katman.commitChanges():
                 hata = "; ".join(katman.commitErrors())

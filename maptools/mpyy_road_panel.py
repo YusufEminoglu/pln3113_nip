@@ -19,6 +19,7 @@ from qgis.PyQt.QtWidgets import (
     QSizePolicy,
     QSlider,
     QSpinBox,
+    QStyle,
     QVBoxLayout,
     QWidget,
 )
@@ -57,6 +58,52 @@ def profili_kaydet(p: YolProfili) -> None:
         ayar.setValue(_AYAR + ad, getattr(p, ad))
 
 
+class _TekerlekSecince:
+    """Tekerlek yalnız seçili (tıklanmış) denetimde değer değiştirir; seçili değilse panel kayar.
+
+    Paneli tekerlekle kaydırırken imlecin altından geçen kaydırıcı ya da sayı kutusu değeri
+    istemeden değiştiriyordu."""
+
+    def _tekerlek_kur(self):
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    def wheelEvent(self, event):  # noqa: N802
+        if self.hasFocus():
+            super().wheelEvent(event)
+        else:
+            event.ignore()
+
+
+class Kaydirici(_TekerlekSecince, QSlider):
+    """Çubukta tıklanan yere doğrudan giden, metre çizgili kaydırıcı."""
+
+    def __init__(self, *args):
+        super().__init__(Qt.Orientation.Horizontal, *args)
+        self._tekerlek_kur()
+        self.setTickPosition(QSlider.TickPosition.TicksBelow)
+
+    def mousePressEvent(self, event):  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton and self.maximum() > self.minimum():
+            konum = event.position().x() if hasattr(event, "position") else event.x()
+            tutamak = self.style().pixelMetric(QStyle.PixelMetric.PM_SliderLength, None, self)
+            deger = QStyle.sliderValueFromPosition(self.minimum(), self.maximum(),
+                                                   int(konum - tutamak / 2), max(1, self.width() - tutamak))
+            self.setValue(deger)
+        super().mousePressEvent(event)
+
+
+class _OndalikKutu(_TekerlekSecince, QDoubleSpinBox):
+    def __init__(self, *args):
+        super().__init__(*args)
+        self._tekerlek_kur()
+
+
+class _TamKutu(_TekerlekSecince, QSpinBox):
+    def __init__(self, *args):
+        super().__init__(*args)
+        self._tekerlek_kur()
+
+
 class OlcuKaydirici(QWidget):
     """Kaydırıcı + sayı kutusu. Kaydırıcı adım adım, kutu hassas değer için; ikisi eşlenir.
 
@@ -72,11 +119,14 @@ class OlcuKaydirici(QWidget):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
-        self.kaydirici = QSlider(Qt.Orientation.Horizontal)
+        self.kaydirici = Kaydirici()
         self.kaydirici.setRange(0, int(round((en_cok - en_az) / adim)))
-        self.kaydirici.setPageStep(max(1, int(round(1.0 / adim))))
+        metre = max(1, int(round(1.0 / adim)))
+        self.kaydirici.setPageStep(metre)
+        # Çizgi her metrede; geniş aralıkta (ör. 0-30 m köşe yarıçapı) her 5 metrede.
+        self.kaydirici.setTickInterval(metre * (5 if en_cok - en_az > 15 else 1))
         self.kaydirici.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.kutu = QDoubleSpinBox()
+        self.kutu = _OndalikKutu()
         self.kutu.setDecimals(ondalik)
         self.kutu.setRange(en_az, kutu_en_cok if kutu_en_cok is not None else en_cok)
         self.kutu.setSingleStep(adim)
@@ -218,11 +268,10 @@ class YolProfilPaneli(QWidget):
         serit = QWidget()
         serit_lay = QHBoxLayout(serit)
         serit_lay.setContentsMargins(0, 0, 0, 0)
-        self.sld_serit = QSlider(Qt.Orientation.Horizontal)
+        self.sld_serit = Kaydirici()
         self.sld_serit.setRange(1, 6)
-        self.sld_serit.setTickPosition(QSlider.TickPosition.TicksBelow)
         self.sld_serit.setTickInterval(1)
-        self.spn_serit = QSpinBox()
+        self.spn_serit = _TamKutu()
         self.spn_serit.setRange(1, 6)
         self.spn_serit.setFixedWidth(84)
         serit_lay.addWidget(self.sld_serit, 1)

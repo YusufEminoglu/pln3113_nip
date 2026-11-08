@@ -251,6 +251,113 @@ def _metre_mm(symbol) -> None:
         _metre_mm(layer.subSymbol())
 
 
+PLAN_OLCEGI = 5000  # NİP: pafta milimetresi bu ölçekle zemin metresine çevrilir (1 mm = 5 m)
+
+
+def _metreye(deger: float, birim, olcek: float):
+    """Kâğıt birimindeki ölçü (mm ya da punto) -> zemin metresi; çevrilemezse None."""
+    if hasattr(Qgis, "RenderUnit"):
+        mm_birim, pt_birim, px_birim = Qgis.RenderUnit.Millimeters, Qgis.RenderUnit.Points, Qgis.RenderUnit.Pixels
+    else:
+        from qgis.core import QgsUnitTypes
+        mm_birim, pt_birim, px_birim = (QgsUnitTypes.RenderMillimeters, QgsUnitTypes.RenderPoints,
+                                        QgsUnitTypes.RenderPixels)
+    if birim == mm_birim:
+        return deger * olcek / 1000.0
+    if birim == pt_birim:
+        return deger * 25.4 / 72.0 * olcek / 1000.0
+    if birim == px_birim:  # SLD içe aktarıcısının piksel ölçüleri (96 dpi)
+        return deger * 25.4 / 96.0 * olcek / 1000.0
+    return None
+
+
+def _raster_genisligi(katman):
+    """Raster dolgunun piksel cinsinden döşeme genişliği (0 ise görüntünün kendi genişliği);
+    piksel biriminde değilse None."""
+    piksel = Qgis.RenderUnit.Pixels if hasattr(Qgis, "RenderUnit") else 2
+    if katman.sizeUnit() != piksel:
+        return None
+    if katman.width() > 0:
+        return katman.width()
+    from qgis.PyQt.QtCore import QByteArray
+    from qgis.PyQt.QtGui import QImage
+    yol = katman.imageFilePath()
+    resim = QImage()
+    if yol.startswith("base64:"):
+        resim.loadFromData(QByteArray.fromBase64(yol[7:].encode("ascii")))
+    elif yol:
+        resim.load(yol.replace("file:///", ""))
+    return resim.width() if not resim.isNull() and resim.width() > 0 else None
+
+
+def harita_birimine(symbol, olcek: float = PLAN_OLCEGI) -> int:
+    """Merkez sembollerini (yazı tipi, SVG, basit işaret) ve sınır desenlerinin işaret aralığını
+    kâğıt biriminden (mm, punto, 96 dpi piksel) harita birimine (zemin metresi) çevirir.
+
+    e-Plan SLD'lerinde bu ölçüler pafta milimetresidir; QGIS'te kâğıt biriminde kalınca sembol
+    harita yakınlaştıkça değil ekrana göre sabit çizilir: küçük adada taşar, yakın ölçekte
+    kaybolur. 1:5000'de 1 mm = 5 m. Çizgi kalınlıkları ve dolgular baskı ölçüsü olarak kalır;
+    zaten zemin metresinde olanlara (sit sınırı desenleri) dokunulmaz. Dönüş: çevrilen ölçü sayısı.
+    """
+    if symbol is None:
+        return 0
+    metre = _birimler()[0]
+    sayi = 0
+    for i in range(symbol.symbolLayerCount()):
+        katman = symbol.symbolLayer(i)
+        tur = katman.layerType()
+        if tur in ("FontMarker", "SvgMarker", "SimpleMarker", "RasterMarker", "EllipseMarker", "FilledMarker"):
+            m = _metreye(katman.size(), katman.sizeUnit(), olcek)
+            if m is not None:
+                katman.setSize(m)
+                katman.setSizeUnit(metre)
+                sayi += 1
+            ofs = katman.offset()
+            m_x = _metreye(ofs.x(), katman.offsetUnit(), olcek)
+            if m_x is not None:
+                from qgis.PyQt.QtCore import QPointF
+                katman.setOffset(QPointF(m_x, _metreye(ofs.y(), katman.offsetUnit(), olcek)))
+                katman.setOffsetUnit(metre)
+        elif tur == "PointPatternFill":  # desen işaretleri büyüdüğü için aralıklar da zemin metresi
+            for ad in ("distanceX", "distanceY", "displacementX", "displacementY", "offsetX", "offsetY"):
+                birim = getattr(katman, ad + "Unit")()
+                m = _metreye(getattr(katman, ad)(), birim, olcek)
+                if m is not None:
+                    getattr(katman, "set" + ad[0].upper() + ad[1:])(m)
+                    getattr(katman, "set" + ad[0].upper() + ad[1:] + "Unit")(metre)
+                    sayi += 1
+        elif tur == "RasterFill":  # e-Plan taraması: görüntü pikseli ekrana sabit döşenirdi
+            genislik = _raster_genisligi(katman)
+            if genislik is not None:
+                katman.setWidth(genislik * 25.4 / 96.0 * olcek / 1000.0)
+                katman.setSizeUnit(metre)
+                sayi += 1
+        elif tur == "LinePatternFill":
+            m = _metreye(katman.distance(), katman.distanceUnit(), olcek)
+            if m is not None:
+                katman.setDistance(m)
+                katman.setDistanceUnit(metre)
+                sayi += 1
+        elif tur == "SVGFill":
+            m = _metreye(katman.patternWidth(), katman.patternWidthUnit(), olcek)
+            if m is not None:
+                katman.setPatternWidth(m)
+                katman.setPatternWidthUnit(metre)
+                sayi += 1
+        elif tur in ("MarkerLine", "HashLine"):
+            m = _metreye(katman.interval(), katman.intervalUnit(), olcek)
+            if m is not None:
+                katman.setInterval(m)
+                katman.setIntervalUnit(metre)
+                sayi += 1
+            m = _metreye(katman.offsetAlongLine(), katman.offsetAlongLineUnit(), olcek)
+            if m is not None:
+                katman.setOffsetAlongLine(m)
+                katman.setOffsetAlongLineUnit(metre)
+        sayi += harita_birimine(katman.subSymbol(), olcek)
+    return sayi
+
+
 def _dizilis_uygula(ust, dizilis, daire) -> None:
     """GraphicStroke işaretinin aralığı: içe aktarıcı aralığı 0 bırakır, işaretler üst üste
     basılıp kalın bir çizgi olur. SLD'deki dasharray toplamı aralık, dashoffset kaydırmadır."""
@@ -312,6 +419,7 @@ def sld_isaretlerini_uygula(renderer, text: str) -> dict:
         sayac["eksik"] += _eksik_sembolleri_doldur(hedef.symbol())
         _bos_kesik_desen(hedef.symbol())
         _metre_mm(hedef.symbol())
+        harita_birimine(hedef.symbol())
     return sayac
 
 

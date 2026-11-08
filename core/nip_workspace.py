@@ -312,6 +312,10 @@ def apply_sld_to_layer(layer: QgsVectorLayer, tname: str) -> bool:
             from .sld_font_markers import ttf_isaretlerini_uygula
             ttf_isaretlerini_uygula(layer.renderer(), text)
             studio_katalogu(layer, tname)
+            # Merkez sembolleri ve taramalar 1:5000 zemin metresine (katalog düzeltmesinden sonra).
+            from .sld_font_markers import _hedefler, harita_birimine
+            for hedef in _hedefler(layer.renderer()):
+                harita_birimine(hedef.symbol())
             symbol = layer.renderer().symbol() if hasattr(layer.renderer(), "symbol") else None
             if symbol:
                 _embed_images(symbol)
@@ -426,12 +430,16 @@ def yolorta_etiketi(layer: QgsVectorLayer, filtre: str = "") -> None:
         ayar.placement = Qgis.LabelPlacement.Line
     else:
         ayar.placement = QgsPalLayerSettings.Placement.Line
+    # Pafta ölçüsü (8 punto yazı, 0,8 mm tampon) 1:5000'de zemin metresine: yazı aksla birlikte ölçeklenir.
+    carpan = PLAN_OLCEGI / 1000.0
     fmt = QgsTextFormat()
-    fmt.setSize(8)
+    fmt.setSizeUnit(Qgis.RenderUnit.MetersInMapUnits)
+    fmt.setSize(8 * 25.4 / 72.0 * carpan)
     fmt.setColor(QColor("#111827"))
     buf = QgsTextBufferSettings()
     buf.setEnabled(True)
-    buf.setSize(0.8)
+    buf.setSizeUnit(Qgis.RenderUnit.MetersInMapUnits)
+    buf.setSize(0.8 * carpan)
     buf.setColor(QColor("white"))
     fmt.setBuffer(buf)
     ayar.setFormat(fmt)
