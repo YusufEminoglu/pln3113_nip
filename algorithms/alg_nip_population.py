@@ -29,6 +29,7 @@ from ..core.nip_calculator import (
     HesapIptalEdildi,
     build_distance_area,
     measure_road_polygons,
+    yol_kirilim_satirlari,
     prepare_boundary_and_roads,
     yol_alani_aciklamasi,
 )
@@ -253,9 +254,10 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
         for u in hazirlik_uyarilari:
             feedback.pushInfo(u)
         yol_alani_m2 = 0.0
+        yol_kirilim = {}
         if yol_poligon_layer is not None and yol_poligon_layer.id() != layer.id():
             yol_alani_m2, adet, yol_uyarilari = measure_road_polygons(
-                yol_poligon_layer, crs, context.transformContext(), da, sinir_geom)
+                yol_poligon_layer, crs, context.transformContext(), da, sinir_geom, kirilim=yol_kirilim)
             for u in yol_uyarilari:
                 feedback.pushInfo(u)
             feedback.pushInfo(f"Yol platformu: {adet} poligon, {yol_alani_m2:,.0f} m².")
@@ -279,6 +281,7 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
                 kiyas_referanslari=NUFUS_KIYAS_ONAYARLARI.get(kiyas_key, {}),
                 tahmini_yol_payi=yol_payi,
                 yol_alani_m2=yol_alani_m2,
+                yol_kirilim_m2=yol_kirilim,
                 feedback=feedback
             )
         except HesapIptalEdildi:
@@ -391,6 +394,8 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
                     ("Kamu / Özel Mülkiyet Oranı", 0.0, 0.0, dop["kamu_ozel_orani"], "Kamu Kesintisi / Özel Tahsis Oranı"),
                     (dop_satir, 0.0, 0.0, dop["dop_orani"], dop["dop_uygunluk"])
                 ]
+                # Çizilmiş platformun parçaları (taşıt yolu, refüj, kaldırım) yol satırının altında
+                rows_dop[3:3] = yol_kirilim_satirlari(dop, dop.get("nufus_ust") or 0)
                 elenen = summary.get("elenen_ada", {})
                 elenen_toplam = sum(elenen.get(k, 0) for k in ("bos_geometri", "sifir_alan", "sinir_disi"))
                 if elenen_toplam or elenen.get("fonksiyonu_bos"):

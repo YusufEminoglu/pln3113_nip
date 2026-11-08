@@ -133,48 +133,98 @@ def yol_poligonu_mu(fonksiyon) -> bool:
     return clean_key(str(fonksiyon or "")) in YOL_POLIGONU_ANAHTARLARI
 
 
-def measure_road_polygons(layer, target_crs, transform_context, distance_area, sinir_geom=None):
+# Yol platformunun parçaları (MPYY DigerYolNesneTip kodları ve Ek-1e adları)
+YOL_PARCALARI = (("TasitYolu", "Taşıt yolu"), ("Refuj", "Refüj"), ("Kaldirim", "Kaldırım"))
+_YOL_PARCA_ANAHTARI = {"tasityolu": "TasitYolu", "refuj": "Refuj", "kaldirim": "Kaldirim"}
+
+
+def yol_parca_turu(deger) -> str | None:
+    """Fonksiyon adından ya da DigerYolNesneTip kodundan parça türü: TasitYolu, Refuj, Kaldirim."""
+    return _YOL_PARCA_ANAHTARI.get(clean_key(str(deger or "")))
+
+
+def yol_kirilim_satirlari(dop: dict, nufus: int = 0) -> list:
+    """DOP tablosunda yol alanının altına taşıt yolu, refüj ve kaldırım satırları.
+
+    Yalnız yol alanı çizilmiş platformdan ölçüldüyse; satır: (ad, m², ha, plan alanına %, açıklama).
+    """
+    kirilim = dop.get("yol_kirilim") or {}
+    if not kirilim:
+        return []
+    plan = max(1.0, dop.get("toplam_plan_alani_m2") or 0.0)
+    yol = max(1.0, sum(kirilim.values()))
+    satirlar = []
+    for kod, ad in YOL_PARCALARI + (("belirsiz", "Türü belirsiz platform"),):
+        m2 = kirilim.get(kod, 0.0)
+        if kod == "belirsiz" and m2 < 0.5:
+            continue
+        aciklama = f"Yol platformunun %{m2 / yol * 100.0:.1f}'i"
+        if kod == "Kaldirim" and nufus:
+            aciklama += f"; kişi başı {m2 / nufus:.2f} m²"
+        if kod == "belirsiz":
+            aciklama = "DigerYolNesneTip ya da fonksiyonu boş platform parçası"
+        satirlar.append((f"   {ad}", round(m2, 2), round(m2 / 10000.0, 2), round(m2 / plan * 100.0, 2), aciklama))
+    return satirlar
+
+
+def measure_road_polygons(layer, target_crs, transform_context, distance_area, sinir_geom=None,
+                          kirilim: dict | None = None):
     """Yol platformu poligonlarının alanı (m²); sınır verilirse sınır içinde kalan kısmı.
 
     Birleşik şemanın alan katmanında yalnız mpyy_tur = 'DigerYolNesneleri' sayılır; resmî
     şemanın DigerYolNesneleri tablosunda bütün nesneler. Çakışan parçalar bir kez sayılır.
+    ``kirilim`` verilirse parça türüne (DigerYolNesneTip: TasitYolu, Refuj, Kaldirim; yoksa
+    "belirsiz") göre alanlar ona yazılır.
     Dönüş: (alan_m2, nesne_sayisi, uyarılar)
     """
     uyarilar = []
     if layer is None:
         return 0.0, 0, uyarilar
     tur_idx = layer.fields().indexOf("mpyy_tur")
+    tip_idx = layer.fields().indexOf("DigerYolNesneTip")
     if tur_idx >= 0:
         from qgis.core import QgsFeatureRequest
         istek = QgsFeatureRequest().setFilterExpression("\"mpyy_tur\" = 'DigerYolNesneleri'")
-        kaynak = [f.geometry() for f in layer.getFeatures(istek) if f.hasGeometry()]
+        nesneler = [f for f in layer.getFeatures(istek) if f.hasGeometry()]
     else:
-        kaynak = [f.geometry() for f in layer.getFeatures() if f.hasGeometry()]
+        nesneler = [f for f in layer.getFeatures() if f.hasGeometry()]
+    kaynak = [f.geometry() for f in nesneler]
+    turler = [(yol_parca_turu(f.attribute(tip_idx)) if tip_idx >= 0 else None) or "belirsiz" for f in nesneler]
     geoms = []
     if layer.crs() != target_crs:
         from qgis.core import QgsCoordinateTransform
         donusum = QgsCoordinateTransform(layer.crs(), target_crs, transform_context)
         basarisiz = 0
-        for g in kaynak:
+        donen_turler = []
+        for g, tur in zip(kaynak, turler):
             g = QgsGeometry(g)
             try:
                 g.transform(donusum)
                 geoms.append(g)
+                donen_turler.append(tur)
             except Exception:
                 basarisiz += 1
+        turler = donen_turler
         uyarilar.append(f"Yol poligonları {layer.crs().authid()} -> {target_crs.authid()} KRS'sine dönüştürüldü.")
         if basarisiz:
             uyarilar.append(f"{basarisiz} yol poligonu ada KRS'sine dönüştürülemedi ve atlandı.")
     else:
         geoms = [QgsGeometry(g) for g in kaynak]
-    geoms = [g.makeValid() for g in geoms if g is not None and not g.isEmpty()]
+    cift = [(g.makeValid(), t) for g, t in zip(geoms, turler) if g is not None and not g.isEmpty()]
+    geoms = [g for g, _t in cift]
     if not geoms:
         uyarilar.append(f"{layer.name()} katmanında yol platformu poligonu bulunamadı.")
         return 0.0, 0, uyarilar
-    birlesik = QgsGeometry.unaryUnion(geoms)
-    if sinir_geom is not None and not sinir_geom.isEmpty():
-        birlesik = birlesik.intersection(sinir_geom)
-    alan = distance_area.measureArea(birlesik) if distance_area else birlesik.area()
+
+    def olc(parcalar):
+        birlesik = QgsGeometry.unaryUnion(parcalar)
+        if sinir_geom is not None and not sinir_geom.isEmpty():
+            birlesik = birlesik.intersection(sinir_geom)
+        return distance_area.measureArea(birlesik) if distance_area else birlesik.area()
+    alan = olc(geoms)
+    if kirilim is not None:
+        for tur in sorted(set(t for _g, t in cift)):
+            kirilim[tur] = kirilim.get(tur, 0.0) + olc([g for g, t in cift if t == tur])
     return alan, len(geoms), uyarilar
 
 
@@ -242,6 +292,7 @@ class NipCalculatorEngine:
         kiyas_referanslari: dict | None = None,
         tahmini_yol_payi: float = VARSAYILAN_TAHMINI_YOL_PAYI,
         yol_alani_m2: float = 0.0,
+        yol_kirilim_m2: dict | None = None,
         feedback=None,
         ek2_nufus: int | None = None
     ) -> tuple[list[dict], dict]:
@@ -255,6 +306,8 @@ class NipCalculatorEngine:
             Ada katmanındaki TAŞIT YOLU / KALDIRIM / REFÜJ poligonları da ada sayılmaz, buna
             eklenir. Ölçülen yol alanı varsa yol alanı sınır boşluğundan ya da tahminden değil
             bu poligonlardan alınır.
+        yol_kirilim_m2: ayrı katmandaki platformun parça türlerine göre alanı (measure_road_polygons
+            kirilim); ada katmanındaki parçalarla birlikte DOP özetinde "yol_kirilim" olur.
         ek2_nufus: MPYY EK-2 nüfus grubunu belirleyen ilçe projeksiyon nüfusu (EK-2
             Açıklama 1). Verilmezse projeksiyon_nufus kullanılır.
         feedback: iptal denetimi; iptal edilirse HesapIptalEdildi yükseltilir.
@@ -292,6 +345,7 @@ class NipCalculatorEngine:
 
         yol_poligon_m2 = 0.0
         yol_poligon_adet = 0
+        yol_kirilim = {k: float(v) for k, v in (yol_kirilim_m2 or {}).items()}
         idx_fonk = source_fields.indexOf(fonksiyon_col) if fonksiyon_col else -1
         idx_sec = source_fields.indexOf(secondary_fonk_col) if secondary_fonk_col else -1
         idx_grup = source_fields.indexOf("grup_no") if "grup_no" in source_fields.names() else -1
@@ -378,6 +432,8 @@ class NipCalculatorEngine:
             if yol_poligonu_mu(fonk_val):
                 yol_poligon_m2 += alan_m2
                 yol_poligon_adet += 1
+                parca = yol_parca_turu(fonk_val) or "belirsiz"
+                yol_kirilim[parca] = yol_kirilim.get(parca, 0.0) + alan_m2
                 continue
             if not fonk_val:
                 elenen["fonksiyonu_bos"] += 1
@@ -648,8 +704,15 @@ class NipCalculatorEngine:
             "yol_poligon_m2": round(olculen_yol_m2, 2),
             "yol_poligon_adet": yol_poligon_adet,
             "tanimsiz_alan_m2": None if tanimsiz_alan_m2 is None else round(tanimsiz_alan_m2, 2),
+            # Çizilmiş yol platformunun parçaları (m²): TasitYolu, Refuj, Kaldirim, belirsiz
+            "yol_kirilim": {k: round(v, 2) for k, v in yol_kirilim.items()} if yol_olculdu else {},
+            "nufus_ust": toplam_ust_nufus,
             "dop_uygunluk": dop_uygunluk_metni(dop_orani, sinir_kullanildi or yol_olculdu)
         }
+        if yol_olculdu and yol_kirilim.get("belirsiz", 0.0) >= 0.5:
+            uyarilar.append(
+                f"Yol platformunun {yol_kirilim['belirsiz']:,.0f} m²'sinin türü (taşıt yolu, refüj, kaldırım) "
+                "belli değil: DigerYolNesneTip ya da fonksiyon alanı boş.")
         if not (sinir_kullanildi or yol_olculdu):
             uyarilar.append(
                 "Plan onama sınırı verilmedi: yol alanı adalar toplamının "

@@ -369,26 +369,42 @@ class TestRoadPolygons(unittest.TestCase):
         self.assertAlmostEqual(d["dop_orani"], 40.30, delta=0.02)
         self.assertFalse(d["tahmini"])
         self.assertNotIn("TAHMİNİ", d["dop_uygunluk"])
+        # Platformun parçaları: taşıt yolu 100 x 30, kaldırım 100 x 5, refüj yok
+        self.assertAlmostEqual(d["yol_kirilim"]["TasitYolu"], 3000.0, delta=1.0)
+        self.assertAlmostEqual(d["yol_kirilim"]["Kaldirim"], 500.0, delta=1.0)
+        from pln3113_nip.core.nip_calculator import yol_kirilim_satirlari
+        satir = {r[0].strip(): r for r in yol_kirilim_satirlari(d, 1000)}
+        self.assertEqual(sorted(satir), ["Kaldırım", "Refüj", "Taşıt yolu"])
+        self.assertAlmostEqual(satir["Taşıt yolu"][3], 3000.0 / 43500.0 * 100.0, delta=0.01)  # plan alanına %
+        self.assertIn("%14.3", satir["Kaldırım"][4])  # yol platformunun payı
+        self.assertIn("kişi başı 0.50 m²", satir["Kaldırım"][4])
 
     def test_separate_road_layer_with_boundary(self):
         from pln3113_nip.core.nip_calculator import measure_road_polygons
         lyr = _blocks()
         da = self._da(lyr)
         sinir = _rect(X0 - 10, Y0 - 10, 720, 220)  # 158400 m²; yol poligonunun 10 m'si dışarıda
-        yol = QgsVectorLayer("Polygon?crs=EPSG:5253&field=mpyy_tur:string", "nip_alan", "memory")
-        for g, tur in ((_rect(X0 - 20, Y0 + 150, 120, 30), "DigerYolNesneleri"),
-                       (_rect(X0 + 200, Y0 + 150, 100, 30), "EgitimTesisAlani")):
+        yol = QgsVectorLayer("Polygon?crs=EPSG:5253&field=mpyy_tur:string&field=DigerYolNesneTip:string",
+                             "nip_alan", "memory")
+        for g, tur, tip in ((_rect(X0 - 20, Y0 + 150, 120, 24), "DigerYolNesneleri", "TasitYolu"),
+                            (_rect(X0 - 20, Y0 + 174, 120, 6), "DigerYolNesneleri", "Kaldirim"),
+                            (_rect(X0 + 200, Y0 + 150, 100, 30), "EgitimTesisAlani", None)):
             f = QgsFeature(yol.fields())
             f.setGeometry(g)
-            f.setAttributes([tur])
+            f.setAttributes([tur, tip])
             yol.dataProvider().addFeature(f)
-        alan, adet, _u = measure_road_polygons(yol, lyr.crs(), QgsCoordinateTransformContext(), da, sinir)
-        self.assertEqual(adet, 1)  # yalnız yol platformu türü
+        kirilim = {}
+        alan, adet, _u = measure_road_polygons(yol, lyr.crs(), QgsCoordinateTransformContext(), da, sinir,
+                                               kirilim=kirilim)
+        self.assertAlmostEqual(kirilim["TasitYolu"], 110 * 24, delta=2.0)
+        self.assertAlmostEqual(kirilim["Kaldirim"], 110 * 6, delta=1.0)
+        self.assertEqual(adet, 2)  # yalnız yol platformu türü
         self.assertAlmostEqual(alan, 110 * 30, delta=2.0)  # sınır dışındaki 10 m kırpılır
         _items, s = E.calculate(list(lyr.getFeatures()), lyr.fields(), "fonk", 65000, da,
-                                sinir_geom=sinir, yol_alani_m2=alan)
+                                sinir_geom=sinir, yol_alani_m2=alan, yol_kirilim_m2=kirilim)
         d = s["dop_ozet"]
         self.assertEqual(d["yol_kaynagi"], "poligon")
+        self.assertAlmostEqual(sum(d["yol_kirilim"].values()), d["hesaplanan_yol_m2"], delta=1.0)
         self.assertAlmostEqual(d["hesaplanan_yol_m2"], 3300.0, delta=2.0)
         # sınır 158400 - adalar 40000 - yol 3300 = 115100 m² tanımsız boşluk, uyarılır
         self.assertAlmostEqual(d["tanimsiz_alan_m2"], 115100.0, delta=30.0)

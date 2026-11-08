@@ -77,6 +77,7 @@ from .core.nip_calculator import (
     NipCalculatorEngine,
     build_distance_area,
     measure_road_polygons,
+    yol_kirilim_satirlari,
     prepare_boundary_and_roads,
     yol_alani_aciklamasi,
 )
@@ -2795,6 +2796,8 @@ class TireNipDockWidget(QDockWidget):
         if dop.get("ortalama_yol_genisligi_m"):
             rows.insert(3, ("Ortalama Fiili Yol Genişliği (m)", 0.0, 0.0, dop["ortalama_yol_genisligi_m"],
                             f"{dop.get('yol_agi_uzunlugu_km', 0)} km Yol Ağı / Yol Alanı"))
+        # Çizilmiş platformun parçaları yol satırının hemen altında
+        rows[3:3] = yol_kirilim_satirlari(dop, dop.get("nufus_ust") or 0)
         return rows
 
     def _dop_tone(self, dop: dict) -> str | None:
@@ -2927,10 +2930,11 @@ class TireNipDockWidget(QDockWidget):
                 )
 
             yol_alani_m2 = 0.0
+            yol_kirilim = {}
             yol_poligon_layer = self.cmb_yol_poligon_layer.currentLayer()
             if isinstance(yol_poligon_layer, QgsVectorLayer) and yol_poligon_layer.id() != layer.id():
                 yol_alani_m2, _adet, yol_uyarilari = measure_road_polygons(
-                    yol_poligon_layer, layer.crs(), context, da, sinir_geom)
+                    yol_poligon_layer, layer.crs(), context, da, sinir_geom, kirilim=yol_kirilim)
                 input_warnings = list(input_warnings) + yol_uyarilari
 
             calc_kwargs = dict(
@@ -2948,6 +2952,8 @@ class TireNipDockWidget(QDockWidget):
                 calc_kwargs["kiyas_referanslari"] = self._kiyas_referanslari()
             if "yol_alani_m2" in accepted:
                 calc_kwargs["yol_alani_m2"] = yol_alani_m2
+            if "yol_kirilim_m2" in accepted:
+                calc_kwargs["yol_kirilim_m2"] = yol_kirilim
             parsed_items, summary = NipCalculatorEngine.calculate(
                 feats, layer.fields(), fonk_col, proj_nufus, da, **calc_kwargs)
             warnings = list(input_warnings) + [str(w) for w in summary.get("uyarilar", [])]

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Eklendi
+- DOP ve Kamu-Özel tablosunda yol alanının kırılımı: yol alanı çizilmiş platformdan ölçüldüyse "Net Yol ve Ulaşım Ağı Alanı" satırının altında taşıt yolu, refüj ve kaldırım alanları (m², ha, plan alanına oranı, yol platformu içindeki payı; kaldırımda kişi başı alan). Ada katmanındaki TAŞIT YOLU / REFÜJ / KALDIRIM poligonlarından ve ayrı yol platformu katmanının DigerYolNesneTip alanından okunur; türü boş platform parçası "türü belirsiz" satırına yazılır ve uyarılır. Panel ve `pln3113:nip_nufus` aynı satırları üretir.
 - Veritabanı sayfasında üç şema seçeneğinin (Resmî MPYY, Birleşik MPYY, PLN3113 Yerel) panel simgeleriyle aynı üslupta kendi simgesi var; birleşik modelin simgesi alan, çizgi ve noktanın tek katman yığınında birleştiğini gösterir.
 - Panelin dokuz sayfasının her birinin kendi simgesi var (önceden Nüfus ile Rehber, Plan Çiz ile NİP & DOP aynı simgeyi kullanıyordu); simgeler aynı üslupta, açık ve koyu temada okunur.
 - **Plan Çiz sayfası.** Panelde planı baştan sona çizdiren yeni sayfa: 1. Yolları çiz ve düzenle (MPYY Yol Çiz ve enkesit paneli, Kavşak / Aks Taşı, canlı güncelleme), 2. Adalara fonksiyon ver, Onarım (Yol Ağını Onar). Eski Yol/Kavşak sayfası "Yollar" oldu: Yolorta'dan Platform, elle çizilmiş kenarlardan ada ve MPYY dışı aks katmanları için eski üç aşama. Panel 9 sayfa.
