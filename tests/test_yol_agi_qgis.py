@@ -532,12 +532,68 @@ def test_elle_cizilen_aks(tmpdir):
     alan.commitChanges()
 
 
+def test_kose_yaricapi(tmpdir):
+    import sqlite3
+    import pln3113_nip.core.mpyy_road as m
+    from pln3113_nip.core import nip_birlesik as nb
+    from pln3113_nip.core.nip_workspace import create_nip_workspace, load_nip_layers
+    from pln3113_nip.maptools.mpyy_road_tool import MpyyYolCizimAraci
+    from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
+
+    print("Kavşak köşe yarıçapı yolda saklanır")
+    project = QgsProject.instance()
+    project.clear()
+    QgsApplication.processEvents()
+    gpkg = os.path.join(tmpdir, "kose.gpkg")
+    create_nip_workspace(gpkg, schema_type="mpyy_birlesik")
+    load_nip_layers(gpkg, project=project)
+    cizgi = nb.birlesik_katman("cizgi", project)
+    k, _ = MpyyYolCizimAraci.katmanlari_bul()
+    yaricaplar = []
+    asil = m.kavsak_yuvarla
+
+    def izle(diger, ada, kavsak, r, kaldirim):
+        yaricaplar.append(r)
+        return asil(diger, ada, kavsak, r, kaldirim)
+    m.kavsak_yuvarla = izle
+    try:
+        p = m.YolProfili(serit_sayisi=1, serit_genisligi=3.5, sol_kaldirim=2.0, sag_kaldirim=2.0, kose_yaricapi=1.0)
+        m.yol_ekle(_line([(0, 100), (300, 100)]), p, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+        m.yol_ekle(_line([(100, 0), (100, 300)]), p, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+        yazilan = sorted(f["KoseYaricapi"] for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta")
+        cizim = list(yaricaplar)
+        yaricaplar.clear()
+        yol_agini_guncelle()
+    finally:
+        m.kavsak_yuvarla = asil
+    _ok("Yol Çiz yarıçapı (1 m) Yolorta'ya yazılır, yeniden kurmada da 1 m kalır (önceden 8 m'ye dönüyordu)",
+        yazilan == [1.0, 1.0] and cizim == [1.0] and yaricaplar == [1.0], f"{yazilan} {cizim} {yaricaplar}")
+    project.clear()
+    QgsApplication.processEvents()
+
+    # Eski sürümle oluşturulmuş veritabanı: KoseYaricapi sütunu yok, yüklenince eklenir.
+    eski = os.path.join(tmpdir, "kose_eski.gpkg")
+    create_nip_workspace(eski, schema_type="mpyy_birlesik")
+    con = sqlite3.connect(eski)
+    con.execute("ALTER TABLE nip_cizgi DROP COLUMN KoseYaricapi")
+    con.commit()
+    con.close()
+    load_nip_layers(eski, project=project)
+    cizgi = nb.birlesik_katman("cizgi", project)
+    _ok("eski veritabanına KoseYaricapi sütunu eklenir, yeni Yolorta'da varsayılan 8 m",
+        cizgi.fields().indexOf("KoseYaricapi") >= 0
+        and QgsVectorLayerUtils.createFeature(cizgi, _line([(0, 0), (10, 0)]), {
+            cizgi.fields().indexOf("fonksiyon"): "İKİNCİ DERECE YOL"})["KoseYaricapi"] == 8.0)
+    project.clear()
+
+
 def json_kos(satir):
     import json
     return json.loads(satir["kosullar"])
 
 
 def run_all(tmpdir):
+    test_kose_yaricapi(tmpdir)
     test_resmi_sema(tmpdir)
     test_birlesik_fonksiyon(tmpdir)
     test_uclari_bagla()

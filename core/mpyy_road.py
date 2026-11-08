@@ -109,7 +109,7 @@ class YolProfili:
 
 
 ENKESIT_ALANLARI = ("YolTip", "YolGenisligi", "SolSeritSayisi", "SagSeritSayisi", "SeritGenisligi",
-                    "RefujGenisligi", "SolKaldirimGenisligi", "SagKaldirimGenisligi")
+                    "RefujGenisligi", "SolKaldirimGenisligi", "SagKaldirimGenisligi", "KoseYaricapi")
 
 
 def profil_alanlardan(feature, kaldirim: float = 0.0, refuj: float = 0.0, kose_yaricapi: float = 8.0) -> YolProfili:
@@ -129,6 +129,9 @@ def profil_alanlardan(feature, kaldirim: float = 0.0, refuj: float = 0.0, kose_y
         return float(v)
 
     tip = str(feature["YolTip"]) if "YolTip" in adlar and feature["YolTip"] else "2DereceYol"
+    # Kavşak köşe yarıçapı yolun kendi alanından; alan yoksa ya da boşsa verilen değer.
+    r = deger("KoseYaricapi")
+    kose_yaricapi = kose_yaricapi if r is None else r
     sol, sag, w = deger("SolSeritSayisi"), deger("SagSeritSayisi"), deger("SeritGenisligi")
     if w and (sol or sag):
         sol, sag = int(sol or 0), int(sag or 0)
@@ -578,7 +581,8 @@ def _yol_ekle(center: QgsGeometry, profil: YolProfili, yolorta, diger, ada_kenar
                        "SeritGenisligi": profil.serit_genisligi,
                        "RefujGenisligi": 0.0 if profil.tek_yon else profil.refuj,
                        "SolKaldirimGenisligi": profil.sol_kaldirim,
-                       "SagKaldirimGenisligi": profil.sag_kaldirim}
+                       "SagKaldirimGenisligi": profil.sag_kaldirim,
+                       "KoseYaricapi": profil.kose_yaricapi}
             if not yolorta.addFeature(_new_feature(yolorta, center, ozellik)):
                 raise YolYazmaHatasi("Yolorta eklenemedi.")
             sayac["Yolorta"] += 1

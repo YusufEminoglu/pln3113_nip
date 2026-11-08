@@ -101,12 +101,33 @@ YOLORTA_EK_ALANLAR = (
     ("RefujGenisligi", "double", "Refüj genişliği (m)"),
     ("SolKaldirimGenisligi", "double", "Sol kaldırım (m)"),
     ("SagKaldirimGenisligi", "double", "Sağ kaldırım (m)"),
+    ("KoseYaricapi", "double", "Kavşak köşe yarıçapı (m)"),
 )
 YOLORTA_EK_ADLAR = tuple(a for a, _, _ in YOLORTA_EK_ALANLAR)
 # Yeni Yolorta'nın varsayılan enkesiti: 1 + 1 şerit x 3,50 m, refüj 0, kaldırım 2 + 2 m = 11 m.
 # Refüj 0 iken refüj poligonu üretilmez.
 YOLORTA_VARSAYILAN = {"SolSeritSayisi": 1, "SagSeritSayisi": 1, "SeritGenisligi": 3.5,
-                      "RefujGenisligi": 0.0, "SolKaldirimGenisligi": 2.0, "SagKaldirimGenisligi": 2.0}
+                      "RefujGenisligi": 0.0, "SolKaldirimGenisligi": 2.0, "SagKaldirimGenisligi": 2.0,
+                      "KoseYaricapi": 8.0}
+
+
+def yolorta_alanlarini_tamamla(layer) -> list:
+    """Eski sürümle oluşturulmuş veritabanında eksik Yolorta enkesit alanlarını ekler
+    (ör. KoseYaricapi). Yalnız enkesit alanları olan katmanda; eklenen alan adları döner."""
+    from qgis.core import QgsField
+    from qgis.PyQt.QtCore import QVariant
+    fields = layer.fields()
+    if fields.indexFromName("SeritGenisligi") < 0:
+        return []
+    eksik = [(ad, tip) for ad, tip, _ in YOLORTA_EK_ALANLAR if fields.indexFromName(ad) < 0]
+    if not eksik:
+        return []
+    tur = {"int": QVariant.Int, "double": QVariant.Double}
+    with contextlib.suppress(Exception):  # salt okunur dosya: alan eklenemez, varsayılan kullanılır
+        if layer.dataProvider().addAttributes([QgsField(ad, tur[tip]) for ad, tip in eksik]):
+            layer.updateFields()
+            return [ad for ad, _ in eksik]
+    return []
 
 
 def enkesit_duzenleyici(ad: str) -> QgsEditorWidgetSetup:
@@ -118,6 +139,8 @@ def enkesit_duzenleyici(ad: str) -> QgsEditorWidgetSetup:
     elif ad == "SeritGenisligi":
         return QgsEditorWidgetSetup("ValueMap", {"map": [
             {f"{v:.2f} m".replace(".", ","): v} for v in (2.75, 3.0, 3.25, 3.5, 3.75, 4.0)]})
+    elif ad == "KoseYaricapi":
+        cfg = {"Min": 0.0, "Max": 50.0, "Step": 0.5, "Precision": 1, "Style": "SpinBox"}
     else:
         cfg = {"Min": 0.0, "Max": 30.0, "Step": 0.25, "Precision": 2, "Style": "SpinBox"}
     cfg["AllowNull"] = True
@@ -200,6 +223,8 @@ def _embed_images(symbol):
 
 def configure_nip_layer(layer: QgsVectorLayer, ft: dict, codelists: dict) -> None:
     """Katmanda MPYY 1.1.7 öznitelik formlarını, ValueMap açılır kutularını ve kısıtları kurar."""
+    if ft["name"] == "Yolorta":
+        yolorta_alanlarini_tamamla(layer)
     fields = layer.fields()
     fid_idx = fields.indexFromName("fid")
     if fid_idx >= 0:
@@ -255,6 +280,8 @@ def configure_nip_layer(layer: QgsVectorLayer, ft: dict, codelists: dict) -> Non
         from qgis.core import QgsDefaultValue
         for ad, tip, alias in YOLORTA_EK_ALANLAR:
             idx = fields.indexFromName(ad)
+            if idx < 0:
+                continue
             layer.setFieldAlias(idx, alias)
             layer.setEditorWidgetSetup(idx, enkesit_duzenleyici(ad))
         for ad, deger in YOLORTA_VARSAYILAN.items():

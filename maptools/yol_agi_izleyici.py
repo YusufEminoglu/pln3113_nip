@@ -27,7 +27,7 @@ class izleme_disi:
         return False
 
 
-ENKESIT_ALANLARI = {"YolGenisligi", "SolSeritSayisi", "SagSeritSayisi", "SeritGenisligi", "RefujGenisligi",
+ENKESIT_ALANLARI = {"YolGenisligi", "SolSeritSayisi", "SagSeritSayisi", "SeritGenisligi", "RefujGenisligi", "KoseYaricapi",
                     "SolKaldirimGenisligi", "SagKaldirimGenisligi"}
 
 

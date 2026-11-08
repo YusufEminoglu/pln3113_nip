@@ -489,6 +489,9 @@ def configure_birlesik_layer(layer: QgsVectorLayer, sinif: str, tablolar: dict, 
 
     tablolar: {"katalog", "ust", "alt"} -> fonksiyon kataloğu, üst grup ve alt sınıf tabloları.
     """
+    if sinif == "cizgi":
+        from .nip_workspace import yolorta_alanlarini_tamamla
+        yolorta_alanlarini_tamamla(layer)
     fields = layer.fields()
     codelists = _schema()["codelists"]
     alanlar = birlesik_alanlar(sinif)
