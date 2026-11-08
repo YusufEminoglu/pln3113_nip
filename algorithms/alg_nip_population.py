@@ -28,7 +28,9 @@ from ..core.nip_calculator import (
     NipCalculatorEngine,
     HesapIptalEdildi,
     build_distance_area,
+    measure_road_polygons,
     prepare_boundary_and_roads,
+    yol_alani_aciklamasi,
 )
 from ..core.tire_constants import NUFUS_KIYAS_ONAYARLARI
 
@@ -46,6 +48,7 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
     SINIR_LAYER = 'SINIR_LAYER'
     SINIR_MODU = 'SINIR_MODU'
     YOL_LAYER = 'YOL_LAYER'
+    YOL_POLIGON_LAYER = 'YOL_POLIGON_LAYER'
     PROJ_NUFUS = 'PROJ_NUFUS'
     KIRSAL_NUFUS = 'KIRSAL_NUFUS'
     KIYAS_REFERANSI = 'KIYAS_REFERANSI'
@@ -116,6 +119,14 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
                 self.YOL_LAYER,
                 'Ulaşım / Yol Aksları Katmanı (Opsiyonel - Ortalama Yol Genişliği Analizi)',
                 [QgsProcessing.SourceType.TypeVectorLine],
+                optional=True
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterVectorLayer(
+                self.YOL_POLIGON_LAYER,
+                'Yol Platformu Poligonları (Opsiyonel - yol alanı tahmin yerine bu poligonlardan ölçülür)',
+                [QgsProcessing.SourceType.TypeVectorPolygon],
                 optional=True
             )
         )
@@ -214,6 +225,7 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
         sinir_modu_map = {0: "clip", 1: "intersect", 2: "within", 3: "centroid"}
         sinir_modu = sinir_modu_map.get(sinir_modu_idx, "clip")
         yol_layer = self.parameterAsVectorLayer(parameters, self.YOL_LAYER, context)
+        yol_poligon_layer = self.parameterAsVectorLayer(parameters, self.YOL_POLIGON_LAYER, context)
 
         if not layer:
             raise QgsProcessingException("Girdi katmanı bulunamadı!")
@@ -240,6 +252,13 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
             crs, context.transformContext(), da, sinir_layer=sinir_layer, yol_layer=yol_layer)
         for u in hazirlik_uyarilari:
             feedback.pushInfo(u)
+        yol_alani_m2 = 0.0
+        if yol_poligon_layer is not None and yol_poligon_layer.id() != layer.id():
+            yol_alani_m2, adet, yol_uyarilari = measure_road_polygons(
+                yol_poligon_layer, crs, context.transformContext(), da, sinir_geom)
+            for u in yol_uyarilari:
+                feedback.pushInfo(u)
+            feedback.pushInfo(f"Yol platformu: {adet} poligon, {yol_alani_m2:,.0f} m².")
 
         feedback.pushInfo(f"Analiz Başlatılıyor ({analysis_mode}): Sütun={fonk_col}, İkincil={secondary_fonk_col}...")
 
@@ -259,6 +278,7 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
                 kirsal_nufus=kirsal_nufus,
                 kiyas_referanslari=NUFUS_KIYAS_ONAYARLARI.get(kiyas_key, {}),
                 tahmini_yol_payi=yol_payi,
+                yol_alani_m2=yol_alani_m2,
                 feedback=feedback
             )
         except HesapIptalEdildi:
@@ -356,7 +376,7 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
                     dop_satir = "TAHMİNİ DOP ORANI (%)"
                 else:
                     sinir_aciklama = "Plan Onama Sınırına Göre Kesin"
-                    yol_satir = ("Net Yol ve Ulaşım Ağı Alanı", "Plan Sınırı - İmar Adaları Boşluğu")
+                    yol_satir = ("Net Yol ve Ulaşım Ağı Alanı", yol_alani_aciklamasi(dop))
                     dop_satir = "HESAPLANAN DOP ORANI (%)"
 
                 rows_dop = [

@@ -23,6 +23,7 @@ from .tire_constants import (
     MPYY_DONATI_STANDARTLARI,
     get_employment_for_function,
     get_trips_for_function,
+    clean_key,
     norm_tr,
     get_tucbs_info,
     OZEL_TAHSIS_ANAHTARLAR,
@@ -122,6 +123,72 @@ def transform_layer_geometries(layer, target_crs, transform_context):
     return geoms, basarisiz
 
 
+# Yol platformu poligonlarının fonksiyon adları (MPYY Yol Çiz: TAŞIT YOLU, KALDIRIM, REFÜJ;
+# resmî şemada DigerYolNesneTip kodları). Ada değil yol alanıdır: kamu kesintisine yol olarak girer.
+YOL_POLIGONU_ANAHTARLARI = {"tasityolu", "kaldirim", "refuj", "digeryolnesneleri", "yolplatformu"}
+
+
+def yol_poligonu_mu(fonksiyon) -> bool:
+    """Fonksiyon adı bir yol platformu parçasını mı (taşıt yolu, kaldırım, refüj) gösteriyor?"""
+    return clean_key(str(fonksiyon or "")) in YOL_POLIGONU_ANAHTARLARI
+
+
+def measure_road_polygons(layer, target_crs, transform_context, distance_area, sinir_geom=None):
+    """Yol platformu poligonlarının alanı (m²); sınır verilirse sınır içinde kalan kısmı.
+
+    Birleşik şemanın alan katmanında yalnız mpyy_tur = 'DigerYolNesneleri' sayılır; resmî
+    şemanın DigerYolNesneleri tablosunda bütün nesneler. Çakışan parçalar bir kez sayılır.
+    Dönüş: (alan_m2, nesne_sayisi, uyarılar)
+    """
+    uyarilar = []
+    if layer is None:
+        return 0.0, 0, uyarilar
+    tur_idx = layer.fields().indexOf("mpyy_tur")
+    if tur_idx >= 0:
+        from qgis.core import QgsFeatureRequest
+        istek = QgsFeatureRequest().setFilterExpression("\"mpyy_tur\" = 'DigerYolNesneleri'")
+        kaynak = [f.geometry() for f in layer.getFeatures(istek) if f.hasGeometry()]
+    else:
+        kaynak = [f.geometry() for f in layer.getFeatures() if f.hasGeometry()]
+    geoms = []
+    if layer.crs() != target_crs:
+        from qgis.core import QgsCoordinateTransform
+        donusum = QgsCoordinateTransform(layer.crs(), target_crs, transform_context)
+        basarisiz = 0
+        for g in kaynak:
+            g = QgsGeometry(g)
+            try:
+                g.transform(donusum)
+                geoms.append(g)
+            except Exception:
+                basarisiz += 1
+        uyarilar.append(f"Yol poligonları {layer.crs().authid()} -> {target_crs.authid()} KRS'sine dönüştürüldü.")
+        if basarisiz:
+            uyarilar.append(f"{basarisiz} yol poligonu ada KRS'sine dönüştürülemedi ve atlandı.")
+    else:
+        geoms = [QgsGeometry(g) for g in kaynak]
+    geoms = [g.makeValid() for g in geoms if g is not None and not g.isEmpty()]
+    if not geoms:
+        uyarilar.append(f"{layer.name()} katmanında yol platformu poligonu bulunamadı.")
+        return 0.0, 0, uyarilar
+    birlesik = QgsGeometry.unaryUnion(geoms)
+    if sinir_geom is not None and not sinir_geom.isEmpty():
+        birlesik = birlesik.intersection(sinir_geom)
+    alan = distance_area.measureArea(birlesik) if distance_area else birlesik.area()
+    return alan, len(geoms), uyarilar
+
+
+def yol_alani_aciklamasi(dop: dict) -> str:
+    """DOP tablosunda yol alanının nereden geldiği."""
+    kaynak = dop.get("yol_kaynagi")
+    if kaynak == "poligon":
+        return f"Çizilmiş yol platformu poligonları ({dop.get('yol_poligon_adet', 0) or 'ayrı katman'})"
+    if kaynak == "sinir_boslugu" or (kaynak is None and not dop.get("tahmini")):
+        return "Plan Sınırı - İmar Adaları Boşluğu"
+    pay = (dop.get("tahmini_yol_payi") or 0.0) * 100.0
+    return f"Tahmini: adalar toplamının %{pay:.0f}'i (sınır ya da yol poligonu gerekli)"
+
+
 def prepare_boundary_and_roads(target_crs, transform_context, distance_area,
                                sinir_layer=None, yol_layer=None):
     """Plan onama sınırını ve yol akslarını ada katmanının KRS'sine taşır (dock da kullanabilir).
@@ -174,6 +241,7 @@ class NipCalculatorEngine:
         kirsal_nufus: int = 0,
         kiyas_referanslari: dict | None = None,
         tahmini_yol_payi: float = VARSAYILAN_TAHMINI_YOL_PAYI,
+        yol_alani_m2: float = 0.0,
         feedback=None,
         ek2_nufus: int | None = None
     ) -> tuple[list[dict], dict]:
@@ -183,6 +251,10 @@ class NipCalculatorEngine:
         kiyas_referanslari: tarihsel nüfus kıyas satırları (varsayılan yok; Tire örneği
             için tire_constants.NUFUS_KIYAS_ONAYARLARI["tire"]).
         tahmini_yol_payi: plan onama sınırı yokken yol alanı tahmini (adalar toplamına oran).
+        yol_alani_m2: ayrı bir katmandan ölçülmüş yol platformu alanı (measure_road_polygons).
+            Ada katmanındaki TAŞIT YOLU / KALDIRIM / REFÜJ poligonları da ada sayılmaz, buna
+            eklenir. Ölçülen yol alanı varsa yol alanı sınır boşluğundan ya da tahminden değil
+            bu poligonlardan alınır.
         ek2_nufus: MPYY EK-2 nüfus grubunu belirleyen ilçe projeksiyon nüfusu (EK-2
             Açıklama 1). Verilmezse projeksiyon_nufus kullanılır.
         feedback: iptal denetimi; iptal edilirse HesapIptalEdildi yükseltilir.
@@ -218,6 +290,8 @@ class NipCalculatorEngine:
             "islenen_ada_sayisi": 0
         }
 
+        yol_poligon_m2 = 0.0
+        yol_poligon_adet = 0
         idx_fonk = source_fields.indexOf(fonksiyon_col) if fonksiyon_col else -1
         idx_sec = source_fields.indexOf(secondary_fonk_col) if secondary_fonk_col else -1
         idx_grup = source_fields.indexOf("grup_no") if "grup_no" in source_fields.names() else -1
@@ -301,6 +375,10 @@ class NipCalculatorEngine:
 
             if fonk_val.upper() == "NULL":
                 fonk_val = ""
+            if yol_poligonu_mu(fonk_val):
+                yol_poligon_m2 += alan_m2
+                yol_poligon_adet += 1
+                continue
             if not fonk_val:
                 elenen["fonksiyonu_bos"] += 1
 
@@ -483,13 +561,33 @@ class NipCalculatorEngine:
             stats_fonksiyonlar[fonk]["alan_ha"] += item["alan_ha"]
 
         # 5. PLAN ONAMA SINIRI, GERÇEK YOL ALANI, KAMU-ÖZEL DENGESİ VE DOP HESABI
+        olculen_yol_m2 = yol_poligon_m2 + max(0.0, float(yol_alani_m2 or 0.0))
+        yol_olculdu = olculen_yol_m2 > 0.0
+        tanimsiz_alan_m2 = None
         sinir_kullanildi = False
         if sinir_geom is not None and not sinir_geom.isEmpty():
             toplam_plan_alani_m2 = distance_area.measureArea(sinir_geom) if distance_area else sinir_geom.area()
             toplam_plan_alani_ha = toplam_plan_alani_m2 / 10000.0
-            # Plan onama sınırı içindeki imar adaları dışındaki alan net yoldur
-            hesaplanan_yol_m2 = max(0.0, toplam_plan_alani_m2 - adalar_toplam_m2)
+            if yol_olculdu:
+                # Çizilmiş yol platformu: yol alanı poligonlardan; sınırda kalan boşluk ayrıca raporlanır
+                hesaplanan_yol_m2 = olculen_yol_m2
+                tanimsiz_alan_m2 = max(0.0, toplam_plan_alani_m2 - adalar_toplam_m2 - olculen_yol_m2)
+                if tanimsiz_alan_m2 > 0.02 * toplam_plan_alani_m2:
+                    oran = tanimsiz_alan_m2 / toplam_plan_alani_m2 * 100.0
+                    uyarilar.append(
+                        f"Plan onama sınırı içinde ne adaya ne yol platformuna ait {tanimsiz_alan_m2:,.0f} m² "
+                        f"(%{oran:.1f}) boşluk var; yol çizilmemiş ya da adalar sınıra kadar uzanmıyor olabilir.")
+            else:
+                # Plan onama sınırı içindeki imar adaları dışındaki alan net yoldur
+                hesaplanan_yol_m2 = max(0.0, toplam_plan_alani_m2 - adalar_toplam_m2)
             sinir_kullanildi = True
+        elif yol_olculdu:
+            # Sınır yok ama yollar çizilmiş: plan alanı = adalar + yol platformu
+            toplam_plan_alani_m2 = adalar_toplam_m2 + olculen_yol_m2
+            toplam_plan_alani_ha = toplam_plan_alani_m2 / 10000.0
+            hesaplanan_yol_m2 = olculen_yol_m2
+            uyarilar.append("Plan onama sınırı verilmedi: plan alanı, adalar ile çizilmiş yol platformu "
+                            "poligonlarının toplamı olarak alındı.")
         else:
             toplam_plan_alani_m2 = adalar_toplam_m2
             toplam_plan_alani_ha = adalar_toplam_ha
@@ -543,11 +641,16 @@ class NipCalculatorEngine:
             "kamu_ozel_orani": kamu_ozel_orani,
             "yasal_sinir": DOP_YASAL_SINIR,
             # Sınır yokken yol alanı varsayılan bir paydır: yasal hüküm verilmez.
-            "tahmini": not sinir_kullanildi,
-            "tahmini_yol_payi": None if sinir_kullanildi else float(tahmini_yol_payi),
-            "dop_uygunluk": dop_uygunluk_metni(dop_orani, sinir_kullanildi)
+            "tahmini": not (sinir_kullanildi or yol_olculdu),
+            "tahmini_yol_payi": None if (sinir_kullanildi or yol_olculdu) else float(tahmini_yol_payi),
+            # poligon: çizilmiş yol platformu; sinir_boslugu: sınır - adalar; tahmini: adaların payı
+            "yol_kaynagi": "poligon" if yol_olculdu else ("sinir_boslugu" if sinir_kullanildi else "tahmini"),
+            "yol_poligon_m2": round(olculen_yol_m2, 2),
+            "yol_poligon_adet": yol_poligon_adet,
+            "tanimsiz_alan_m2": None if tanimsiz_alan_m2 is None else round(tanimsiz_alan_m2, 2),
+            "dop_uygunluk": dop_uygunluk_metni(dop_orani, sinir_kullanildi or yol_olculdu)
         }
-        if not sinir_kullanildi:
+        if not (sinir_kullanildi or yol_olculdu):
             uyarilar.append(
                 "Plan onama sınırı verilmedi: yol alanı adalar toplamının "
                 f"%{float(tahmini_yol_payi) * 100:.0f}'i olarak TAHMİN edildi; DOP oranı tahminidir "

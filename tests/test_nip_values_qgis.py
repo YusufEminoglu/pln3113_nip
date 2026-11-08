@@ -344,6 +344,57 @@ class TestEstimatedDop(unittest.TestCase):
         self.assertEqual(rows[-1][1], "30.121 - 30.250")
 
 
+class TestRoadPolygons(unittest.TestCase):
+    """MPYY Yol Çiz platform poligonları kamu-özel hesabında yol alanı olarak kullanılır."""
+
+    def _da(self, lyr):
+        da = QgsDistanceArea()
+        da.setSourceCrs(lyr.crs(), QgsCoordinateTransformContext())
+        da.setEllipsoid("EPSG:7019")
+        return da
+
+    def test_road_polygons_in_block_layer_are_road_not_blocks(self):
+        lyr = _blocks()
+        yollar = _poly_layer("EPSG:5253", [(_rect(X0, Y0 + 150, 100, 30), "TAŞIT YOLU", 5),
+                                           (_rect(X0, Y0 + 180, 100, 5), "KALDIRIM", 6)], "yol")
+        feats = list(lyr.getFeatures()) + list(yollar.getFeatures())
+        items, s = E.calculate(feats, lyr.fields(), "fonk", 65000, self._da(lyr))
+        d = s["dop_ozet"]
+        self.assertEqual(len(items), 4)  # yol parçaları ada sayılmaz
+        self.assertAlmostEqual(d["adalar_toplam_m2"], 40000.0, delta=5.0)
+        self.assertAlmostEqual(d["hesaplanan_yol_m2"], 3500.0, delta=1.0)
+        self.assertEqual((d["yol_kaynagi"], d["yol_poligon_adet"]), ("poligon", 2))
+        # plan = 43500; esas = 43500 - 10000 (orman); (10000 park + 3500 yol) / 33500 = %40,30
+        self.assertAlmostEqual(d["dop_esas_alan_m2"], 33500.0, delta=5.0)
+        self.assertAlmostEqual(d["dop_orani"], 40.30, delta=0.02)
+        self.assertFalse(d["tahmini"])
+        self.assertNotIn("TAHMİNİ", d["dop_uygunluk"])
+
+    def test_separate_road_layer_with_boundary(self):
+        from pln3113_nip.core.nip_calculator import measure_road_polygons
+        lyr = _blocks()
+        da = self._da(lyr)
+        sinir = _rect(X0 - 10, Y0 - 10, 720, 220)  # 158400 m²; yol poligonunun 10 m'si dışarıda
+        yol = QgsVectorLayer("Polygon?crs=EPSG:5253&field=mpyy_tur:string", "nip_alan", "memory")
+        for g, tur in ((_rect(X0 - 20, Y0 + 150, 120, 30), "DigerYolNesneleri"),
+                       (_rect(X0 + 200, Y0 + 150, 100, 30), "EgitimTesisAlani")):
+            f = QgsFeature(yol.fields())
+            f.setGeometry(g)
+            f.setAttributes([tur])
+            yol.dataProvider().addFeature(f)
+        alan, adet, _u = measure_road_polygons(yol, lyr.crs(), QgsCoordinateTransformContext(), da, sinir)
+        self.assertEqual(adet, 1)  # yalnız yol platformu türü
+        self.assertAlmostEqual(alan, 110 * 30, delta=2.0)  # sınır dışındaki 10 m kırpılır
+        _items, s = E.calculate(list(lyr.getFeatures()), lyr.fields(), "fonk", 65000, da,
+                                sinir_geom=sinir, yol_alani_m2=alan)
+        d = s["dop_ozet"]
+        self.assertEqual(d["yol_kaynagi"], "poligon")
+        self.assertAlmostEqual(d["hesaplanan_yol_m2"], 3300.0, delta=2.0)
+        # sınır 158400 - adalar 40000 - yol 3300 = 115100 m² tanımsız boşluk, uyarılır
+        self.assertAlmostEqual(d["tanimsiz_alan_m2"], 115100.0, delta=30.0)
+        self.assertTrue(any("boşluk" in u for u in s["uyarilar"]))
+
+
 class TestNullsAndCancel(unittest.TestCase):
     """N12 + N9: NULL'lar sayılır/uyarılır; iptal çıktı yazmaz."""
 

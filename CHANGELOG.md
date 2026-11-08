@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Yolorta'dan Platform aracında kaldırım ve refüj değerleri yalnız Yolorta'nın enkesit alanları boşsa kullanılır (varsayılan kaldırım 2 m).
 - Yolorta'da yol genişliği enkesitten hesaplanır ve formda salt okunurdur. Yeni Yolorta varsayılan enkesitle gelir: sol 1 + sağ 1 şerit, şerit genişliği 3,50 m, refüj 0, sol ve sağ kaldırım 2 m (YolGenisligi 11 m). Refüj 0 iken refüj poligonu üretilmez. Enkesit alanları tabloda YolGenisligi'nden önce gelir (resmî ve birleşik şemada).
 
+- Kamu-özel ve DOP hesabı çizilmiş yol platformunu kullanır: ada katmanındaki TAŞIT YOLU, KALDIRIM ve REFÜJ poligonları ada sayılmaz, yol alanına yazılır; panelde ve `nip_nufus` algoritmasında isteğe bağlı "Yol platformu poligonları" katmanı (resmî şemada DigerYolNesneleri, birleşik şemada alan katmanı, yalnız yol parçaları). Ölçülen yol alanı varsa yol, sınır boşluğundan ya da %18 tahminden değil bu poligonlardan alınır; sınır yokken plan alanı adalar + yol platformudur ve DOP "tahmini" sayılmaz. Sınır içinde ne adaya ne yola ait boşluk %2'yi aşarsa uyarılır.
+
 ### Düzeltildi
 - e-Plan merkez sembolleri haritada kara daire olarak çiziliyordu: QGIS'in SLD içe aktarıcısı `ttf://Aile#0xKOD` sembollerini tanımaz. Semboller artık SLD'den okunup QGIS yazı tipi işaretine çevrilir. Yazı tipleri MPYY Studio eklentisinden yüklenir (`plugin_dependencies=MPYY Studio`); eklenti kurulu değilse uyarı verilir. Yazı tiplerinin yeniden dağıtım hakkı doğrulanmadığı için pln3113_nip onları içermez.
 - e-Plan'ın Yolorta SLD'si aks çizmediği için Yolorta katmanı stilsiz kalıyordu; SLD'si yüklenemeyen türler sade bir yedek stille (Yolorta: gri kesik-noktalı aks) gösterilir.

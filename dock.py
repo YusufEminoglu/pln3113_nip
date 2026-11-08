@@ -74,7 +74,13 @@ from qgis.gui import QgsFieldComboBox, QgsMapLayerComboBox, QgsProjectionSelecti
 
 from .core.cleaner import GeometryCleanerEngine
 from .core.field_estimator import FieldEstimatorEngine
-from .core.nip_calculator import NipCalculatorEngine, build_distance_area, prepare_boundary_and_roads
+from .core.nip_calculator import (
+    NipCalculatorEngine,
+    build_distance_area,
+    measure_road_polygons,
+    prepare_boundary_and_roads,
+    yol_alani_aciklamasi,
+)
 from .core.nip_dashboard_builder import EXTERNAL_HOSTS, open_nip_dashboard, build_nip_dashboard_html
 from .core.nip_workspace import (
     create_nip_workspace,
@@ -1809,6 +1815,17 @@ class TireNipDockWidget(QDockWidget):
         self.cmb_yol_layer.setAllowEmptyLayer(True)
         f_layout.addRow("Yol aksları (ops.):", self.cmb_yol_layer)
 
+        self.cmb_yol_poligon_layer = QgsMapLayerComboBox()
+        self.cmb_yol_poligon_layer.setFilters(QgsMapLayerProxyModel.Filter.PolygonLayer)
+        self.cmb_yol_poligon_layer.setAllowEmptyLayer(True)
+        self.cmb_yol_poligon_layer.setLayer(None)
+        self.cmb_yol_poligon_layer.setToolTip(
+            "MPYY Yol Çiz / Yolorta'dan Platform çıktısı: resmî şemada DigerYolNesneleri, birleşik şemada "
+            "alan katmanı (yalnız yol platformu parçaları sayılır). Verilirse yol alanı tahmin ya da "
+            "sınır boşluğu yerine bu poligonlardan ölçülür. Ada katmanındaki TAŞIT YOLU / KALDIRIM / "
+            "REFÜJ poligonları zaten yol sayılır; aynı katmanı burada seçmek gerekmez.")
+        f_layout.addRow("Yol platformu poligonları (ops.):", self.cmb_yol_poligon_layer)
+
         self.spn_proj_nufus = QSpinBox()
         self.spn_proj_nufus.setRange(100, 50000000)
         self.spn_proj_nufus.setValue(65000)
@@ -2471,7 +2488,7 @@ class TireNipDockWidget(QDockWidget):
         tahmini = bool(dop.get("tahmini"))
         sinir_aciklama = ("Plan Onama Sınırına Göre" if dop.get("sinir_katmani_kullanildi")
                           else "İmar Adaları Toplamı Esas Alındı")
-        yol_aciklama = ("Yol alanı TAHMİNİ (sınır yok)" if tahmini else "Plan Sınırı - İmar Adaları Boşluğu")
+        yol_aciklama = yol_alani_aciklamasi(dop)
         rows = [
             ("Plan Onama Sınırı / Toplam Alan", p_m2, dop["toplam_plan_alani_ha"], 100.0, sinir_aciklama),
             ("İmar Adaları (Kullanım Poligonları)", dop["adalar_toplam_m2"], dop["adalar_toplam_ha"],
@@ -2626,6 +2643,13 @@ class TireNipDockWidget(QDockWidget):
                     f"<p style='color:{self._c['warn']};'>ℹ️ <i>Katmanda tespit edilen <b>{clean_stats['duplike_elenen']:,} adet mükerrer poligon</b> otomatik olarak ayıklandı; hesaplama <b>{clean_stats['temiz_cikan']:,} tekil ada</b> üzerinden yapıldı.</i></p>"
                 )
 
+            yol_alani_m2 = 0.0
+            yol_poligon_layer = self.cmb_yol_poligon_layer.currentLayer()
+            if isinstance(yol_poligon_layer, QgsVectorLayer) and yol_poligon_layer.id() != layer.id():
+                yol_alani_m2, _adet, yol_uyarilari = measure_road_polygons(
+                    yol_poligon_layer, layer.crs(), context, da, sinir_geom)
+                input_warnings = list(input_warnings) + yol_uyarilari
+
             calc_kwargs = dict(
                 sinir_geom=sinir_geom,
                 sinir_modu=sinir_modu,
@@ -2639,6 +2663,8 @@ class TireNipDockWidget(QDockWidget):
                 calc_kwargs["kirsal_nufus"] = self.spn_kirsal_nufus.value()
             if "kiyas_referanslari" in accepted:
                 calc_kwargs["kiyas_referanslari"] = self._kiyas_referanslari()
+            if "yol_alani_m2" in accepted:
+                calc_kwargs["yol_alani_m2"] = yol_alani_m2
             parsed_items, summary = NipCalculatorEngine.calculate(
                 feats, layer.fields(), fonk_col, proj_nufus, da, **calc_kwargs)
             warnings = list(input_warnings) + [str(w) for w in summary.get("uyarilar", [])]
