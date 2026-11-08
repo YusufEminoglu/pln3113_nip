@@ -21,7 +21,7 @@
 
 ## 🛠️ Modül ve Araç Envanteri (22 Processing Algoritması)
 
-Eklenti paneli 8 sayfadan oluşur (Geometri, Veritabanı, Yol/Kavşak, Nüfus, NİP & DOP, Saha/Yapı, Network, Rehber). Hesaplar 7 grupta toplanan 22 QGIS Processing algoritmasıyla yapılır; hepsi `pln3113` sağlayıcısı altında Processing araç kutusunda ve model tasarımcısında da kullanılabilir.
+Eklenti paneli 9 sayfadan oluşur (Geometri, Veritabanı, Plan Çiz, Yollar, Nüfus, NİP & DOP, Saha/Yapı, Network, Rehber). Plan Çiz sayfası planı baştan sona çizdirir: yolları çizme, kavşak ve aks taşıma, adalara plan fonksiyonu verme; Yollar sayfasında toplu ve MPYY dışı yol araçları durur. Hesaplar 7 grupta toplanan 22 QGIS Processing algoritmasıyla yapılır; hepsi `pln3113` sağlayıcısı altında Processing araç kutusunda ve model tasarımcısında da kullanılabilir.
 
 ### 1. 🧹 Geometri Onarımı ve Topolojik Temizlik
 - **Self-Intersection & Geçersizlik Onarımı:** Dışarıdan içe aktarılan veya çizim sırasında bozulan plan poligonlarını GEOS `makeValid` ve hassas tampon toleranslarıyla topolojik olarak onarır.
