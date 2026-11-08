@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.4.0] - 2026-11-08
 
 ### Eklendi
 - **Birleşik MPYY şeması** (veritabanı sayfasında üçüncü seçenek): resmî MPYY 1.1.7 şeması geometri başına tek katmanda, `nip_alan`, `nip_cizgi`, `nip_nokta`. Her nesneye Ek-1e'den plan fonksiyonu yerel 5000 şablonundaki gibi alt alta üç açılır listeyle seçilir: üst konu grubu, alt sınıf, plan fonksiyonu (214 satır; her liste bir öncekine göre süzülür); MPYY nesne türü (`mpyy_tur`) ve tür kodları (ör. EgitimTesisTip = EgitimAlani) fonksiyondan kendiliğinden dolar, form yalnız o türün alanlarını gösterir. Stil, her türün resmî e-Plan SLD'sinin tür kuralı altında birleşimidir; lejant yalnız çizilmiş türleri ve kullanılan alt kuralları gösterir, çizildikçe güncellenir. Kontrol sütunu, MPYY Yol Çiz, kavşak yuvarlama, Yolorta'dan Platform ve NİP Denetimi bu şemayla da çalışır.
