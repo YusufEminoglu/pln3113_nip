@@ -899,9 +899,12 @@ class TireNipDockWidget(QDockWidget):
 
         # Şema Seçici (MPYY 1.1.7 vs Yerel NİP)
         self.cmb_db_schema = QComboBox()
-        self.cmb_db_schema.addItem("🏛️ Resmî MPYY 1.1.7 XSD (87 katman)", SCHEMA_MPYY_117)
-        self.cmb_db_schema.addItem("🧩 Birleşik MPYY (alan, çizgi, nokta)", SCHEMA_BIRLESIK)
-        self.cmb_db_schema.addItem("📐 PLN3113 Yerel NİP (MpyyNipDB 1/5000)", SCHEMA_YEREL_NIP)
+        for simge, metin, sema in (
+                ("schema_resmi.png", "Resmî MPYY 1.1.7 XSD (87 katman)", SCHEMA_MPYY_117),
+                ("schema_birlesik.png", "Birleşik MPYY (alan, çizgi, nokta)", SCHEMA_BIRLESIK),
+                ("schema_yerel.png", "PLN3113 Yerel NİP (MpyyNipDB 1/5000)", SCHEMA_YEREL_NIP)):
+            self.cmb_db_schema.addItem(QIcon(os.path.join(PLUGIN_DIR, "icons", simge)), metin, sema)
+        self.cmb_db_schema.setIconSize(QSize(20, 20))
         self.cmb_db_schema.setToolTip("Resmî MPYY 1.1.7 XSD şeması (Bakanlık e-Plan & Ek-1e, 87 katman) veya "
                                       "PLN3113 yerel NİP şablonu (5 katman + tablo + QML)")
         self.cmb_db_schema.currentIndexChanged.connect(self._on_db_schema_changed)

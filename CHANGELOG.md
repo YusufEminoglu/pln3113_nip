@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Eklendi
+- Veritabanı sayfasında üç şema seçeneğinin (Resmî MPYY, Birleşik MPYY, PLN3113 Yerel) panel simgeleriyle aynı üslupta kendi simgesi var; birleşik modelin simgesi alan, çizgi ve noktanın tek katman yığınında birleştiğini gösterir.
 - Panelin dokuz sayfasının her birinin kendi simgesi var (önceden Nüfus ile Rehber, Plan Çiz ile NİP & DOP aynı simgeyi kullanıyordu); simgeler aynı üslupta, açık ve koyu temada okunur.
 - **Plan Çiz sayfası.** Panelde planı baştan sona çizdiren yeni sayfa: 1. Yolları çiz ve düzenle (MPYY Yol Çiz ve enkesit paneli, Kavşak / Aks Taşı, canlı güncelleme), 2. Adalara fonksiyon ver, Onarım (Yol Ağını Onar). Eski Yol/Kavşak sayfası "Yollar" oldu: Yolorta'dan Platform, elle çizilmiş kenarlardan ada ve MPYY dışı aks katmanları için eski üç aşama. Panel 9 sayfa.
 - **Kavşak / Aks Taşı** (Yol sekmesi): var olan yol ağını tutup kaydırma. Bir kavşağa tıklayıp sürükleyince oradan geçen bütün Yolorta aksları o noktada birlikte kayar (kesişimde düğüm yoksa eklenir); aksın başka bir yerine tıklayıp sürükleyince oraya düğüm eklenir ve aks oradan bükülür. Sürüklerken akslar önizlenir; bırakınca değişen aksların çevresi yeniden kurulur, adalar yeni şekle uyar. Esc iptal eder. Canlı güncelleme kapalı olsa da çalışır.
