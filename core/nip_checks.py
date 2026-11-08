@@ -88,6 +88,14 @@ PLAN_BOUNDARY_TYPE = "PlanSiniri"
 ROAD_CENTER_TYPE = "Yolorta"
 ROAD_PLATFORM_TYPE = "DigerYolNesneleri"
 
+# Ek-1e NİP: ikinci derece yolun gösteriminde refüj yoktur (yalnız cephe çizgisi ve kaldırım).
+# Alan katmanda bulunmayabilir; attribute() o durumda NULL döndürür.
+IKINCI_DERECE_REFUJ = (
+    "CASE WHEN try(attribute(@feature, 'YolTip') = '2DereceYol' "
+    "AND to_real(attribute(@feature, 'RefujGenisligi')) > 0, false) "
+    "THEN '2. derece yolda refüj olmaz (Ek-1e)' END"
+)
+
 _POLYGONS = ("MultiPolygon", "Polygon")
 _LINES = ("LineString", "MultiLineString")
 
@@ -175,6 +183,9 @@ def build_check_expression(ft: dict, refs: dict, caption=lambda s: s, fast_ids: 
                    else f"area({outside}) >= {MIN_OVERLAP_AREA}")
         # Plan sınırı henüz çizilmediyse aggregate NULL döner ve kontrol atlanır.
         terms.append(f"CASE WHEN try({measure}, false) THEN 'plan sınırı dışına taşıyor' END")
+
+    if name == ROAD_CENTER_TYPE:
+        terms.append(IKINCI_DERECE_REFUJ)
 
     if name == ROAD_CENTER_TYPE and fast_ids and ROAD_PLATFORM_TYPE in fast_ids:
         terms.append(

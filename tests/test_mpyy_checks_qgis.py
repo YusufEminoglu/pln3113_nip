@@ -224,7 +224,7 @@ def test_road(project):
     lengths = sorted(round(f.geometry().length(), 3) for f in edges)
     # Her kenar karşı platformda kesilir: 4 kenar x 2 parça, her parça (400 - 11) / 2 = 194,5 m
     _ok("ada kenarları kavşakta kesildi: 8 parça x 194,5 m", lengths == [194.5] * 8, str(lengths))
-    _ok("AdaKenari Onerilen / 0,5", all(f["AdaKenariCizgiTip"] == "Onerilen" and f["CizgiKalinligi"] == 0.5 for f in edges))
+    _ok("AdaKenari Onerilen / 0,8 mm (Ek-1e cephe çizgisi)", all(f["AdaKenariCizgiTip"] == "Onerilen" and f["CizgiKalinligi"] == 0.8 for f in edges))
 
     k = {f.id(): _text(f["Kontrol"]) for f in yolorta.getFeatures()}
     _ok("platformu olan Yolorta temiz", all(v == "" for v in k.values()), str(k))
@@ -309,7 +309,7 @@ def test_map_tool(project):
     from pln3113_nip.maptools.mpyy_road_tool import MpyyYolCizimAraci, YolProfilDialog
 
     print("Harita aracı")
-    dlg = YolProfilDialog(None, YolProfili(serit_sayisi=2, refuj=3.0))
+    dlg = YolProfilDialog(None, YolProfili(yol_tipi="1DereceYol", serit_sayisi=2, refuj=3.0))
     _ok("pencere profili geri verir (2x2x3,5 + 3 + 4 = 21 m)", abs(dlg.profil().toplam_genislik - 21.0) < 1e-9)
     from pln3113_nip.maptools.mpyy_road_panel import YolProfilPaneli
     panel = YolProfilPaneli(YolProfili(serit_sayisi=1, serit_genisligi=3.5, sol_kaldirim=2.0, sag_kaldirim=2.0))
@@ -325,6 +325,14 @@ def test_map_tool(project):
     _ok("eşit kaldırım işaretliyken sağ kaldırım da 3 m", abs(panel.profil().sag_kaldirim - 3.0) < 1e-9)
     panel.chk_tek.setChecked(True)
     _ok("tek yönlüde refüj kapanır", not panel.refuj.isEnabled())
+    panel.chk_tek.setChecked(False)
+    panel.cmb_tip.setCurrentIndex(panel.cmb_tip.findData("1DereceYol"))
+    panel.refuj.ayarla(4.0)
+    _ok("1. derece yolda refüj girilebilir", panel.refuj.isEnabled() and abs(panel.profil().refuj - 4.0) < 1e-9)
+    panel.cmb_tip.setCurrentIndex(panel.cmb_tip.findData("2DereceYol"))
+    _ok("2. derece seçilince refüj 0'a iner ve kapanır (Ek-1e NİP)",
+        not panel.refuj.isEnabled() and panel.profil().refuj == 0 and gelen[-1].refuj == 0,
+        f"{panel.profil().refuj} {gelen[-1].refuj}")
 
     class _Bar:
         def __init__(self):

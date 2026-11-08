@@ -44,6 +44,7 @@ from qgis.PyQt.QtCore import QTimer
 
 from .sld_xml import cocuk, dom, metin, tum
 from .nip_checks import (
+    IKINCI_DERECE_REFUJ,
     MIN_LINE_LENGTH,
     MIN_OVERLAP_AREA,
     MIN_PART_AREA,
@@ -943,6 +944,8 @@ def build_birlesik_check_expression(sinif: str, refs: dict, fast_ids: dict | Non
                         "AND intersects($geometry, geometry(@parent)))")
             oran = f"coalesce(try(length(intersection($geometry, {platform})) / length($geometry), 0), 0)"
         terms.append(f"CASE WHEN \"{TUR}\" = '{ROAD_CENTER_TYPE}' AND {oran} < 0.9 THEN 'yol platformu üretilmemiş' END")
+    if sinif == "cizgi":
+        terms.append(f"CASE WHEN \"{TUR}\" = '{ROAD_CENTER_TYPE}' THEN {IKINCI_DERECE_REFUJ} END")
     body = ",\n".join(terms)
     items = f"array_filter(array(\n{body}\n), @element IS NOT NULL)"
     if fast:

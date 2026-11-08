@@ -12,7 +12,7 @@
 					<LineSymbolizer uom="http://www.opengeospatial.org/se/units/metre">
 						<Stroke>
 							<CssParameter name="stroke">#000000</CssParameter>
-							<CssParameter name="stroke-width">0.5</CssParameter>
+							<CssParameter name="stroke-width">0.8</CssParameter>
 						</Stroke>
 					</LineSymbolizer>
 				</Rule>

@@ -413,11 +413,13 @@ def yedek_sembol(geometri: str):
     """SLD'si QGIS'e yüklenemeyen türler için görünür, sade bir sembol.
 
     e-Plan'ın Yolorta SLD'si aksı çizmez (yalnız 1:2000 altında genişlik etiketi
-    taşır); öğrenci aksı görsün diye gri kesik-noktalı çizgi kullanılır.
+    taşır); öğrenci aksı görsün diye gri kesik-noktalı çizgi kullanılır. Çizgi 0,2 mm:
+    1:5000'de 4 m refüjün Ek-1e gösterimi (0,3 mm kenar çizgileri arasında 0,5 mm beyaz)
+    aksın altında kaybolmasın.
     """
     from qgis.core import QgsFillSymbol, QgsLineSymbol, QgsMarkerSymbol
     if geometri in ("LineString", "MultiLineString"):
-        return QgsLineSymbol.createSimple({"color": "#6b7280", "width": "0.35", "line_style": "dash dot"})
+        return QgsLineSymbol.createSimple({"color": "#6b7280", "width": "0.2", "line_style": "dash dot"})
     if geometri in ("Point", "MultiPoint"):
         return QgsMarkerSymbol.createSimple({"name": "circle", "color": "#374151", "size": "2"})
     return QgsFillSymbol.createSimple({"color": "0,0,0,0", "outline_color": "#374151", "outline_width": "0.4"})
@@ -426,7 +428,7 @@ def yedek_sembol(geometri: str):
 def yolorta_etiketi(layer: QgsVectorLayer, filtre: str = "") -> None:
     """Yolorta aksına genişlik etiketi ("12 m"), e-Plan gösterimindeki gibi aks üzerinde."""
     from qgis.core import QgsPalLayerSettings, QgsTextBufferSettings, QgsTextFormat, QgsVectorLayerSimpleLabeling
-    from qgis.PyQt.QtGui import QColor
+    from qgis.PyQt.QtGui import QColor, QFont
     ayar = QgsPalLayerSettings()
     kosul = f"{filtre} AND " if filtre else ""
     ayar.fieldName = f"CASE WHEN {kosul}\"YolGenisligi\" IS NOT NULL THEN format_number(\"YolGenisligi\", 0) || ' m' END"
@@ -438,6 +440,8 @@ def yolorta_etiketi(layer: QgsVectorLayer, filtre: str = "") -> None:
     # Pafta ölçüsü (8 punto yazı, 0,8 mm tampon) 1:5000'de zemin metresine: yazı aksla birlikte ölçeklenir.
     carpan = PLAN_OLCEGI / 1000.0
     fmt = QgsTextFormat()
+    # Aile açıkça verilir: e-Plan sembol yazı tipleri yüklüyken varsayılan aile rakamları işarete çevirebilir.
+    fmt.setFont(QFont("Arial"))
     fmt.setSizeUnit(Qgis.RenderUnit.MetersInMapUnits)
     fmt.setSize(8 * 25.4 / 72.0 * carpan)
     fmt.setColor(QColor("#111827"))

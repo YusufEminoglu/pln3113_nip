@@ -24,7 +24,7 @@ from qgis.PyQt.QtWidgets import (
     QWidget,
 )
 
-from ..core.mpyy_road import YOL_TIPLERI, YolProfili
+from ..core.mpyy_road import IKINCI_DERECE, YOL_TIPLERI, YolProfili
 
 _AYAR = "pln3113_nip/mpyy_yol/"
 _ALANLAR = ("yol_tipi", "serit_sayisi", "serit_genisligi", "refuj", "sol_kaldirim", "sag_kaldirim",
@@ -342,8 +342,15 @@ class YolProfilPaneli(QWidget):
         if self._yukleniyor:
             return
         tek = self.chk_tek.isChecked()
-        self.refuj.setEnabled(not tek)
-        self.lbl_refuj.setEnabled(not tek)
+        # Ek-1e NİP: ikinci derece yolda refüj gösterilmez; seçilince refüj 0'a iner.
+        ikinci = self.cmb_tip.currentData() == IKINCI_DERECE
+        if ikinci and self.refuj.deger() > 0:
+            self._yukleniyor = True
+            self.refuj.ayarla(0.0)
+            self._yukleniyor = False
+        self.refuj.setEnabled(not tek and not ikinci)
+        self.lbl_refuj.setEnabled(not tek and not ikinci)
+        self.refuj.setToolTip("İkinci derece yolda refüj olmaz (Ek-1e NİP)." if ikinci else "")
         self.lbl_serit.setText("Şerit (toplam):" if tek else "Şerit (her yön):")
         p = self.profil()
         self.cizim.ayarla(p)

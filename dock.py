@@ -3453,8 +3453,7 @@ class TireNipDockWidget(QDockWidget):
             katman.setAllowEmptyLayer(True)
             katman.setLayer(None)
             sutun = QgsFieldComboBox()
-            katman.layerChanged.connect(sutun.setLayer)
-            katman.layerChanged.connect(lambda lyr, s=sutun: self._ek2_sutun_sec(lyr, s))
+            katman.layerChanged.connect(self._ek2_katman_degisti)
             sinir = QgsMapLayerComboBox()
             sinir.setFilters(QgsMapLayerProxyModel.Filter.PolygonLayer)
             sinir.setAllowEmptyLayer(True)
@@ -3508,6 +3507,17 @@ class TireNipDockWidget(QDockWidget):
         layout.addWidget(self.tabs_ek2, 1)
         self._ek2_senaryolar = []
         return tab
+
+    def _ek2_katman_degisti(self, _layer=None) -> None:
+        self._deferred(self._ek2_sutunlari_yenile)
+
+    def _ek2_sutunlari_yenile(self) -> None:
+        """Katmanı değişen senaryonun sütun listesini yeniler ve kullanım sütununu tahmin eder."""
+        for g in self._ek2_girdiler.values():
+            katman = g["katman"].currentLayer()
+            if g["sutun"].layer() is not katman:
+                g["sutun"].setLayer(katman)
+                self._ek2_sutun_sec(katman, g["sutun"])
 
     @staticmethod
     def _ek2_sutun_sec(layer, combo):
@@ -3630,9 +3640,15 @@ class TireNipDockWidget(QDockWidget):
                 secim.addItem(etiket, hedef)
             hedef = eslesmeler[ad] if ad in eslesmeler else esle(ad)
             secim.setCurrentIndex(next((k for k, (_e, h) in enumerate(secenekler) if h == hedef), 0))
-            secim.currentIndexChanged.connect(lambda _i, a=ad, c=secim: self._on_ek2_eslesme(a, c.currentData()))
+            secim.setProperty("ek2_ad", ad)
+            secim.currentIndexChanged.connect(self._on_ek2_eslesme_secildi)
             t.setCellWidget(i, 2, secim)
         t.resizeColumnsToContents()
+
+    def _on_ek2_eslesme_secildi(self, _i=None) -> None:
+        secim = self.sender()
+        if secim is not None:
+            self._on_ek2_eslesme(secim.property("ek2_ad"), secim.currentData())
 
     def _on_ek2_eslesme(self, ad, hedef):
         eslesmeler = self._ek2_eslesmeleri()

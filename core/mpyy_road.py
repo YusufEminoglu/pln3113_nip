@@ -38,11 +38,12 @@ YOL_TIPLERI = (
     ("1DereceYol", "Birinci Derece Yol"),
     ("2DereceYol", "İkinci Derece Yol"),
 )
+IKINCI_DERECE = "2DereceYol"  # Ek-1e NİP: refüjsüz (cephe çizgisi + kaldırım)
 
 TASIT_YOLU, REFUJ, KALDIRIM = "TasitYolu", "Refuj", "Kaldirim"
 NESNE_TIP_ALANI = "DigerYolNesneTip"
 ADA_KENARI_TIPI = "Onerilen"
-ADA_KENARI_KALINLIK = 0.5  # e-Plan NIP_ADA_KENARI SLD çizgi kalınlığı
+ADA_KENARI_KALINLIK = 0.8  # Ek-1e NİP cephe çizgisi (mm)
 
 _SEGMENTS = 8
 _MITER_LIMIT = 2.0

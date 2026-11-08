@@ -34,7 +34,7 @@
 					<LineSymbolizer uom="http://www.opengeospatial.org/se/units/metre">
 						<Stroke>
 							<CssParameter name="stroke">#000000</CssParameter>
-							<CssParameter name="stroke-width">1</CssParameter>
+							<CssParameter name="stroke-width">0.3</CssParameter>
 						</Stroke>
 					</LineSymbolizer>
 				</Rule>
@@ -51,7 +51,7 @@
 					<LineSymbolizer uom="http://www.opengeospatial.org/se/units/metre">
 						<Stroke>
 							<CssParameter name="stroke">#000000</CssParameter>
-							<CssParameter name="stroke-width">1</CssParameter>
+							<CssParameter name="stroke-width">0.3</CssParameter>
 						</Stroke>
 					</LineSymbolizer>
 				</Rule>

@@ -235,6 +235,7 @@ def test_fonksiyon_ve_kontrol(alan, cizgi):
 
 
 def test_yol(alan, cizgi):
+    from pln3113_nip.core import nip_birlesik as nb
     from pln3113_nip.core.mpyy_road import TurluKatman, YolProfili, yol_ekle
     from pln3113_nip.maptools.mpyy_road_tool import MpyyYolCizimAraci
 
@@ -274,6 +275,30 @@ def test_yol(alan, cizgi):
         {f["fonksiyon"] for f in platform} == {"TAŞIT YOLU", "KALDIRIM"}, str({f["fonksiyon"] for f in platform}))
     _ok("Yolorta Kontrol temiz", all(_text(f["Kontrol"]) == "" for f in yollar),
         str([_text(f["Kontrol"]) for f in yollar]))
+    ilk = yollar[0]
+    cizgi.dataProvider().changeAttributeValues({ilk.id(): {cizgi.fields().indexOf("RefujGenisligi"): 2.0}})
+    kontrol = _text(cizgi.getFeature(ilk.id())["Kontrol"])
+    _ok("Kontrol: 2. derece yolda refüj olmaz (Ek-1e)", "refüj olmaz" in kontrol, kontrol)
+    cizgi.dataProvider().changeAttributeValues({ilk.id(): {cizgi.fields().indexOf("RefujGenisligi"): 0.0}})
+
+    from qgis.PyQt.QtCore import Qt
+
+    def genislikler(kural):
+        out = {}
+        for c in kural.children() or [kural]:
+            sl = c.symbol().symbolLayer(0)
+            g = sl.width() if hasattr(sl, "width") and sl.layerType() == "SimpleLine" else (
+                sl.strokeWidth() if sl.layerType() == "SimpleFill" and sl.strokeStyle() != Qt.PenStyle.NoPen else None)
+            out[c.label()] = (None if g is None else round(g, 3), sl.color().name())
+        return out
+    alan_k = {r.label(): r for r in nb.tam_renderer("alan").rootRule().children()}
+    cizgi_k = {r.label(): r for r in nb.tam_renderer("cizgi").rootRule().children()}
+    yolg = genislikler(alan_k[nb.tur_etiketi("DigerYolNesneleri")])
+    keng = genislikler([r for k, r in cizgi_k.items() if k.startswith("ADA KENARI")][0])
+    _ok("Ek-1e NİP: taşıt yolu siyah dolgu, kaldırım 0,3 mm siyah, cephe çizgisi 0,8 mm siyah",
+        yolg.get("TAŞIT YOLU", (0,))[0] is None and yolg.get("TAŞIT YOLU")[1] == "#000000"
+        and yolg.get("KALDIRIM") == (0.3, "#000000") and yolg.get("REFÜJ") == (0.3, "#000000")
+        and all(v == (0.8, "#000000") for v in keng.values()), f"{yolg} {keng}")
     diger_tur = [f for f in cizgi.getFeatures() if f["mpyy_tur"] not in ("Yolorta", "AdaKenari")]
     _ok("yol aracı başka türdeki çizgilere dokunmaz", not diger_tur)
 
@@ -450,6 +475,12 @@ def test_resmi_yolorta(tmpdir):
                SeritGenisligi=3.5, RefujGenisligi=4.0, SolKaldirimGenisligi=3.0, SagKaldirimGenisligi=3.0)
     _ok("YolGenisligi = 4 x 3,5 + 4 + 3 + 3 = 24", abs(float(yo.getFeature(fid)["YolGenisligi"]) - 24.0) < 1e-9,
         str(yo.getFeature(fid)["YolGenisligi"]))
+    ikinci = _ciz(yo, _line((0, 20), (100, 20)), None, YolTip="2DereceYol", SolSeritSayisi=1, SagSeritSayisi=1,
+                  SeritGenisligi=3.5, RefujGenisligi=2.0, SolKaldirimGenisligi=2.0, SagKaldirimGenisligi=2.0)
+    _ok("Kontrol: 2. derece yolda refüj işaretlenir, 1. derecede işaretlenmez",
+        "refüj olmaz" in _text(yo.getFeature(ikinci)["Kontrol"])
+        and "refüj olmaz" not in _text(yo.getFeature(fid)["Kontrol"]),
+        f"{_text(yo.getFeature(ikinci)['Kontrol'])} / {_text(yo.getFeature(fid)['Kontrol'])}")
     yv = QgsVectorLayerUtils.createFeature(yo, _line((0, 50), (100, 50)), {})
     _ok("resmî şema: yeni Yolorta varsayılan enkesitle 11 m", abs(float(yv["YolGenisligi"]) - 11.0) < 1e-9,
         str(yv["YolGenisligi"]))
