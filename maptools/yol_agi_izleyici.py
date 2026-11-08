@@ -20,7 +20,7 @@ def _katmanlar(project=None):
     from ..core.nip_birlesik import birlesik_katman
     from ..core.nip_checks import MOSAIC_TYPES
     from ..core.nip_workspace import find_mpyy_layer
-    from .mpyy_road_tool import MpyyYolCizimAraci
+    from .mpyy_road_tool import MpyyYolCizimAraci, resmi_ada_katmanlari
 
     project = project or QgsProject.instance()
     katmanlar, eksik = MpyyYolCizimAraci.katmanlari_bul()
@@ -35,10 +35,10 @@ def _katmanlar(project=None):
             QgsFeatureRequest().setFilterExpression("\"mpyy_tur\" = 'PlanSiniri'")) if f.hasGeometry()]
         adalar = alan
     else:
-        # Resmî şemada adalar fonksiyon tablolarına dağılmıştır; yalnız yol ağı kurulur.
+        # Resmî şemada adalar fonksiyon tablolarına ve "İmar Adaları" ara katmanına dağılmıştır.
         katman = find_mpyy_layer("PlanSiniri", project)
         sinirlar = [f.geometry() for f in katman.getFeatures() if f.hasGeometry()] if katman is not None else []
-        adalar, suzgec = None, None
+        adalar, suzgec = resmi_ada_katmanlari(project), None
     sinir = QgsGeometry.unaryUnion(sinirlar) if sinirlar else None
     return katmanlar["Yolorta"], katmanlar["DigerYolNesneleri"], katmanlar["AdaKenari"], adalar, suzgec, sinir
 
@@ -50,13 +50,16 @@ def yol_agini_guncelle(project=None, eski: dict | None = None) -> dict:
     değişen aksların çevresi yeniden kurulur; verilmezse bütün ağ.
     """
     from ..core.mpyy_road import yol_agini_yeniden_kur, yol_agini_yerel_kur
+    from .mpyy_road_tool import imar_adalari_katmani
     k = _katmanlar(project)
     if k is None:
         raise ValueError("MPYY yol katmanları (Yolorta, DigerYolNesneleri, AdaKenari) projede bulunamadı.")
     yolorta, diger, ada_kenari, adalar, suzgec, sinir = k
+    # Resmî şemada yolun böldüğü yeni bloklar ara katmana yazılır (fonksiyonu seçilmemiş).
+    hedef = (lambda: imar_adalari_katmani(project, ada_kenari.crs())) if isinstance(adalar, list) else None
     if eski:
-        return yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski, adalar, suzgec, sinir)
-    return yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar, suzgec, sinir)
+        return yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski, adalar, suzgec, sinir, ada_hedefi=hedef)
+    return yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar, suzgec, sinir, ada_hedefi=hedef)
 
 
 class YolAgiIzleyici(QObject):

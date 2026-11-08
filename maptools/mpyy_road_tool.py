@@ -12,6 +12,7 @@ from contextlib import suppress
 
 from qgis.core import (
     QgsCoordinateTransform,
+    QgsFeatureRequest,
     QgsGeometry,
     QgsPointXY,
     QgsProject,
@@ -211,15 +212,15 @@ class MpyyYolCizimAraci(QgsMapTool):
 def adalari_uret(project=None) -> dict:
     """Projedeki MPYY yol katmanlarının ada kenarlarından imar adalarını üretir.
 
-    Birleşik şemada adalar alan katmanına fonksiyonu boş olarak eklenir (katman
-    düzenleme kipinde bırakılır; öğrenci fonksiyonu seçip kaydeder, istemezse geri
-    alır). Resmî şemada fonksiyon tablosu bilinmediği için adalar geçici bir
-    "İmar Adaları" katmanına yazılır. Plan onama sınırı (PlanSiniri) varsa yol
+    Birleşik şemada adalar alan katmanına fonksiyonu boş olarak eklenir. Resmî şemada
+    fonksiyon tablosu bilinmediği için adalar projedeki tek "İmar Adaları" ara katmanına
+    yazılır; fonksiyon tablolarında ya da ara katmanda zaten olan adalar yeniden
+    üretilmez. Ara katmandan adalar adalari_tabloya_tasi ile fonksiyon tablosuna geçer. Plan onama sınırı (PlanSiniri) varsa yol
     ağının kenarındaki açık adalar onunla kapanır.
 
     Dönüş: {"eklenen", "yol", "mevcut", "sinir": bool, "katman": QgsVectorLayer}
     """
-    from qgis.core import QgsFeature, QgsFeatureRequest, QgsVectorLayer, QgsVectorLayerUtils
+    from qgis.core import QgsFeature, QgsFeatureRequest, QgsVectorLayerUtils
 
     from ..core.mpyy_road import adalari_olustur
     from ..core.nip_birlesik import birlesik_katman
@@ -245,7 +246,9 @@ def adalari_uret(project=None) -> dict:
     else:
         katman = find_mpyy_layer("PlanSiniri", project)
         sinir = birlesim(f.geometry() for f in katman.getFeatures()) if katman is not None else None
-        mevcut = None
+        # Fonksiyon tablolarındaki ve ara katmandaki adalar yeniden üretilmez.
+        mevcut = birlesim(f.geometry() for k in resmi_ada_katmanlari(project)
+                          for f in k.getFeatures(QgsFeatureRequest().setSubsetOfAttributes([])) if f.hasGeometry())
     # Çizgi katmanında seçili ada kenarı varsa yalnız onların sınırladığı adalar üretilir.
     kenar_katmani = getattr(katmanlar["AdaKenari"], "layer", katmanlar["AdaKenari"])
     tur_alani = kenar_katmani.fields().indexOf("mpyy_tur")
@@ -299,19 +302,142 @@ def adalari_uret(project=None) -> dict:
         lejant_daralt(hedef)
         hedef.triggerRepaint()
     else:
-        crs = katmanlar["AdaKenari"].crs().authid()
-        hedef = QgsVectorLayer(f"MultiPolygon?crs={crs}&field=ada_no:integer&field=alan_m2:double",
-                               "İmar Adaları (ada kenarlarından)", "memory")
+        # Resmî şemada fonksiyon belli olmadığı için adalar ara katmana yazılır; öğrenci
+        # fonksiyonu seçip "Seçili adaları tabloya taşı" ile ilgili MPYY tablosuna geçirir.
+        hedef = imar_adalari_katmani(project, katmanlar["AdaKenari"].crs())
+        no = max((f["ada_no"] or 0 for f in hedef.getFeatures()), default=0)
+        once = set(hedef.allFeatureIds())
         ozellikler = []
-        for no, geom in enumerate(adalar, 1):
+        for no, geom in enumerate(adalar, no + 1):
             f = QgsFeature(hedef.fields())
             f.setGeometry(geom)
             f.setAttributes([no, round(geom.area(), 2)])
             ozellikler.append(f)
-        hedef.dataProvider().addFeatures(ozellikler)
-        hedef.updateExtents()
-        project.addMapLayer(hedef)
+        if ozellikler:
+            hedef.dataProvider().addFeatures(ozellikler)
+            hedef.updateExtents()
+        hedef.selectByIds(sorted(set(hedef.allFeatureIds()) - once))
+        hedef.triggerRepaint()
     return {"eklenen": len(adalar), "yol": sonuc["yol"], "mevcut": sonuc["mevcut"],
             "kaydedildi": birlesik and bool(adalar) and not hedef.isEditable(),
             "sinir": sinir is not None, "katman": hedef, "secili_kenar": len(secili),
             "secilmemis": len(secilmemis)}
+
+
+# ---------------------------------------------------------------------------
+# Resmî (88 tablolu) şema: ara "İmar Adaları" katmanı ve adayı fonksiyon tablosuna taşıma
+# ---------------------------------------------------------------------------
+ARA_KATMAN_OZELLIGI = "pln3113/imar_adalari"
+ARA_KATMAN_ADI = "İmar Adaları (fonksiyonu seçilmemiş)"
+
+
+def _ada_turleri() -> tuple:
+    """Adayı oluşturan (mozaik) MPYY alan türleri; yol platformu hariç."""
+    from ..core.nip_checks import MOSAIC_TYPES
+    return tuple(t for t in MOSAIC_TYPES if t != "DigerYolNesneleri")
+
+
+def imar_adalari_katmani(project=None, crs=None, olustur: bool = True):
+    """Resmî şemada fonksiyonu henüz seçilmemiş adaların ara katmanı (bellekte).
+
+    Adalar buradan "Seçili adaları tabloya taşı" ile fonksiyonun MPYY tablosuna geçer.
+    Projede bir tane olur; yoksa ve ``olustur`` ise açılır."""
+    from qgis.core import QgsVectorLayer
+    project = project or QgsProject.instance()
+    for lyr in project.mapLayers().values():
+        if isinstance(lyr, QgsVectorLayer) and lyr.customProperty(ARA_KATMAN_OZELLIGI):
+            return lyr
+    if not olustur:
+        return None
+    if crs is None:
+        yolorta = find_mpyy_layer("Yolorta", project)
+        crs = yolorta.crs() if yolorta is not None else project.crs()
+    katman = QgsVectorLayer("MultiPolygon?field=ada_no:integer&field=alan_m2:double", ARA_KATMAN_ADI, "memory")
+    katman.setCrs(crs)
+    katman.setCustomProperty(ARA_KATMAN_OZELLIGI, True)
+    project.addMapLayer(katman)
+    return katman
+
+
+def resmi_ada_katmanlari(project=None) -> list:
+    """Resmî şemada adaların bulunduğu katmanlar: projedeki fonksiyon tabloları ve ara katman."""
+    project = project or QgsProject.instance()
+    katmanlar = [k for k in (find_mpyy_layer(t, project) for t in _ada_turleri()) if k is not None]
+    ara = imar_adalari_katmani(project, olustur=False)
+    return katmanlar + ([ara] if ara is not None else [])
+
+
+def ada_fonksiyonlari() -> list:
+    """Adaya verilebilecek plan fonksiyonları (Ek-1e alan satırları), katalog sırasıyla."""
+    from ..core.nip_birlesik import katalog_satirlari
+    turler = set(_ada_turleri())
+    return [s for s in katalog_satirlari() if s["geometri"] == "alan" and s["mpyy_tur"] in turler]
+
+
+def adalari_tabloya_tasi(fonksiyon: str, project=None, fidler=None) -> dict:
+    """Ara katmandaki adaları plan fonksiyonunun MPYY tablosuna taşır (resmî şema).
+
+    Ada, fonksiyonun türünün tablosuna fonksiyonun tür kodlarıyla (ör. KonutAlanTip)
+    yazılır, ara katmandan silinir. ``fidler`` verilmezse ara katmanda seçili adalar.
+    Tablo düzenlemede değilse açılıp kaydedilir; düzenlemedeyse adım geri alınabilir kalır.
+
+    Dönüş: {"tasinan", "tablo", "katman"}
+    """
+    import json
+
+    from qgis.core import QgsVectorLayerUtils, QgsWkbTypes
+
+    project = project or QgsProject.instance()
+    satir = next((s for s in ada_fonksiyonlari() if s["fonksiyon"] == fonksiyon), None)
+    if satir is None:
+        raise ValueError(f"Adaya verilebilecek bir plan fonksiyonu değil: {fonksiyon}")
+    ara = imar_adalari_katmani(project, olustur=False)
+    if ara is None:
+        raise ValueError("Projede ara 'İmar Adaları' katmanı yok; önce Ada Kenarlarından Adaları Oluştur.")
+    fidler = list(fidler) if fidler is not None else list(ara.selectedFeatureIds())
+    if not fidler:
+        raise ValueError("Ara 'İmar Adaları' katmanında seçili ada yok.")
+    tur = satir["mpyy_tur"]
+    hedef = find_mpyy_layer(tur, project)
+    if hedef is None:
+        raise ValueError(f"{tur} tablosu projede yüklü değil.")
+    if hedef.crs() != ara.crs():
+        raise ValueError(f"{tur} tablosu ile ara katmanın koordinat sistemi farklı.")
+    alanlar = hedef.fields()
+    kodlar = {alanlar.indexOf(k): v for k, v in json.loads(satir["kosullar"]).items() if alanlar.indexOf(k) >= 0}
+    cok = QgsWkbTypes.isMultiType(hedef.wkbType())
+    nesneler = []
+    for f in ara.getFeatures(QgsFeatureRequest().setFilterFids(fidler)):
+        if not f.hasGeometry():
+            continue
+        g = QgsGeometry(f.geometry())
+        parcalar = [g] if cok or not g.isMultipart() else [QgsGeometry(p) for p in g.asGeometryCollection()]
+        for parca in parcalar:
+            if cok:
+                parca.convertToMultiType()
+            yeni = QgsVectorLayerUtils.createFeature(hedef, parca, kodlar)
+            i = alanlar.indexOf("fid")
+            if i >= 0:
+                yeni.setAttribute(i, None)  # GeoPackage anahtarı kayıtta atanır
+            nesneler.append(yeni)
+    if not nesneler:
+        raise ValueError("Seçili adaların geometrisi yok.")
+    acildi = not hedef.isEditable()
+    if acildi and not hedef.startEditing():
+        raise ValueError(f"{hedef.name()} düzenlemeye açılamadı.")
+    hedef.beginEditCommand(f"Adalar: {fonksiyon}")
+    if not all(hedef.addFeature(n) for n in nesneler):
+        hedef.destroyEditCommand()
+        if acildi:
+            hedef.rollBack()
+        raise ValueError(f"{hedef.name()} tablosuna yazılamadı.")
+    hedef.endEditCommand()
+    if acildi and not hedef.commitChanges():
+        hata = "; ".join(hedef.commitErrors())
+        hedef.rollBack()
+        raise ValueError(f"{hedef.name()} kaydedilemedi: {hata}")
+    ara.dataProvider().deleteFeatures(fidler)
+    ara.removeSelection()
+    ara.triggerRepaint()
+    hedef.triggerRepaint()
+    return {"tasinan": len(fidler), "tablo": tur, "katman": hedef}

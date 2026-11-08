@@ -1172,12 +1172,35 @@ class TireNipDockWidget(QDockWidget):
             "Yolların çevrelediği alanlar (kaldırımın iç tarafı) imar adası poligonu olur; ada ile yol "
             "platformu aynı sınırı paylaşır. Çizgiler katmanında ada kenarı seçiliyse yalnız seçili "
             "kenarların sınırladığı adalar oluşur, seçim yoksa hepsi. Birleşik şemada adalar alan "
-            "katmanına fonksiyonu boş eklenir ve seçili gelir; resmî şemada geçici katmana yazılır. "
-            "Önceden oluşturulmuş adalar yeniden eklenmez.")
+            "katmanına fonksiyonu boş eklenir ve seçili gelir; resmî şemada 'İmar Adaları' ara "
+            "katmanına yazılır, oradan aşağıdaki listeyle fonksiyon tablosuna taşınır. Önceden "
+            "oluşturulmuş adalar yeniden eklenmez.")
         self.btn_mpyy_adalar.setObjectName("SecondaryButton")
         self.btn_mpyy_adalar.setCursor(_POINTING_HAND)
         self.btn_mpyy_adalar.clicked.connect(self._on_mpyy_adalar)
         lay_mpyy.addWidget(self.btn_mpyy_adalar)
+        # Resmî şema: ara katmanda seçili adalar seçilen fonksiyonun MPYY tablosuna taşınır.
+        self.cmb_mpyy_ada_fonksiyon = QComboBox()
+        self.cmb_mpyy_ada_fonksiyon.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_mpyy_ada_fonksiyon.setMinimumContentsLength(12)
+        from .maptools.mpyy_road_tool import ada_fonksiyonlari
+        for satir in ada_fonksiyonlari():
+            self.cmb_mpyy_ada_fonksiyon.addItem(satir["fonksiyon"], satir["fonksiyon"])
+            self.cmb_mpyy_ada_fonksiyon.setItemData(
+                self.cmb_mpyy_ada_fonksiyon.count() - 1,
+                f"{satir['detay_sinifi']} / {satir['detay_alt_sinifi']} → {satir['mpyy_tur']}",
+                Qt.ItemDataRole.ToolTipRole)
+        self.cmb_mpyy_ada_fonksiyon.setToolTip("Resmî şemada seçili adalara verilecek plan fonksiyonu.")
+        self.btn_mpyy_ada_tasi = QPushButton("Seçili adaları tabloya taşı")
+        self.btn_mpyy_ada_tasi.setToolTip(
+            "Resmî (88 tablolu) şema: 'İmar Adaları' ara katmanında seçili adalar, listede seçilen plan "
+            "fonksiyonunun MPYY tablosuna (ör. GELİŞME KONUT ALANI → GelismeKonut) tür koduyla yazılır ve ara "
+            "katmandan silinir. Birleşik şemada fonksiyon ada formundan seçilir.")
+        self.btn_mpyy_ada_tasi.setObjectName("SecondaryButton")
+        self.btn_mpyy_ada_tasi.setCursor(_POINTING_HAND)
+        self.btn_mpyy_ada_tasi.clicked.connect(self._on_mpyy_ada_tasi)
+        lay_mpyy.addWidget(self.cmb_mpyy_ada_fonksiyon)
+        lay_mpyy.addWidget(self.btn_mpyy_ada_tasi)
         self.chk_mpyy_canli = QCheckBox("Aks düzenlenince ağı güncelle")
         self.chk_mpyy_canli.setToolTip(
             "Düğüm Aracı ile bir yol aksının düğümünü taşıyın, çift tıklayıp yeni düğüm ekleyin ya da "
@@ -1413,6 +1436,19 @@ class TireNipDockWidget(QDockWidget):
         if self.iface:
             self.iface.setActiveLayer(sonuc["katman"])
         QMessageBox.information(self, "İmar adaları", "\n\n".join(satirlar))
+
+    def _on_mpyy_ada_tasi(self):
+        from .maptools.mpyy_road_tool import adalari_tabloya_tasi
+        fonksiyon = self.cmb_mpyy_ada_fonksiyon.currentData()
+        try:
+            sonuc = adalari_tabloya_tasi(fonksiyon)
+        except Exception as exc:  # öğrenciye açık mesaj
+            QMessageBox.warning(self, "İmar adaları", str(exc))
+            return
+        if self.iface:
+            self.iface.messageBar().pushSuccess(
+                "İmar adaları", f"{sonuc['tasinan']} ada '{fonksiyon}' olarak {sonuc['katman'].name()} "
+                                "tablosuna taşındı.")
 
     def _on_mpyy_canli(self, acik):
         self._yol_izleyici.etkin(acik)

@@ -243,7 +243,78 @@ def test_buyuk_ag(tmpdir):
         s["yerel"] and s["kavsak"] < 32 and yerel < tam, f"yerel {yerel:.2f} s, tam {tam:.2f} s, {s['kavsak']} kavşak")
 
 
+def test_resmi_sema(tmpdir):
+    from pln3113_nip.core.mpyy_road import profil_alanlardan, yari_genislik
+    from pln3113_nip.core.nip_workspace import create_nip_workspace, find_mpyy_layer, load_nip_layers
+    from pln3113_nip.maptools.mpyy_road_tool import (ada_fonksiyonlari, adalari_tabloya_tasi, adalari_uret,
+                                                      imar_adalari_katmani)
+    from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
+
+    print("Resmî şema: ara katman, fonksiyon tablosuna taşıma, canlı ağ")
+    project = QgsProject.instance()
+    project.clear()
+    QgsApplication.processEvents()
+    gpkg = os.path.join(tmpdir, "resmi_ag.gpkg")
+    create_nip_workspace(gpkg)
+    load_nip_layers(gpkg, project=project)
+    yo = find_mpyy_layer("Yolorta", project)
+    alanlar = yo.fields()
+    uzun = 2 * ARALIK + 100
+    yo.startEditing()
+    for i in range(3):
+        c = 50 + i * ARALIK
+        for pts in ([(-50, c), (uzun, c)], [(c, -50), (c, uzun)]):
+            yo.addFeature(QgsVectorLayerUtils.createFeature(yo, _line(pts), {alanlar.indexOf("YolTip"): "2DereceYol"}))
+    yo.commitChanges()
+    yol_agini_guncelle()
+    s1 = adalari_uret()
+    ara = imar_adalari_katmani(project, olustur=False)
+    _ok("adalar tek ara katmana yazılır ve seçili gelir", ara is not None and s1["eklenen"] == 4
+        and ara.featureCount() == 4 and len(ara.selectedFeatureIds()) == 4, str(s1["eklenen"]))
+    s2 = adalari_uret()
+    _ok("ikinci kez: aynı ara katman, yeni ada yok", s2["eklenen"] == 0 and s2["katman"] is ara
+        and len([k for k in project.mapLayers().values() if k.name() == ara.name()]) == 1, str(s2["eklenen"]))
+
+    satir = next(s for s in ada_fonksiyonlari() if s["mpyy_tur"] == "GelismeKonut" and json_kos(s))
+    konut = find_mpyy_layer("GelismeKonut", project)
+    once = konut.featureCount()
+    sol_alt = sorted(ara.getFeatures(), key=lambda f: (f.geometry().centroid().asPoint().x(),
+                                                        f.geometry().centroid().asPoint().y()))[:2]
+    sonuc = adalari_tabloya_tasi(satir["fonksiyon"], project, [f.id() for f in sol_alt])
+    yeni = [f for f in konut.getFeatures()][once:]
+    kod, deger = next(iter(json_kos(satir).items()))
+    _ok(f"iki ada '{satir['fonksiyon']}' olarak GelismeKonut tablosuna taşındı ({kod} = {deger})",
+        sonuc["tasinan"] == 2 and len(yeni) == 2 and all(str(f[kod]) == str(deger) for f in yeni)
+        and ara.featureCount() == 2 and not konut.isEditable(), f"{len(yeni)} {[str(f[kod]) for f in yeni]}")
+    _ok("taşınan adalar yeniden üretilmez", adalari_uret()["eklenen"] == 0)
+
+    # Orta dikey aks bükülür: GelismeKonut tablosundaki ve ara katmandaki adalar yeni bloğa uyar.
+    hedef = sorted((f for f in yo.getFeatures() if f.geometry().boundingBox().width() < 1),
+                   key=lambda f: f.geometry().boundingBox().xMinimum())[1]
+    eski = {hedef.id(): (QgsGeometry(hedef.geometry()), yari_genislik(profil_alanlardan(hedef)))}
+    c = hedef.geometry().boundingBox().xMinimum() - X0
+    yo.startEditing()
+    yo.changeGeometry(hedef.id(), _line([(c, -50), (c + 15, 50 + 0.5 * ARALIK), (c, uzun)]))
+    yo.commitChanges()
+    konut_once = {f.id(): f.geometry().area() for f in konut.getFeatures()}
+    s = yol_agini_guncelle(eski=eski)
+    konut_sonra = {f.id(): f.geometry().area() for f in konut.getFeatures()}
+    degisen = [i for i in konut_once if abs(konut_once[i] - konut_sonra.get(i, 0)) > 1.0]
+    platform = QgsGeometry.unaryUnion([f.geometry() for f in find_mpyy_layer("DigerYolNesneleri", project).getFeatures()])
+    cakisma = sum(f.geometry().intersection(platform).area() for k in (konut, ara) for f in k.getFeatures())
+    _ok("aks bükülünce fonksiyon tablosundaki ada yeni bloğa uyar, adalar platformla çakışmaz",
+        s["guncellenen_ada"] >= 2 and len(degisen) >= 1 and cakisma < 0.05 and not konut.isEditable(),
+        f"{ {a: v for a, v in s.items() if a != 'hata'} } değişen {len(degisen)} çakışma {cakisma:.3f}")
+    project.clear()
+
+
+def json_kos(satir):
+    import json
+    return json.loads(satir["kosullar"])
+
+
 def run_all(tmpdir):
+    test_resmi_sema(tmpdir)
     test_yerel_tam(tmpdir)
     test_izleyici(tmpdir)
     test_refujlu_ag(tmpdir)

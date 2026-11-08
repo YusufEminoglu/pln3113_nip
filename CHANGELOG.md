@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Eklendi
+- Resmî (88 tablolu) şemada adayı fonksiyon tablosuna taşıma. "Ada Kenarlarından Adaları Oluştur" adaları projedeki tek "İmar Adaları" ara katmanına yazar (önceden her basışta yeni bir geçici katman açılıyordu); fonksiyon tablolarında ya da ara katmanda zaten olan adalar yeniden üretilmez. Panelde Ek-1e alan fonksiyonları listesinden fonksiyon seçilir, "Seçili adaları tabloya taşı" ara katmanda seçili adaları fonksiyonun MPYY tablosuna tür koduyla (ör. GelismeKonutAlaniYogunluk) yazar ve ara katmandan siler; tek parçalı tablolarda çok parçalı ada bölünür.
+- Resmî şemada canlı yol ağı adaları da izler: aks düzenlenince fonksiyon tablolarındaki ve ara katmandaki adalar yeni bloklara uyar, yolun böldüğü yeni bloklar ara katmana eklenir. Yalnız adası değişebilecek tablolar düzenlemeye açılır.
+
 ### Değişti
 - Canlı yol ağı yalnız değişen aksın çevresini yeniden kurar. Aks düğümü taşınınca, enkesiti değişince ya da yol silinince pencere, aksın eski ve yeni platformu ile başka akslarla kesiştiği her kavşağın bölgesidir. Pencereye değen akslar ayrı kurulur, pencerenin içi gerçek katmanlarda bununla değiştirilir, sınırdaki parçalar ve ada kenarları yeniden birleşir; pencereye değen adalar yeni bloklara uyar. Sonuç tam kurmayla aynıdır (platform, ada kenarı ve ada farkı 0,1 m²'nin altında). Pencere ağın yarısından büyükse ya da aksın eski hali bilinmiyorsa bütün ağ kurulur; "Yol Ağını Yeniden Kur" düğmesi her zaman bütün ağı kurar. 16 aks ve 64 kavşaklı ağda bir aksı bükmek 1,3 s (tam kurma 2,9 s).
 - Yol ağının tam kurulması hızlandı. 16 aks ve 64 kavşakta 17,6 s yerine 2,9 s, 30 aks ve 225 kavşakta 220 s yerine 18 s sürüyor. Kavşakta birleşen parçalar ağ boyunca zincirlenip bütün ağı kaplayan tek bir taşıt yolu poligonuna dönüşüyordu, sonraki her kavşak bu poligonu yeniden tamponluyordu. Birleştirme artık kurmanın sonunda bir kez yapılır, kavşak hesapları kavşağın çevresine kırpılır. Yol motoru nesneleri yalnız gereken sütunlarla okur; bütün sütunlarla okumak her nesnede Kontrol sanal alanını (~50 ms) hesaplatıyordu.
@@ -16,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Canlı güncellemede ada kenarı halkası, köşe yayının ucunda kalan birkaç santimlik açıkla kapanmadan kalabiliyordu; pencere sınırında birleşen kenarlar halkaya kapanır.
 
 ### Testler
-- `tests/test_yol_agi_qgis.py`: yerel kurma = tam kurma (aks bükme, silme, enkesit değişimi), canlı izleyicinin yerel kurması ve geri alma, 17° döndürülmüş refüjlü ağda dokuz kavşağın her birinde dört bordür köşesi, 16 akslı ağda süre.
+- `tests/test_yol_agi_qgis.py`: resmî şemada ara katman, fonksiyon tablosuna taşıma ve canlı ağda tablodaki adanın yeni bloğa uyması; yerel kurma = tam kurma (aks bükme, silme, enkesit değişimi), canlı izleyicinin yerel kurması ve geri alma, 17° döndürülmüş refüjlü ağda dokuz kavşağın her birinde dört bordür köşesi, 16 akslı ağda süre.
 
 ## [1.4.0] - 2026-11-08
 
