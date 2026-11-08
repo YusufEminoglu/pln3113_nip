@@ -43,6 +43,13 @@ UC_BIRLESME_M = 0.5
 UC_UZATMA_M = 2.0
 
 
+def _kenar_uclari(match):
+    """Yakalanan kenarın iki ucu. PyQGIS'te edgePoints() uçları döndürür (C++'taki gibi
+    argümana yazmaz)."""
+    p1, p2 = match.edgePoints()
+    return QgsPointXY(p1), QgsPointXY(p2)
+
+
 class _YolortaSuzgeci(QgsPointLocator.MatchFilter):
     """Birleşik şemada çizgi katmanında yalnız Yolorta nesnelerine yakalanılır."""
 
@@ -202,8 +209,7 @@ class MpyyYolCizimAraci(QgsMapTool):
         kilit = ref + round((aci - ref) / adim) * adim
         ux, uy = math.cos(kilit), math.sin(kilit)
         if match.isValid() and match.hasEdge():
-            p1, p2 = QgsPointXY(), QgsPointXY()
-            match.edgePoints(p1, p2)
+            p1, p2 = _kenar_uclari(match)
             ex, ey = p2.x() - p1.x(), p2.y() - p1.y()
             payda = ux * ey - uy * ex
             if abs(payda) > 1e-9:  # kilitli doğru ile aksın kenarının kesişimi
@@ -220,8 +226,7 @@ class MpyyYolCizimAraci(QgsMapTool):
             if not self.noktalar:
                 self._ilk_yon = None
                 if match.isValid() and match.hasEdge():
-                    p1, p2 = QgsPointXY(), QgsPointXY()
-                    match.edgePoints(p1, p2)
+                    p1, p2 = _kenar_uclari(match)
                     self._ilk_yon = math.atan2(p2.y() - p1.y(), p2.x() - p1.x())
             self.noktalar.append(self._nokta(event, match))
             self._ciz()

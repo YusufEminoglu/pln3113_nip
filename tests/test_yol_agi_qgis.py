@@ -427,6 +427,23 @@ def test_yakalama(tmpdir):
     kilitli = arac._kilitle(QgsPointXY(X0 + 22, Y0 + 70), m.__class__())
     _ok("Shift: 84°'lik parça aksa dik (90°) kilitlenir", abs(kilitli.x() - X0 - 20) < 1e-6
         and kilitli.y() > Y0 + 60, f"{kilitli.x() - X0:.3f}, {kilitli.y() - Y0:.3f}")
+    # Gerçek tıklamalar: ilk nokta aksın kenarına (açı kilidi yönü kenardan), Shift'li ikinci nokta
+    from qgis.gui import QgsMapMouseEvent
+    from qgis.PyQt.QtCore import QEvent, Qt
+
+    def tikla(x, y, shift=False):
+        olay = _Olay(x, y)
+        kip = Qt.KeyboardModifier.ShiftModifier if shift else Qt.KeyboardModifier.NoModifier
+        e = QgsMapMouseEvent(canvas, QEvent.Type.MouseButtonPress, olay.pos(), Qt.MouseButton.LeftButton,
+                             Qt.MouseButton.LeftButton, kip)
+        arac.canvasPressEvent(e)
+    arac.noktalar = []
+    tikla(30, 50.4)
+    tikla(33, 80, shift=True)
+    _ok("kenara tıklanan ilk nokta aksa oturur, Shift'li ikinci nokta aksa dik kilitlenir (hata vermez)",
+        len(arac.noktalar) == 2 and abs(arac.noktalar[0].y() - Y0 - 50) < 1e-6
+        and abs(arac.noktalar[1].x() - arac.noktalar[0].x()) < 1e-6,
+        str([(round(p.x() - X0, 3), round(p.y() - Y0, 3)) for p in arac.noktalar]))
     arac.deactivate()
     canvas.setLayers([])
 
