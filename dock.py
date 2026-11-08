@@ -302,9 +302,11 @@ class TireNipDockWidget(QDockWidget):
              self._create_tab_roads),
             ("nav_population.png", "Nüfus", "5. Nüfus Projeksiyonu, Kohort, Mahalle Dağıtımı ve Kırılganlık", self._create_tab_projection),
             ("nav_nip.png", "NİP & DOP", "6. NİP Nüfus, Donatı (Ek-2) ve DOP Analizi", self._create_tab_nip),
-            ("nav_building.png", "Saha/Yapı", "7. Saha ve Bina Fiili Nüfus Kestirimi", self._create_tab_field),
-            ("nav_network.png", "Network", "8. Ulaşım Ağı, Ön Cephe, Erişim Çapları ve OD Matrisi", self._create_tab_network),
-            ("nav_guide.png", "Rehber", "9. NİP Metodolojisi, Standartlar ve El Kitabı", self._create_tab_guide),
+            ("nav_ek2.png", "Ek-2 Kıyas", "7. Ek-2 Kıyas: fiziki mevcut durum, meri plan ve revizyon planı",
+             self._create_tab_ek2),
+            ("nav_building.png", "Saha/Yapı", "8. Saha ve Bina Fiili Nüfus Kestirimi", self._create_tab_field),
+            ("nav_network.png", "Network", "9. Ulaşım Ağı, Ön Cephe, Erişim Çapları ve OD Matrisi", self._create_tab_network),
+            ("nav_guide.png", "Rehber", "10. NİP Metodolojisi, Standartlar ve El Kitabı", self._create_tab_guide),
         ]
 
         self.main_stack = QStackedWidget()
@@ -3409,6 +3411,251 @@ class TireNipDockWidget(QDockWidget):
     # -----------------------------------------------------------------
     # SEKME 3: SAHA & BİNA BAZLI FİİLİ NÜFUS
     # -----------------------------------------------------------------
+    # -----------------------------------------------------------------
+    # EK-2 KIYAS: FİZİKİ MEVCUT DURUM, MERİ PLAN, REVİZYON PLANI
+    # -----------------------------------------------------------------
+    EK2_SENARYOLAR = (("fiziki", "Fiziki mevcut durum", "Çalışma alanı sınırı"),
+                      ("meri", "Meri plan", "Meri plan sınırı"),
+                      ("revizyon", "Revizyon planı", "Plan onama sınırı"))
+    EK2_ESLESME_OZELLIGI = ("pln3113", "ek2_eslesme")  # proje girdisi: eşleşmeler projeyle saklanır
+
+    def _create_tab_ek2(self) -> QWidget:
+        """Ek-2 standartlarına göre üç senaryonun kıyası (ayrıntılı ve NİP kademesi)."""
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setSpacing(8)
+
+        card_info = QFrame()
+        card_info.setObjectName("nipAccentCard")
+        info_lay = QVBoxLayout(card_info)
+        info_lay.setContentsMargins(10, 8, 10, 8)
+        info_lay.setSpacing(4)
+        t_lbl = QLabel("📊 Ek-2 Kıyas Tablosu")
+        t_lbl.setStyleSheet(text_css("accent", "10pt", bold=True))
+        info_lay.addWidget(t_lbl)
+        d_lbl = QLabel(
+            "Fiziki mevcut durum, meri plan ve revizyon planındaki sosyal ve teknik altyapı alanlarını "
+            "Ek-2 standartlarıyla kıyaslar. Her senaryo kendi sınırı ve o sınırdaki nüfusla hesaplanır; "
+            "nüfus grubu da o nüfustan seçilir. Kullanmadığınız senaryonun katmanını boş bırakın.")
+        d_lbl.setWordWrap(True)
+        d_lbl.setStyleSheet(text_css("subtle", "8.5pt"))
+        info_lay.addWidget(d_lbl)
+        layout.addWidget(card_info)
+
+        self._ek2_girdiler = {}
+        for kimlik, ad, sinir_adi in self.EK2_SENARYOLAR:
+            kutu = QGroupBox(ad)
+            form = QFormLayout(kutu)
+            form.setSpacing(6)
+            katman = QgsMapLayerComboBox()
+            katman.setFilters(QgsMapLayerProxyModel.Filter.PolygonLayer)
+            katman.setAllowEmptyLayer(True)
+            katman.setLayer(None)
+            sutun = QgsFieldComboBox()
+            katman.layerChanged.connect(sutun.setLayer)
+            katman.layerChanged.connect(lambda lyr, s=sutun: self._ek2_sutun_sec(lyr, s))
+            sinir = QgsMapLayerComboBox()
+            sinir.setFilters(QgsMapLayerProxyModel.Filter.PolygonLayer)
+            sinir.setAllowEmptyLayer(True)
+            sinir.setLayer(None)
+            sinir.setToolTip(f"{sinir_adi}. Boş bırakılırsa katmanın bütünü sayılır.")
+            nufus = QSpinBox()
+            nufus.setRange(0, 20000000)
+            nufus.setSingleStep(1000)
+            nufus.setGroupSeparatorShown(True)
+            nufus.setSuffix(" kişi")
+            nufus.setToolTip(f"{sinir_adi} içindeki nüfus; Ek-2 nüfus grubu bundan seçilir.")
+            form.addRow("Katman:", katman)
+            form.addRow("Kullanım sütunu:", sutun)
+            form.addRow(f"{sinir_adi}:", sinir)
+            form.addRow("Nüfus:", nufus)
+            layout.addWidget(kutu)
+            self._ek2_girdiler[kimlik] = {"ad": ad, "katman": katman, "sutun": sutun, "sinir": sinir, "nufus": nufus}
+
+        dugmeler = QVBoxLayout()  # alt alta: dar panelde yan yana sığmaz
+        self.btn_ek2_hesapla = QPushButton("Kıyas tablosunu hesapla")
+        self.btn_ek2_hesapla.setObjectName("PrimaryButton")
+        self.btn_ek2_hesapla.setCursor(_POINTING_HAND)
+        self.btn_ek2_hesapla.clicked.connect(self._on_ek2_hesapla)
+        self.btn_ek2_excel = QPushButton("Excel'e kaydet…")
+        self.btn_ek2_excel.setObjectName("SecondaryButton")
+        self.btn_ek2_excel.setCursor(_POINTING_HAND)
+        self.btn_ek2_excel.setEnabled(False)
+        self.btn_ek2_excel.clicked.connect(self._on_ek2_excel)
+        dugmeler.addWidget(self.btn_ek2_hesapla)
+        dugmeler.addWidget(self.btn_ek2_excel)
+        layout.addLayout(dugmeler)
+        self.lbl_ek2_durum = QLabel("")
+        self.lbl_ek2_durum.setWordWrap(True)
+        self.lbl_ek2_durum.setStyleSheet(text_css("subtle", "8.5pt"))
+        layout.addWidget(self.lbl_ek2_durum)
+
+        self.tabs_ek2 = QTabWidget()
+        self.tbl_ek2_ayrintili = QTableWidget()
+        self.tbl_ek2_nip = QTableWidget()
+        self.tbl_ek2_eslesme = QTableWidget()
+        for t in (self.tbl_ek2_ayrintili, self.tbl_ek2_nip, self.tbl_ek2_eslesme):
+            t.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+            t.verticalHeader().setVisible(False)
+            t.setMinimumHeight(260)
+        self.tabs_ek2.addTab(self.tbl_ek2_ayrintili, "1. Ayrıntılı (UİP)")
+        self.tabs_ek2.addTab(self.tbl_ek2_nip, "2. NİP kademesi")
+        self.tabs_ek2.addTab(self.tbl_ek2_eslesme, "Eşleşmeler")
+        self.tabs_ek2.setToolTip(
+            "Eşleşmeler sekmesinde katmanlardaki her kullanım adının hangi Ek-2 satırına sayıldığını "
+            "görür ve değiştirirsiniz; değişiklik tabloları hemen yeniler ve projeyle saklanır.")
+        layout.addWidget(self.tabs_ek2, 1)
+        self._ek2_senaryolar = []
+        return tab
+
+    @staticmethod
+    def _ek2_sutun_sec(layer, combo):
+        """Katman seçilince kullanım sütununu tahmin eder (fonksiyon, Ort_Detay, kullanim ...)."""
+        if layer is None:
+            return
+        adlar = [f.name() for f in layer.fields()]
+        for aday in ("fonksiyon", "Ort_Detay", "Ort__Detay", "nipfonksiyon", "kullanim", "KULLANIM", "fonk"):
+            if aday in adlar:
+                combo.setField(aday)
+                return
+
+    def _ek2_eslesmeleri(self) -> dict:
+        import json
+        ham = QgsProject.instance().readEntry(*self.EK2_ESLESME_OZELLIGI, "")[0] or "{}"
+        try:
+            return {k: (tuple(v) if v else None) for k, v in json.loads(ham).items()}
+        except (ValueError, TypeError):
+            return {}
+
+    def _ek2_eslesme_kaydet(self, eslesmeler: dict) -> None:
+        import json
+        QgsProject.instance().writeEntry(
+            *self.EK2_ESLESME_OZELLIGI, json.dumps({k: list(v) if v else None for k, v in eslesmeler.items()},
+                                                   ensure_ascii=False))
+
+    def _on_ek2_hesapla(self):
+        from .core.ek2_kiyas_qgis import senaryo_olustur
+        senaryolar, uyarilar = [], []
+        for kimlik, ad, _sinir in self.EK2_SENARYOLAR:
+            g = self._ek2_girdiler[kimlik]
+            katman = g["katman"].currentLayer()
+            if katman is None:
+                continue
+            if not g["sutun"].currentField():
+                QMessageBox.warning(self, "Ek-2 Kıyas", f"{ad}: kullanım sütununu seçin.")
+                return
+            if g["nufus"].value() <= 0:
+                QMessageBox.warning(self, "Ek-2 Kıyas", f"{ad}: nüfusu girin; kişi başı alan ve nüfus grubu "
+                                                        "bu nüfusla hesaplanır.")
+                return
+            try:
+                s, u = senaryo_olustur(kimlik, ad, katman, g["sutun"].currentField(), g["sinir"].currentLayer(),
+                                       g["nufus"].value())
+            except ValueError as exc:
+                QMessageBox.warning(self, "Ek-2 Kıyas", str(exc))
+                return
+            senaryolar.append(s)
+            uyarilar += u
+        if not senaryolar:
+            QMessageBox.information(self, "Ek-2 Kıyas", "En az bir senaryonun katmanını seçin.")
+            return
+        self._ek2_senaryolar = senaryolar
+        self._ek2_tablolari_doldur()
+        self.btn_ek2_excel.setEnabled(True)
+        self.lbl_ek2_durum.setText(" ".join(uyarilar) if uyarilar else
+                                   f"{len(senaryolar)} senaryo hesaplandı.")
+
+    def _ek2_tablolari_doldur(self):
+        from qgis.PyQt.QtGui import QColor
+        from .core.ek2_kiyas import ayrintili_tablo, esle, eslesme_secenekleri, nip_tablosu
+        from .core.ek2_kiyas_qgis import (AYRINTILI_SUTUNLAR, NIP_SUTUNLAR, _asgari_metni, _std_metni,
+                                          ayrintili_hucre_degerleri, nip_hucre_degerleri)
+        senaryolar = self._ek2_senaryolar
+        eslesmeler = self._ek2_eslesmeleri()
+        eksik = QColor(self._c["bad"])
+
+        def yaz(tablo, satirlar, sutunlar, std_basliklari, degerler):
+            basliklar = ["Kullanım", *std_basliklari] + [f"{s.ad}\n{c}" for s in senaryolar for c in sutunlar]
+            tablo.clear()
+            tablo.setColumnCount(len(basliklar))
+            tablo.setHorizontalHeaderLabels(basliklar)
+            tablo.setRowCount(len(satirlar))
+            for i, r in enumerate(satirlar):
+                ad = QTableWidgetItem(("   " if r["tur"] == "alt" else "") + r["ad"])
+                if r["tur"] != "alt":
+                    f = ad.font()
+                    f.setBold(True)
+                    ad.setFont(f)
+                tablo.setItem(i, 0, ad)
+                tablo.setItem(i, 1, QTableWidgetItem(_std_metni(r["std"])))
+                tablo.setItem(i, 2, QTableWidgetItem(_asgari_metni(r["asgari"], r.get("not"))))
+                for j, h in enumerate(r.get("hucreler", [])):
+                    for k, v in enumerate(degerler(h)):
+                        if v is None or v == "":
+                            metin = "—"
+                        elif isinstance(v, float):
+                            metin = (f"{v:,.2f}" if sutunlar[k] == "m²/kişi" else f"{v:,.0f}")
+                            metin = metin.replace(",", "X").replace(".", ",").replace("X", ".")
+                        else:
+                            metin = str(v)
+                        item = QTableWidgetItem(metin)
+                        item.setTextAlignment(int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter))
+                        if sutunlar[k].startswith("Fark") and isinstance(v, (int, float)) and v < 0:
+                            item.setForeground(eksik)
+                        tablo.setItem(i, 3 + j * len(sutunlar) + k, item)
+            tablo.resizeColumnsToContents()
+
+        yaz(self.tbl_ek2_ayrintili, ayrintili_tablo(senaryolar, eslesmeler), AYRINTILI_SUTUNLAR,
+            ("m²/kişi", "Asgari (m²)"), ayrintili_hucre_degerleri)
+        yaz(self.tbl_ek2_nip, nip_tablosu(senaryolar, eslesmeler), NIP_SUTUNLAR,
+            ("m²/kişi", "En küçük asgari (m²)"), nip_hucre_degerleri)
+
+        # Eşleşmeler: katmanlardaki her kullanım adı ve sayıldığı Ek-2 satırı (değiştirilebilir)
+        sayac = {}
+        for s in senaryolar:
+            for ad, _alan in s.alanlar:
+                sayac[ad] = sayac.get(ad, 0) + 1
+        secenekler = eslesme_secenekleri()
+        t = self.tbl_ek2_eslesme
+        t.clear()
+        t.setColumnCount(3)
+        t.setHorizontalHeaderLabels(["Kullanım adı", "Alan sayısı", "Ek-2 satırı"])
+        t.setRowCount(len(sayac))
+        for i, ad in enumerate(sorted(sayac)):
+            t.setItem(i, 0, QTableWidgetItem(ad))
+            t.setItem(i, 1, QTableWidgetItem(str(sayac[ad])))
+            secim = QComboBox()
+            for etiket, hedef in secenekler:
+                secim.addItem(etiket, hedef)
+            hedef = eslesmeler[ad] if ad in eslesmeler else esle(ad)
+            secim.setCurrentIndex(next((k for k, (_e, h) in enumerate(secenekler) if h == hedef), 0))
+            secim.currentIndexChanged.connect(lambda _i, a=ad, c=secim: self._on_ek2_eslesme(a, c.currentData()))
+            t.setCellWidget(i, 2, secim)
+        t.resizeColumnsToContents()
+
+    def _on_ek2_eslesme(self, ad, hedef):
+        eslesmeler = self._ek2_eslesmeleri()
+        eslesmeler[ad] = tuple(hedef) if hedef else None
+        self._ek2_eslesme_kaydet(eslesmeler)
+        # Eşleşme sekmesi yeniden kurulurken açık açılır liste silinmesin diye kıyas tabloları sonra
+        QTimer.singleShot(0, self._ek2_tablolari_doldur)
+
+    def _on_ek2_excel(self):
+        from .core.ek2_kiyas_qgis import excel_yaz
+        if not self._ek2_senaryolar:
+            return
+        yol, _ = QFileDialog.getSaveFileName(self, "Ek-2 kıyas tablosunu kaydet", "ek2_kiyas.xlsx",
+                                             "Excel (*.xlsx)")
+        if not yol:
+            return
+        try:
+            yazilan = excel_yaz(yol, self._ek2_senaryolar, self._ek2_eslesmeleri())
+        except OSError as exc:
+            QMessageBox.warning(self, "Ek-2 Kıyas", f"Dosya yazılamadı: {exc}")
+            return
+        self.lbl_ek2_durum.setText(f"Kaydedildi: {yazilan}")
+
     def _create_tab_field(self) -> QWidget:
         tab = QWidget()
         layout = QVBoxLayout(tab)

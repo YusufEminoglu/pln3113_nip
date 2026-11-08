@@ -1,0 +1,219 @@
+# -*- coding: utf-8 -*-
+"""Ek-2 kıyas tablosunun QGIS tarafı: katmandan senaryo alanları ve Excel çıktısı."""
+from __future__ import annotations
+
+import csv
+
+from qgis.core import QgsCoordinateTransform, QgsDistanceArea, QgsFeatureRequest, QgsGeometry, QgsProject
+
+from .ek2_kiyas import KAPASITE, Senaryo, ayrintili_tablo, nip_tablosu
+from .tire_constants import EK2_NUFUS_GRUPLARI
+
+
+def _bos(deger) -> bool:
+    return deger is None or (hasattr(deger, "isNull") and deger.isNull()) or str(deger).strip() in ("", "NULL")
+
+
+def senaryo_alanlari(layer, sutun: str, sinir_layer=None, project=None):
+    """Katmandaki her alanın (kullanım adı, alan m²) listesi; sınır verilirse sınır içinde kalan
+    kısmı. Alan elipsoit üzerinde ölçülür. Dönüş: (alanlar, sınır alanı m² ya da None, uyarılar)."""
+    project = project or QgsProject.instance()
+    uyarilar = []
+    da = QgsDistanceArea()
+    da.setSourceCrs(layer.crs(), project.transformContext())
+    da.setEllipsoid(project.ellipsoid() if project.ellipsoid() not in ("", "NONE") else "GRS80")
+    sinir = None
+    sinir_alani = None
+    if sinir_layer is not None:
+        donusum = QgsCoordinateTransform(sinir_layer.crs(), layer.crs(), project)
+        parcalar = []
+        for f in sinir_layer.getFeatures(QgsFeatureRequest().setNoAttributes()):
+            if not f.hasGeometry():
+                continue
+            g = QgsGeometry(f.geometry())
+            if sinir_layer.crs() != layer.crs():
+                g.transform(donusum)
+            parcalar.append(g.makeValid())
+        if parcalar:
+            sinir = QgsGeometry.unaryUnion(parcalar)
+            sinir_alani = da.measureArea(sinir)
+        else:
+            uyarilar.append(f"{sinir_layer.name()} sınır katmanında poligon yok; bütün katman sayıldı.")
+    idx = layer.fields().indexOf(sutun)
+    if idx < 0:
+        raise ValueError(f"{layer.name()} katmanında '{sutun}' sütunu yok.")
+    istek = QgsFeatureRequest().setSubsetOfAttributes([idx])
+    if sinir is not None:
+        istek.setFilterRect(sinir.boundingBox())
+    alanlar = []
+    bos = 0
+    for f in layer.getFeatures(istek):
+        if not f.hasGeometry():
+            continue
+        ad = f.attribute(idx)
+        if _bos(ad):
+            bos += 1
+            continue
+        g = f.geometry()
+        if sinir is not None:
+            if not g.intersects(sinir):
+                continue
+            g = g.makeValid().intersection(sinir)
+            if g.isEmpty():
+                continue
+        alan = da.measureArea(g)
+        if alan > 0.5:
+            alanlar.append((str(ad).strip(), alan))
+    if bos:
+        uyarilar.append(f"{layer.name()}: kullanımı boş {bos} alan sayılmadı.")
+    return alanlar, sinir_alani, uyarilar
+
+
+# ---------------------------------------------------------------------------
+# Excel çıktısı
+# ---------------------------------------------------------------------------
+RENKLER = {"fiziki": "F4EEE6", "meri": "E8EEF6", "revizyon": "E3F2EF"}
+AYRINTILI_SUTUNLAR = ("Alan (m²)", "Adet", "Asgariyi sağlayan", "Sağlamayan", "m²/kişi", "Fark (m²)")
+NIP_SUTUNLAR = ("Alan (m²)", "m²/kişi", "İhtiyaç (m²)", "Fark (m²)", "Asgariyi sağlayan", "Sağlamayan")
+
+
+def _std_metni(degerler):
+    d = [v for v in degerler if v is not None]
+    if not d:
+        return "—"
+    tekil = sorted(set(d))
+    return " / ".join(f"{v:g}".replace(".", ",") for v in (tekil if len(tekil) == 1 else degerler))
+
+
+def _asgari_metni(degerler, not_=None):
+    if any(v == KAPASITE for v in degerler):
+        return not_ or "kapasite"
+    d = [v for v in degerler if v is not None]
+    if not d:
+        return "—"
+    tekil = sorted(set(d))
+    return " / ".join(f"{v:,.0f}".replace(",", ".") for v in (tekil if len(tekil) == 1 else degerler))
+
+
+def ayrintili_hucre_degerleri(h):
+    if h.get("kapasite"):
+        return [h["alan_m2"], h["adet"], "kapasite", "", h["kisi_basi"], h["fark_m2"]]
+    return [h["alan_m2"], h["adet"], h["saglayan"], h["saglamayan"], h["kisi_basi"], h["fark_m2"]]
+
+
+def nip_hucre_degerleri(h):
+    return [h["alan_m2"], h["kisi_basi"], h["ihtiyac_m2"], h["fark_m2"], h["saglayan"], h["saglamayan"]]
+
+
+def excel_yaz(yol: str, senaryolar: list, eslesmeler: dict | None = None) -> str:
+    """Kıyas tablosunu Excel'e (iki sayfa ve künye) yazar; openpyxl yoksa CSV'ye. Yazılan yolu döndürür."""
+    ayr = ayrintili_tablo(senaryolar, eslesmeler)
+    nip = nip_tablosu(senaryolar, eslesmeler)
+    try:
+        import openpyxl  # noqa: F401
+    except ImportError:
+        return _csv_yaz(yol, senaryolar, ayr, nip)
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+
+    wb = Workbook()
+    ince = Side(style="thin", color="C8D2CF")
+    kenar = Border(left=ince, right=ince, top=ince, bottom=ince)
+    kalin = Font(bold=True)
+
+    kunye = wb.active
+    kunye.title = "Senaryolar"
+    kunye.append(["Ek-2 kıyas tablosu (Mekânsal Planlar Yapım Yönetmeliği EK-2, RG 17.05.2017/30069)"])
+    kunye["A1"].font = Font(bold=True, size=13)
+    kunye.append([])
+    kunye.append(["Senaryo", "Esas sınır", "Sınır alanı (ha)", "Nüfus", "Ek-2 nüfus grubu"])
+    for c in kunye[3]:
+        c.font = kalin
+    for s in senaryolar:
+        kunye.append([s.ad, s.sinir_adi or "—",
+                      round(s.sinir_alani_m2 / 10000.0, 2) if s.sinir_alani_m2 else None,
+                      s.nufus, EK2_NUFUS_GRUPLARI[s.grup][1]])
+    for i, w in enumerate((26, 34, 16, 12, 18), 1):
+        kunye.column_dimensions[get_column_letter(i)].width = w
+
+    def sayfa(baslik, satirlar, sutunlar, std_basliklari, degerler):
+        ws = wb.create_sheet(baslik)
+        n = len(sutunlar)
+        ws.cell(1, 1, "Kullanım").font = kalin
+        ws.merge_cells(start_row=1, start_column=1, end_row=2, end_column=1)
+        ws.cell(1, 2, "Ek-2 standardı").font = kalin
+        ws.merge_cells(start_row=1, start_column=2, end_row=1, end_column=3)
+        for j, b in enumerate(std_basliklari):
+            ws.cell(2, 2 + j, b).font = kalin
+        for i, s in enumerate(senaryolar):
+            bas = 4 + i * n
+            c = ws.cell(1, bas, f"{s.ad} · {s.nufus:,} kişi".replace(",", "."))
+            c.font = kalin
+            c.alignment = Alignment(horizontal="center")
+            ws.merge_cells(start_row=1, start_column=bas, end_row=1, end_column=bas + n - 1)
+            dolgu = PatternFill("solid", fgColor=RENKLER.get(s.kimlik, "EEEEEE"))
+            for j, b in enumerate(sutunlar):
+                ws.cell(2, bas + j, b).font = kalin
+                ws.cell(1, bas + j).fill = dolgu
+                ws.cell(2, bas + j).fill = dolgu
+        satir = 3
+        for r in satirlar:
+            kategori = r["tur"] in ("kategori", "toplam") and "hucreler" not in r
+            ws.cell(satir, 1, ("    " if r["tur"] == "alt" else "") + r["ad"])
+            ws.cell(satir, 2, _std_metni(r["std"]))
+            ws.cell(satir, 3, _asgari_metni(r["asgari"], r.get("not")))
+            if r["tur"] != "alt":
+                for k in range(1, 4 + n * len(senaryolar)):
+                    ws.cell(satir, k).font = kalin
+            if not kategori:
+                for i, h in enumerate(r["hucreler"]):
+                    for j, v in enumerate(degerler(h)):
+                        c = ws.cell(satir, 4 + i * n + j, v)
+                        if isinstance(v, float):
+                            c.number_format = "0.00" if sutunlar[j] == "m²/kişi" else "#,##0"
+                        if sutunlar[j].startswith("Fark") and isinstance(v, (int, float)) and v < 0:
+                            c.font = Font(color="B42318", bold=r["tur"] != "alt")
+            for k in range(1, 4 + n * len(senaryolar)):
+                ws.cell(satir, k).border = kenar
+            satir += 1
+        ws.column_dimensions["A"].width = 46
+        ws.column_dimensions["B"].width = 14
+        ws.column_dimensions["C"].width = 18
+        for k in range(4, 4 + n * len(senaryolar)):
+            ws.column_dimensions[get_column_letter(k)].width = 13
+        ws.freeze_panes = "B3"
+
+    sayfa("Ayrıntılı (UİP kademesi)", ayr, AYRINTILI_SUTUNLAR, ("m²/kişi", "Asgari (m²)"), ayrintili_hucre_degerleri)
+    sayfa("NİP kademesi", nip, NIP_SUTUNLAR, ("m²/kişi", "En küçük asgari (m²)"), nip_hucre_degerleri)
+    if not yol.lower().endswith(".xlsx"):
+        yol += ".xlsx"
+    wb.save(yol)
+    return yol
+
+
+def _csv_yaz(yol, senaryolar, ayr, nip):
+    if yol.lower().endswith(".xlsx"):
+        yol = yol[:-5]
+    if not yol.lower().endswith(".csv"):
+        yol += ".csv"
+    with open(yol, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f, delimiter=";")
+        for baslik, satirlar, sutunlar, degerler in (
+                ("Ayrıntılı (UİP kademesi)", ayr, AYRINTILI_SUTUNLAR, ayrintili_hucre_degerleri),
+                ("NİP kademesi", nip, NIP_SUTUNLAR, nip_hucre_degerleri)):
+            w.writerow([baslik])
+            w.writerow(["Kullanım", "m²/kişi", "Asgari (m²)"]
+                       + [f"{s.ad}: {c}" for s in senaryolar for c in sutunlar])
+            for r in satirlar:
+                hucreler = [] if "hucreler" not in r else [v for h in r["hucreler"] for v in degerler(h)]
+                w.writerow([r["ad"], _std_metni(r["std"]), _asgari_metni(r["asgari"], r.get("not"))] + hucreler)
+            w.writerow([])
+    return yol
+
+
+def senaryo_olustur(kimlik, ad, layer, sutun, sinir_layer, nufus, project=None):
+    """Panelden: katmanı okuyup Senaryo üretir. Dönüş: (Senaryo, uyarılar)."""
+    alanlar, sinir_alani, uyarilar = senaryo_alanlari(layer, sutun, sinir_layer, project)
+    sinir_adi = sinir_layer.name() if sinir_layer is not None else f"{layer.name()} (bütün katman)"
+    return Senaryo(kimlik, ad, int(nufus), alanlar, sinir_adi, sinir_alani), uyarilar
