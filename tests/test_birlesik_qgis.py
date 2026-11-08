@@ -152,7 +152,13 @@ def test_workspace(tmpdir):
         sorted(f["ust_grup"] for f in ust.getFeatures() if f["geometri"] == "alan")
         == ["ALAN KULLANIMLARI", "KENTSEL ÇALIŞMA ALANLARI", "SINIRLAR"])
     _ok("katalogda üst konu grubu boş satır yok", all(s["detay_sinifi"] for s in nb.katalog_satirlari()))
-    _ok("Yolorta genişlik etiketi açık", cizgi.labelsEnabled() and "YolGenisligi" in cizgi.labeling().settings().fieldName)
+    from pln3113_nip.core.yol_genislik_sembolu import SEMBOL_ETIKETI
+    etiketler = [r.description() for r in cizgi.labeling().rootRule().children()] if cizgi.labeling() else []
+    sembol = [r for r in cizgi.renderer().rootRule().children() if r.label() == SEMBOL_ETIKETI]         if hasattr(cizgi.renderer(), "rootRule") else []
+    _ok("Yol genişlik sembolü: stilde kural, iki etiket kuralı (tam kısım, küsurat); aks etiketi yok",
+        cizgi.labelsEnabled() and len(etiketler) == 2 and SEMBOL_ETIKETI in etiketler
+        and any(r.label() == SEMBOL_ETIKETI for r in nb.tam_renderer("cizgi").rootRule().children()),
+        f"{etiketler} {len(sembol)}")
     return gpkg, project, alan, cizgi
 
 
@@ -439,7 +445,8 @@ def test_disa_aktar(gpkg, tmpdir):
         and {f["EgitimTesisTip"] for f in eg.getFeatures()} == {"EgitimAlani"}
         and {f["Adi"] for f in eg.getFeatures()} == {"Atatürk İlkokulu", "Lise"})
     yo = tablo("Yolorta")
-    _ok("Yolorta: 3 nesne, XSD dışı alan yok", yo.featureCount() == 3
+    # X kavşağındaki iki yol ağ güncellenince düğümde dört parçaya bölündü: 4 + 1 nesne.
+    _ok("Yolorta: 5 nesne (düğümden düğüme), XSD dışı alan yok", yo.featureCount() == 5
         and yo.fields().indexOf("SeritGenisligi") < 0 and yo.fields().indexOf("mpyy_tur") < 0,
         f"{yo.featureCount()} {[f.name() for f in yo.fields()]}")
     ak = tablo("AdaKenari")

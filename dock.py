@@ -43,6 +43,7 @@ from qgis.PyQt.QtWidgets import (
     QStackedWidget,
     QTabWidget,
     QTableWidget,
+    QToolButton,
     QTableWidgetItem,
     QTextEdit,
     QVBoxLayout,
@@ -1234,6 +1235,48 @@ class TireNipDockWidget(QDockWidget):
         lay_ada.addWidget(self.btn_mpyy_ada_tasi)
         layout.addWidget(box_ada)
 
+        # Ek-1e NİP yol genişlik sembolü: genişliğin değiştiği yollara kendiliğinden, elle ekle/kaldır.
+        box_sembol = QGroupBox("3. Yol genişlik sembolü")
+        box_sembol.setToolTip(
+            "Ek-1e NİP: aksın üzerinde, çapı yol genişliğinin 1,25 katı olan daire; içinde yol beyaz "
+            "görünür, genişlik sol altta, küsurat sağ üstte yazılır (12,50 m: 12 ve 50).")
+        lay_sembol = QHBoxLayout(box_sembol)
+        lay_sembol.setSpacing(6)
+        from .maptools.yol_sembol_tool import sembol_simgesi
+        renk = self.palette().color(self.foregroundRole()).name()
+
+        def sembol_dugmesi(simge, ipucu, tiklaninca, isaretlenir=False):
+            d = QToolButton()
+            d.setIcon(sembol_simgesi(simge, renk))
+            d.setIconSize(QSize(26, 26))
+            d.setToolTip(ipucu)
+            d.setCheckable(isaretlenir)
+            d.setAutoRaise(True)
+            d.setCursor(_POINTING_HAND)
+            d.clicked.connect(tiklaninca)
+            lay_sembol.addWidget(d)
+            return d
+
+        self.btn_sembol_ata = sembol_dugmesi(
+            "ata", "Sembolleri ata: düz devam eden aynı genişlikli akslar bir yol sayılır; genişliği komşu "
+                   "yoldan farklı olan her yolun en uzun parçasının ortasına sembol konur (hepsi aynı "
+                   "genişlikteki bir yol grubunda en uzun yola bir sembol). Elle eklenen ve elle "
+                   "kaldırılan sembollere dokunulmaz.", self._on_sembol_ata)
+        self.btn_sembol_goster = sembol_dugmesi(
+            "goster", "Sembolleri göster / gizle (veri silinmez).", self._on_sembol_goster, True)
+        self.btn_sembol_ekle = sembol_dugmesi(
+            "ekle", "Elle sembol ekle: yol aksına tıklayın, sembol tıkladığınız yere konur.",
+            self._on_sembol_ekle, True)
+        self.btn_sembol_kaldir = sembol_dugmesi(
+            "kaldir", "Elle sembol kaldır: sembole tıklayın; otomatik atama onu bir daha koymaz.",
+            self._on_sembol_kaldir, True)
+        lay_sembol.addStretch(1)
+        from .core.yol_genislik_sembolu import gorunur_mu
+        self.btn_sembol_goster.setChecked(gorunur_mu(QgsProject.instance()))
+        self.btn_sembol_goster.setIcon(sembol_simgesi("goster" if self.btn_sembol_goster.isChecked() else "gizle",
+                                                      renk))
+        layout.addWidget(box_sembol)
+
         box_onar = QGroupBox("Onarım")
         lay_onar = QVBoxLayout(box_onar)
         lay_onar.setSpacing(6)
@@ -1575,6 +1618,68 @@ class TireNipDockWidget(QDockWidget):
             self.iface.messageBar().pushWarning("Yol ağı", metin + ". Sorun: " + "; ".join(sonuc["hata"][:3]))
         else:
             self.iface.messageBar().pushSuccess("Yol ağı", metin + ".")
+
+    def _on_sembol_ata(self):
+        from .core.mpyy_road import sembolleri_ata
+        katmanlar, eksik = MpyyYolCizimAraci.katmanlari_bul()
+        if eksik:
+            QMessageBox.warning(self, "Yol genişlik sembolü", "Projede bulunamayan katman: " + ", ".join(eksik))
+            return
+        try:
+            sonuc = sembolleri_ata(katmanlar["Yolorta"])
+        except Exception as exc:  # öğrenciye açık mesaj
+            QMessageBox.warning(self, "Yol genişlik sembolü", str(exc))
+            return
+        if self.iface:
+            self.iface.messageBar().pushSuccess(
+                "Yol genişlik sembolü",
+                f"{sonuc['yol']} yol; {sonuc['eklenen']} sembol eklendi, {sonuc['kaldirilan']} kaldırıldı.")
+
+    def _on_sembol_goster(self, acik):
+        from .core.yol_genislik_sembolu import gorunur_yap
+        from .maptools.yol_sembol_tool import sembol_simgesi
+        gorunur_yap(QgsProject.instance(), acik)
+        self.btn_sembol_goster.setIcon(sembol_simgesi("goster" if acik else "gizle",
+                                                      self.palette().color(self.foregroundRole()).name()))
+        katmanlar, eksik = MpyyYolCizimAraci.katmanlari_bul()
+        if not eksik:
+            getattr(katmanlar["Yolorta"], "layer", katmanlar["Yolorta"]).triggerRepaint()
+
+    def _on_sembol_elle(self, ekle):
+        from .maptools.yol_sembol_tool import YolSembolAraci
+        dugme, diger = ((self.btn_sembol_ekle, self.btn_sembol_kaldir) if ekle
+                        else (self.btn_sembol_kaldir, self.btn_sembol_ekle))
+        if not self.iface:
+            dugme.setChecked(False)
+            return
+        canvas = self.iface.mapCanvas()
+        mevcut = getattr(self, "_sembol_araci", None)
+        if mevcut is not None and canvas.mapTool() is mevcut and mevcut.ekle == ekle:
+            canvas.unsetMapTool(mevcut)
+            return
+        diger.setChecked(False)
+        self._sembol_araci = YolSembolAraci(self.iface, ekle)
+        self._sembol_araci.mesaj.connect(self._sembol_mesaji)
+        self._sembol_araci.deactivated.connect(self._sembol_araci_kapandi)
+        canvas.setMapTool(self._sembol_araci)
+        dugme.setChecked(True)
+
+    def _on_sembol_ekle(self, *_):
+        self._on_sembol_elle(True)
+
+    def _on_sembol_kaldir(self, *_):
+        self._on_sembol_elle(False)
+
+    def _sembol_araci_kapandi(self):
+        arac = getattr(self, "_sembol_araci", None)
+        if arac is not None and self.iface and self.iface.mapCanvas().mapTool() is arac:
+            return
+        self.btn_sembol_ekle.setChecked(False)
+        self.btn_sembol_kaldir.setChecked(False)
+
+    def _sembol_mesaji(self, text):
+        if self.iface:
+            self.iface.statusBarIface().showMessage(text, 5000)
 
     def _on_mpyy_agi_kur(self):
         from .maptools.yol_agi_izleyici import yol_agini_guncelle

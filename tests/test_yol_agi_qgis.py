@@ -6,6 +6,8 @@
 - Canlı izleyici aks düzenlenince yerel kurmayı kullanır.
 - Refüjlü yollardan kurulan ağda kavşak kutusu bölünmez, her kavşakta dört bordür köşesi.
 - Büyük ağda süre: 16 aks, 64 kavşak.
+- Yollar düğümden düğüme parçalıdır; yolun böldüğü ada ayrı satırlara bölünür.
+- Yol genişlik sembolü: otomatik atama, elle ekle/kaldır, bölmede korunması, göster/gizle.
 
 Çalıştırma (monorepo kökünden, offscreen):
     python-qgis-ltr.bat -m pln3113_nip.tests.test_yol_agi_qgis
@@ -117,10 +119,17 @@ def _katmanlar_ve_eski(fid):
     return k, {fid: (QgsGeometry(f.geometry()), yari_genislik(profil_alanlardan(f)))}
 
 
-def _orta_dikey(cizgi):
-    dikey = sorted((f for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta"
-                    and f.geometry().boundingBox().width() < 1), key=lambda f: f.geometry().boundingBox().xMinimum())
-    return dikey[len(dikey) // 2]
+def _orta_dikey(cizgi, satir=1.5):
+    """Ortadaki dikey yolun iki kavşak arasındaki parçası (yollar düğümden düğüme parçalıdır):
+    ``satir`` yüksekliğinden (ARALIK biriminde) geçen parça. Dönüş: (nesne, x, alt y, üst y)."""
+    dikey = [f for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta" and f.geometry().boundingBox().width() < 1]
+    xler = sorted({round(f.geometry().boundingBox().xMinimum() - X0, 3) for f in dikey})
+    c = xler[len(xler) // 2]
+    y = 50 + satir * ARALIK
+    f = next(f for f in dikey if abs(f.geometry().boundingBox().xMinimum() - X0 - c) < 1e-3
+             and f.geometry().boundingBox().yMinimum() - Y0 < y < f.geometry().boundingBox().yMaximum() - Y0)
+    b = f.geometry().boundingBox()
+    return f, c, b.yMinimum() - Y0, b.yMaximum() - Y0
 
 
 def test_yerel_tam(tmpdir):
@@ -128,16 +137,14 @@ def test_yerel_tam(tmpdir):
     from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
 
     n = 4
-    uzun = (n - 1) * ARALIK + 100
     for senaryo in ("bükme", "silme", "enkesit"):
         print(f"Yerel kurma = tam kurma: {senaryo}")
         alan, cizgi, _ = _izgara(tmpdir, f"yerel_{n}_{senaryo}", n)
-        hedef = _orta_dikey(cizgi)
+        hedef, c, y1, y2 = _orta_dikey(cizgi)
         k, eski = _katmanlar_ve_eski(hedef.id())
-        c = hedef.geometry().boundingBox().xMinimum() - X0
         cizgi.startEditing()
-        if senaryo == "bükme":
-            cizgi.changeGeometry(hedef.id(), _line([(c, -50), (c + 20, 50 + 1.5 * ARALIK), (c, uzun)]))
+        if senaryo == "bükme":  # iki kavşak arasındaki parçanın ortası kaydırılır
+            cizgi.changeGeometry(hedef.id(), _line([(c, y1), (c + 20, 50 + 1.5 * ARALIK), (c, y2)]))
         elif senaryo == "silme":
             cizgi.deleteFeature(hedef.id())
         else:
@@ -162,12 +169,10 @@ def test_izleyici(tmpdir):
     izleyici.guncellendi.connect(gelen.append)
     izleyici.hata.connect(hatalar.append)
     izleyici.etkin(True)
-    hedef = _orta_dikey(cizgi)
-    c = hedef.geometry().boundingBox().xMinimum() - X0
-    uzun = 3 * ARALIK + 100
+    hedef, c, y1, y2 = _orta_dikey(cizgi)
     cizgi.startEditing()
     cizgi.beginEditCommand("düğüm taşı")
-    cizgi.changeGeometry(hedef.id(), _line([(c, -50), (c - 15, 50 + 1.5 * ARALIK), (c, uzun)]))
+    cizgi.changeGeometry(hedef.id(), _line([(c, y1), (c - 15, 50 + 1.5 * ARALIK), (c, y2)]))
     cizgi.endEditCommand()
     dongu = QEventLoop()
     QTimer.singleShot(3000, dongu.quit)
@@ -228,11 +233,10 @@ def test_buyuk_ag(tmpdir):
     # Önceki sürüm 18 s sürüyordu: her kavşakta bütün ağı kaplayan birleşik taşıt yolu yeniden
     # tamponlanıyor, nesneler Kontrol sanal alanıyla birlikte okunuyordu.
     _ok("tam kurma 10 s'den kısa", tam < 10.0, f"{tam:.2f} s")
-    hedef = _orta_dikey(cizgi)
+    hedef, c, y1, y2 = _orta_dikey(cizgi, 3.5)
     k, eski = _katmanlar_ve_eski(hedef.id())
-    c = hedef.geometry().boundingBox().xMinimum() - X0
     cizgi.startEditing()
-    cizgi.changeGeometry(hedef.id(), _line([(c, -50), (c + 20, 50 + 3.5 * ARALIK), (c, 7 * ARALIK + 100)]))
+    cizgi.changeGeometry(hedef.id(), _line([(c, y1), (c + 20, 50 + 3.5 * ARALIK), (c, y2)]))
     cizgi.commitChanges()
     basla = time.perf_counter()
     s = yol_agini_yerel_kur(k[0], k[1], k[2], eski, k[3], k[4], k[5])
@@ -444,6 +448,13 @@ def test_yakalama(tmpdir):
         len(arac.noktalar) == 2 and abs(arac.noktalar[0].y() - Y0 - 50) < 1e-6
         and abs(arac.noktalar[1].x() - arac.noktalar[0].x()) < 1e-6,
         str([(round(p.x() - X0, 3), round(p.y() - Y0, 3)) for p in arac.noktalar]))
+    # Yolu yazınca yeni aks ve kestiği akslar kesişimlerde bölünür.
+    arac.noktalar = [QgsPointXY(X0 + 125, Y0 - 50), QgsPointXY(X0 + 125, Y0 + 250)]
+    arac._bitir()
+    yollar = [f for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta"]
+    _ok("Yol Çiz: yazılan yol ve kestiği iki yatay aks düğümlerde bölünür (düğümde dört parça)",
+        all(sum(1 for f in yollar if f.geometry().distance(QgsGeometry.fromPointXY(QgsPointXY(X0 + 125, Y0 + y))) < 1e-6)
+            == 4 for y in (50, 200)) and not _ic_kesisim([f.geometry() for f in yollar]), str(len(yollar)))
     arac.deactivate()
     canvas.setLayers([])
 
@@ -496,10 +507,10 @@ def test_kavsak_tasi(tmpdir):
     s = arac.uygula((tutamak, tur, hedefler, {f: QgsGeometry(akslar[f]) for f, _g, _n in hedefler}), yeni)
     platform = QgsGeometry.unaryUnion([f.geometry() for f in alan.getFeatures() if f["mpyy_tur"] == "DigerYolNesneleri"])
     ada_sonra = {f.id(): f.geometry().area() for f in alan.getFeatures() if not f["mpyy_tur"]}
-    _ok("kavşak taşındı: iki aks yeni noktadan geçer, platform orada, 4 ada da yeni şekle uydu",
+    _ok("kavşak taşındı: dört aks parçası yeni düğümde buluşur, platform orada, 4 ada da yeni şekle uydu",
         s.get("guncellenen_ada") == 4 and platform.contains(QgsGeometry.fromPointXY(yeni))
         and sum(1 for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta"
-                and f.geometry().distance(QgsGeometry.fromPointXY(yeni)) < 1e-6) == 2
+                and f.geometry().distance(QgsGeometry.fromPointXY(yeni)) < 1e-6) == 4
         and set(ada_sonra) == set(ada_once) and all(abs(ada_sonra[i] - ada_once[i]) > 10 for i in ada_once),
         str({a: v for a, v in s.items() if a != "hata"}))
     _ok("taşınan aks katmanı kaydedildi (düzenleme kipinde kalmadı)", not cizgi.isEditable())
@@ -678,6 +689,138 @@ def json_kos(satir):
     return json.loads(satir["kosullar"])
 
 
+def _ic_kesisim(geomlar) -> list:
+    """Bir parçayı içinden (iki parçanın da ucu olmayan yerde) kesen kesişim noktaları."""
+    out = []
+    for i, a in enumerate(geomlar):
+        for b in geomlar[i + 1:]:
+            if not a.boundingBox().intersects(b.boundingBox()) or not a.intersects(b):
+                continue
+            uclar = []
+            for g in (a, b):
+                pl = g.asMultiPolyline()[0] if g.isMultipart() else g.asPolyline()
+                uclar += [QgsPointXY(pl[0]), QgsPointXY(pl[-1])]
+            kesisim = a.intersection(b)  # geçici geometrinin köşeleri gezilirken silinmesin
+            for v in list(kesisim.vertices()):
+                p = QgsPointXY(v)
+                if min(p.distance(u) for u in uclar) > 1e-3:
+                    out.append((round(p.x() - X0, 2), round(p.y() - Y0, 2)))
+    return out
+
+
+def test_dugumden_dugume(tmpdir):
+    from pln3113_nip.core import mpyy_road as mr
+    from pln3113_nip.maptools.yol_agi_izleyici import _katmanlar, yol_agini_guncelle
+
+    print("Düğümden düğüme yol parçaları ve adaların bölünmesi")
+    alan, cizgi, _ = _izgara(tmpdir, "dugum", 3)
+    yollar = [f for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta"]
+    _ok("3 x 3 ağ: 6 aks kesişimlerde 24 parçaya bölündü, hiçbir parça başka bir parçayı içinden kesmez",
+        len(yollar) == 24 and not _ic_kesisim([f.geometry() for f in yollar]),
+        f"{len(yollar)} {_ic_kesisim([f.geometry() for f in yollar])[:4]}")
+    _ok("parçalar aksın niteliklerini taşır (fonksiyon, enkesit, ilk çizim)",
+        all(f["fonksiyon"] == "İKİNCİ DERECE YOL" and f["SeritGenisligi"] == 3.5 and str(f["ilk_tarih"]) not in ("", "NULL", "None")
+            for f in yollar))
+    k = _katmanlar()
+    _ok("ikinci kez bölmek bir şey değiştirmez", mr.dugumlerde_bol(k[0]) == {"bolunen": 0, "eklenen": 0})
+
+    # Adalar: fonksiyonu verilmiş (bloğa bağlı) ada ve bloğa denk gelmeyen elle çizilmiş ada.
+    adi = alan.fields().indexOf("Adi")
+    t = next(f for f in alan.getFeatures() if not f["mpyy_tur"]
+             and f.geometry().contains(QgsGeometry.fromPointXY(QgsPointXY(X0 + 125, Y0 + 125))))
+    alan.startEditing()
+    alan.changeAttributeValue(t.id(), adi, "T")
+    elle = QgsVectorLayerUtils.createFeature(alan, QgsGeometry.fromRect(_line([(70, 260), (180, 330)]).boundingBox()),
+                                             {adi: "K"})
+    alan.addFeature(elle)
+    alan.commitChanges()
+    cizgi.startEditing()
+    cizgi.addFeature(QgsVectorLayerUtils.createFeature(cizgi, _line([(125, -50), (125, 400)]),
+                                                       {cizgi.fields().indexOf("fonksiyon"): "İKİNCİ DERECE YOL"}))
+    cizgi.commitChanges()
+    yol_agini_guncelle()
+    t_ler = [f for f in alan.getFeatures() if f["Adi"] == "T"]
+    k_ler = [f for f in alan.getFeatures() if f["Adi"] == "K"]
+    _ok("yolun böldüğü ada iki ayrı ada olur, ikisi de niteliklerini taşır (tek satırda iki poligon değil)",
+        len(t_ler) == 2 and all(not f.geometry().isMultipart() or len(f.geometry().asGeometryCollection()) == 1
+                                for f in t_ler), str([(f.id(), round(f.geometry().area())) for f in t_ler]))
+    _ok("elle çizilmiş ada da iki ayrı satıra bölünür",
+        len(k_ler) == 2 and all(len(f.geometry().asGeometryCollection()) == 1 for f in k_ler),
+        str([(f.id(), round(f.geometry().area())) for f in k_ler]))
+    yollar = [f for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta"]
+    _ok("yeni aks ve kestiği yatay akslar da düğümlerde bölündü", not _ic_kesisim([f.geometry() for f in yollar])
+        and sum(1 for f in yollar
+                if f.geometry().distance(QgsGeometry.fromPointXY(QgsPointXY(X0 + 125, Y0 + 50))) < 1e-6) == 4,
+        str(len(yollar)))
+    return alan, cizgi
+
+
+def test_genislik_sembolu(tmpdir):
+    from qgis.core import QgsExpression, QgsExpressionContext, QgsExpressionContextUtils
+    from pln3113_nip.core import mpyy_road as mr
+    from pln3113_nip.core.yol_genislik_sembolu import gorunur_yap, sembol_suzgeci
+    from pln3113_nip.maptools.yol_agi_izleyici import _katmanlar
+
+    print("Yol genişlik sembolü")
+    alan, cizgi, _ = _izgara(tmpdir, "sembol", 3)
+    k = _katmanlar()
+    orta = [f for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta"
+            and f.geometry().boundingBox().height() < 1 and abs(f.geometry().boundingBox().yMinimum() - Y0 - 200) < 1e-3]
+    cizgi.startEditing()
+    for f in orta:  # ortadaki yatay yol 16 m: kaldırımlar 4,5 m
+        for ad in ("SolKaldirimGenisligi", "SagKaldirimGenisligi"):
+            cizgi.changeAttributeValue(f.id(), cizgi.fields().indexOf(ad), 4.5)
+    cizgi.commitChanges()
+
+    def semboller():
+        return {f.id(): (float(f["SembolKonumu"]), f["YolGenisligi"], round(f.geometry().length(), 1), f["SembolDurumu"])
+                for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta" and str(f["SembolKonumu"]) not in ("", "NULL", "None")}
+    s = mr.sembolleri_ata(k[0])
+    var = semboller()
+    genis = [v for v in var.values() if v[1] == 16.0]
+    _ok("genişliği değişen yollara sembol: 16 m yatay ve ona değen 3 dikey (4); 16 m yolda iki kavşak arası "
+        "parçanın ortasında", s["yol"] == 6 and len(var) == 4 and len(genis) == 1 and genis[0][0] == 0.5
+        and genis[0][2] == 150.0, f"{s} {var}")
+    _ok("yeniden atamak bir şey değiştirmez", mr.sembolleri_ata(k[0])["eklenen"] == 0 and semboller() == var)
+    fid16, (oran, _w, boy, _d) = next((i, v) for i, v in var.items() if v[1] == 16.0)
+    g16 = cizgi.getFeature(fid16).geometry()
+    yer = QgsPointXY(g16.interpolate(oran * g16.length()).asPoint())
+    _ok("elle kaldır: sembole tıklanınca kalkar, otomatik atama bir daha koymaz",
+        mr.sembol_kaldir(k[0], QgsPointXY(yer.x() + 3, yer.y() + 2), 25.0) == fid16
+        and mr.sembolleri_ata(k[0]) is not None and fid16 not in semboller()
+        and cizgi.getFeature(fid16)["SembolDurumu"] == -1)
+    tik = QgsPointXY(X0 + 100, Y0 + 50.5)  # alttaki yatay yolun x = 50..200 parçası
+    fid = mr.sembol_koy(k[0], tik, 2.0)
+    _ok("elle ekle: tıklanan yerde, aksın üzerinde; otomatik atama korur",
+        fid is not None and cizgi.getFeature(fid)["SembolDurumu"] == 1 and mr.sembolleri_ata(k[0]) is not None
+        and abs(semboller()[fid][0] - 1 / 3) < 1e-3, str(semboller().get(fid)))
+    # Bu parçayı x = 125'te kesen yeni aks: sembol düştüğü (x = 50..125) parçada kalır.
+    cizgi.startEditing()
+    cizgi.addFeature(QgsVectorLayerUtils.createFeature(cizgi, _line([(125, -50), (125, 120)]),
+                                                       {cizgi.fields().indexOf("fonksiyon"): "İKİNCİ DERECE YOL"}))
+    cizgi.commitChanges()
+    mr.dugumlerde_bol(k[0])
+    parca = [f for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta" and f.geometry().boundingBox().height() < 1
+             and abs(f.geometry().boundingBox().yMinimum() - Y0 - 50) < 1e-3
+             and f.geometry().boundingBox().xMinimum() - X0 > 49 and f.geometry().boundingBox().xMaximum() - X0 < 201]
+    sembollu = [f for f in parca if str(f["SembolKonumu"]) not in ("", "NULL", "None")]
+    _ok("aks bölününce sembol düştüğü parçada kalır (yeri değişmez)",
+        len(parca) == 2 and len(sembollu) == 1 and sembollu[0].id() == fid
+        and abs(sembollu[0].geometry().interpolate(float(sembollu[0]["SembolKonumu"]) * sembollu[0].geometry().length())
+                .asPoint().x() - X0 - 100) < 1e-3, str([(f.id(), f["SembolKonumu"]) for f in parca]))
+    # Göster / gizle: proje değişkeni kural süzgecine girer. Her çizimde ifade yeniden hazırlanır;
+    # QGIS proje değişkenini hazırlıkta sabit sayar, bu yüzden her değerlendirmede yeni ifade.
+
+    def gorunur():
+        ctx = QgsExpressionContext(QgsExpressionContextUtils.globalProjectLayerScopes(cizgi))
+        ctx.setFeature(cizgi.getFeature(fid))
+        return bool(QgsExpression(sembol_suzgeci("\"mpyy_tur\" = 'Yolorta'")).evaluate(ctx))
+    gorunur_yap(QgsProject.instance(), False)
+    gizli = gorunur()
+    gorunur_yap(QgsProject.instance(), True)
+    _ok("göster / gizle: sembol kuralı proje değişkenine uyar", not gizli and gorunur())
+
+
 def run_all(tmpdir):
     test_kaydirici()
     test_sembol_birimleri()
@@ -692,6 +835,8 @@ def run_all(tmpdir):
     test_izleyici(tmpdir)
     test_refujlu_ag(tmpdir)
     test_buyuk_ag(tmpdir)
+    test_dugumden_dugume(tmpdir)
+    test_genislik_sembolu(tmpdir)
     QgsProject.instance().clear()
     passed = sum(_RESULTS)
     print("-" * 60)

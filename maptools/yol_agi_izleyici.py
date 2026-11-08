@@ -74,8 +74,14 @@ def yol_agini_guncelle(project=None, eski: dict | None = None) -> dict:
     # Resmî şemada yolun böldüğü yeni bloklar ara katmana yazılır (fonksiyonu seçilmemiş).
     hedef = (lambda: imar_adalari_katmani(project, ada_kenari.crs())) if isinstance(adalar, list) else None
     if eski:
-        return yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski, adalar, suzgec, sinir, ada_hedefi=hedef)
-    return yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar, suzgec, sinir, ada_hedefi=hedef)
+        sonuc = yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski, adalar, suzgec, sinir, ada_hedefi=hedef)
+    else:
+        sonuc = yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar, suzgec, sinir, ada_hedefi=hedef)
+    # Her kesişim düğüm olur, aks düğümden düğüme parçalanır (platform aynı kalır).
+    from ..core.mpyy_road import dugumlerde_bol
+    with izleme_disi():
+        sonuc["bolunen_aks"] = dugumlerde_bol(yolorta, list(eski) if eski else None)["bolunen"]
+    return sonuc
 
 
 class YolAgiIzleyici(QObject):

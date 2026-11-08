@@ -65,7 +65,6 @@ from .nip_workspace import (
     sinir_yazilari,
     yedek_sembol,
     yol_genisligi_ifadesi,
-    yolorta_etiketi,
     NUMERIC_RULES,
     SCHEMA_PATH,
     SLD_DIR,
@@ -602,8 +601,9 @@ def configure_birlesik_layer(layer: QgsVectorLayer, sinif: str, tablolar: dict, 
     layer.setCustomProperty(SINIF_PROPERTY, sinif)
     if tam_stil:
         layer.setRenderer(tam_renderer(sinif).clone())
-    if sinif == "cizgi":
-        yolorta_etiketi(layer, f"\"{TUR}\" = 'Yolorta'")
+    if sinif == "cizgi":  # genişlik her aksa yazılmaz, yol genişlik sembolü gösterir
+        from .yol_genislik_sembolu import etiketleri_kur
+        etiketleri_kur(layer, f"\"{TUR}\" = '{ROAD_CENTER_TYPE}'")
     if tam_stil:
         sinir_yazilari(layer, _SINIR_YAZILARI.get(sinif, []))
 
@@ -717,6 +717,9 @@ def tam_renderer(sinif: str) -> QgsRuleBasedRenderer:
     secilmemis = root.children()[-1]
     if sinif == "nokta":  # SLD'den gelmeyen kendi işaretimiz de 7 mm
         sembol_boyutunu_ayarla(secilmemis.symbol(), nokta=True)
+    if sinif == "cizgi":  # Ek-1e NİP yol genişlik sembolü (aksa yapışık, gerçek ölçüde)
+        from .yol_genislik_sembolu import sembol_kurali
+        root.appendChild(sembol_kurali(f"\"{TUR}\" = '{ROAD_CENTER_TYPE}'"))
     renderer = QgsRuleBasedRenderer(root)
     _RENDERER_CACHE[sinif] = renderer
     return renderer

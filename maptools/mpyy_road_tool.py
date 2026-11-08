@@ -312,6 +312,15 @@ class MpyyYolCizimAraci(QgsMapTool):
             aks, baglanti = uclari_bagla(aks, komsular, UC_BIRLESME_M, UC_UZATMA_M)
             sayac = yol_ekle(aks, self.profil, self.katmanlar["Yolorta"],
                              self.katmanlar["DigerYolNesneleri"], self.katmanlar["AdaKenari"])
+            # Yeni aks ve kestiği akslar kesişimlerde bölünür (düğümden düğüme parçalar).
+            from ..core.mpyy_road import dugumlerde_bol
+            from .yol_agi_izleyici import izleme_disi
+            kutu = aks.boundingBox()
+            kutu.grow(1.0)
+            yakin = [f.id() for f in self.katmanlar["Yolorta"].getFeatures(
+                QgsFeatureRequest().setFilterRect(kutu).setNoAttributes())]
+            with izleme_disi():
+                dugumlerde_bol(self.katmanlar["Yolorta"], yakin)
         except Exception as exc:  # öğrenciye hata çubuğunda gösterilir
             self.iface.messageBar().pushCritical("MPYY Yol", f"Yol üretilemedi: {exc}")
             self._temizle()

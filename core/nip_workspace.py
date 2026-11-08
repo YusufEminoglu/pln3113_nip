@@ -102,6 +102,9 @@ YOLORTA_EK_ALANLAR = (
     ("SolKaldirimGenisligi", "double", "Sol kaldırım (m)"),
     ("SagKaldirimGenisligi", "double", "Sağ kaldırım (m)"),
     ("KoseYaricapi", "double", "Kavşak köşe yarıçapı (m)"),
+    # Yol genişlik sembolü (Ek-1e NİP): aks üzerindeki yeri (0 baş, 1 son) ve durumu.
+    ("SembolKonumu", "double", "Genişlik sembolü yeri (0-1, boşsa yok)"),
+    ("SembolDurumu", "int", "Genişlik sembolü (boş: otomatik, 1: elle eklendi, -1: elle kaldırıldı)"),
 )
 YOLORTA_EK_ADLAR = tuple(a for a, _, _ in YOLORTA_EK_ALANLAR)
 # Yeni Yolorta'nın varsayılan enkesiti: 1 + 1 şerit x 3,50 m, refüj 0, kaldırım 2 + 2 m = 11 m.
@@ -139,6 +142,11 @@ def enkesit_duzenleyici(ad: str) -> QgsEditorWidgetSetup:
     elif ad == "SeritGenisligi":
         return QgsEditorWidgetSetup("ValueMap", {"map": [
             {f"{v:.2f} m".replace(".", ","): v} for v in (2.75, 3.0, 3.25, 3.5, 3.75, 4.0)]})
+    elif ad == "SembolKonumu":
+        cfg = {"Min": 0.0, "Max": 1.0, "Step": 0.05, "Precision": 2, "Style": "SpinBox"}
+    elif ad == "SembolDurumu":
+        return QgsEditorWidgetSetup("ValueMap", {"map": [
+            {"Otomatik": "{2839923C-8B7D-419E-B84B-CA2FE9B80EC7}"}, {"Elle eklendi": 1}, {"Elle kaldırıldı": -1}]})
     elif ad == "KoseYaricapi":
         cfg = {"Min": 0.0, "Max": 50.0, "Step": 0.5, "Precision": 1, "Style": "SpinBox"}
     else:
@@ -612,8 +620,10 @@ def create_mpyy_117_workspace(output_path: str, crs="EPSG:5253", ek_alanlar: boo
         if not apply_sld_to_layer(lyr, tname) and ft["geometry"]:
             from qgis.core import QgsSingleSymbolRenderer
             lyr.setRenderer(QgsSingleSymbolRenderer(yedek_sembol(ft["geometry"])))
-        if tname == "Yolorta":
-            yolorta_etiketi(lyr)
+        if tname == "Yolorta":  # genişlik her aksa yazılmaz, yol genişlik sembolü gösterir
+            from .yol_genislik_sembolu import etiketleri_kur, sembol_kurali_ekle
+            sembol_kurali_ekle(lyr)
+            etiketleri_kur(lyr)
         sinir_yazilari(lyr, kayitli_sinir_yazilari(lyr))
         if ft["geometry"]:
             apply_checks(lyr, ft, name_refs, caption)
@@ -919,6 +929,10 @@ def load_mpyy_117_layers(path: str, project: QgsProject | None = None, **kwargs)
             if not layer.isValid():
                 continue
             configure_nip_layer(layer, ft, codelists)
+            if tname == "Yolorta":  # eski sürümle kaydedilmiş stilde genişlik sembolü yoktu
+                from .yol_genislik_sembolu import etiketleri_kur, sembol_kurali_ekle
+                sembol_kurali_ekle(layer)
+                etiketleri_kur(layer)
             layer.setCustomProperty(MPYY_TYPE_PROPERTY, tname)
             project.addMapLayer(layer, False)
             group.addLayer(layer)

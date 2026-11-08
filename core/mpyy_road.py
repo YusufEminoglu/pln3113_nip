@@ -1226,9 +1226,13 @@ def _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, pe
         i, oran = max(adaylar, key=lambda t: t[1])
         if oran <= 0.0:
             continue
-        kullanilan.add(i)
+        # Yol adanın bloğunu böldüyse parçaların her biri bu adanın niteliklerini taşıyan ayrı
+        # ada olur (bölme): blok alanının yarısından çoğu eski bloğun içinde kalan yeni bloklar.
+        parcalar = [j for j, b in enumerate(yeni_bloklar) if j not in kullanilan and j != i and b.intersects(eski)
+                    and eski.intersection(b, _HASSAS).area() > 0.5 * b.area()]
+        kullanilan.update([i, *parcalar])
         katman = katmanlar[no]
-        _alt(katman).changeGeometry(fid, _yazilabilir(katman, yeni_bloklar[i]))
+        _parcalara_yaz(katman, fid, [yeni_bloklar[i]] + [yeni_bloklar[j] for j in parcalar], sayac)
         sayac["guncellenen_ada"] += 1
     yeni = [b for i, b in enumerate(yeni_bloklar) if i not in kullanilan]
     if yeni:
@@ -1266,8 +1270,37 @@ def _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, pe
                 continue
             kalan = _polygonal(g.difference(platform, _HASSAS))
             if kalan is not None:
-                _alt(katman).changeGeometry(fid, _yazilabilir(katman, kalan))
+                parcalar = [p for p in kalan.asGeometryCollection() if p.area() >= 0.5] or [kalan]
+                _parcalara_yaz(katman, fid, parcalar, sayac)
                 sayac["kesilen"] += 1
+
+
+def _parcalara_yaz(katman, fid, parcalar, sayac=None) -> int:
+    """Adanın yeni şekli birden çok parçaysa en büyüğü adanın kendisinde kalır, her diğer parça
+    aynı niteliklerle ayrı ada olur (QGIS'in nesne bölmesi gibi; tek satırda çok parçalı
+    poligon kalmaz). Dönüş: eklenen ada sayısı."""
+    parcalar = sorted((QgsGeometry(p) for p in parcalar), key=lambda p: -p.area())
+    alt = _alt(katman)
+    alt.changeGeometry(fid, _yazilabilir(katman, parcalar[0]))
+    if len(parcalar) == 1:
+        return 0
+    from qgis.core import QgsVectorLayerUtils
+
+    from .nip_checks import _is_expression_origin
+    alanlar = alt.fields()
+    okunan = [i for i in range(alanlar.count()) if not _is_expression_origin(alanlar.fieldOrigin(i))]
+    kaynak = next(alt.getFeatures(QgsFeatureRequest(fid).setSubsetOfAttributes(okunan)))
+    degerler = {i: kaynak.attribute(i) for i in range(alanlar.count())
+                if not _is_expression_origin(alanlar.fieldOrigin(i)) and alanlar.at(i).name() != "fid"}
+    nesneler = [QgsVectorLayerUtils.createFeature(alt, _yazilabilir(katman, p), degerler) for p in parcalar[1:]]
+    if alt.isEditable():
+        for f in nesneler:
+            alt.addFeature(f)
+    else:  # resmî şemanın bellekteki ara katmanı
+        alt.dataProvider().addFeatures(nesneler)
+    if sayac is not None:
+        sayac["bolunen_ada"] = sayac.get("bolunen_ada", 0) + len(nesneler)
+    return len(nesneler)
 
 
 def _yazilabilir(katman, geometri):
@@ -1300,12 +1333,14 @@ def _akslar(yolorta, kaldirim, refuj, kose, sayac):
     return out
 
 
-def _yollari_kur(akslar, diger, ada_kenari, sayac, birlestir: bool = True) -> None:
+def _yollari_kur(akslar, diger, ada_kenari, sayac, birlestir: bool = True, seritle: bool = True) -> None:
     """Aksları sırayla ekler; kavşak birleştirmesi sonda bir kez yapılır (birlestir=False:
-    hiç yapılmaz, yerel kurmada parçalar gerçek katmana aktarıldıktan sonra birleşir)."""
+    hiç yapılmaz, yerel kurmada parçalar gerçek katmana aktarıldıktan sonra birleşir).
+    Düğümden düğüme parçalar önce düz devam ettikleri yerde tek aksa birleşir (seritle=False:
+    akslar zaten birleştirilmiş, yerel kurmada kırpılmış)."""
     _ERTELENEN[0] = []
     try:
-        for fid, geom, profil in akslar:
+        for fid, geom, profil in (seritlere_birlestir(akslar) if seritle else akslar):
             try:
                 s_ = yol_ekle(geom, profil, None, diger, ada_kenari, yolorta_yaz=False, komut=False)
                 sayac["yol"] += 1
@@ -1683,15 +1718,17 @@ def yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski: dict, adalar=None, ada
     # 1. Pencereye değen akslar, pencerenin bir kavşak bölgesi ötesine kadar kırpılıp ayrı kurulur.
     pay = max(_etki_yaricapi(p) for _f, _g, p in akslar)
     kirpma = pencere.buffer(pay, 16)
+    # Parçalar tam kurmadaki gibi önce yollara birleşir, sonra kırpılır: kurma sırası ve
+    # düğümlerdeki eşleşme tam kurmayla aynı kalır.
     kirpik = []
-    for fid, geom, p in akslar:
+    for fid, geom, p in seritlere_birlestir(akslar):
         if not geom.boundingBox().intersects(kirpma.boundingBox()) or not geom.intersects(kirpma):
             continue
         for parca in _line_parts(geom.intersection(kirpma, _HASSAS)):
             if parca.length() > 1.0:
                 kirpik.append((fid, parca, p))
     gecici_d, gecici_k = _gecici_katmanlar(diger, ada_kenari)
-    _yollari_kur(kirpik, gecici_d, gecici_k, sayac, birlestir=False)
+    _yollari_kur(kirpik, gecici_d, gecici_k, sayac, birlestir=False, seritle=False)
 
     bagli, kesilecek, kutu = _adalari_bagla(adalar, ada_suzgeci, ada_kenari, diger, sinir, pencere)
     duzenlenecek = _duzenlenecek_ada_katmanlari(adalar, bagli, kesilecek)
@@ -1743,3 +1780,495 @@ def yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski: dict, adalar=None, ada
                            ada_suzgeci)
     sayac["pencere_alani"] = round(pencere.area(), 1)
     return sayac
+
+
+# ---------------------------------------------------------------------------
+# Düğümden düğüme yol parçaları
+# ---------------------------------------------------------------------------
+# Her kesişim bir düğümdür; Yolorta iki düğüm arasındaki parçalardan oluşur. Platform
+# kurulurken parçalar düz devam ettikleri yerde (aynı enkesit, sapma <= _SERIT_ACISI)
+# yeniden tek aks olur: parça parça kurulan yolun kavşak motoru bütün aksla aynı çalışır.
+SEMBOL_KONUMU = "SembolKonumu"
+SEMBOL_DURUMU = "SembolDurumu"
+_DUGUM_TOL = 1e-3
+_SERIT_ACISI = 60.0
+
+
+def _bos_mu(v) -> bool:
+    return v is None or (hasattr(v, "isNull") and v.isNull()) or str(v) in ("", "NULL")
+
+
+def _noktalari(geom: QgsGeometry) -> list:
+    if geom is None or geom.isEmpty():
+        return []
+    if geom.isMultipart():
+        parcalar = geom.asMultiPolyline()
+        return [QgsPointXY(p) for p in parcalar[0]] if len(parcalar) == 1 else []
+    return [QgsPointXY(p) for p in geom.asPolyline()]
+
+
+def _kesim_noktalari(g: QgsGeometry, komsular) -> list:
+    """g'nin iç noktalarından komşu akslarla kesiştiği yerler: [(aks boyunca uzaklık, nokta)]."""
+    noktalar = _noktalari(g)
+    if len(noktalar) < 2:
+        return []
+    uclar = (noktalar[0], noktalar[-1])
+    adaylar = []
+    for h in komsular:
+        if not g.boundingBox().intersects(h.boundingBox()) or not g.intersects(h):
+            continue
+        k = g.intersection(h)
+        if k.isEmpty():
+            continue
+        if k.type() == QgsWkbTypes.GeometryType.LineGeometry:  # üst üste binen akslar: yalnız uçlar
+            for parca in _line_parts(k):
+                pl = _noktalari(parca)
+                adaylar += [pl[0], pl[-1]] if pl else []
+        else:
+            adaylar += [QgsPointXY(v) for v in k.vertices()]
+    out = []
+    boy = g.length()
+    for p in adaylar:
+        if min(p.distance(u) for u in uclar) <= _DUGUM_TOL:
+            continue
+        d = g.lineLocatePoint(QgsGeometry.fromPointXY(p))
+        if d <= _DUGUM_TOL or d >= boy - _DUGUM_TOL:
+            continue
+        if all(abs(d - e) > _DUGUM_TOL for e, _p in out):
+            out.append((d, p))
+    return sorted(out, key=lambda t: t[0])
+
+
+def _cizgiyi_bol(noktalar: list, kesimler: list) -> list:
+    """Nokta dizisini verilen uzaklıklarda (kesim noktası tam koordinatıyla) parçalara böler."""
+    parcalar, simdiki, birikim, k = [], [noktalar[0]], 0.0, 0
+    for a, b in zip(noktalar, noktalar[1:]):
+        boy = a.distance(b)
+        while k < len(kesimler) and kesimler[k][0] <= birikim + boy + 1e-9:
+            p = kesimler[k][1]
+            simdiki.append(p)
+            parcalar.append(simdiki)
+            simdiki = [p]
+            k += 1
+        simdiki.append(b)
+        birikim += boy
+    parcalar.append(simdiki)
+    temiz = []
+    for parca in parcalar:
+        pl = [parca[0]]
+        for p in parca[1:]:
+            if p.distance(pl[-1]) > 1e-9:
+                pl.append(p)
+        if len(pl) >= 2 and QgsGeometry.fromPolylineXY(pl).length() > _DUGUM_TOL:
+            temiz.append(pl)
+    return temiz
+
+
+def dugumlerde_bol(yolorta, fidler=None) -> dict:
+    """Yolorta akslarını her kesişimde böler: her parça iki düğüm arasındadır (node to node).
+
+    Parçaların ilki aksın kendisinde kalır (fid, çizim bilgisi), diğerleri aynı niteliklerle
+    eklenir. Genişlik sembolü sembolün düştüğü parçada kalır. ``fidler`` verilirse yalnız o
+    akslar ve onlarla kesişen akslar bölünür. Katman düzenlemede değilse açılıp kaydedilir.
+    Dönüş: {"bolunen": aks sayısı, "eklenen": yeni parça sayısı}.
+    """
+    from qgis.core import QgsSpatialIndex, QgsVectorLayerUtils
+
+    from .nip_checks import _is_expression_origin
+    alt = _alt(yolorta)
+    istek = QgsFeatureRequest().setSubsetOfAttributes([])
+    akslar = {f.id(): QgsGeometry(f.geometry()) for f in yolorta.getFeatures(istek)
+              if f.hasGeometry() and len(_noktalari(f.geometry())) >= 2}
+    dizin = QgsSpatialIndex()
+    for fid, g in akslar.items():
+        dizin.addFeature(fid, g.boundingBox())
+    if fidler is None:
+        hedefler = set(akslar)
+    else:
+        hedefler = set()
+        for fid in fidler:
+            if fid in akslar:
+                hedefler.add(fid)
+                hedefler.update(o for o in dizin.intersects(akslar[fid].boundingBox()) if o in akslar)
+    plan = {}
+    for fid in sorted(hedefler):
+        g = akslar[fid]
+        komsular = [akslar[o] for o in dizin.intersects(g.boundingBox()) if o != fid and o in akslar]
+        kesimler = _kesim_noktalari(g, komsular)
+        if kesimler:
+            parcalar = _cizgiyi_bol(_noktalari(g), kesimler)
+            if len(parcalar) > 1:
+                plan[fid] = parcalar
+    sonuc = {"bolunen": 0, "eklenen": 0}
+    if not plan:
+        return sonuc
+    acildi = not alt.isEditable()
+    if acildi and not alt.startEditing():
+        raise YolYazmaHatasi(f"{alt.name()} düzenlemeye açılamadı.")
+    alanlar = alt.fields()
+    kopyalanmaz = {i for i in range(alanlar.count())
+                   if _is_expression_origin(alanlar.fieldOrigin(i)) or alanlar.at(i).name() == "fid"}
+    ki, di = alanlar.indexOf(SEMBOL_KONUMU), alanlar.indexOf(SEMBOL_DURUMU)
+    from .nip_checks import kontrolleri_askiya_al
+    askida = kontrolleri_askiya_al()
+    askida.__enter__()  # her changeGeometry Kontrol'ü hesaplatmasın
+    alt.beginEditCommand("Yolları düğümlerde böl")
+    try:
+        okunan = [i for i in range(alanlar.count()) if not _is_expression_origin(alanlar.fieldOrigin(i))]
+        for fid, parcalar in plan.items():
+            # Kontrol sanal alanı okunmaz (nesne başına onlarca ms).
+            kaynak = next(alt.getFeatures(QgsFeatureRequest(fid).setSubsetOfAttributes(okunan)))
+            degerler = {i: kaynak.attribute(i) for i in range(alanlar.count()) if i not in kopyalanmaz}
+            # Sembolün aks boyunca yeri: düştüğü parçada kalır, diğer parçalarda boştur.
+            sembol = None
+            if ki >= 0 and not _bos_mu(kaynak.attribute(ki)):
+                sembol = float(kaynak.attribute(ki)) * akslar[fid].length()
+            bas = 0.0
+            for n, pl in enumerate(parcalar):
+                geom = _single_like(alt, QgsGeometry.fromPolylineXY(pl))
+                boy = geom.length()
+                yerel = {}
+                if ki >= 0:
+                    icinde = sembol is not None and bas - 1e-9 <= sembol <= bas + boy + 1e-9 and boy > 0
+                    yerel[ki] = round((sembol - bas) / boy, 6) if icinde else None
+                    if di >= 0 and not icinde and kaynak.attribute(di) == 1:
+                        yerel[di] = None  # elle eklenen sembol öteki parçada
+                    sembol = None if icinde else sembol
+                if n == 0:
+                    alt.changeGeometry(fid, geom)
+                    for i, v in yerel.items():
+                        if _bos_mu(v) != _bos_mu(kaynak.attribute(i)) or (not _bos_mu(v) and v != kaynak.attribute(i)):
+                            alt.changeAttributeValue(fid, i, v)
+                else:
+                    f = QgsVectorLayerUtils.createFeature(alt, geom, {**degerler, **yerel})
+                    if alanlar.indexOf("fid") >= 0:
+                        f.setAttribute(alanlar.indexOf("fid"), None)
+                    if not alt.addFeature(f):
+                        raise YolYazmaHatasi("Yolorta parçası eklenemedi.")
+                    sonuc["eklenen"] += 1
+                bas += boy
+            sonuc["bolunen"] += 1
+        alt.endEditCommand()
+        if acildi and not alt.commitChanges():
+            raise YolYazmaHatasi(f"{alt.name()} kaydedilemedi: " + "; ".join(alt.commitErrors()))
+    except Exception:
+        alt.destroyEditCommand()
+        if acildi:
+            alt.rollBack()
+        raise
+    finally:
+        askida.__exit__(None, None, None)
+    return sonuc
+
+
+def _ters_profil(p: YolProfili) -> YolProfili:
+    from dataclasses import replace
+    return replace(p, sol_kaldirim=p.sag_kaldirim, sag_kaldirim=p.sol_kaldirim)
+
+
+def _yon(noktalar, bas: bool):
+    """Uçtan aksın içine doğru birim vektör."""
+    a = noktalar[0] if bas else noktalar[-1]
+    for b in (noktalar[1:] if bas else list(reversed(noktalar[:-1]))):
+        dx, dy = b.x() - a.x(), b.y() - a.y()
+        boy = (dx * dx + dy * dy) ** 0.5
+        if boy > 1e-9:
+            return dx / boy, dy / boy
+    return 0.0, 0.0
+
+
+def _dugum_anahtari(p) -> tuple:
+    return round(p.x() / _DUGUM_TOL), round(p.y() / _DUGUM_TOL)
+
+
+def _uc_baglari(parcalar, gecerli, aci):
+    """Her düğümde en düz devam eden aynı enkesitli parça uçlarını eşler: {(i, bas): (j, bas)}."""
+    import math
+    dugumler = {}
+    for i in gecerli:
+        pl = parcalar[i][1]
+        for bas in (True, False):
+            dugumler.setdefault(_dugum_anahtari(pl[0] if bas else pl[-1]), []).append((i, bas))
+    bag = {}
+    for uclar in dugumler.values():
+        if len(uclar) < 2:
+            continue
+        ciftler = []
+        for a in range(len(uclar)):
+            for b in range(a + 1, len(uclar)):
+                (i, bi), (j, bj) = uclar[a], uclar[b]
+                if i == j:
+                    continue
+                vi, vj = _yon(parcalar[i][1], bi), _yon(parcalar[j][1], bj)
+                cos = max(-1.0, min(1.0, -(vi[0] * vj[0] + vi[1] * vj[1])))
+                sapma = math.degrees(math.acos(cos))
+                if sapma > aci:
+                    continue
+                # i düğüme girer, j düğümden çıkar: enkesitler bu yönde aynı olmalı.
+                pi = parcalar[i][2] if not bi else _ters_profil(parcalar[i][2])
+                pj = parcalar[j][2] if bj else _ters_profil(parcalar[j][2])
+                if pi == pj:
+                    ciftler.append((sapma, a, b))
+        kullanildi = set()
+        for _s, a, b in sorted(ciftler):
+            if a in kullanildi or b in kullanildi:
+                continue
+            kullanildi.update((a, b))
+            bag[uclar[a]] = uclar[b]
+            bag[uclar[b]] = uclar[a]
+    return bag
+
+
+def seritlere_birlestir(akslar, aci: float = _SERIT_ACISI) -> list:
+    """Düğümde düz devam eden aynı enkesitli parçaları tek aksa birleştirir.
+
+    ``akslar``: [(fid, geometri, profil)]. Her düğümde parça uçları en düz devamdan başlayarak
+    eşlenir (sapma <= ``aci`` derece, enkesit yönüyle birlikte aynı). Dönüş aynı biçimde;
+    birleşen aksın fid'i en küçük parça fid'idir, sıra fid sırasıdır.
+    """
+    akslar = list(akslar)
+    parcalar = [(fid, _noktalari(g), p) for fid, g, p in akslar]
+    gecerli = [i for i, (_f, pl, _p) in enumerate(parcalar)
+               if len(pl) >= 2 and pl[0].distance(pl[-1]) > _DUGUM_TOL]
+    bag = _uc_baglari(parcalar, gecerli, aci)
+    gezildi, zincirler = set(), []
+
+    def zincir(i, giris_bas):
+        sira, simdiki, bas = [], i, giris_bas
+        while simdiki not in gezildi:
+            gezildi.add(simdiki)
+            sira.append((simdiki, not bas))  # sondan girilen parça ters yönde gezilir
+            sonraki = bag.get((simdiki, not bas))
+            if sonraki is None:
+                break
+            simdiki, bas = sonraki
+        return sira
+
+    for i in gecerli:
+        if i in gezildi or ((i, True) in bag and (i, False) in bag):
+            continue
+        zincirler.append(zincir(i, (i, True) not in bag))
+    for i in gecerli:  # kalanlar kapalı halka
+        if i not in gezildi:
+            zincirler.append(zincir(i, True))
+    sonuc = []
+    for sira in zincirler:
+        noktalar = []
+        for i, ters in sira:
+            pl = parcalar[i][1][::-1] if ters else parcalar[i][1]
+            noktalar += pl if not noktalar else pl[1:]
+        i0, ters0 = sira[0]
+        profil = _ters_profil(parcalar[i0][2]) if ters0 else parcalar[i0][2]
+        geom = akslar[i0][1] if len(sira) == 1 and not ters0 else QgsGeometry.fromPolylineXY(noktalar)
+        sonuc.append((min(parcalar[i][0] for i, _t in sira), geom, profil))
+    sonuc += [akslar[i] for i in range(len(akslar)) if i not in set(gecerli)]
+    return sorted(sonuc, key=lambda t: t[0])
+
+
+# ---------------------------------------------------------------------------
+# Yol genişlik sembolü: genişliğin değiştiği yollara kendiliğinden
+# ---------------------------------------------------------------------------
+def _genislik(f) -> float | None:
+    try:
+        return round(float(f["YolGenisligi"]), 2)
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def sembolleri_ata(yolorta, aci: float = _SERIT_ACISI) -> dict:
+    """Yol genişlik sembollerini kendiliğinden yerleştirir.
+
+    Akslar düz devam ettikleri ve genişlikleri aynı kaldığı sürece tek yol sayılır (düğümden
+    düğüme parçaların zinciri). Bir yol, uçlarında ya da bir düğümünde genişliği farklı bir
+    yola değiyorsa en uzun parçasının ortasına sembol alır; genişliği bir komşusundan farklı
+    olmayan aynı genişlikli yollar topluluğunda en uzun yol yine bir sembol alır (genişlik
+    planda bir yerde okunur). Elle eklenen (durum 1) ve elle kaldırılan (durum -1) sembollere
+    dokunulmaz. Dönüş: {"eklenen", "kaldirilan", "yol"}.
+    """
+    alt = _alt(yolorta)
+    alanlar = alt.fields()
+    ki, di = alanlar.indexOf(SEMBOL_KONUMU), alanlar.indexOf(SEMBOL_DURUMU)
+    if ki < 0:
+        raise ValueError("Yolorta katmanında SembolKonumu alanı yok; veritabanı eski sürümle oluşturulmuş "
+                         "olabilir (katmanı yeniden yükleyin).")
+    adlar = [a for a in ("YolGenisligi", SEMBOL_KONUMU, SEMBOL_DURUMU) if alanlar.indexOf(a) >= 0]
+    nesneler = [f for f in yolorta.getFeatures(QgsFeatureRequest().setSubsetOfAttributes(adlar, alanlar))
+                if f.hasGeometry() and len(_noktalari(f.geometry())) >= 2]
+    # Zincirleme: yön ve genişlik (enkesit yerine genişlik) aynıysa düz devam eden parçalar tek yol.
+    parcalar = [(f.id(), _noktalari(f.geometry()), _genislik(f)) for f in nesneler]
+    gecerli = [i for i, (_f, pl, _w) in enumerate(parcalar) if pl[0].distance(pl[-1]) > _DUGUM_TOL]
+    bag = _uc_baglari_genislik(parcalar, gecerli, aci)
+    yollar, gezildi = [], set()
+    for i in gecerli:
+        if i in gezildi:
+            continue
+        # Zincirin bir ucuna git, oradan topla.
+        bas, simdiki, gorulen = True, i, {i}
+        while (simdiki, bas) in bag:
+            j, bj = bag[(simdiki, bas)]
+            if j in gorulen:
+                break
+            gorulen.add(j)
+            simdiki, bas = j, not bj
+        sira, s, giris = [], simdiki, bas
+        while s not in gezildi:
+            gezildi.add(s)
+            sira.append(s)
+            sonraki = bag.get((s, not giris))
+            if sonraki is None:
+                break
+            s, giris = sonraki
+        yollar.append(sira)
+    # Düğüm -> o düğüme değen yollar
+    yol_no = {i: n for n, sira in enumerate(yollar) for i in sira}
+    dugum_yollari = {}
+    for i in gecerli:
+        pl = parcalar[i][1]
+        for u in (pl[0], pl[-1]):
+            dugum_yollari.setdefault(_dugum_anahtari(u), set()).add(yol_no[i])
+    genislik = {n: parcalar[sira[0]][2] for n, sira in enumerate(yollar)}
+    farkli = set()
+    komsu = {n: set() for n in range(len(yollar))}
+    for yollar_d in dugum_yollari.values():
+        for a in yollar_d:
+            for b in yollar_d:
+                if a != b:
+                    komsu[a].add(b)
+                    if genislik[a] != genislik[b]:
+                        farkli.add(a)
+    # Aynı genişlikli bağlı topluluklarda sembolsüz kalan varsa en uzun yol.
+    secilen = set(farkli)
+    gorulen = set()
+    for n in range(len(yollar)):
+        if n in gorulen:
+            continue
+        topluluk, yigin = set(), [n]
+        while yigin:
+            m = yigin.pop()
+            if m in topluluk:
+                continue
+            topluluk.add(m)
+            yigin += [k for k in komsu[m] if genislik[k] == genislik[n] and k not in topluluk]
+        gorulen |= topluluk
+        if not topluluk & secilen:
+            secilen.add(max(topluluk, key=lambda m: sum(QgsGeometry.fromPolylineXY(parcalar[i][1]).length()
+                                                         for i in yollar[m])))
+    # Seçilen yolun en uzun parçasının (iki düğüm arası) ortası: sembol kavşağa düşmez.
+    hedef = {}
+    for n in secilen:
+        i = max(yollar[n], key=lambda i: QgsGeometry.fromPolylineXY(parcalar[i][1]).length())
+        hedef[parcalar[i][0]] = 0.5
+    sonuc = {"eklenen": 0, "kaldirilan": 0, "yol": len(yollar)}
+    acildi = not alt.isEditable()
+    if acildi and not alt.startEditing():
+        raise YolYazmaHatasi(f"{alt.name()} düzenlemeye açılamadı.")
+    alt.beginEditCommand("Yol genişlik sembollerini ata")
+    try:
+        for f in nesneler:
+            durum = f.attribute(di) if di >= 0 else None
+            if durum in (1, -1):
+                continue
+            simdi = None if _bos_mu(f.attribute(ki)) else float(f.attribute(ki))
+            yeni = hedef.get(f.id())
+            if yeni is None and simdi is not None:
+                alt.changeAttributeValue(f.id(), ki, None)
+                sonuc["kaldirilan"] += 1
+            elif yeni is not None and (simdi is None or abs(simdi - yeni) > 1e-4):
+                alt.changeAttributeValue(f.id(), ki, yeni)
+                sonuc["eklenen"] += 1 if simdi is None else 0
+        alt.endEditCommand()
+        if acildi and not alt.commitChanges():
+            raise YolYazmaHatasi(f"{alt.name()} kaydedilemedi: " + "; ".join(alt.commitErrors()))
+    except Exception:
+        alt.destroyEditCommand()
+        if acildi:
+            alt.rollBack()
+        raise
+    yolorta.triggerRepaint()
+    return sonuc
+
+
+def _uc_baglari_genislik(parcalar, gecerli, aci):
+    """_uc_baglari'nın genişlik karşılaştıran sürümü (enkesit yönü önemsiz)."""
+    import math
+    dugumler = {}
+    for i in gecerli:
+        pl = parcalar[i][1]
+        for bas in (True, False):
+            dugumler.setdefault(_dugum_anahtari(pl[0] if bas else pl[-1]), []).append((i, bas))
+    bag = {}
+    for uclar in dugumler.values():
+        ciftler = []
+        for a in range(len(uclar)):
+            for b in range(a + 1, len(uclar)):
+                (i, bi), (j, bj) = uclar[a], uclar[b]
+                if i == j or not parcalar[i][2] == parcalar[j][2]:
+                    continue
+                vi, vj = _yon(parcalar[i][1], bi), _yon(parcalar[j][1], bj)
+                cos = max(-1.0, min(1.0, -(vi[0] * vj[0] + vi[1] * vj[1])))
+                sapma = math.degrees(math.acos(cos))
+                if sapma <= aci:
+                    ciftler.append((sapma, a, b))
+        kullanildi = set()
+        for _s, a, b in sorted(ciftler):
+            if a in kullanildi or b in kullanildi:
+                continue
+            kullanildi.update((a, b))
+            bag[uclar[a]] = uclar[b]
+            bag[uclar[b]] = uclar[a]
+    return bag
+
+
+def sembol_koy(yolorta, nokta: QgsPointXY, tol: float) -> int | None:
+    """Tıklanan noktaya en yakın aksa (``tol`` içinde) elle sembol koyar; aksın fid'i ya da None."""
+    return _sembol_elle(yolorta, nokta, tol, ekle=True)
+
+
+def sembol_kaldir(yolorta, nokta: QgsPointXY, tol: float) -> int | None:
+    """Tıklanan noktaya en yakın sembolü (ya da aksı) elle kaldırır; aksın fid'i ya da None."""
+    return _sembol_elle(yolorta, nokta, tol, ekle=False)
+
+
+def _sembol_elle(yolorta, nokta, tol, ekle):
+    alt = _alt(yolorta)
+    ki, di = alt.fields().indexOf(SEMBOL_KONUMU), alt.fields().indexOf(SEMBOL_DURUMU)
+    if ki < 0 or di < 0:
+        raise ValueError("Yolorta katmanında sembol alanları yok.")
+    p = QgsGeometry.fromPointXY(nokta)
+    kutu = p.boundingBox()
+    kutu.grow(tol)
+    adlar = [a for a in (SEMBOL_KONUMU, SEMBOL_DURUMU) if alt.fields().indexOf(a) >= 0]
+    adaylar = []
+    for f in yolorta.getFeatures(QgsFeatureRequest().setFilterRect(kutu)
+                                 .setSubsetOfAttributes(adlar, alt.fields())):
+        if not f.hasGeometry():
+            continue
+        g = f.geometry()
+        if ekle:
+            mesafe = g.distance(p)
+        else:  # kaldırırken sembolün kendisine en yakın aks
+            if _bos_mu(f.attribute(ki)):
+                continue
+            mesafe = g.interpolate(float(f.attribute(ki)) * g.length()).distance(p)
+        if mesafe <= tol:
+            adaylar.append((mesafe, f))
+    if not adaylar:
+        return None
+    _m, f = min(adaylar, key=lambda t: t[0])
+    acildi = not alt.isEditable()
+    if acildi:
+        alt.startEditing()
+    alt.beginEditCommand("Yol genişlik sembolü " + ("ekle" if ekle else "kaldır"))
+    if ekle:
+        g = f.geometry()
+        oran = g.lineLocatePoint(p) / g.length() if g.length() > 0 else 0.5
+        alt.changeAttributeValue(f.id(), ki, round(oran, 6))
+        alt.changeAttributeValue(f.id(), di, 1)
+    else:
+        alt.changeAttributeValue(f.id(), ki, None)
+        alt.changeAttributeValue(f.id(), di, -1)
+    alt.endEditCommand()
+    if acildi:
+        alt.commitChanges()
+    yolorta.triggerRepaint()
+    return f.id()
