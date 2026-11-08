@@ -1199,14 +1199,15 @@ def _duzenlenecek_ada_katmanlari(adalar, bagli, kesilecek) -> list:
 
 
 def _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, pencere=None, kutu=None,
-                   ada_hedefi=None) -> None:
-    """Adalar yeni bloklara uyar; yolun böldüğü yeni bloklar fonksiyonsuz ada olur; bloğa
-    denk gelmeyen kullanım poligonlarının platforma taşan kısmı kesilir.
+                   ada_hedefi=None, ada_suzgeci=None) -> None:
+    """Adalar yeni bloklara uyar; yeni kapanan ya da yolun böldüğü bloklar fonksiyonsuz ada
+    olur (bir adanın zaten kapladığı blok hariç); bloğa denk gelmeyen kullanım poligonlarının
+    platforma taşan kısmı kesilir.
 
     ``ada_hedefi``: yeni blokların yazılacağı katmanı veren işlev (resmî şemada "İmar Adaları"
     ara katmanı, gerekirse açılır); verilmezse ilk ada katmanı."""
     katmanlar = _ada_katmanlari(adalar)
-    yeni_bloklar = adalari_olustur(ada_kenari, diger, sinir, kutu=kutu)["adalar"] if bagli else []
+    yeni_bloklar = adalari_olustur(ada_kenari, diger, sinir, kutu=kutu)["adalar"]
     if pencere is not None:
         yeni_bloklar = [b for b in yeni_bloklar if b.intersects(pencere)]
     kullanilan = set()
@@ -1221,7 +1222,20 @@ def _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, pe
         katman = katmanlar[no]
         _alt(katman).changeGeometry(fid, _yazilabilir(katman, yeni_bloklar[i]))
         sayac["guncellenen_ada"] += 1
-    yeni = [b for i, b in enumerate(yeni_bloklar) if i not in kullanilan] if bagli else []
+    yeni = [b for i, b in enumerate(yeni_bloklar) if i not in kullanilan]
+    if yeni:
+        # Bir adanın (ör. bloğa bağlanamayan elle çizilmiş kullanım) zaten kapladığı blok eklenmez.
+        kapsam = yeni[0].boundingBox()
+        for b in yeni[1:]:
+            kapsam.combineExtentWith(b.boundingBox())
+        var_olan = []
+        for katman in katmanlar:
+            istek = QgsFeatureRequest().setFilterRect(kapsam).setSubsetOfAttributes([])
+            if ada_suzgeci:
+                istek.setFilterExpression(ada_suzgeci)
+            var_olan += [f.geometry() for f in katman.getFeatures(istek) if f.hasGeometry()]
+        yeni = [b for b in yeni if sum(g.intersection(b, _HASSAS).area() for g in var_olan
+                                       if g.intersects(b)) < 0.5 * b.area()]
     if yeni:
         from qgis.core import QgsVectorLayerUtils
         hedef = ada_hedefi() if ada_hedefi is not None else katmanlar[0]
@@ -1382,13 +1396,75 @@ def yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar=None, ada_suzgeci=N
         _yollari_kur(_akslar(yolorta, kaldirim, refuj, kose, sayac), diger, ada_kenari, sayac)
         # 2. Adalar yeni bloklara uyar.
         if adalar is not None:
-            _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, ada_hedefi=ada_hedefi)
+            _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, ada_hedefi=ada_hedefi,
+                           ada_suzgeci=ada_suzgeci)
     return sayac
 
 
 # ---------------------------------------------------------------------------
 # Yerel yeniden kurma: yalnız değişen aksın çevresi
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Yeni aksın uçlarını var olan akslara bağlama (MPYY Yol Çiz)
+# ---------------------------------------------------------------------------
+def uclari_bagla(aks: QgsGeometry, akslar, birlesme: float = 0.5, uzatma: float = 2.0):
+    """Yeni aksın iki ucunu var olan akslara bağlar; T ve L kavşakta uç tam aksın üzerine oturur.
+
+    Her uç için sırayla: bir aks ucuna ``birlesme`` (m) içindeyse o uca taşınır; bir aksa
+    ``birlesme`` içindeyse aksın en yakın noktasına taşınır; son parçanın uzantısı ``uzatma``
+    içinde bir aksı kesiyorsa uç kesişime uzatılır. Zaten aksın üzerindeki uç değişmez.
+    Kapalı (döngü) aks değişmez. ``akslar``: var olan aksların geometrileri (aynı KRS, metre).
+
+    Dönüş: (yeni aks, ["başta: aksa birleştirildi", ...]).
+    """
+    noktalar = [QgsPointXY(p) for p in (aks.asPolyline() if not aks.isMultipart() else aks.asMultiPolyline()[0])]
+    if len(noktalar) < 2 or _kapali(aks):
+        return aks, []
+    akslar = [g for g in akslar if g is not None and not g.isEmpty()]
+    uc_noktalari = []
+    for g in akslar:
+        for parca in (g.asMultiPolyline() if g.isMultipart() else [g.asPolyline()]):
+            if len(parca) > 1:
+                uc_noktalari += [QgsPointXY(parca[0]), QgsPointXY(parca[-1])]
+    notlar = []
+    for bas in (True, False):
+        uc, onceki = (noktalar[0], noktalar[1]) if bas else (noktalar[-1], noktalar[-2])
+        ad = "başta" if bas else "sonda"
+        nokta = QgsGeometry.fromPointXY(uc)
+        yakin = [g for g in akslar if g.distance(nokta) <= max(birlesme, uzatma)]
+        if not yakin or min(g.distance(nokta) for g in yakin) < 1e-6:
+            continue
+        yeni = None
+        komsu = min(uc_noktalari, key=lambda p: p.distance(uc), default=None)
+        if komsu is not None and 0 < komsu.distance(uc) <= birlesme:
+            yeni, notlar_ek = komsu, f"{ad}: aks ucuna birleştirildi"
+        else:
+            g = min(yakin, key=lambda g: g.distance(nokta))
+            if g.distance(nokta) <= birlesme:
+                yeni, notlar_ek = QgsPointXY(g.nearestPoint(nokta).asPoint()), f"{ad}: aksa birleştirildi"
+            else:
+                dx, dy = uc.x() - onceki.x(), uc.y() - onceki.y()
+                boy = (dx * dx + dy * dy) ** 0.5
+                if boy > 0:
+                    isin = QgsGeometry.fromPolylineXY(
+                        [uc, QgsPointXY(uc.x() + dx / boy * uzatma, uc.y() + dy / boy * uzatma)])
+                    kesisimler = []
+                    for h in yakin:
+                        k = isin.intersection(h)
+                        kesisimler += [QgsPointXY(v) for v in k.vertices()] if not k.isEmpty() else []
+                    kesisimler = [p for p in kesisimler if p.distance(uc) > 1e-6]
+                    if kesisimler:
+                        yeni = min(kesisimler, key=lambda p: p.distance(uc))
+                        notlar_ek = f"{ad}: aksa {yeni.distance(uc):.2f} m uzatıldı"
+        if yeni is None or yeni.distance(onceki) < 1e-3:
+            continue
+        noktalar[0 if bas else -1] = yeni
+        notlar.append(notlar_ek)
+    if not notlar:
+        return aks, []
+    return QgsGeometry.fromPolylineXY(noktalar), notlar
+
+
 def yari_genislik(profil: YolProfili) -> float:
     """Aksın iki yanındaki platform genişliğinin büyüğü (m)."""
     if profil.tek_yon:
@@ -1587,6 +1663,7 @@ def yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski: dict, adalar=None, ada
 
         # 4. Pencereye değen adalar yeni bloklara uyar.
         if adalar is not None:
-            _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, pencere, kutu, ada_hedefi)
+            _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, pencere, kutu, ada_hedefi,
+                           ada_suzgeci)
     sayac["pencere_alani"] = round(pencere.area(), 1)
     return sayac

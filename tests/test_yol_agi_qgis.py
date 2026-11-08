@@ -246,11 +246,11 @@ def test_buyuk_ag(tmpdir):
 def test_resmi_sema(tmpdir):
     from pln3113_nip.core.mpyy_road import profil_alanlardan, yari_genislik
     from pln3113_nip.core.nip_workspace import create_nip_workspace, find_mpyy_layer, load_nip_layers
-    from pln3113_nip.maptools.mpyy_road_tool import (ada_fonksiyonlari, adalari_tabloya_tasi, adalari_uret,
+    from pln3113_nip.maptools.mpyy_road_tool import (ada_fonksiyonlari, adalara_fonksiyon_ver, adalari_uret,
                                                       imar_adalari_katmani)
     from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
 
-    print("Resmî şema: ara katman, fonksiyon tablosuna taşıma, canlı ağ")
+    print("Resmî şema: adalar kendiliğinden, fonksiyon verince tabloya geçer, canlı ağ")
     project = QgsProject.instance()
     project.clear()
     QgsApplication.processEvents()
@@ -266,27 +266,39 @@ def test_resmi_sema(tmpdir):
         for pts in ([(-50, c), (uzun, c)], [(c, -50), (c, uzun)]):
             yo.addFeature(QgsVectorLayerUtils.createFeature(yo, _line(pts), {alanlar.indexOf("YolTip"): "2DereceYol"}))
     yo.commitChanges()
-    yol_agini_guncelle()
-    s1 = adalari_uret()
+    s0 = yol_agini_guncelle()
     ara = imar_adalari_katmani(project, olustur=False)
-    _ok("adalar tek ara katmana yazılır ve seçili gelir", ara is not None and s1["eklenen"] == 4
-        and ara.featureCount() == 4 and len(ara.selectedFeatureIds()) == 4, str(s1["eklenen"]))
+    _ok("ağ kurulunca kapanan 4 blok kendiliğinden ada olur (ara katmanda)", ara is not None
+        and s0["yeni_ada"] == 4 and ara.featureCount() == 4, str(s0.get("yeni_ada")))
     s2 = adalari_uret()
-    _ok("ikinci kez: aynı ara katman, yeni ada yok", s2["eklenen"] == 0 and s2["katman"] is ara
+    _ok("Ada Kenarlarından Adaları Oluştur: aynı ara katman, yeni ada yok", s2["eklenen"] == 0 and s2["katman"] is ara
         and len([k for k in project.mapLayers().values() if k.name() == ara.name()]) == 1, str(s2["eklenen"]))
+    _ok("yeniden kurmak adaları çoğaltmaz", yol_agini_guncelle()["yeni_ada"] == 0 and ara.featureCount() == 4)
 
     satir = next(s for s in ada_fonksiyonlari() if s["mpyy_tur"] == "GelismeKonut" and json_kos(s))
     konut = find_mpyy_layer("GelismeKonut", project)
     once = konut.featureCount()
     sol_alt = sorted(ara.getFeatures(), key=lambda f: (f.geometry().centroid().asPoint().x(),
                                                         f.geometry().centroid().asPoint().y()))[:2]
-    sonuc = adalari_tabloya_tasi(satir["fonksiyon"], project, [f.id() for f in sol_alt])
+    ara.selectByIds([f.id() for f in sol_alt])
+    sonuc = adalara_fonksiyon_ver(satir["fonksiyon"], project)
     yeni = [f for f in konut.getFeatures()][once:]
     kod, deger = next(iter(json_kos(satir).items()))
-    _ok(f"iki ada '{satir['fonksiyon']}' olarak GelismeKonut tablosuna taşındı ({kod} = {deger})",
-        sonuc["tasinan"] == 2 and len(yeni) == 2 and all(str(f[kod]) == str(deger) for f in yeni)
+    _ok(f"seçili iki adaya '{satir['fonksiyon']}' verilince GelismeKonut tablosuna geçer ({kod} = {deger})",
+        sonuc["ada"] == 2 and len(yeni) == 2 and all(str(f[kod]) == str(deger) for f in yeni)
         and ara.featureCount() == 2 and not konut.isEditable(), f"{len(yeni)} {[str(f[kod]) for f in yeni]}")
-    _ok("taşınan adalar yeniden üretilmez", adalari_uret()["eklenen"] == 0)
+    _ok("fonksiyonu verilen adalar yeniden üretilmez", adalari_uret()["eklenen"] == 0
+        and yol_agini_guncelle()["yeni_ada"] == 0)
+    # Fonksiyonu değiştirmek: konut adalarından biri parka döner, tablodan tabloya geçer.
+    park_satir = next(s for s in ada_fonksiyonlari() if s["mpyy_tur"] == "AcikYesilAlan")
+    park = find_mpyy_layer("AcikYesilAlan", project)
+    park_once = park.featureCount()
+    konut.selectByIds([yeni[0].id()])
+    adalara_fonksiyon_ver(park_satir["fonksiyon"], project)
+    konut.removeSelection()
+    _ok(f"fonksiyon değişince ada GelismeKonut'tan AcikYesilAlan'a geçer ('{park_satir['fonksiyon']}')",
+        konut.featureCount() == once + 1 and park.featureCount() == park_once + 1,
+        f"{konut.featureCount()} {park.featureCount()}")
 
     # Orta dikey aks bükülür: GelismeKonut tablosundaki ve ara katmandaki adalar yeni bloğa uyar.
     hedef = sorted((f for f in yo.getFeatures() if f.geometry().boundingBox().width() < 1),
@@ -302,10 +314,121 @@ def test_resmi_sema(tmpdir):
     degisen = [i for i in konut_once if abs(konut_once[i] - konut_sonra.get(i, 0)) > 1.0]
     platform = QgsGeometry.unaryUnion([f.geometry() for f in find_mpyy_layer("DigerYolNesneleri", project).getFeatures()])
     cakisma = sum(f.geometry().intersection(platform).area() for k in (konut, ara) for f in k.getFeatures())
+    cakisma += sum(f.geometry().intersection(platform).area() for f in park.getFeatures())
     _ok("aks bükülünce fonksiyon tablosundaki ada yeni bloğa uyar, adalar platformla çakışmaz",
         s["guncellenen_ada"] >= 2 and len(degisen) >= 1 and cakisma < 0.05 and not konut.isEditable(),
         f"{ {a: v for a, v in s.items() if a != 'hata'} } değişen {len(degisen)} çakışma {cakisma:.3f}")
     project.clear()
+
+
+def test_birlesik_fonksiyon(tmpdir):
+    from pln3113_nip.maptools.mpyy_road_tool import ada_fonksiyonlari, adalara_fonksiyon_ver
+
+    print("Birleşik şema: seçili adalara fonksiyon ver")
+    alan, cizgi, _ = _izgara(tmpdir, "fonksiyon", 3)
+    adalar = [f for f in alan.getFeatures() if not f["mpyy_tur"]]
+    _ok("ağ kurulunca 4 fonksiyonsuz ada", len(adalar) == 4, str(len(adalar)))
+    satir = next(s for s in ada_fonksiyonlari() if s["mpyy_tur"] == "GelismeKonut" and json_kos(s))
+    kod, deger = next(iter(json_kos(satir).items()))
+    alan.selectByIds([f.id() for f in adalar[:2]])
+    sonuc = adalara_fonksiyon_ver(satir["fonksiyon"])
+    secilen = [alan.getFeature(f.id()) for f in adalar[:2]]
+    _ok("iki adaya fonksiyon, tür, üst grup, alt sınıf ve kod yazıldı; katman kaydedildi",
+        sonuc["ada"] == 2 and not alan.isEditable()
+        and all(f["fonksiyon"] == satir["fonksiyon"] and f["mpyy_tur"] == "GelismeKonut"
+                and f["ust_grup"] == satir["detay_sinifi"] and str(f[kod]) == str(deger) for f in secilen),
+        str([(f["mpyy_tur"], str(f[kod])) for f in secilen]))
+    alan.selectByIds([f.id() for f in alan.getFeatures() if f["mpyy_tur"] == "DigerYolNesneleri"][:1])
+    try:
+        adalara_fonksiyon_ver(satir["fonksiyon"])
+        hata = ""
+    except ValueError as exc:
+        hata = str(exc)
+    _ok("yol platformu seçiliyse fonksiyon verilmez", "seçili ada yok" in hata, hata)
+    alan.removeSelection()
+
+
+def test_uclari_bagla():
+    from pln3113_nip.core.mpyy_road import uclari_bagla
+
+    print("Yol Çiz: uçlar aksa bağlanır")
+    yatay = _line([(0, 0), (200, 0)])
+
+    def uc(aks):
+        return QgsPointXY(aks.asPolyline()[0])
+
+    for ad, y, beklenen in (("0,3 m kala biten uç aksa birleşir", 0.3, 0.0),
+                            ("1,5 m kısa kalan uç aksa uzatılır", 1.5, 0.0),
+                            ("3 m uzaktaki uç değişmez", 3.0, 3.0),
+                            ("aksın üzerindeki uç değişmez", 0.0, 0.0)):
+        aks, notlar = uclari_bagla(_line([(100, y), (100, 80)]), [yatay])
+        _ok(ad, abs(uc(aks).y() - Y0 - beklenen) < 1e-6 and abs(uc(aks).x() - X0 - 100) < 1e-6
+            and (bool(notlar) == (0 < y < 3)), f"{uc(aks).y() - Y0:.3f} {notlar}")
+    aks, notlar = uclari_bagla(_line([(200.3, 0.2), (200.3, 80)]), [yatay])
+    _ok("aks ucuna 0,4 m yakın uç o uca birleşir (L köşe)",
+        uc(aks).distance(QgsPointXY(X0 + 200, Y0)) < 1e-6, str(notlar))
+    aks, notlar = uclari_bagla(_line([(150, -0.4), (150, 0.4)]), [yatay])
+    _ok("aksı kesen kısa parça (iki ucu da 0,5 m içinde) iki ucu aksın üzerine taşımaz",
+        aks.length() > 0.1, f"{aks.length():.3f} {notlar}")
+
+
+def test_yakalama(tmpdir):
+    from qgis.gui import QgsMapCanvas
+    from qgis.PyQt.QtCore import QSize
+    from pln3113_nip.core.mpyy_road import YolProfili
+    from pln3113_nip.maptools.mpyy_road_tool import MpyyYolCizimAraci
+
+    print("Yol Çiz: yalnız Yolorta'ya yakalama, Shift ile açı kilidi")
+    alan, cizgi, _ = _izgara(tmpdir, "yakalama", 2)
+    canvas = QgsMapCanvas()
+    canvas.resize(QSize(1000, 1000))
+    canvas.setDestinationCrs(cizgi.crs())
+    canvas.setLayers([cizgi, alan])
+    canvas.setExtent(_line([(0, 0), (100, 100)]).boundingBox())  # 1 piksel ≈ 0,1 m
+    canvas.refresh()
+
+    class _Bar:
+        def __getattr__(self, _ad):
+            return lambda *a, **k: None
+
+    class _Iface:
+        def mapCanvas(self):
+            return canvas
+
+        def messageBar(self):
+            return _Bar()
+
+    class _Olay:
+        def __init__(self, x, y):
+            p = canvas.getCoordinateTransform().transform(QgsPointXY(X0 + x, Y0 + y))
+            from qgis.PyQt.QtCore import QPoint
+            self._p = QPoint(int(round(p.x())), int(round(p.y())))
+
+        def pos(self):
+            return self._p
+
+    arac = MpyyYolCizimAraci(_Iface(), YolProfili())
+    arac.activate()
+    # Offscreen tuval çizilmez; QGIS çizilmemiş nesnelere yakalamayı varsayılan olarak kapatır.
+    arac._yakalama.setEnableSnappingForInvisibleFeature(True)
+    # Yatay aks y = 50; kaldırımın dış kenarı (ada kenarı) y = 50 + 5,5.
+    m = arac._eslesme(_Olay(30, 51.0))
+    _ok("aksa 1 m yakın imleç aksa yakalanır", m.isValid() and abs(m.point().y() - Y0 - 50) < 1e-6,
+        str(m.point().y() - Y0 if m.isValid() else None))
+    m = arac._eslesme(_Olay(30, 55.5))
+    _ok("ada kenarı / bordür üzerindeki imleç ona yakalanmaz (aks 5,5 m uzakta)", not m.isValid(),
+        str(m.point().y() - Y0 if m.isValid() else None))
+    m = arac._eslesme(_Olay(50.5, 50.4))
+    _ok("kavşakta aksların kesişimine ya da köşesine yakalanır",
+        m.isValid() and m.point().distance(QgsPointXY(X0 + 50, Y0 + 50)) < 1e-6,
+        str((m.point().x() - X0, m.point().y() - Y0) if m.isValid() else None))
+    arac.noktalar = [QgsPointXY(X0 + 20, Y0 + 50)]
+    arac._ilk_yon = 0.0
+    kilitli = arac._kilitle(QgsPointXY(X0 + 22, Y0 + 70), m.__class__())
+    _ok("Shift: 84°'lik parça aksa dik (90°) kilitlenir", abs(kilitli.x() - X0 - 20) < 1e-6
+        and kilitli.y() > Y0 + 60, f"{kilitli.x() - X0:.3f}, {kilitli.y() - Y0:.3f}")
+    arac.deactivate()
+    canvas.setLayers([])
 
 
 def json_kos(satir):
@@ -315,6 +438,9 @@ def json_kos(satir):
 
 def run_all(tmpdir):
     test_resmi_sema(tmpdir)
+    test_birlesik_fonksiyon(tmpdir)
+    test_uclari_bagla()
+    test_yakalama(tmpdir)
     test_yerel_tam(tmpdir)
     test_izleyici(tmpdir)
     test_refujlu_ag(tmpdir)

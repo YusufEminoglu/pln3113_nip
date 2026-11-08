@@ -5,29 +5,53 @@ planX CAD Drafting Toolset'teki yol aracının akışı: önce enkesit penceresi
 sonra haritada orta aks (sol tık nokta ekler, Backspace son noktayı siler,
 sağ tık / Enter bitirir, Esc çizimi iptal eder). Çizim sırasında platform
 önizlenir. Araç etkin kaldıkça aynı profille yeni yollar çizilebilir.
+
+Yakalama projenin ayarından bağımsızdır ve yalnız Yolorta akslarına yapılır (köşe, kenar,
+kesişim): uç bordüre ya da ada kenarına değil aksa oturur, T ve X kavşak doğru açılır.
+İmleçte QGIS yakalama göstergesi görünür. Shift basılıyken parça önceki parçaya ya da
+yakalanan aksa göre 45°'lik adımlarla kilitlenir (dik T kavşak). Çizim bitince bir aksa
+0,5 m içinde kalan uç aksa birleştirilir, 2 m kısa kalan uç aksa uzatılır.
 """
 from __future__ import annotations
 
+import math
 from contextlib import suppress
 
 from qgis.core import (
+    Qgis,
     QgsCoordinateTransform,
     QgsFeatureRequest,
     QgsGeometry,
+    QgsPointLocator,
     QgsPointXY,
     QgsProject,
+    QgsSnappingConfig,
     QgsWkbTypes,
 )
-from qgis.gui import QgsMapTool, QgsRubberBand
+from qgis.gui import QgsMapCanvasSnappingUtils, QgsMapTool, QgsRubberBand, QgsSnapIndicator
 from qgis.PyQt.QtCore import Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox, QVBoxLayout
 
-from ..core.mpyy_road import YolProfili, platform_uret, yol_ekle
+from ..core.mpyy_road import YolProfili, platform_uret, uclari_bagla, yol_ekle
 from ..core.nip_workspace import find_mpyy_layer
 from .mpyy_road_panel import YolProfilPaneli
 
 GEREKLI = ("Yolorta", "DigerYolNesneleri", "AdaKenari")
+YAKALAMA_PIKSEL = 15
+UC_BIRLESME_M = 0.5
+UC_UZATMA_M = 2.0
+
+
+class _YolortaSuzgeci(QgsPointLocator.MatchFilter):
+    """Birleşik şemada çizgi katmanında yalnız Yolorta nesnelerine yakalanılır."""
+
+    def __init__(self, idler=None):
+        super().__init__()
+        self.idler = idler  # None: katmanın tamamı Yolorta (resmî şema)
+
+    def acceptMatch(self, match):
+        return self.idler is None or match.featureId() in self.idler
 
 
 class YolProfilDialog(QDialog):
@@ -64,6 +88,10 @@ class MpyyYolCizimAraci(QgsMapTool):
         self.rb_aks = None
         self.rb_onizleme = None
         self._imlec = None
+        self._yakalama = None
+        self._suzgec = None
+        self._gosterge = None
+        self._ilk_yon = None  # ilk nokta bir aksın kenarına yakalandıysa o kenarın yönü (açı kilidi)
 
     def profil_ayarla(self, profil: YolProfili) -> None:
         """Paneldeki değişiklik: profil çizim sürerken de değişir, önizleme hemen güncellenir."""
@@ -104,10 +132,39 @@ class MpyyYolCizimAraci(QgsMapTool):
         self.rb_onizleme.setColor(QColor(220, 38, 38, 160))
         self.rb_onizleme.setFillColor(QColor(220, 38, 38, 50))
         self.rb_onizleme.setWidth(1)
+        self._yakalamayi_kur()
         self._durum()
+
+    def _yakalamayi_kur(self):
+        """Projenin yakalama ayarından bağımsız: yalnız Yolorta, köşe + kenar + kesişim."""
+        katman = getattr(self.katmanlar["Yolorta"], "layer", self.katmanlar["Yolorta"])
+        cfg = QgsSnappingConfig(QgsProject.instance())
+        cfg.setEnabled(True)
+        cfg.setMode(Qgis.SnappingMode.AdvancedConfiguration)
+        cfg.setIntersectionSnapping(True)
+        cfg.setIndividualLayerSettings(katman, QgsSnappingConfig.IndividualLayerSettings(
+            True, Qgis.SnappingTypes(Qgis.SnappingType.Vertex | Qgis.SnappingType.Segment),
+            YAKALAMA_PIKSEL, Qgis.MapToolUnit.Pixels, 0.0, 0.0))
+        self._yakalama = QgsMapCanvasSnappingUtils(self.canvas, self)
+        self._yakalama.setConfig(cfg)
+        self._suzgec = _YolortaSuzgeci()
+        self._yollari_tazele()
+        if self._gosterge is None:
+            self._gosterge = QgsSnapIndicator(self.canvas)
+
+    def _yollari_tazele(self):
+        katman = self.katmanlar.get("Yolorta")
+        if self._suzgec is None or katman is None or not hasattr(katman, "layer"):
+            return
+        istek = QgsFeatureRequest().setSubsetOfAttributes([]).setFlags(QgsFeatureRequest.Flag.NoGeometry)
+        self._suzgec.idler = {f.id() for f in katman.getFeatures(istek)}
 
     def deactivate(self):
         self._temizle()
+        if self._gosterge is not None:
+            self._gosterge.setMatch(QgsPointLocator.Match())
+            self._gosterge = None
+        self._yakalama = None
         for rb in (self.rb_aks, self.rb_onizleme):
             if rb is not None:
                 self.canvas.scene().removeItem(rb)
@@ -115,23 +172,71 @@ class MpyyYolCizimAraci(QgsMapTool):
         super().deactivate()
 
     # -- olaylar -------------------------------------------------------
-    def _nokta(self, event) -> QgsPointXY:
-        match = self.canvas.snappingUtils().snapToMap(event.pos())
-        return QgsPointXY(match.point()) if match.isValid() else self.toMapCoordinates(event.pos())
+    def _eslesme(self, event):
+        if self._yakalama is None:
+            return QgsPointLocator.Match()
+        return self._yakalama.snapToMap(event.pos(), self._suzgec)
+
+    def _nokta(self, event, match=None) -> QgsPointXY:
+        """İmlecin noktası: Yolorta'ya yakalanmış; Shift basılıysa açı kilitli."""
+        match = match if match is not None else self._eslesme(event)
+        nokta = QgsPointXY(match.point()) if match.isValid() else self.toMapCoordinates(event.pos())
+        if self.noktalar and event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+            nokta = self._kilitle(nokta, match)
+        return nokta
+
+    def _kilitle(self, nokta: QgsPointXY, match) -> QgsPointXY:
+        """Son parçayı önceki parçaya (yoksa ilk noktanın aksına, o da yoksa yataya) göre
+        45°'lik adımlara kilitler; imleç bir aksın kenarındaysa kilitli doğru o aksı keser."""
+        son = self.noktalar[-1]
+        if len(self.noktalar) >= 2:
+            a = self.noktalar[-2]
+            ref = math.atan2(son.y() - a.y(), son.x() - a.x())
+        else:
+            ref = self._ilk_yon or 0.0
+        dx, dy = nokta.x() - son.x(), nokta.y() - son.y()
+        if dx == 0 and dy == 0:
+            return nokta
+        aci = math.atan2(dy, dx)
+        adim = math.pi / 4
+        kilit = ref + round((aci - ref) / adim) * adim
+        ux, uy = math.cos(kilit), math.sin(kilit)
+        if match.isValid() and match.hasEdge():
+            p1, p2 = QgsPointXY(), QgsPointXY()
+            match.edgePoints(p1, p2)
+            ex, ey = p2.x() - p1.x(), p2.y() - p1.y()
+            payda = ux * ey - uy * ex
+            if abs(payda) > 1e-9:  # kilitli doğru ile aksın kenarının kesişimi
+                t = ((p1.x() - son.x()) * ey - (p1.y() - son.y()) * ex) / payda
+                return QgsPointXY(son.x() + t * ux, son.y() + t * uy)
+        boy = dx * ux + dy * uy
+        return QgsPointXY(son.x() + boy * ux, son.y() + boy * uy)
 
     def canvasPressEvent(self, event):
         if self.rb_aks is None:
             return
         if event.button() == Qt.MouseButton.LeftButton:
-            self.noktalar.append(self._nokta(event))
+            match = self._eslesme(event)
+            if not self.noktalar:
+                self._ilk_yon = None
+                if match.isValid() and match.hasEdge():
+                    p1, p2 = QgsPointXY(), QgsPointXY()
+                    match.edgePoints(p1, p2)
+                    self._ilk_yon = math.atan2(p2.y() - p1.y(), p2.x() - p1.x())
+            self.noktalar.append(self._nokta(event, match))
             self._ciz()
             self._durum()
         elif event.button() == Qt.MouseButton.RightButton:
             self._bitir()
 
     def canvasMoveEvent(self, event):
-        if self.noktalar and self.rb_aks is not None:
-            self._imlec = self._nokta(event)
+        if self.rb_aks is None:
+            return
+        match = self._eslesme(event)
+        if self._gosterge is not None:
+            self._gosterge.setMatch(match)
+        if self.noktalar:
+            self._imlec = self._nokta(event, match)
             self._ciz(self._imlec)
 
     def keyPressEvent(self, event):
@@ -177,7 +282,7 @@ class MpyyYolCizimAraci(QgsMapTool):
         p = self.profil
         self.mesaj.emit(
             f"🛣 Yol çiz — {p.toplam_genislik:.2f} m | {len(self.noktalar)} nokta | "
-            "Sol tık: nokta, Backspace: geri al, Sağ tık/Enter: bitir, Esc: iptal")
+            "Sol tık: nokta, Shift: açı kilidi, Backspace: geri al, Sağ tık/Enter: bitir, Esc: iptal")
 
     def _temizle(self):
         self.noktalar = []
@@ -194,28 +299,43 @@ class MpyyYolCizimAraci(QgsMapTool):
         aks = QgsGeometry.fromPolylineXY(self.noktalar)
         try:
             aks.transform(self._donusum())
+            # Aksa 0,5 m kala biten ya da 2 m kısa kalan uç aksa bağlanır.
+            kutu = aks.boundingBox()
+            kutu.grow(UC_UZATMA_M + 1.0)
+            komsular = [f.geometry() for f in self.katmanlar["Yolorta"].getFeatures(
+                QgsFeatureRequest().setFilterRect(kutu).setSubsetOfAttributes([])) if f.hasGeometry()]
+            aks, baglanti = uclari_bagla(aks, komsular, UC_BIRLESME_M, UC_UZATMA_M)
             sayac = yol_ekle(aks, self.profil, self.katmanlar["Yolorta"],
                              self.katmanlar["DigerYolNesneleri"], self.katmanlar["AdaKenari"])
         except Exception as exc:  # öğrenciye hata çubuğunda gösterilir
             self.iface.messageBar().pushCritical("MPYY Yol", f"Yol üretilemedi: {exc}")
             self._temizle()
             return
+        # Yolun kapattığı bloklar kendiliğinden fonksiyonu seçilmemiş ada olur.
+        try:
+            yeni_ada = adalari_uret(secimle=False)["eklenen"]
+        except ValueError as exc:
+            yeni_ada = 0
+            self.iface.messageBar().pushWarning("MPYY Yol", f"Adalar oluşturulamadı: {exc}")
         self.iface.messageBar().pushSuccess(
             "MPYY Yol",
             f"Yol eklendi ({self.profil.toplam_genislik:.2f} m): taşıt yolu {sayac['TasitYolu']}, "
             f"refüj {sayac['Refuj']}, kaldırım {sayac['Kaldirim']}, ada kenarı {sayac['AdaKenari']}"
-            + (f"; {sayac['kavsak']} kavşak köşesi yuvarlandı" if sayac.get("kavsak") else ""))
+            + (f"; {sayac['kavsak']} kavşak köşesi yuvarlandı" if sayac.get("kavsak") else "")
+            + (f"; {yeni_ada} yeni ada (fonksiyonu seçilmemiş, turuncu kesik çizgi)" if yeni_ada else "")
+            + (f"; {', '.join(baglanti)}" if baglanti else ""))
+        self._yollari_tazele()
         self._temizle()
         self._durum()
 
 
-def adalari_uret(project=None) -> dict:
+def adalari_uret(project=None, secimle: bool = True) -> dict:
     """Projedeki MPYY yol katmanlarının ada kenarlarından imar adalarını üretir.
 
     Birleşik şemada adalar alan katmanına fonksiyonu boş olarak eklenir. Resmî şemada
     fonksiyon tablosu bilinmediği için adalar projedeki tek "İmar Adaları" ara katmanına
     yazılır; fonksiyon tablolarında ya da ara katmanda zaten olan adalar yeniden
-    üretilmez. Ara katmandan adalar adalari_tabloya_tasi ile fonksiyon tablosuna geçer. Plan onama sınırı (PlanSiniri) varsa yol
+    üretilmez. Fonksiyon adalara_fonksiyon_ver ile verilir. Plan onama sınırı (PlanSiniri) varsa yol
     ağının kenarındaki açık adalar onunla kapanır.
 
     Dönüş: {"eklenen", "yol", "mevcut", "sinir": bool, "katman": QgsVectorLayer}
@@ -253,7 +373,7 @@ def adalari_uret(project=None) -> dict:
     kenar_katmani = getattr(katmanlar["AdaKenari"], "layer", katmanlar["AdaKenari"])
     tur_alani = kenar_katmani.fields().indexOf("mpyy_tur")
     secili = [f.geometry() for f in kenar_katmani.selectedFeatures()
-              if f.hasGeometry() and (tur_alani < 0 or f.attribute(tur_alani) == "AdaKenari")]
+              if f.hasGeometry() and (tur_alani < 0 or f.attribute(tur_alani) == "AdaKenari")] if secimle else []
     sonuc = adalari_olustur(katmanlar["AdaKenari"], katmanlar["DigerYolNesneleri"], sinir, mevcut,
                             birlesim(secili) if secili else None)
     adalar = sonuc["adalar"]
@@ -303,8 +423,12 @@ def adalari_uret(project=None) -> dict:
         hedef.triggerRepaint()
     else:
         # Resmî şemada fonksiyon belli olmadığı için adalar ara katmana yazılır; öğrenci
-        # fonksiyonu seçip "Seçili adaları tabloya taşı" ile ilgili MPYY tablosuna geçirir.
-        hedef = imar_adalari_katmani(project, katmanlar["AdaKenari"].crs())
+        # "Seçili adalara fonksiyon ver" ile fonksiyonu verince ada o fonksiyonun tablosuna geçer.
+        # Yol Çiz'den çağrılınca ara katman yalnız ada çıkarsa açılır.
+        hedef = imar_adalari_katmani(project, katmanlar["AdaKenari"].crs(), olustur=bool(adalar) or secimle)
+        if hedef is None:
+            return {"eklenen": 0, "yol": sonuc["yol"], "mevcut": sonuc["mevcut"], "kaydedildi": False,
+                    "sinir": sinir is not None, "katman": None, "secili_kenar": 0, "secilmemis": 0}
         no = max((f["ada_no"] or 0 for f in hedef.getFeatures()), default=0)
         once = set(hedef.allFeatureIds())
         ozellikler = []
@@ -340,7 +464,7 @@ def _ada_turleri() -> tuple:
 def imar_adalari_katmani(project=None, crs=None, olustur: bool = True):
     """Resmî şemada fonksiyonu henüz seçilmemiş adaların ara katmanı (bellekte).
 
-    Adalar buradan "Seçili adaları tabloya taşı" ile fonksiyonun MPYY tablosuna geçer.
+    Adalar buradan "Seçili adalara fonksiyon ver" ile fonksiyonun MPYY tablosuna geçer.
     Projede bir tane olur; yoksa ve ``olustur`` ise açılır."""
     from qgis.core import QgsVectorLayer
     project = project or QgsProject.instance()
@@ -374,70 +498,126 @@ def ada_fonksiyonlari() -> list:
     return [s for s in katalog_satirlari() if s["geometri"] == "alan" and s["mpyy_tur"] in turler]
 
 
-def adalari_tabloya_tasi(fonksiyon: str, project=None, fidler=None) -> dict:
-    """Ara katmandaki adaları plan fonksiyonunun MPYY tablosuna taşır (resmî şema).
+def _secili_adalar(project) -> list:
+    """Haritada seçili adalar: [(katman, [fid])]. Birleşik şemada alan katmanındaki ada
+    türleri ve fonksiyonsuz nesneler; resmî şemada fonksiyon tabloları ve ara katman."""
+    from ..core.nip_birlesik import birlesik_katman
+    alan = birlesik_katman("alan", project)
+    if alan is not None:
+        turler = set(_ada_turleri())
+        i = alan.fields().indexOf("mpyy_tur")
+        fidler = [f.id() for f in alan.getFeatures(QgsFeatureRequest().setFilterFids(alan.selectedFeatureIds())
+                                                    .setSubsetOfAttributes([i]))
+                  if f.attribute(i) in turler or not f.attribute(i)]
+        return [(alan, fidler)] if fidler else []
+    return [(k, list(k.selectedFeatureIds())) for k in resmi_ada_katmanlari(project) if k.selectedFeatureCount()]
 
-    Ada, fonksiyonun türünün tablosuna fonksiyonun tür kodlarıyla (ör. KonutAlanTip)
-    yazılır, ara katmandan silinir. ``fidler`` verilmezse ara katmanda seçili adalar.
-    Tablo düzenlemede değilse açılıp kaydedilir; düzenlemedeyse adım geri alınabilir kalır.
 
-    Dönüş: {"tasinan", "tablo", "katman"}
+def _duzenle(katman, ad, islem):
+    """Katman düzenlemede değilse açar, işlemi tek geri alma adımıyla yapar ve kaydeder;
+    düzenlemedeyse kaydetmez (Ctrl+Z ile geri alınabilir)."""
+    acildi = not katman.isEditable()
+    if acildi and not katman.startEditing():
+        raise ValueError(f"{katman.name()} düzenlemeye açılamadı.")
+    katman.beginEditCommand(ad)
+    try:
+        islem()
+    except Exception:
+        katman.destroyEditCommand()
+        if acildi:
+            katman.rollBack()
+        raise
+    katman.endEditCommand()
+    if acildi and not katman.commitChanges():
+        hata = "; ".join(katman.commitErrors())
+        katman.rollBack()
+        raise ValueError(f"{katman.name()} kaydedilemedi: {hata}")
+
+
+def adalara_fonksiyon_ver(fonksiyon: str, project=None) -> dict:
+    """Haritada seçili adalara plan fonksiyonu verir; iki şemada aynı iş.
+
+    Birleşik şemada fonksiyon, üst grup, alt sınıf, MPYY türü ve tür kodları (ör.
+    GelismeKonutAlaniYogunluk) adanın kendisine yazılır. Resmî şemada her fonksiyonun
+    ayrı tablosu olduğu için ada o tabloya kodlarıyla yazılır ve eski yerinden (ara katman
+    ya da önceki fonksiyonun tablosu) silinir; aynı tablodaysa yalnız kodlar değişir.
+
+    Dönüş: {"ada", "tablo"}
     """
     import json
 
-    from qgis.core import QgsVectorLayerUtils, QgsWkbTypes
+    from qgis.core import QgsVectorLayerUtils
 
     project = project or QgsProject.instance()
     satir = next((s for s in ada_fonksiyonlari() if s["fonksiyon"] == fonksiyon), None)
     if satir is None:
         raise ValueError(f"Adaya verilebilecek bir plan fonksiyonu değil: {fonksiyon}")
-    ara = imar_adalari_katmani(project, olustur=False)
-    if ara is None:
-        raise ValueError("Projede ara 'İmar Adaları' katmanı yok; önce Ada Kenarlarından Adaları Oluştur.")
-    fidler = list(fidler) if fidler is not None else list(ara.selectedFeatureIds())
-    if not fidler:
-        raise ValueError("Ara 'İmar Adaları' katmanında seçili ada yok.")
+    secim = _secili_adalar(project)
+    if not secim:
+        raise ValueError("Haritada seçili ada yok. Fonksiyon vermek istediğiniz adaları seçin.")
     tur = satir["mpyy_tur"]
+    kosullar = json.loads(satir["kosullar"])
+    toplam = sum(len(fidler) for _k, fidler in secim)
+
+    from ..core.nip_birlesik import birlesik_katman
+    alan = birlesik_katman("alan", project)
+    if alan is not None:
+        degerler = {"fonksiyon": fonksiyon, "ust_grup": satir["detay_sinifi"],
+                    "alt_sinif": satir["detay_alt_sinifi"], "mpyy_tur": tur, **kosullar}
+        degerler = {alan.fields().indexOf(k): v for k, v in degerler.items() if alan.fields().indexOf(k) >= 0}
+
+        def yaz():
+            for fid in secim[0][1]:
+                alan.changeAttributeValues(fid, degerler)
+        _duzenle(alan, f"Adalar: {fonksiyon}", yaz)
+        alan.triggerRepaint()
+        return {"ada": toplam, "tablo": alan.name()}
+
     hedef = find_mpyy_layer(tur, project)
     if hedef is None:
         raise ValueError(f"{tur} tablosu projede yüklü değil.")
-    if hedef.crs() != ara.crs():
-        raise ValueError(f"{tur} tablosu ile ara katmanın koordinat sistemi farklı.")
     alanlar = hedef.fields()
-    kodlar = {alanlar.indexOf(k): v for k, v in json.loads(satir["kosullar"]).items() if alanlar.indexOf(k) >= 0}
+    kodlar = {alanlar.indexOf(k): v for k, v in kosullar.items() if alanlar.indexOf(k) >= 0}
     cok = QgsWkbTypes.isMultiType(hedef.wkbType())
-    nesneler = []
-    for f in ara.getFeatures(QgsFeatureRequest().setFilterFids(fidler)):
-        if not f.hasGeometry():
+    tasinacak = []  # (kaynak katman, fid)
+    yeni = []
+    for kaynak, fidler in secim:
+        if kaynak is hedef:  # aynı tablo: yalnız kodlar değişir
+            _duzenle(hedef, f"Adalar: {fonksiyon}",
+                     lambda fidler=fidler: [hedef.changeAttributeValues(fid, kodlar) for fid in fidler])
             continue
-        g = QgsGeometry(f.geometry())
-        parcalar = [g] if cok or not g.isMultipart() else [QgsGeometry(p) for p in g.asGeometryCollection()]
-        for parca in parcalar:
-            if cok:
-                parca.convertToMultiType()
-            yeni = QgsVectorLayerUtils.createFeature(hedef, parca, kodlar)
-            i = alanlar.indexOf("fid")
-            if i >= 0:
-                yeni.setAttribute(i, None)  # GeoPackage anahtarı kayıtta atanır
-            nesneler.append(yeni)
-    if not nesneler:
-        raise ValueError("Seçili adaların geometrisi yok.")
-    acildi = not hedef.isEditable()
-    if acildi and not hedef.startEditing():
-        raise ValueError(f"{hedef.name()} düzenlemeye açılamadı.")
-    hedef.beginEditCommand(f"Adalar: {fonksiyon}")
-    if not all(hedef.addFeature(n) for n in nesneler):
-        hedef.destroyEditCommand()
-        if acildi:
-            hedef.rollBack()
-        raise ValueError(f"{hedef.name()} tablosuna yazılamadı.")
-    hedef.endEditCommand()
-    if acildi and not hedef.commitChanges():
-        hata = "; ".join(hedef.commitErrors())
-        hedef.rollBack()
-        raise ValueError(f"{hedef.name()} kaydedilemedi: {hata}")
-    ara.dataProvider().deleteFeatures(fidler)
-    ara.removeSelection()
-    ara.triggerRepaint()
+        if kaynak.crs() != hedef.crs():
+            raise ValueError(f"{kaynak.name()} ile {tur} tablosunun koordinat sistemi farklı.")
+        ortak = [(kaynak.fields().indexOf(f.name()), alanlar.indexOf(f.name())) for f in alanlar
+                 if f.name() != "fid" and kaynak.fields().indexOf(f.name()) >= 0]
+        for f in kaynak.getFeatures(QgsFeatureRequest().setFilterFids(fidler)):
+            if not f.hasGeometry():
+                continue
+            g = QgsGeometry(f.geometry())
+            parcalar = [g] if cok or not g.isMultipart() else [QgsGeometry(p) for p in g.asGeometryCollection()]
+            # Önceki tablodaki ortak nitelikler (ad, not, tarih ...) korunur, kodlar yenidir.
+            nitelik = {j: f.attribute(i) for i, j in ortak}
+            nitelik.update(kodlar)
+            for parca in parcalar:
+                if cok:
+                    parca.convertToMultiType()
+                n = QgsVectorLayerUtils.createFeature(hedef, parca, nitelik)
+                if alanlar.indexOf("fid") >= 0:
+                    n.setAttribute(alanlar.indexOf("fid"), None)  # GeoPackage anahtarı kayıtta atanır
+                yeni.append(n)
+            tasinacak.append((kaynak, f.id()))
+    if yeni:
+        def ekle():
+            if not all(hedef.addFeature(n) for n in yeni):
+                raise ValueError(f"{hedef.name()} tablosuna yazılamadı.")
+        _duzenle(hedef, f"Adalar: {fonksiyon}", ekle)
+        for kaynak in {id(k): k for k, _f in tasinacak}.values():
+            fidler = [fid for k, fid in tasinacak if k is kaynak]
+            if kaynak.customProperty(ARA_KATMAN_OZELLIGI):
+                kaynak.dataProvider().deleteFeatures(fidler)
+                kaynak.removeSelection()
+            else:
+                _duzenle(kaynak, f"Adalar: {fonksiyon}", lambda k=kaynak, ids=fidler: k.deleteFeatures(ids))
+            kaynak.triggerRepaint()
     hedef.triggerRepaint()
-    return {"tasinan": len(fidler), "tablo": tur, "katman": hedef}
+    return {"ada": toplam, "tablo": hedef.name()}
