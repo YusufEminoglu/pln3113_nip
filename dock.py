@@ -294,16 +294,16 @@ class TireNipDockWidget(QDockWidget):
         self.nav_list.setSpacing(2)
 
         nav_items = [
-            ("clean.png", "Geometri", "1. Geometri Onarımı ve Duplike Ayıklama", self._create_tab_cleaner),
-            ("database.png", "Veritabanı", "2. NİP Çizim Veritabanı ve Şablonu (GeoPackage)", self._create_tab_database),
-            ("plan.png", "Plan Çiz", "3. Plan Çiz: yollar, kavşaklar, adalar ve plan fonksiyonu", self._create_tab_plan),
-            ("road.png", "Yollar", "4. Yol Araçları: toplu platform, elle çizilmiş kenarlardan ada, MPYY dışı aks katmanları",
+            ("nav_geometry.png", "Geometri", "1. Geometri Onarımı ve Duplike Ayıklama", self._create_tab_cleaner),
+            ("nav_database.png", "Veritabanı", "2. NİP Çizim Veritabanı ve Şablonu (GeoPackage)", self._create_tab_database),
+            ("nav_draw.png", "Plan Çiz", "3. Plan Çiz: yollar, kavşaklar, adalar ve plan fonksiyonu", self._create_tab_plan),
+            ("nav_roads.png", "Yollar", "4. Yol Araçları: toplu platform, elle çizilmiş kenarlardan ada, MPYY dışı aks katmanları",
              self._create_tab_roads),
-            ("report.png", "Nüfus", "5. Nüfus Projeksiyonu, Kohort, Mahalle Dağıtımı ve Kırılganlık", self._create_tab_projection),
-            ("plan.png", "NİP & DOP", "6. NİP Nüfus, Donatı (Ek-2) ve DOP Analizi", self._create_tab_nip),
-            ("field.png", "Saha/Yapı", "7. Saha ve Bina Fiili Nüfus Kestirimi", self._create_tab_field),
-            ("network.png", "Network", "8. Ulaşım Ağı, Ön Cephe, Erişim Çapları ve OD Matrisi", self._create_tab_network),
-            ("report.png", "Rehber", "9. NİP Metodolojisi, Standartlar ve El Kitabı", self._create_tab_guide),
+            ("nav_population.png", "Nüfus", "5. Nüfus Projeksiyonu, Kohort, Mahalle Dağıtımı ve Kırılganlık", self._create_tab_projection),
+            ("nav_nip.png", "NİP & DOP", "6. NİP Nüfus, Donatı (Ek-2) ve DOP Analizi", self._create_tab_nip),
+            ("nav_building.png", "Saha/Yapı", "7. Saha ve Bina Fiili Nüfus Kestirimi", self._create_tab_field),
+            ("nav_network.png", "Network", "8. Ulaşım Ağı, Ön Cephe, Erişim Çapları ve OD Matrisi", self._create_tab_network),
+            ("nav_guide.png", "Rehber", "9. NİP Metodolojisi, Standartlar ve El Kitabı", self._create_tab_guide),
         ]
 
         self.main_stack = QStackedWidget()
