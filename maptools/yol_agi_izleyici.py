@@ -43,13 +43,19 @@ def _katmanlar(project=None):
     return katmanlar["Yolorta"], katmanlar["DigerYolNesneleri"], katmanlar["AdaKenari"], adalar, suzgec, sinir
 
 
-def yol_agini_guncelle(project=None) -> dict:
-    """Projedeki MPYY yol ağını akslardan yeniden kurar (panel düğmesi ve izleyici)."""
-    from ..core.mpyy_road import yol_agini_yeniden_kur
+def yol_agini_guncelle(project=None, eski: dict | None = None) -> dict:
+    """Projedeki MPYY yol ağını akslardan yeniden kurar (panel düğmesi ve izleyici).
+
+    ``eski`` verilirse (değişen aks fid'i -> (eski geometri, eski yarı genişlik)) yalnız
+    değişen aksların çevresi yeniden kurulur; verilmezse bütün ağ.
+    """
+    from ..core.mpyy_road import yol_agini_yeniden_kur, yol_agini_yerel_kur
     k = _katmanlar(project)
     if k is None:
         raise ValueError("MPYY yol katmanları (Yolorta, DigerYolNesneleri, AdaKenari) projede bulunamadı.")
     yolorta, diger, ada_kenari, adalar, suzgec, sinir = k
+    if eski:
+        return yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski, adalar, suzgec, sinir)
     return yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar, suzgec, sinir)
 
 
@@ -66,7 +72,8 @@ class YolAgiIzleyici(QObject):
         self._zamanlayici.setInterval(gecikme_ms)
         self._zamanlayici.timeout.connect(self._calistir)
         self._katman = None
-        self._yol_idleri = set()
+        self._onbellek = {}  # aks fid -> (geometri, yarı genişlik): değişiklikten önceki hal
+        self._degisen = {}  # son kurmadan beri değişen akslar -> eski halleri
         self._kuruluyor = False
         self._acik = False
 
@@ -88,6 +95,7 @@ class YolAgiIzleyici(QObject):
         k = _katmanlar()
         katman = getattr(k[0], "layer", k[0]) if k else None
         if katman is self._katman:
+            self._yollari_say()  # izleyici kapalıyken değişen akslar
             return
         self._coz()
         if katman is None:
@@ -96,6 +104,9 @@ class YolAgiIzleyici(QObject):
         katman.geometryChanged.connect(self._geometri)
         katman.attributeValueChanged.connect(self._nitelik)
         katman.featureDeleted.connect(self._silindi)
+        katman.featureAdded.connect(self._eklendi)
+        katman.afterCommitChanges.connect(self._yollari_say)
+        katman.afterRollBack.connect(self._yollari_say)
         katman.willBeDeleted.connect(self._coz)
         self._yollari_say()
 
@@ -104,7 +115,9 @@ class YolAgiIzleyici(QObject):
         if katman is None:
             return
         for sinyal, yuva in ((katman.geometryChanged, self._geometri), (katman.attributeValueChanged, self._nitelik),
-                             (katman.featureDeleted, self._silindi), (katman.willBeDeleted, self._coz)):
+                             (katman.featureDeleted, self._silindi), (katman.featureAdded, self._eklendi),
+                             (katman.afterCommitChanges, self._yollari_say), (katman.afterRollBack, self._yollari_say),
+                             (katman.willBeDeleted, self._coz)):
             try:
                 sinyal.disconnect(yuva)
             except (TypeError, RuntimeError):
@@ -115,39 +128,84 @@ class YolAgiIzleyici(QObject):
         katman = self._katman
         if katman is None:
             return False
+        if fid in self._onbellek:
+            return True
         i = katman.fields().indexOf("mpyy_tur")
         if i < 0:
             return True  # resmî şemada katmanın kendisi Yolorta
-        return katman.getFeature(fid).attribute(i) == "Yolorta"
+        # Yalnız tür okunur: bütün sütunlar Kontrol sanal alanını hesaplatır.
+        istek = QgsFeatureRequest(fid).setSubsetOfAttributes([i]).setFlags(QgsFeatureRequest.Flag.NoGeometry)
+        f = next(katman.getFeatures(istek), None)
+        return f is not None and f.attribute(i) == "Yolorta"
 
-    def _yollari_say(self):
+    def _yollari_say(self, *_):
+        """Aksların şimdiki hali: bir aks değişince eski hali buradan alınır."""
+        if self._kuruluyor:
+            return
+        from ..core.mpyy_road import ENKESIT_ALANLARI as PROFIL_ALANLARI, profil_alanlardan, yari_genislik
         katman = self._katman
-        i = katman.fields().indexOf("mpyy_tur") if katman is not None else -1
-        istek = QgsFeatureRequest().setFlags(QgsFeatureRequest.Flag.NoGeometry)
-        if i >= 0:
+        self._onbellek = {}
+        if katman is None:
+            return
+        alanlar = katman.fields()
+        istek = QgsFeatureRequest().setSubsetOfAttributes(
+            [a for a in PROFIL_ALANLARI + ("mpyy_tur",) if alanlar.indexOf(a) >= 0], alanlar)
+        if alanlar.indexOf("mpyy_tur") >= 0:
             istek.setFilterExpression("\"mpyy_tur\" = 'Yolorta'")
-        self._yol_idleri = {f.id() for f in katman.getFeatures(istek)} if katman is not None else set()
+        for f in katman.getFeatures(istek):
+            if not f.hasGeometry():
+                continue
+            try:
+                yari = yari_genislik(profil_alanlardan(f))
+            except ValueError:
+                yari = 0.0
+            self._onbellek[f.id()] = (QgsGeometry(f.geometry()), yari)
+
+    def _eklendi(self, fid):
+        """Yeni çizilen aks önbelleğe girer (ağını MPYY Yol Çiz kendisi kurar)."""
+        if self._kuruluyor or not self._yol_mu(fid):
+            return
+        from ..core.mpyy_road import ENKESIT_ALANLARI as PROFIL_ALANLARI, profil_alanlardan, yari_genislik
+        alanlar = self._katman.fields()
+        istek = QgsFeatureRequest(fid).setSubsetOfAttributes(
+            [a for a in PROFIL_ALANLARI if alanlar.indexOf(a) >= 0], alanlar)
+        f = next(self._katman.getFeatures(istek), None)
+        if f is None or not f.hasGeometry():
+            return
+        try:
+            yari = yari_genislik(profil_alanlardan(f))
+        except ValueError:
+            yari = 0.0
+        self._onbellek[fid] = (QgsGeometry(f.geometry()), yari)
+
+    def _degisti(self, fid):
+        # Aksın son kurmadan önceki hali; önbellekte yoksa (eski hali bilinmiyor) tam kurma.
+        self._degisen.setdefault(fid, self._onbellek.get(fid))
+        self._zamanlayici.start()
 
     def _geometri(self, fid, *_):
         if not self._kuruluyor and self._yol_mu(fid):
-            self._zamanlayici.start()
+            self._degisti(fid)
 
     def _nitelik(self, fid, alan_no, *_):
         if self._kuruluyor or self._katman is None:
             return
         if self._katman.fields().at(alan_no).name() in ENKESIT_ALANLARI and self._yol_mu(fid):
-            self._zamanlayici.start()
+            self._degisti(fid)
 
     def _silindi(self, fid):
-        if not self._kuruluyor and fid in self._yol_idleri:
-            self._zamanlayici.start()
+        if not self._kuruluyor and fid in self._onbellek:
+            self._degisti(fid)
 
     def _calistir(self):
         if not self._acik or self._kuruluyor:
             return
         self._kuruluyor = True
+        degisen, self._degisen = self._degisen, {}
+        # Eski hali bilinmeyen aks (önbellekten önce eklenmiş) varsa bütün ağ kurulur.
+        eski = None if not degisen or any(v is None for v in degisen.values()) else degisen
         try:
-            sonuc = yol_agini_guncelle()
+            sonuc = yol_agini_guncelle(eski=eski)
         except Exception as exc:  # öğrenciye mesaj çubuğunda gösterilir
             self.hata.emit(str(exc))
         else:

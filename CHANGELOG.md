@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Değişti
+- Canlı yol ağı yalnız değişen aksın çevresini yeniden kurar. Aks düğümü taşınınca, enkesiti değişince ya da yol silinince pencere, aksın eski ve yeni platformu ile başka akslarla kesiştiği her kavşağın bölgesidir. Pencereye değen akslar ayrı kurulur, pencerenin içi gerçek katmanlarda bununla değiştirilir, sınırdaki parçalar ve ada kenarları yeniden birleşir; pencereye değen adalar yeni bloklara uyar. Sonuç tam kurmayla aynıdır (platform, ada kenarı ve ada farkı 0,1 m²'nin altında). Pencere ağın yarısından büyükse ya da aksın eski hali bilinmiyorsa bütün ağ kurulur; "Yol Ağını Yeniden Kur" düğmesi her zaman bütün ağı kurar. 16 aks ve 64 kavşaklı ağda bir aksı bükmek 1,3 s (tam kurma 2,9 s).
+- Yol ağının tam kurulması hızlandı. 16 aks ve 64 kavşakta 17,6 s yerine 2,9 s, 30 aks ve 225 kavşakta 220 s yerine 18 s sürüyor. Kavşakta birleşen parçalar ağ boyunca zincirlenip bütün ağı kaplayan tek bir taşıt yolu poligonuna dönüşüyordu, sonraki her kavşak bu poligonu yeniden tamponluyordu. Birleştirme artık kurmanın sonunda bir kez yapılır, kavşak hesapları kavşağın çevresine kırpılır. Yol motoru nesneleri yalnız gereken sütunlarla okur; bütün sütunlarla okumak her nesnede Kontrol sanal alanını (~50 ms) hesaplatıyordu.
+
+### Düzeltildi
+- Refüjlü yollardan kurulan ağda kavşakların bir kısmında dört bordür köşesinden yalnız ikisi yuvarlanıyordu (Tire örneğinde 16 kavşaktan 8'i). Platform bileşenleri ayrı tamponlardan üretildiği için ortak kenarları bit düzeyinde çakışmıyor, kayan noktalı kesişim ve fark bu kenarlarda kimi zaman poligon parçası düşürüyordu: bir yolun refüjü uzak bir kavşakta kayboluyor, kavşak kutusu ikiye bölünüyordu. Yol motoru kesişim ve farkı 1 µm ızgarada (sabit hassasiyetli bindirme) yapar; kavşak kutusu sıfır kalınlıklı çatlaklardan bölünmez. Eğik kavşakta bordür dolgusu platformun içindeyken alansız dönen kesişime karşı koruma eklendi.
+- Canlı güncellemede ada kenarı halkası, köşe yayının ucunda kalan birkaç santimlik açıkla kapanmadan kalabiliyordu; pencere sınırında birleşen kenarlar halkaya kapanır.
+
+### Testler
+- `tests/test_yol_agi_qgis.py`: yerel kurma = tam kurma (aks bükme, silme, enkesit değişimi), canlı izleyicinin yerel kurması ve geri alma, 17° döndürülmüş refüjlü ağda dokuz kavşağın her birinde dört bordür köşesi, 16 akslı ağda süre.
+
 ## [1.4.0] - 2026-11-08
 
 ### Eklendi

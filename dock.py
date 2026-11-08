@@ -1420,7 +1420,10 @@ class TireNipDockWidget(QDockWidget):
     def _on_yol_agi_guncellendi(self, sonuc):
         if not self.iface:
             return
-        metin = f"{sonuc['yol']} yol, {sonuc['kavsak']} kavşak yeniden kuruldu"
+        if sonuc.get("yerel"):
+            metin = f"Değişen yolun çevresi yeniden kuruldu ({sonuc['kavsak']} kavşak)"
+        else:
+            metin = f"{sonuc['yol']} yol, {sonuc['kavsak']} kavşak yeniden kuruldu"
         if sonuc["guncellenen_ada"] or sonuc["yeni_ada"]:
             metin += f"; {sonuc['guncellenen_ada']} ada yeni şekline uydu"
             if sonuc["yeni_ada"]:
