@@ -313,9 +313,14 @@ def apply_sld_to_layer(layer: QgsVectorLayer, tname: str) -> bool:
             ttf_isaretlerini_uygula(layer.renderer(), text)
             studio_katalogu(layer, tname)
             # Merkez sembolleri ve taramalar 1:5000 zemin metresine (katalog düzeltmesinden sonra).
-            from .sld_font_markers import _hedefler, harita_birimine
+            # Sembol büyüklüğü NİP'te 7 mm: MPYY Studio'nun mürekkep ölçüleriyle; yoksa yazı tipi boyutu.
+            from .sld_font_markers import _hedefler, harita_birimine, olcumle_boyutla, sembol_boyutunu_ayarla
+            nokta = layer.geometryType() == Qgis.GeometryType.Point
             for hedef in _hedefler(layer.renderer()):
                 harita_birimine(hedef.symbol())
+            if nokta or olcumle_boyutla(layer.renderer(), tname) is None:
+                for hedef in _hedefler(layer.renderer()):
+                    sembol_boyutunu_ayarla(hedef.symbol(), nokta=nokta)
             symbol = layer.renderer().symbol() if hasattr(layer.renderer(), "symbol") else None
             if symbol:
                 _embed_images(symbol)

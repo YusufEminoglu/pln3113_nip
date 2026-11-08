@@ -710,9 +710,12 @@ def tam_renderer(sinif: str) -> QgsRuleBasedRenderer:
         root.appendChild(ust)
     root.appendChild(_secilmemis_kurali(sinif))
     # Eklentinin kendi sembolleri de (yedek ve "fonksiyonu seçilmemiş") 1:5000 zemin metresinde.
-    from .sld_font_markers import harita_birimine
+    from .sld_font_markers import harita_birimine, sembol_boyutunu_ayarla
     for kural in root.descendants():
         harita_birimine(kural.symbol())
+    secilmemis = root.children()[-1]
+    if sinif == "nokta":  # SLD'den gelmeyen kendi işaretimiz de 7 mm
+        sembol_boyutunu_ayarla(secilmemis.symbol(), nokta=True)
     renderer = QgsRuleBasedRenderer(root)
     _RENDERER_CACHE[sinif] = renderer
     return renderer

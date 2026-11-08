@@ -271,6 +271,110 @@ def _metreye(deger: float, birim, olcek: float):
     return None
 
 
+# MPYY md. 6: sembol büyüklüğü çevre düzeni planında 5 mm, nazım imar planında 7 mm,
+# uygulama imar planında 10 mm. NİP: 7 mm (1:5000'de 35 m).
+SEMBOL_MM = 7.0
+_ISARETLER = ("FontMarker", "SvgMarker", "SimpleMarker", "RasterMarker", "EllipseMarker", "FilledMarker")
+
+
+def _isaret_olcekle(sembol, hedef: float) -> bool:
+    """İşaret sembolünün en büyük katmanı hedef boyuta (zemin metresi) gelecek biçimde bütün
+    katmanları aynı oranla ölçekler; katmanlar arası oran ve kaydırmalar korunur."""
+    from qgis.PyQt.QtCore import QPointF
+    katmanlar = [sembol.symbolLayer(i) for i in range(sembol.symbolLayerCount())]
+    katmanlar = [k for k in katmanlar if k.layerType() in _ISARETLER]
+    if not katmanlar:
+        return False
+    en_buyuk = max(k.size() for k in katmanlar)
+    if en_buyuk <= 0:
+        return False
+    oran = hedef / en_buyuk
+    for k in katmanlar:
+        k.setSize(k.size() * oran)
+        k.setOffset(QPointF(k.offset().x() * oran, k.offset().y() * oran))
+    return True
+
+
+def sembol_boyutunu_ayarla(symbol, nokta: bool = False, mm: float = SEMBOL_MM, olcek: float = PLAN_OLCEGI) -> int:
+    """Merkez sembollerini (alanın ağırlık merkezindeki işaret) ve nokta sembollerini plan
+    kademesinin sembol büyüklüğüne getirir: NİP'te 7 mm, 1:5000'de 35 m. harita_birimine'den
+    sonra çağrılır (ölçüler zemin metresinde). ``nokta``: sembolün kendisi bir işaret sembolü."""
+    if symbol is None:
+        return 0
+    hedef = mm * olcek / 1000.0
+    if nokta:
+        return int(_isaret_olcekle(symbol, hedef))
+    sayi = 0
+    for i in range(symbol.symbolLayerCount()):
+        katman = symbol.symbolLayer(i)
+        if katman.layerType() == "CentroidFill" and katman.subSymbol() is not None:
+            sayi += int(_isaret_olcekle(katman.subSymbol(), hedef))
+    return sayi
+
+
+YAZI_MM = 3.0  # "PARK" gibi yazı işaretlerinin yazı yüksekliği (paftada)
+
+
+def _isaret_carp(sembol, oran: float) -> None:
+    from qgis.PyQt.QtCore import QPointF
+    for i in range(sembol.symbolLayerCount()):
+        k = sembol.symbolLayer(i)
+        if k.layerType() in _ISARETLER:
+            k.setSize(k.size() * oran)
+            k.setOffset(QPointF(k.offset().x() * oran, k.offset().y() * oran))
+
+
+def _merkez_isaretleri(sembol):
+    """Sembolün CentroidFill katmanlarının işaret alt sembolleri, katman sırasıyla."""
+    out = []
+    for i in range(sembol.symbolLayerCount()):
+        k = sembol.symbolLayer(i)
+        if k.subSymbol() is None:
+            continue
+        if k.layerType() == "CentroidFill":
+            out.append(k.subSymbol())
+        else:
+            out.extend(_merkez_isaretleri(k.subSymbol()))
+    return out
+
+
+def olcumle_boyutla(renderer, tur: str, kademe: str = "NIP", mm: float = SEMBOL_MM) -> int | None:
+    """Merkez sembollerini MPYY Studio'nun ölçtüğü mürekkep boyutlarıyla plan kademesine getirir.
+
+    Studio her merkez işaretinin paftada çizdiği mürekkebi (glif em kutusunun tamamını
+    doldurmaz) SLD boyutunda ölçmüştür (styles/mpyy_centre_symbols.json). Resimli işaretin
+    kısa kenarı ``mm`` olur (NİP 7 mm); yazı işaretinin (ör. "PARK", eni boyunun iki katından
+    uzun) yazı yüksekliği 3 mm olur; 2,5 mm'den küçük işaretler (nokta, küçük kare) olduğu
+    gibi kalır. harita_birimine'den sonra çağrılır: oran ölçüye bağlı değildir.
+    Tablo yoksa ya da kurallar tabloyla sıra sıra eşleşmezse None döner (yedek yöntem kullanılır).
+    """
+    try:
+        from planx_mpyy_studio.core.centre_symbols import MAX_ASPECT, MIN_SIDE_MM, _table
+        girdiler = _table().get(kademe, {}).get(tur)
+    except Exception:  # MPYY Studio kurulu değil
+        return None
+    if not girdiler:
+        return None
+    if not isinstance(renderer, QgsRuleBasedRenderer):
+        return None
+    isaretler = [(kural.label(), isaret) for kural in renderer.rootRule().children() if kural.symbol()
+                 for isaret in _merkez_isaretleri(kural.symbol())]
+    if [k for k, _ in isaretler] != [g["kural"] for g in girdiler]:
+        return None
+    sayi = 0
+    for (_etiket, isaret), girdi in zip(isaretler, girdiler):
+        murekkep = girdi.get("murekkep_mm")
+        if not murekkep:
+            continue
+        kisa, uzun = sorted(murekkep)
+        if kisa < MIN_SIDE_MM:
+            continue
+        hedef = YAZI_MM if uzun > MAX_ASPECT * kisa else mm
+        _isaret_carp(isaret, hedef / kisa)
+        sayi += 1
+    return sayi
+
+
 def _raster_genisligi(katman):
     """Raster dolgunun piksel cinsinden döşeme genişliği (0 ise görüntünün kendi genişliği);
     piksel biriminde değilse None."""

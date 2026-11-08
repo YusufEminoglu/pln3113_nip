@@ -659,6 +659,19 @@ def test_sembol_birimleri():
                 tara(kural.symbol(), kural.label())
     _ok("merkez sembolleri ve taramalar zemin metresinde (kâğıt biriminde kalan yok)", not kagit, str(kagit[:5]))
 
+    def merkez_boyu(etiket):
+        for kural in nb.tam_renderer("alan").rootRule().descendants():
+            if kural.label() == etiket and kural.symbol():
+                for i in range(kural.symbol().symbolLayerCount()):
+                    k = kural.symbol().symbolLayer(i)
+                    if k.layerType() == "CentroidFill":
+                        return max(k.subSymbol().symbolLayer(j).size() for j in range(k.subSymbol().symbolLayerCount()))
+        return None
+    egitim, park = merkez_boyu("EĞİTİM ALANI"), merkez_boyu("PARK VE YEŞİL ALAN")
+    _ok("NİP sembol büyüklüğü 7 mm (1:5000'de 35 m); PARK yazısı 3 mm yükseklikte (~15 m)",
+        egitim is not None and abs(egitim - 35.0) < 1.0 and park is not None and abs(park - 15.0) < 1.0,
+        f"eğitim {egitim}, park {park}")
+
 
 def json_kos(satir):
     import json
