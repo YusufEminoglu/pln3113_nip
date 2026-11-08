@@ -11,6 +11,22 @@ from __future__ import annotations
 from qgis.core import QgsFeatureRequest, QgsGeometry, QgsProject
 from qgis.PyQt.QtCore import QObject, QTimer, pyqtSignal
 
+_IZLEME_DISI = [0]
+
+
+class izleme_disi:
+    """Bu bağlamda yapılan aks değişikliklerini canlı izleyici kurmaz (değişikliği yapan
+    araç ağı kendisi kurar: Kavşak / Aks Taşı)."""
+
+    def __enter__(self):
+        _IZLEME_DISI[0] += 1
+        return self
+
+    def __exit__(self, *_):
+        _IZLEME_DISI[0] -= 1
+        return False
+
+
 ENKESIT_ALANLARI = {"YolGenisligi", "SolSeritSayisi", "SagSeritSayisi", "SeritGenisligi", "RefujGenisligi",
                     "SolKaldirimGenisligi", "SagKaldirimGenisligi"}
 
@@ -165,9 +181,14 @@ class YolAgiIzleyici(QObject):
             self._onbellek[f.id()] = (QgsGeometry(f.geometry()), yari)
 
     def _eklendi(self, fid):
-        """Yeni çizilen aks önbelleğe girer (ağını MPYY Yol Çiz kendisi kurar)."""
+        """Yeni aks önbelleğe girer. QGIS'in çizim araçlarıyla (ya da yapıştırarak) eklenen aksın
+        çevresi kurulur; MPYY Yol Çiz ve yol motoru platformu kendisi yazar."""
+        from ..core.mpyy_road import _TOPLU
         if self._kuruluyor or not self._yol_mu(fid):
             return
+        if _TOPLU[0] == 0 and _IZLEME_DISI[0] == 0:
+            self._degisen.setdefault(fid, (None, 0.0))
+            self._zamanlayici.start()
         from ..core.mpyy_road import ENKESIT_ALANLARI as PROFIL_ALANLARI, profil_alanlardan, yari_genislik
         alanlar = self._katman.fields()
         istek = QgsFeatureRequest(fid).setSubsetOfAttributes(
@@ -183,6 +204,8 @@ class YolAgiIzleyici(QObject):
 
     def _degisti(self, fid):
         # Aksın son kurmadan önceki hali; önbellekte yoksa (eski hali bilinmiyor) tam kurma.
+        if _IZLEME_DISI[0]:
+            return
         self._degisen.setdefault(fid, self._onbellek.get(fid))
         self._zamanlayici.start()
 

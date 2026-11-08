@@ -431,6 +431,107 @@ def test_yakalama(tmpdir):
     canvas.setLayers([])
 
 
+class _Bar:
+    def __init__(self):
+        self.log = []
+
+    def __getattr__(self, ad):
+        return lambda *a, **k: self.log.append((ad, a))
+
+
+def _iface():
+    from qgis.gui import QgsMapCanvas
+    canvas = QgsMapCanvas()
+    bar = _Bar()
+
+    class _Iface:
+        def mapCanvas(self):
+            return canvas
+
+        def messageBar(self):
+            return bar
+    return _Iface()
+
+
+def test_kavsak_tasi(tmpdir):
+    from pln3113_nip.core.mpyy_road import tasima_hedefleri
+    from pln3113_nip.maptools.kavsak_tasi_tool import KavsakTasimaAraci
+    from pln3113_nip.maptools.yol_agi_izleyici import _katmanlar, yol_agini_guncelle
+
+    print("Kavşak / Aks Taşı")
+    yatay, dikey = _line([(0, 100), (300, 100)]), _line([(100, 0), (100, 300)])
+    tutamak, tur, hedefler = tasima_hedefleri({1: yatay, 2: dikey}, QgsPointXY(X0 + 101, Y0 + 99), 3.0)
+    _ok("kavşağa tıklanınca iki aks kesişimde tutulur (düğüm eklenir)", tur == "kavsak" and len(hedefler) == 2
+        and tutamak.distance(QgsPointXY(X0 + 100, Y0 + 100)) < 1e-6
+        and all(g.constGet().nCoordinates() == 3 for _f, g, _n in hedefler), f"{tur} {len(hedefler)}")
+    tutamak, tur, hedefler = tasima_hedefleri({1: yatay, 2: dikey}, QgsPointXY(X0 + 200, Y0 + 101), 3.0)
+    _ok("aksın ortasına tıklanınca yalnız o aks, tıklanan yerde tutulur", tur == "aks" and len(hedefler) == 1
+        and hedefler[0][0] == 1 and tutamak.distance(QgsPointXY(X0 + 200, Y0 + 100)) < 1e-6)
+
+    alan, cizgi, _ = _izgara(tmpdir, "tasi", 3)
+    ada_once = {f.id(): f.geometry().area() for f in alan.getFeatures() if not f["mpyy_tur"]}
+    arac = KavsakTasimaAraci(_iface())
+    arac.activate()
+    orta = QgsPointXY(X0 + 50 + ARALIK, Y0 + 50 + ARALIK)  # 3 x 3 ağın ortadaki kavşağı
+    akslar = arac._yakin_akslar(orta, 3.0)
+    tutamak, tur, hedefler = tasima_hedefleri(akslar, orta, 3.0)
+    yeni = QgsPointXY(orta.x() + 12, orta.y() - 9)
+    s = arac.uygula((tutamak, tur, hedefler, {f: QgsGeometry(akslar[f]) for f, _g, _n in hedefler}), yeni)
+    platform = QgsGeometry.unaryUnion([f.geometry() for f in alan.getFeatures() if f["mpyy_tur"] == "DigerYolNesneleri"])
+    ada_sonra = {f.id(): f.geometry().area() for f in alan.getFeatures() if not f["mpyy_tur"]}
+    _ok("kavşak taşındı: iki aks yeni noktadan geçer, platform orada, 4 ada da yeni şekle uydu",
+        s.get("guncellenen_ada") == 4 and platform.contains(QgsGeometry.fromPointXY(yeni))
+        and sum(1 for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta"
+                and f.geometry().distance(QgsGeometry.fromPointXY(yeni)) < 1e-6) == 2
+        and set(ada_sonra) == set(ada_once) and all(abs(ada_sonra[i] - ada_once[i]) > 10 for i in ada_once),
+        str({a: v for a, v in s.items() if a != "hata"}))
+    _ok("taşınan aks katmanı kaydedildi (düzenleme kipinde kalmadı)", not cizgi.isEditable())
+    yerel = _anlik(alan, cizgi)
+    yol_agini_guncelle()
+    _karsilastir("kavşak taşıma", yerel, _anlik(alan, cizgi))
+    # Aksın ortasından tutup kaydırma: yalnız o aks bükülür
+    k = _katmanlar()
+    nokta = QgsPointXY(X0 + 50 + 1.5 * ARALIK, Y0 + 50)  # alttaki yatay aksın iki kavşak arası
+    akslar = arac._yakin_akslar(nokta, 3.0)
+    tutamak, tur, hedefler = tasima_hedefleri(akslar, nokta, 3.0)
+    s = arac.uygula((tutamak, tur, hedefler, {f: QgsGeometry(akslar[f]) for f, _g, _n in hedefler}),
+                    QgsPointXY(nokta.x(), nokta.y() + 15))
+    bukuk = [f for f in k[0].getFeatures() if f.geometry().distance(QgsGeometry.fromPointXY(
+        QgsPointXY(nokta.x(), nokta.y() + 15))) < 1e-6]
+    _ok("aksın ortası tutulup kaydırılınca aks oradan bükülür, ağ yerel kurulur", tur == "aks" and len(bukuk) == 1
+        and s.get("yerel"), f"{tur} {len(bukuk)}")
+    arac.deactivate()
+
+
+def test_elle_cizilen_aks(tmpdir):
+    from qgis.PyQt.QtCore import QEventLoop, QTimer
+    from pln3113_nip.maptools.yol_agi_izleyici import YolAgiIzleyici
+
+    print("QGIS araçlarıyla çizilen Yolorta da plana dönüşür")
+    alan, cizgi, _ = _izgara(tmpdir, "elle", 3)
+    izleyici = YolAgiIzleyici(gecikme_ms=100)
+    gelen = []
+    izleyici.guncellendi.connect(gelen.append)
+    izleyici.etkin(True)
+    adalar_once = sum(1 for f in alan.getFeatures() if not f["mpyy_tur"])
+    cizgi.startEditing()  # kullanıcı Çizgiler katmanında çizgi ekler (Yolorta varsayılanıyla)
+    yeni = QgsVectorLayerUtils.createFeature(cizgi, _line([(50 + 0.5 * ARALIK, -50), (50 + 0.5 * ARALIK, 2 * ARALIK + 100)]),
+                                             {cizgi.fields().indexOf("fonksiyon"): "İKİNCİ DERECE YOL"})
+    cizgi.addFeature(yeni)
+    dongu = QEventLoop()
+    QTimer.singleShot(3000, dongu.quit)
+    dongu.exec()
+    nokta = QgsGeometry.fromPointXY(QgsPointXY(X0 + 50 + 0.5 * ARALIK + 2, Y0 + 50 + 0.5 * ARALIK))
+    platform = QgsGeometry.unaryUnion([f.geometry() for f in alan.getFeatures() if f["mpyy_tur"] == "DigerYolNesneleri"])
+    adalar_sonra = sum(1 for f in alan.getFeatures() if not f["mpyy_tur"])
+    _ok("elle eklenen aksın platformu kendiliğinden kurulur, böldüğü adalar ikiye ayrılır",
+        len(gelen) == 1 and platform.contains(nokta) and adalar_sonra == adalar_once + 2,
+        f"{[{a: v for a, v in g.items() if a != 'hata'} for g in gelen]} ada {adalar_once}->{adalar_sonra}")
+    izleyici.etkin(False)
+    cizgi.commitChanges()
+    alan.commitChanges()
+
+
 def json_kos(satir):
     import json
     return json.loads(satir["kosullar"])
@@ -441,6 +542,8 @@ def run_all(tmpdir):
     test_birlesik_fonksiyon(tmpdir)
     test_uclari_bagla()
     test_yakalama(tmpdir)
+    test_kavsak_tasi(tmpdir)
+    test_elle_cizilen_aks(tmpdir)
     test_yerel_tam(tmpdir)
     test_izleyici(tmpdir)
     test_refujlu_ag(tmpdir)

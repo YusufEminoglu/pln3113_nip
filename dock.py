@@ -1162,6 +1162,17 @@ class TireNipDockWidget(QDockWidget):
         self.btn_mpyy_road.setCursor(_POINTING_HAND)
         self.btn_mpyy_road.clicked.connect(self._on_mpyy_road_draw)
         lay_mpyy.addWidget(self.btn_mpyy_road)
+        self.btn_mpyy_tasi = QPushButton("✥ Kavşak / Aks Taşı")
+        self.btn_mpyy_tasi.setToolTip(
+            "Var olan yol ağını tutup kaydırın: bir kavşağa tıklayıp sürükleyince oradan geçen bütün "
+            "akslar birlikte kayar; aksın başka bir yerine tıklayıp sürükleyince oraya düğüm eklenir ve "
+            "aks bükülür. Bırakınca platform, kavşaklar, ada kenarları ve adalar yeni şekle uyar. "
+            "Esc: iptal.")
+        self.btn_mpyy_tasi.setObjectName("SecondaryButton")
+        self.btn_mpyy_tasi.setCheckable(True)
+        self.btn_mpyy_tasi.setCursor(_POINTING_HAND)
+        self.btn_mpyy_tasi.clicked.connect(self._on_mpyy_tasi)
+        lay_mpyy.addWidget(self.btn_mpyy_tasi)
         # Enkesit paneli: araç etkinken açık; kaydırıcılar çizim sırasında da profili değiştirir.
         self.pnl_mpyy_profil = YolProfilPaneli()
         self.pnl_mpyy_profil.setVisible(False)
@@ -1208,9 +1219,13 @@ class TireNipDockWidget(QDockWidget):
         self.chk_mpyy_canli.setChecked(True)
         self.chk_mpyy_canli.toggled.connect(self._on_mpyy_canli)
         lay_mpyy.addWidget(self.chk_mpyy_canli)
-        self.btn_mpyy_agi_kur = QPushButton("🔄 Yol Ağını Yeniden Kur")
-        self.btn_mpyy_agi_kur.setToolTip("Platformu ve ada kenarlarını bütün yol akslarından baştan kurar; "
-                                         "adalar yeni blok şekillerine uyar.")
+        self.btn_mpyy_agi_kur = QPushButton("🔧 Yol Ağını Onar")
+        self.btn_mpyy_agi_kur.setToolTip(
+            "Onarım düğmesidir, her yoldan sonra basılmaz. Platformu, kavşakları ve ada kenarlarını "
+            "bütün Yolorta akslarından baştan kurar; adalar yeni blok şekillerine uyar, fonksiyonları "
+            "korunur. Ne zaman: plan eski sürümle çizildiyse; 'Aks düzenlenince ağı güncelle' kapalıyken "
+            "akslar değiştiyse; platform ya da ada kenarları elle bozulduysa. Platformda elle yapılan "
+            "düzeltmeler silinir.")
         self.btn_mpyy_agi_kur.setObjectName("SecondaryButton")
         self.btn_mpyy_agi_kur.setCursor(_POINTING_HAND)
         self.btn_mpyy_agi_kur.clicked.connect(self._on_mpyy_agi_kur)
@@ -1383,6 +1398,27 @@ class TireNipDockWidget(QDockWidget):
         with contextlib.suppress(TypeError, RuntimeError):
             canvas.mapToolSet.disconnect(self._on_mpyy_tool_changed)
         canvas.mapToolSet.connect(self._on_mpyy_tool_changed)
+
+    def _on_mpyy_tasi(self):
+        from .maptools.kavsak_tasi_tool import KavsakTasimaAraci
+        if not self.iface:
+            self.btn_mpyy_tasi.setChecked(False)
+            return
+        canvas = self.iface.mapCanvas()
+        mevcut = getattr(self, "_mpyy_tasi_tool", None)
+        if mevcut is not None and canvas.mapTool() is mevcut:
+            canvas.unsetMapTool(mevcut)
+            return
+        katmanlar, eksik = MpyyYolCizimAraci.katmanlari_bul()
+        if eksik:
+            QMessageBox.warning(self, "Kavşak / Aks Taşı", "Projede bulunamayan katman: " + ", ".join(eksik))
+            self.btn_mpyy_tasi.setChecked(False)
+            return
+        self._mpyy_tasi_tool = KavsakTasimaAraci(self.iface)
+        self._mpyy_tasi_tool.mesaj.connect(lambda text: self.iface.statusBarIface().showMessage(text))
+        self._mpyy_tasi_tool.deactivated.connect(lambda: self.btn_mpyy_tasi.setChecked(False))
+        canvas.setMapTool(self._mpyy_tasi_tool)
+        canvas.setFocus()
 
     def _on_mpyy_profil_changed(self, profil):
         tool = getattr(self, "_mpyy_road_tool", None)

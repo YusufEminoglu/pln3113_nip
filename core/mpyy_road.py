@@ -162,6 +162,9 @@ class TurluKatman:
 
     def getFeatures(self, request=None):
         request = QgsFeatureRequest(request) if request is not None else QgsFeatureRequest()
+        if request.filterType() in (QgsFeatureRequest.FilterType.FilterFid, QgsFeatureRequest.FilterType.FilterFids):
+            # İstek tek süzgeç taşır: ifade eklemek fid süzgecini silerdi; fid'ler zaten açık.
+            return self.layer.getFeatures(request)
         request.combineFilterExpression(f"\"mpyy_tur\" = '{self.tur}'")
         return self.layer.getFeatures(request)
 
@@ -1465,6 +1468,69 @@ def uclari_bagla(aks: QgsGeometry, akslar, birlesme: float = 0.5, uzatma: float 
     return QgsGeometry.fromPolylineXY(noktalar), notlar
 
 
+# ---------------------------------------------------------------------------
+# Kavşağı ya da aksın bir noktasını tutup taşıma (Kavşak / Aks Taşı aracı)
+# ---------------------------------------------------------------------------
+def tasima_hedefleri(akslar: dict, nokta: QgsPointXY, tol: float):
+    """Tıklanan yere göre taşınacak aks düğümleri.
+
+    ``akslar``: fid -> aks geometrisi (katman KRS'si). Tıklanan yerin ``tol`` (m) içinde iki
+    ya da daha çok aksın kesiştiği ya da buluştuğu bir nokta varsa kavşaktır: oradan geçen
+    bütün akslar o noktada birlikte taşınır. Yoksa en yakın aksın tıklanan yere en yakın
+    noktası tutulur (tol'ün üçte biri içinde bir düğüm varsa o düğüm). Akslarda o noktada
+    düğüm yoksa eklenir.
+
+    Dönüş: (tutulan nokta ya da None, "kavsak" | "aks" | None,
+            [(fid, düğüm eklenmiş geometri, düğüm sırası)])
+    """
+    tik = QgsGeometry.fromPointXY(nokta)
+    yakin = {fid: g for fid, g in akslar.items() if g is not None and not g.isEmpty() and g.distance(tik) <= tol}
+    if not yakin:
+        return None, None, []
+    adaylar = []
+    idler = sorted(yakin)
+    for i, a in enumerate(idler):
+        for b in idler[i + 1:]:
+            ortak = yakin[a].intersection(yakin[b])
+            if ortak.isEmpty() or ortak.type() != QgsWkbTypes.GeometryType.PointGeometry:
+                continue
+            adaylar += [QgsPointXY(v) for v in ortak.vertices()]
+    adaylar = [p for p in adaylar if p.distance(nokta) <= tol]
+    if adaylar:
+        tutamak, tur = min(adaylar, key=lambda p: p.distance(nokta)), "kavsak"
+    else:
+        fid = min(yakin, key=lambda f: yakin[f].distance(tik))
+        g = yakin[fid]
+        tutamak = QgsPointXY(g.nearestPoint(tik).asPoint())
+        dugum, _no, _o, _s, kare = g.closestVertex(nokta)
+        if kare ** 0.5 <= tol / 3.0:
+            tutamak = QgsPointXY(dugum)
+        tur = "aks"
+        yakin = {fid: g}
+    hedefler = []
+    for fid, g in yakin.items():
+        if g.distance(QgsGeometry.fromPointXY(tutamak)) > 1e-3:
+            continue
+        g = QgsGeometry(g)
+        dugum, no, _o, _s, kare = g.closestVertex(tutamak)
+        if kare ** 0.5 > 1e-3:
+            _uzaklik, _p, sonraki, _sol = g.closestSegmentWithContext(tutamak)
+            g.insertVertex(tutamak.x(), tutamak.y(), sonraki)
+            no = sonraki
+        hedefler.append((fid, g, no))
+    return tutamak, tur, hedefler
+
+
+def hedefleri_tasi(hedefler, yeni: QgsPointXY) -> dict:
+    """Hedeflerdeki düğümleri yeni noktaya taşır: fid -> yeni geometri."""
+    out = {}
+    for fid, g, no in hedefler:
+        g = QgsGeometry(g)
+        g.moveVertex(yeni.x(), yeni.y(), no)
+        out[fid] = g
+    return out
+
+
 def yari_genislik(profil: YolProfili) -> float:
     """Aksın iki yanındaki platform genişliğinin büyüğü (m)."""
     if profil.tek_yon:
@@ -1568,7 +1634,8 @@ def yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski: dict, adalar=None, ada
     """Yalnız değişen aksların çevresini yeniden kurar; sonuç tam kurmayla aynıdır.
 
     ``eski``: değişen aksların fid'i -> (eski geometri ya da None, eski yarı genişlik).
-    Silinen aks yalnız eski haliyle, yeni çizilen yalnız yeni haliyle girer.
+    Silinen aks yalnız eski haliyle, yeni çizilen (QGIS çizim araçlarıyla eklenen) yalnız yeni
+    haliyle girer.
 
     Pencere, değişen aksların eski ve yeni platformu ile başka akslarla kesiştikleri her
     yerdeki kavşak bölgesidir. Pencereye değen akslar pencerenin bir kavşak bölgesi
@@ -1581,6 +1648,10 @@ def yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski: dict, adalar=None, ada
     sayac = {"yol": 0, "kavsak": 0, "guncellenen_ada": 0, "yeni_ada": 0, "kesilen": 0, "hata": [], "yerel": True}
     akslar = _akslar(yolorta, kaldirim, refuj, kose, sayac)
     simdi = {fid: (geom, p) for fid, geom, p in akslar}
+    if any(eski_geom is None and fid not in simdi for fid, (eski_geom, _y) in eski.items()):
+        # Yeni çizilen aks kurulmadan kaydedildi (fid değişti): yeri bilinmiyor, bütün ağ kurulur.
+        return yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar, ada_suzgeci, sinir, kaldirim, refuj, kose,
+                                     ada_hedefi)
     degisen = []
     for fid, (eski_geom, eski_yari) in eski.items():
         yeni = simdi.get(fid)
