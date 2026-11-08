@@ -412,6 +412,26 @@ def yolorta_etiketi(layer: QgsVectorLayer, filtre: str = "") -> None:
     layer.setLabelsEnabled(True)
 
 
+def sqlite_artiklarini_temizle(output) -> None:
+    """Silinmiş bir GeoPackage'tan kalan -wal ve -shm dosyalarını siler.
+
+    QGIS açık bir GeoPackage'ın yanında -wal günlüğü tutar. Dosya silinip aynı adla yeni
+    veritabanı oluşturulursa SQLite eski günlüğü yeni dosyaya uygular: eski planın sayfaları
+    yeni şemaya karışır, veritabanı bozulur ("trigger ... already exists"). Silinemiyorsa
+    eski dosya hâlâ açıktır; açık bir uyarıyla durulur.
+    """
+    for ek in ("-wal", "-shm", "-journal"):
+        artik = Path(str(output) + ek)
+        if not artik.exists():
+            continue
+        try:
+            artik.unlink()
+        except OSError as exc:
+            raise FileExistsError(
+                f"{artik.name} silinemedi: aynı adlı eski GeoPackage hâlâ açık. QGIS'te bu dosyadan "
+                "katman varsa projeden kaldırın ya da QGIS'i yeniden başlatıp tekrar deneyin.") from exc
+
+
 def create_mpyy_117_workspace(output_path: str, crs="EPSG:5253", ek_alanlar: bool = True) -> str:
     """Bakanlığın MPYY 1.1.7 (nip.V.1.1.7.xsd) şemasına uygun boş NİP GeoPackage üretir.
 
@@ -523,6 +543,7 @@ def create_mpyy_117_workspace(output_path: str, crs="EPSG:5253", ek_alanlar: boo
         finally:
             con.close()
 
+        sqlite_artiklarini_temizle(output)
         os.replace(staged, output)
     finally:
         if staging.exists():
@@ -689,6 +710,7 @@ def create_yerel_nip_workspace(output_path: str, crs="EPSG:5253") -> str:
         finally:
             con.close()
 
+        sqlite_artiklarini_temizle(output)
         os.replace(staged, output)
     finally:
         if staging.exists():

@@ -1072,6 +1072,19 @@ class TireNipDockWidget(QDockWidget):
         crs_authid = crs.authid() if crs.isValid() else "EPSG:5253"
         schema_type = self.cmb_db_schema.currentData() or SCHEMA_MPYY_117
 
+        # Hedef dosyadan projede açık katman varsa durulur: açık bağlantı eski veritabanının
+        # günlüğünü (-wal) yeni dosyaya taşıyıp onu bozabilir.
+        hedef = os.path.normcase(os.path.abspath(gpkg_path))
+        acik = [lyr.name() for lyr in QgsProject.instance().mapLayers().values()
+                if os.path.normcase(os.path.abspath(lyr.source().split("|")[0])) == hedef]
+        if acik:
+            QMessageBox.warning(
+                self, "Dosya açık",
+                f"{os.path.basename(gpkg_path)} dosyasından projede {len(acik)} katman açık "
+                f"({', '.join(acik[:4])}{' ...' if len(acik) > 4 else ''}).\n\nYeni veritabanını başka bir "
+                "adla oluşturun ya da önce bu katmanları projeden kaldırıp dosyayı silin.")
+            return
+
         load_layers = self.chk_db_load_layers.isChecked()
         apply_styles = self.chk_db_apply_styles.isChecked()
         setup_forms = self.chk_db_setup_forms.isChecked()

@@ -432,6 +432,8 @@ def create_birlesik_workspace(output_path: str, crs="EPSG:5253") -> str:
             con.commit()
         finally:
             con.close()
+        from .nip_workspace import sqlite_artiklarini_temizle
+        sqlite_artiklarini_temizle(output)
         os.replace(staged, output)
     finally:
         if staging.exists():

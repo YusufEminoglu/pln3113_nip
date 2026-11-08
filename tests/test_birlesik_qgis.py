@@ -467,7 +467,39 @@ def test_fontlar():
     _ok("gereken aileler yüklendi", not sonuc["eksik"], str(sonuc["eksik"]))
 
 
+def test_eski_wal(tmpdir):
+    from pln3113_nip.core.nip_workspace import create_nip_workspace, detect_nip_schema
+
+    print("Silinen GeoPackage'tan kalan -wal yeni veritabanını bozmaz")
+    yol = os.path.join(tmpdir, "ayni_ad.gpkg")
+    create_nip_workspace(yol, schema_type="mpyy_birlesik")
+    # QGIS açıkken olduğu gibi: WAL kipinde yazılmış, günlüğü diske aktarılmamış bir bağlantı
+    con = sqlite3.connect(yol)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA wal_autocheckpoint=0")
+    for i in range(200):
+        con.execute("INSERT INTO nip_fonksiyon_katalogu(anahtar) VALUES (?)", (f"eski-{i}",))
+    con.commit()
+    shutil.copy(yol + "-wal", yol + ".wal.yedek")
+    con.close()
+    os.remove(yol)
+    shutil.move(yol + ".wal.yedek", yol + "-wal")  # dosya silindi, günlüğü kaldı
+    create_nip_workspace(yol, schema_type="mpyy_birlesik")
+    try:
+        con = sqlite3.connect(f"file:{yol}?mode=ro", uri=True)
+        tablolar = {r[0] for r in con.execute("SELECT table_name FROM gpkg_contents")}
+        eski = con.execute("SELECT count(*) FROM nip_fonksiyon_katalogu WHERE anahtar LIKE 'eski-%'").fetchone()[0]
+        con.close()
+        hata = ""
+    except sqlite3.DatabaseError as exc:
+        tablolar, eski, hata = set(), -1, str(exc)
+    _ok("aynı adla yeni veritabanı sağlam: üç katman var, eski günlük uygulanmadı",
+        {"nip_alan", "nip_cizgi", "nip_nokta"} <= tablolar and eski == 0
+        and detect_nip_schema(yol) == "mpyy_birlesik", hata or f"eski satır {eski}")
+
+
 def run_all(tmpdir):
+    test_eski_wal(tmpdir)
     gpkg, project, alan, cizgi = test_workspace(tmpdir)
     test_fonksiyon_ve_kontrol(alan, cizgi)
     test_yol(alan, cizgi)
