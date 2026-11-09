@@ -71,6 +71,7 @@ class YolProfili:
     sag_kaldirim: float = 2.0
     tek_yon: bool = False
     kose_yaricapi: float = 8.0  # kavşakta ada köşesi yarıçapı (m); 0 ise köşe yuvarlanmaz
+    donus_cebi: float = 0.0  # çıkmaz uçta dönüş cebi: taşıt yolu dairesinin yarıçapı (m); 0 ise yok
 
     @property
     def tasit_genisligi(self) -> float:
@@ -94,6 +95,8 @@ class YolProfili:
             hatalar.append("Refüj ve kaldırım genişlikleri negatif olamaz.")
         if self.kose_yaricapi < 0:
             hatalar.append("Kavşak köşe yarıçapı negatif olamaz.")
+        if self.donus_cebi < 0:
+            hatalar.append("Dönüş cebi yarıçapı negatif olamaz.")
         return hatalar
 
     @classmethod
@@ -110,7 +113,7 @@ class YolProfili:
 
 
 ENKESIT_ALANLARI = ("YolTip", "YolGenisligi", "SolSeritSayisi", "SagSeritSayisi", "SeritGenisligi",
-                    "RefujGenisligi", "SolKaldirimGenisligi", "SagKaldirimGenisligi", "KoseYaricapi")
+                    "RefujGenisligi", "SolKaldirimGenisligi", "SagKaldirimGenisligi", "KoseYaricapi", "DonusCebi")
 
 
 def profil_alanlardan(feature, kaldirim: float = 0.0, refuj: float = 0.0, kose_yaricapi: float = 8.0) -> YolProfili:
@@ -133,6 +136,12 @@ def profil_alanlardan(feature, kaldirim: float = 0.0, refuj: float = 0.0, kose_y
     # Kavşak köşe yarıçapı yolun kendi alanından; alan yoksa ya da boşsa verilen değer.
     r = deger("KoseYaricapi")
     kose_yaricapi = kose_yaricapi if r is None else r
+    profil = _profil_alanlardan(deger, tip, kaldirim, refuj, kose_yaricapi)
+    profil.donus_cebi = deger("DonusCebi") or 0.0
+    return profil
+
+
+def _profil_alanlardan(deger, tip, kaldirim, refuj, kose_yaricapi) -> YolProfili:
     sol, sag, w = deger("SolSeritSayisi"), deger("SagSeritSayisi"), deger("SeritGenisligi")
     if w and (sol or sag):
         sol, sag = int(sol or 0), int(sag or 0)
@@ -365,6 +374,47 @@ def platform_uret(center: QgsGeometry, profil: YolProfili) -> dict:
     }
 
 
+def bos_uclar(akslar) -> list:
+    """Başka hiçbir aksa değmeyen aks uçları (çıkmaz sokak sonu). akslar: [geometri]."""
+    uclar = []
+    for i, geom in enumerate(akslar):
+        cizgi = geom.asPolyline() if not geom.isMultipart() else [n for p in geom.asMultiPolyline() for n in p]
+        if len(cizgi) < 2:
+            continue
+        for nokta in (cizgi[0], cizgi[-1]):
+            temas = QgsGeometry.fromPointXY(nokta).buffer(0.05, 4)
+            if not any(j != i and g.boundingBox().intersects(temas.boundingBox()) and g.intersects(temas)
+                       for j, g in enumerate(akslar)):
+                uclar.append(QgsPointXY(nokta))
+    return uclar
+
+
+def donus_cebi_ekle(yeni: dict, center: QgsGeometry, profil: YolProfili, uclar) -> int:
+    """Çıkmaz uçlara dönüş cebi: taşıt yolu R yarıçaplı daire, kaldırım onun çevresinde halka,
+    ada kenarı dış daire ile yolun iki kenarı tek çizgide. Dönüş: eklenen cep sayısı."""
+    r = float(profil.donus_cebi)
+    if r <= 0 or not uclar:
+        return 0
+    kaldirim = max(profil.sol_kaldirim, profil.sag_kaldirim)
+    govde = _union([yeni[TASIT_YOLU], yeni[REFUJ], yeni[KALDIRIM]])
+    for nokta in uclar:
+        merkez = QgsGeometry.fromPointXY(nokta)
+        ic = merkez.buffer(r, 32)
+        dis = merkez.buffer(r + kaldirim, 32) if kaldirim > 0 else ic
+        yeni[TASIT_YOLU] = _polygonal(_union([yeni[TASIT_YOLU], ic]))
+        if yeni[REFUJ] is not None:  # refüj cebin içinde biter
+            yeni[REFUJ] = _polygonal(yeni[REFUJ].difference(ic, _HASSAS))
+        yol_ici = _union([yeni[TASIT_YOLU], yeni[REFUJ]])
+        if kaldirim > 0:
+            yeni[KALDIRIM] = _polygonal(_union([yeni[KALDIRIM], dis]).difference(yol_ici, _HASSAS))
+        # Ada kenarı: yolun iki kenarı dış dairede kesilir, dairenin yol gövdesi dışındaki yayı eklenir.
+        yay = _line_parts(QgsGeometry(dis.constGet().boundary()).difference(govde, _HASSAS))
+        kenarlar = [p for k in yeni["kenarlar"] for p in _line_parts(k.difference(dis, _HASSAS))]
+        birlesik = QgsGeometry.unaryUnion(kenarlar + yay).mergeLines()
+        yeni["kenarlar"] = _line_parts(birlesik) or kenarlar + yay
+    return len(uclar)
+
+
 def _features_near(layer, rect, attributes=None):
     """Kutudaki nesneler. attributes verilirse yalnız o sütunlar okunur; böylece
     katmandaki "Kontrol" sanal alanı boşuna hesaplanmaz."""
@@ -456,6 +506,11 @@ def _yol_ekle(center: QgsGeometry, profil: YolProfili, yolorta, diger, ada_kenar
     yeni = platform_uret(center, profil)
     if yeni[TASIT_YOLU] is None:
         raise ValueError("Taşıt yolu üretilemedi (orta aks geçersiz olabilir).")
+    if profil.donus_cebi > 0:
+        cepler = _cikmaz_uclar(center, yolorta)
+        cep_sayisi = donus_cebi_ekle(yeni, center, profil, cepler)
+    else:
+        cep_sayisi = 0
     yeni_tum = _union([yeni[TASIT_YOLU], yeni[REFUJ], yeni[KALDIRIM]])
     kutu = yeni_tum.boundingBox()
     kutu.grow(1.0)
@@ -578,6 +633,8 @@ def _yol_ekle(center: QgsGeometry, profil: YolProfili, yolorta, diger, ada_kenar
             sayac["kavsak"] = sayac.get("kavsak", 0) + 1
             sayac["kose_alani"] = round(sayac.get("kose_alani", 0.0) + sonuc["eklenen_alan"], 2)
             sayac["bordur_kose"] = sayac.get("bordur_kose", 0) + sonuc["bordur"]
+        if cep_sayisi:
+            sayac["donus_cebi"] = cep_sayisi
 
         if yolorta_yaz and yolorta is not None:
             ozellik = {"YolTip": profil.yol_tipi, "YolGenisligi": round(profil.toplam_genislik, 2),
@@ -587,7 +644,8 @@ def _yol_ekle(center: QgsGeometry, profil: YolProfili, yolorta, diger, ada_kenar
                        "RefujGenisligi": 0.0 if profil.tek_yon else profil.refuj,
                        "SolKaldirimGenisligi": profil.sol_kaldirim,
                        "SagKaldirimGenisligi": profil.sag_kaldirim,
-                       "KoseYaricapi": profil.kose_yaricapi}
+                       "KoseYaricapi": profil.kose_yaricapi,
+                       "DonusCebi": profil.donus_cebi if profil.donus_cebi > 0 else None}
             if not yolorta.addFeature(_new_feature(yolorta, center, ozellik)):
                 raise YolYazmaHatasi("Yolorta eklenemedi.")
             sayac["Yolorta"] += 1
@@ -725,6 +783,29 @@ def _merge_into(layer, features, piece, prefer_types, tip_index):
 # yarıçapı (bordür yarıçapı katı; 15°'de teğet noktası köşeden cot(7,5°) ≈ 7,6 R uzakta).
 KOSE_DOLGU_SINIRI = 6.5
 KOSE_BOLGESI = 8.0
+
+_BOS_UCLAR = [None]  # yol ağı kurulurken bütün ağın çıkmaz uçları (kırpılmış aksın kesik ucu çıkmaz değildir)
+
+
+def _cikmaz_uclar(center: QgsGeometry, yolorta=None) -> list:
+    """Aksın çıkmaz uçları: yol ağı kurulurken ağın çıkmaz uç listesinden, tek yol çizilirken
+    Yolorta katmanındaki öbür akslardan."""
+    cizgi = center.asPolyline() if not center.isMultipart() else [n for p in center.asMultiPolyline() for n in p]
+    if len(cizgi) < 2:
+        return []
+    uclar = [QgsPointXY(cizgi[0]), QgsPointXY(cizgi[-1])]
+    if _BOS_UCLAR[0] is not None:
+        return [u for u in uclar if any(u.sqrDist(b) < 1e-4 for b in _BOS_UCLAR[0])]
+    if yolorta is None:
+        return uclar
+    out = []
+    for u in uclar:
+        temas = QgsGeometry.fromPointXY(u).buffer(0.05, 4)
+        istek = QgsFeatureRequest().setFilterRect(temas.boundingBox()).setNoAttributes()
+        if not any(f.hasGeometry() and f.geometry().intersects(temas) for f in yolorta.getFeatures(istek)):
+            out.append(u)
+    return out
+
 
 _AKS_KAYNAGI = [None]  # yol ağı kurulurken bütün akslar [(geometri, profil)]; Yolorta katmanı yerine
 
@@ -1450,7 +1531,8 @@ def _akslar(yolorta, kaldirim, refuj, kose, sayac):
     return out
 
 
-def _yollari_kur(akslar, diger, ada_kenari, sayac, birlestir: bool = True, seritle: bool = True) -> None:
+def _yollari_kur(akslar, diger, ada_kenari, sayac, birlestir: bool = True, seritle: bool = True,
+                 cikmazlar=None) -> None:
     """Aksları sırayla ekler; kavşak birleştirmesi sonda bir kez yapılır (birlestir=False:
     hiç yapılmaz, yerel kurmada parçalar gerçek katmana aktarıldıktan sonra birleşir).
     Düğümden düğüme parçalar önce düz devam ettikleri yerde tek aksa birleşir (seritle=False:
@@ -1458,6 +1540,7 @@ def _yollari_kur(akslar, diger, ada_kenari, sayac, birlestir: bool = True, serit
     _ERTELENEN[0] = []
     seritler = seritlere_birlestir(akslar) if seritle else akslar
     _AKS_KAYNAGI[0] = [(geom, profil) for _f, geom, profil in seritler]
+    _BOS_UCLAR[0] = cikmazlar if cikmazlar is not None else bos_uclar([g for _f, g, _p in seritler])
     try:
         for fid, geom, profil in seritler:
             try:
@@ -1470,6 +1553,7 @@ def _yollari_kur(akslar, diger, ada_kenari, sayac, birlestir: bool = True, serit
     finally:
         _ERTELENEN[0] = None
         _AKS_KAYNAGI[0] = None
+        _BOS_UCLAR[0] = None
     if birlestir:
         _ertelenenleri_birlestir(diger, bolgeler)
 
@@ -1701,7 +1785,7 @@ def yari_genislik(profil: YolProfili) -> float:
         ic = profil.tasit_genisligi / 2.0
     else:
         ic = profil.refuj / 2.0 + profil.serit_sayisi * profil.serit_genisligi
-    return ic + max(profil.sol_kaldirim, profil.sag_kaldirim)
+    return max(ic, profil.donus_cebi) + max(profil.sol_kaldirim, profil.sag_kaldirim)
 
 
 def _etki_yaricapi(profil: YolProfili) -> float:
@@ -1845,14 +1929,16 @@ def yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski: dict, adalar=None, ada
     # Parçalar tam kurmadaki gibi önce yollara birleşir, sonra kırpılır: kurma sırası ve
     # düğümlerdeki eşleşme tam kurmayla aynı kalır.
     kirpik = []
-    for fid, geom, p in seritlere_birlestir(akslar):
+    seritler = seritlere_birlestir(akslar)
+    cikmazlar = bos_uclar([g for _f, g, _p in seritler])  # kırpma sınırındaki kesik uç çıkmaz değildir
+    for fid, geom, p in seritler:
         if not geom.boundingBox().intersects(kirpma.boundingBox()) or not geom.intersects(kirpma):
             continue
         for parca in _line_parts(geom.intersection(kirpma, _HASSAS)):
             if parca.length() > 1.0:
                 kirpik.append((fid, parca, p))
     gecici_d, gecici_k = _gecici_katmanlar(diger, ada_kenari)
-    _yollari_kur(kirpik, gecici_d, gecici_k, sayac, birlestir=False, seritle=False)
+    _yollari_kur(kirpik, gecici_d, gecici_k, sayac, birlestir=False, seritle=False, cikmazlar=cikmazlar)
 
     bagli, kesilecek, kutu = _adalari_bagla(adalar, ada_suzgeci, ada_kenari, diger, sinir, pencere)
     duzenlenecek = _duzenlenecek_ada_katmanlari(adalar, bagli, kesilecek)

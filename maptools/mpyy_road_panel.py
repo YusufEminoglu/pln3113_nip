@@ -28,7 +28,7 @@ from ..core.mpyy_road import IKINCI_DERECE, YOL_TIPLERI, YolProfili
 
 _AYAR = "pln3113_nip/mpyy_yol/"
 _ALANLAR = ("yol_tipi", "serit_sayisi", "serit_genisligi", "refuj", "sol_kaldirim", "sag_kaldirim",
-            "tek_yon", "kose_yaricapi")
+            "tek_yon", "kose_yaricapi", "donus_cebi")
 
 
 def kayitli_profil() -> YolProfili:
@@ -48,6 +48,7 @@ def kayitli_profil() -> YolProfili:
         sag_kaldirim=ayar.value(_AYAR + "sag_kaldirim", p.sag_kaldirim, type=float),
         tek_yon=ayar.value(_AYAR + "tek_yon", p.tek_yon, type=bool),
         kose_yaricapi=ayar.value(_AYAR + "kose_yaricapi", p.kose_yaricapi, type=float),
+        donus_cebi=ayar.value(_AYAR + "donus_cebi", p.donus_cebi, type=float),
     )
 
 
@@ -294,6 +295,11 @@ class YolProfilPaneli(QWidget):
         self.kose.setToolTip("Kavşakta ada köşesi yarıçapı; bordür bununla eş merkezli "
                              "(yarıçap + kaldırım) yuvarlanır. 0: köşe yuvarlanmaz.")
         ekle("Kavşak köşe yarıçapı:", self.kose)
+        self.cep = OlcuKaydirici(0.0, 20.0, 0.5, kutu_en_cok=30.0, ondalik=1)
+        self.cep.setToolTip("Çıkmaz sokak sonunda dönüş cebi: taşıt yolu bu yarıçapla daireye açılır, "
+                            "kaldırım çevresinden dolanır. Yalnız başka bir yola değmeyen uca uygulanır. "
+                            "0: cep yok.")
+        ekle("Çıkmaz uçta dönüş cebi:", self.cep)
         lay.addLayout(izgara)
 
         self._yukleniyor = False
@@ -301,7 +307,7 @@ class YolProfilPaneli(QWidget):
         self.cmb_tip.currentIndexChanged.connect(self._degisti)
         self.chk_tek.toggled.connect(self._degisti)
         self.spn_serit.valueChanged.connect(self._degisti)
-        for olcu in (self.serit_gen, self.refuj, self.kose):
+        for olcu in (self.serit_gen, self.refuj, self.kose, self.cep):
             olcu.degisti.connect(self._degisti)
         self.sol.degisti.connect(lambda v: self._kaldirim(self.sol, self.sag, v))
         self.sag.degisti.connect(lambda v: self._kaldirim(self.sag, self.sol, v))
@@ -317,6 +323,7 @@ class YolProfilPaneli(QWidget):
             sag_kaldirim=self.sag.deger(),
             tek_yon=self.chk_tek.isChecked(),
             kose_yaricapi=self.kose.deger(),
+            donus_cebi=self.cep.deger(),
         )
 
     def profil_ayarla(self, p: YolProfili) -> None:
@@ -330,6 +337,7 @@ class YolProfilPaneli(QWidget):
         self.sag.ayarla(p.sag_kaldirim)
         self.chk_esit.setChecked(abs(p.sol_kaldirim - p.sag_kaldirim) < 1e-9)
         self.kose.ayarla(p.kose_yaricapi)
+        self.cep.ayarla(p.donus_cebi)
         self._yukleniyor = False
         self._degisti()
 

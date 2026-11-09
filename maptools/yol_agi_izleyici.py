@@ -56,7 +56,7 @@ def ag_durumu(project=None) -> str | None:
     return None
 
 
-ENKESIT_ALANLARI = {"YolGenisligi", "SolSeritSayisi", "SagSeritSayisi", "SeritGenisligi", "RefujGenisligi", "KoseYaricapi",
+ENKESIT_ALANLARI = {"YolGenisligi", "SolSeritSayisi", "SagSeritSayisi", "SeritGenisligi", "RefujGenisligi", "KoseYaricapi", "DonusCebi",
                     "SolKaldirimGenisligi", "SagKaldirimGenisligi"}
 
 

@@ -102,6 +102,7 @@ YOLORTA_EK_ALANLAR = (
     ("SolKaldirimGenisligi", "double", "Sol kaldırım (m)"),
     ("SagKaldirimGenisligi", "double", "Sağ kaldırım (m)"),
     ("KoseYaricapi", "double", "Kavşak köşe yarıçapı (m)"),
+    ("DonusCebi", "double", "Çıkmaz uçta dönüş cebi yarıçapı (m, boşsa yok)"),
     # Yol genişlik sembolü (Ek-1e NİP): aks üzerindeki yeri (0 baş, 1 son) ve durumu.
     ("SembolKonumu", "double", "Genişlik sembolü yeri (0-1, boşsa yok)"),
     ("SembolDurumu", "int", "Genişlik sembolü (boş: otomatik, 1: elle eklendi, -1: elle kaldırıldı)"),
@@ -149,6 +150,8 @@ def enkesit_duzenleyici(ad: str) -> QgsEditorWidgetSetup:
             {"Otomatik": "{2839923C-8B7D-419E-B84B-CA2FE9B80EC7}"}, {"Elle eklendi": 1}, {"Elle kaldırıldı": -1}]})
     elif ad == "KoseYaricapi":
         cfg = {"Min": 0.0, "Max": 50.0, "Step": 0.5, "Precision": 1, "Style": "SpinBox"}
+    elif ad == "DonusCebi":
+        cfg = {"Min": 0.0, "Max": 30.0, "Step": 0.5, "Precision": 1, "Style": "SpinBox"}
     else:
         cfg = {"Min": 0.0, "Max": 30.0, "Step": 0.25, "Precision": 2, "Style": "SpinBox"}
     cfg["AllowNull"] = True

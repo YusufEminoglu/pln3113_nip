@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """QGIS değer testleri: yol ağının yeniden kurulması (birleşik MPYY şeması).
 
 - Yerel yeniden kurma (yalnız değişen aksın çevresi) tam kurmayla aynı platformu, ada
@@ -912,11 +912,58 @@ def test_kavsak_sinifi(tmpdir):
     QgsApplication.processEvents()
 
 
+def test_donus_cebi(tmpdir):
+    """Çıkmaz sokak sonunda dönüş cebi: yalnız boş uçta, Yol Çiz'de ve ağ yeniden kurulunca aynı."""
+    import pln3113_nip.core.mpyy_road as m
+    from pln3113_nip.core import nip_birlesik as nb
+    from pln3113_nip.core.nip_workspace import create_nip_workspace, load_nip_layers
+    from pln3113_nip.maptools.mpyy_road_tool import MpyyYolCizimAraci
+    from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
+
+    print("Çıkmaz sokakta dönüş cebi")
+    project = QgsProject.instance()
+    project.clear()
+    QgsApplication.processEvents()
+    gpkg = os.path.join(tmpdir, "cep.gpkg")
+    create_nip_workspace(gpkg, schema_type="mpyy_birlesik")
+    load_nip_layers(gpkg, project=project)
+    k, _ = MpyyYolCizimAraci.katmanlari_bul()
+    cizgi = nb.birlesik_katman("cizgi", project)
+    ana = m.YolProfili(serit_sayisi=1, serit_genisligi=3.5, sol_kaldirim=2.0, sag_kaldirim=2.0)
+    sokak = m.YolProfili(serit_sayisi=1, serit_genisligi=3.0, sol_kaldirim=2.0, sag_kaldirim=2.0, donus_cebi=10.0)
+    m.yol_ekle(_line([(0, 100), (300, 100)]), ana, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+    s = m.yol_ekle(_line([(150, 100), (150, 250)]), sokak, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+
+    def nokta(x, y):
+        return QgsGeometry.fromPointXY(QgsPointXY(X0 + x, Y0 + y))
+
+    def tur(x, y):
+        return [f["DigerYolNesneTip"] for f in k["DigerYolNesneleri"].getFeatures() if f.geometry().contains(nokta(x, y))]
+
+    def durum():
+        kenar = [f.geometry() for f in k["AdaKenari"].getFeatures()
+                 if f.geometry().distance(nokta(150, 262)) < 0.1]
+        return (tur(158, 250), tur(161, 250), tur(150, 263), len(kenar),
+                kenar[0].length() if kenar else 0.0, tur(158, 108))
+    cizim = durum()
+    _ok("Yol Çiz: çıkmaz uçta 10 m taşıt dairesi ve 2 m kaldırım halkası, kenar tek çizgi; kavşak ucunda cep yok",
+        s.get("donus_cebi") == 1 and cizim[0] == ["TasitYolu"] and cizim[1] == ["Kaldirim"] and cizim[2] == []
+        and cizim[3] == 1 and cizim[4] > 100 and cizim[5] == [], str(cizim))
+    yazilan = [f["DonusCebi"] for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta" and f["DonusCebi"]]
+    yol_agini_guncelle()
+    kurma = durum()
+    _ok("cep yarıçapı Yolorta'ya yazılır, ağ yeniden kurulunca cep aynı çıkar", yazilan == [10.0]
+        and kurma[:4] == cizim[:4] and abs(kurma[4] - cizim[4]) < 0.5, f"{yazilan} {kurma}")
+    project.clear()
+    QgsApplication.processEvents()
+
+
 def run_all(tmpdir):
     test_kaydirici()
     test_sembol_birimleri()
     test_kose_yaricapi(tmpdir)
     test_kavsak_sinifi(tmpdir)
+    test_donus_cebi(tmpdir)
     test_resmi_sema(tmpdir)
     test_birlesik_fonksiyon(tmpdir)
     test_uclari_bagla()
