@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Varsayılan kavşakta refüj açıklığı artık tam genişlikte. T kavşağında yan yolun aksı ana yolun aksında bittiği için refüj önceden yalnız aksa kadar oyuluyor ve açıklıkta bir çentik kalıyordu. Açıklığın iki ucundaki refüj burnu yarım daireyle biter.
 - Yol Çiz yolu yazdıktan sonra çevresini yerel olarak yeniden kurar. Böylece refüj açıklığı, burunlar, kavşak çözümleri ve kapanan dönüş cepleri hemen doğru çıkar. Yol, bölme ve yeniden kurma tek Ctrl+Z ile geri alınır.
 
+### Düzeltildi
+- DOP hesabı fonksiyonu seçilmemiş adayı kamu donatısı sayıyordu; gerçek bir planın provasında 1,14 ha'lık fonksiyonsuz ada kamu kesintisine giriyordu. Fonksiyonsuz ada artık ne kamu ne özel sayılır. "Hesaba Katılmayan / Eksik Veri Ada Sayısı" satırı fonksiyonsuz adaları da sayar.
+- e-Plan ön denetimi plan onama sınırı (PlanSiniri) olmayan planı hazır sayıyordu. Artık bu bir hatadır. Sınırın zorunlu Pin ve PlanAdi alanları da denetlenir.
+- e-Plan ön denetiminde yol enkesiti alanları alan başına ayrı uyarı veriyordu (dokuz uyarı). Bunlar artık tek uyarıda toplanır.
+
 ## [1.8.0] - 2026-11-09
 
 ### Eklendi

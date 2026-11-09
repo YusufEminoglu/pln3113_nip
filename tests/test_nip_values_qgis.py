@@ -431,6 +431,10 @@ class TestNullsAndCancel(unittest.TestCase):
         self.assertIn("boş/geçersiz geometri", text)
         self.assertIn("sınırı dışında", text)
         self.assertIn("NULL", text)
+        # Fonksiyonsuz ada ne kamu ne özel: DOP kesintisine ve tahsise girmez (gerçek plan provası).
+        d = s["dop_ozet"]
+        self.assertAlmostEqual(d["kamu_poligonlar_m2"], 0.0, delta=0.5)
+        self.assertAlmostEqual(d["toplam_ozel_tahsis_m2"], 10000.0, delta=1.0)
 
     def test_facility_null_population_and_capacity_warned(self):
         road = QgsVectorLayer("LineString?crs=EPSG:5253", "yol", "memory")

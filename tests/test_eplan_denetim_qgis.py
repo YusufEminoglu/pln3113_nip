@@ -61,6 +61,29 @@ def _ekle(lyr, geom, degerler):
     return eklenen[0].id()
 
 
+def _sinir_ekle(project=None):
+    """Plan onama sınırı: adaların ve yol platformunun birleşimi (boşluk bırakmaz); zorunlu Pin ve PlanAdi dolu.
+    Birleşik şemada alan katmanına, resmî şemada PlanSiniri tablosuna yazılır."""
+    from qgis.core import QgsWkbTypes
+    from pln3113_nip.core.nip_birlesik import birlesik_katman
+    from pln3113_nip.core.nip_workspace import find_mpyy_layer
+    from pln3113_nip.maptools.mpyy_road_tool import imar_adalari_katmani
+    project = project or QgsProject.instance()
+    alan = birlesik_katman("alan", project)
+    nitelik = {"Pin": 1001.0, "PlanAdi": "Prova planı"}
+    if alan is not None:
+        geom = QgsGeometry.unaryUnion([f.geometry() for f in alan.getFeatures()]).removeInteriorRings()
+        return _ekle(alan, geom, {"mpyy_tur": "PlanSiniri", "fonksiyon": "PLAN ONAMA SINIRI", **nitelik})
+    parcalar = [f.geometry() for k in (find_mpyy_layer("DigerYolNesneleri", project),
+                                       imar_adalari_katmani(project, olustur=False)) if k is not None
+                for f in k.getFeatures()]
+    geom = QgsGeometry.unaryUnion(parcalar).removeInteriorRings()
+    lyr = find_mpyy_layer("PlanSiniri", project)
+    if lyr.geometryType() == QgsWkbTypes.GeometryType.LineGeometry:
+        geom = QgsGeometry(geom.constGet().boundary())
+    return _ekle(lyr, geom, {k: v for k, v in nitelik.items() if lyr.fields().indexOf(k) >= 0})
+
+
 def _temiz_plan(tmpdir, ad):
     """3 x 3 ızgara yol ağı, bütün adalar AĞAÇLANDIRILACAK ALAN (AcikYesilAlan)."""
     from pln3113_nip.maptools.mpyy_road_tool import ada_fonksiyonlari, adalara_fonksiyon_ver
@@ -71,6 +94,7 @@ def _temiz_plan(tmpdir, ad):
     alan.selectByIds([f.id() for f in alan.getFeatures() if not f["mpyy_tur"]])
     adalara_fonksiyon_ver(satir["fonksiyon"])
     alan.removeSelection()
+    _sinir_ekle()
     return alan, cizgi, satir
 
 
@@ -80,6 +104,11 @@ def test_birlesik(tmpdir):
 
     print("Birleşik şema: fonksiyonsuz adalar")
     alan, cizgi, _ = _izgara(tmpdir, "fonksiyonsuz", 3)
+    s = eplan_on_denetim()
+    _ok("plan onama sınırı olmayan plan hazır değildir (tek hata, açıklamalı)",
+        not s["hazir"] and [h[0] for h in _hatalar(s)] == ["plan sınırı yok"],
+        str(_hatalar(s)))
+    _sinir_ekle()
     s = eplan_on_denetim()
     ada = [b for b in s["bulgular"] if b["tur"] == "fonksiyonsuz ada"]
     _ok("4 fonksiyonsuz ada tek uyarıda sayısıyla bildirilir", len(ada) == 1 and ada[0]["seviye"] == "uyari"
@@ -92,10 +121,11 @@ def test_birlesik(tmpdir):
     _ok("bütün adaları fonksiyonlu temiz plan hazır (hata yok)", s["hazir"] and not _hatalar(s), str(_hatalar(s)))
     _ok("fonksiyonsuz ada uyarısı kalmadı", "fonksiyonsuz ada" not in s["ozet"], str(s["ozet"]))
     ek = [b for b in s["bulgular"] if b["tur"] == "XSD dışı alan"]
-    _ok("Yolorta enkesit alanları XSD dışı alan uyarısı (alan başına bir), e-Plan'a gitmez",
+    _ok("Yolorta enkesit alanları tek XSD dışı alan uyarısında toplanır, e-Plan'a gitmez",
         ek and all(b["seviye"] == "uyari" for b in ek)
-        and any("(SeritGenisligi)" in b["aciklama"] for b in ek)
-        and sum("(SeritGenisligi)" in b["aciklama"] for b in ek) == 1, str([b["aciklama"][:40] for b in ek]))
+        and sum("SeritGenisligi" in b["aciklama"] for b in ek) == 1
+        and any("Yol enkesiti alanları" in b["aciklama"] and "KoseYaricapi" in b["aciklama"] for b in ek),
+        str([b["aciklama"][:60] for b in ek]))
     _ok("varsayılan KRS (EPSG:5253) için KRS bulgusu yok", "KRS" not in s["ozet"], str(s["ozet"]))
     s_dosya = eplan_on_denetim(gpkg=alan.source().split("|")[0])
     _ok("gpkg yolu verilince kayıtlı dosyadan aynı sonuç", s_dosya["hazir"] and s_dosya["ozet"] == s["ozet"],
@@ -218,6 +248,7 @@ def test_resmi(tmpdir):
             yo.addFeature(QgsVectorLayerUtils.createFeature(yo, _line(pts), {alanlar.indexOf("YolTip"): "2DereceYol"}))
     yo.commitChanges()
     yol_agini_guncelle()
+    _sinir_ekle(project)
     ara = imar_adalari_katmani(project, olustur=False)
     s = eplan_on_denetim()
     ada = [b for b in s["bulgular"] if b["tur"] == "fonksiyonsuz ada"]
@@ -225,7 +256,7 @@ def test_resmi(tmpdir):
         and ada[0]["seviye"] == "uyari" and "4 ada" in ada[0]["aciklama"], str(ada))
     _ok("resmî şemada yol ağı hatasız: plan hazır", s["hazir"], str(_hatalar(s)))
     _ok("resmî Yolorta tablosundaki enkesit alanları XSD dışı alan uyarısı",
-        any(b["tur"] == "XSD dışı alan" and "(SeritGenisligi)" in b["aciklama"] for b in s["bulgular"]),
+        any(b["tur"] == "XSD dışı alan" and "SeritGenisligi" in b["aciklama"] for b in s["bulgular"]),
         str(s["ozet"]))
 
     fid = next(yo.getFeatures()).id()

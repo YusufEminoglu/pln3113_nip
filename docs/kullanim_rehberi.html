@@ -1657,7 +1657,8 @@
                     <tr><td><strong>Koordinat sistemi (KRS)</strong></td><td>Bütün plan katmanları tek, tanımlı, izdüşümlü ve metre birimli bir KRS'de olmalıdır. Türkiye'de yaygın TM ya da UTM KRS'lerinden (ör. EPSG:5253-5259 TUREF/TM) biri değilse yalnız uyarı verilir.</td><td>hata / uyarı</td></tr>
                     <tr><td><strong>Geçersiz geometri, çakışma</strong></td><td>NİP Denetimi'nin topoloji bulguları: kendini kesen poligon, üst üste binen alanlar.</td><td>hata</td></tr>
                     <tr><td><strong>Boşluk, plan sınırı dışı, çok küçük parça</strong></td><td>Adalar arasında kalan boşluk, plan sınırının dışına taşan ve çok küçük nesneler.</td><td>uyarı</td></tr>
-                    <tr><td><strong>XSD dışı alan</strong></td><td>Katmanda olup MPYY 1.1.7 XSD'sinde bulunmayan, dolu alanlar (ör. eklentinin yol enkesit alanları). Dışa aktarımda atılır, e-Plan'a gitmez; bilgi içindir.</td><td>uyarı</td></tr>
+                    <tr><td><strong>Plan onama sınırı</strong></td><td>Planda bir PlanSiniri (Ek-1e PLAN ONAMA SINIRI) nesnesi olmalıdır. e-Plan planın kapsamını bu sınırdan okur; DOP hesabı ve pafta da onu kullanır. Sınırın zorunlu <code>Pin</code> ve <code>PlanAdi</code> alanları da eksik öznitelik denetimine girer.</td><td>hata</td></tr>
+                    <tr><td><strong>XSD dışı alan</strong></td><td>Katmanda olup MPYY 1.1.7 XSD'sinde bulunmayan, dolu alanlar. Eklentinin yol enkesiti alanları (şerit, refüj, kaldırım, köşe yarıçapı, dönüş cebi, sembol) tek uyarıda toplanır. Dışa aktarımda atılır, e-Plan'a gitmez; bilgi içindir.</td><td>uyarı</td></tr>
                 </tbody>
             </table>
             <p>

@@ -185,9 +185,30 @@ def eplan_on_denetim(project=None, gpkg: str | None = None) -> dict:
     else:
         ekle(UYARI, "denetim", "", None, "Katmanlar bir GeoPackage'da değil; topoloji denetimi yapılamadı.")
 
-    # 6: XSD dışı alanlar
+    # 6: plan onama sınırı
+    _plan_siniri(katmanlar, birlesik, ekle)
+
+    # 7: XSD dışı alanlar
     _ek_alanlar(katmanlar, birlesik, tipler, ekle)
     return _sonuc(bulgular)
+
+
+def _plan_siniri(katmanlar, birlesik, ekle) -> None:
+    """Planın onama sınırı (PlanSiniri) olmalı: e-Plan planın kapsamını ondan okur; DOP ve pafta da onu kullanır."""
+    from .nip_birlesik import TUR
+    if birlesik:
+        sayi = 0
+        for lyr in katmanlar.values():
+            if lyr.fields().indexOf(TUR) >= 0:
+                istek = QgsFeatureRequest().setFilterExpression(f"\"{TUR}\" = 'PlanSiniri'").setFlags(_geometrisiz())
+                sayi += sum(1 for _f in lyr.getFeatures(istek))
+    else:
+        lyr = katmanlar.get("PlanSiniri")
+        sayi = lyr.featureCount() if lyr is not None else 0
+    if not sayi:
+        ekle(HATA, "plan sınırı yok", "", None,
+             "Planda plan onama sınırı (PlanSiniri, Ek-1e 'PLAN ONAMA SINIRI') yok. e-Plan planın kapsamını bu "
+             "sınırdan okur; DOP hesabı ve pafta da onu kullanır. Sınırı çizip fonksiyonunu 'PLAN ONAMA SINIRI' yapın.")
 
 
 def _sonuc(bulgular) -> dict:
@@ -343,6 +364,7 @@ def _ek_alanlar(katmanlar, birlesik, tipler, ekle):
         else:
             xsd = {f["name"].lower() for f in tipler[anahtar]["fields"]}
         alanlar = lyr.fields()
+        enkesit = []  # yol enkesiti alanları tek uyarıda toplanır: eklenti kendisi yazar, kullanıcı bir şey yapmaz
         for i, fld in enumerate(alanlar):
             ad = fld.name()
             if ad.lower() in xsd or ad.lower() in _ISLEYIS_ALANLARI:
@@ -353,12 +375,19 @@ def _ek_alanlar(katmanlar, birlesik, tipler, ekle):
             dolu = sum(1 for f in lyr.getFeatures(istek) if not _bos(f[i]))
             if not dolu:
                 continue
-            not_ = " (yol enkesiti; e-Plan'a yalnız YolGenisligi gider)" if ad in _ENKESIT else ""
-            sonuc = (f"birleşikten aktarımda atılır{not_}" if birlesik else
+            sonuc = ("birleşikten aktarımda atılır" if birlesik else
+                     "resmî veritabanında durur; e-Plan'a yüklemeden önce kaldırılması gerekebilir")
+            if ad in _ENKESIT:
+                enkesit.append(ad)
+                continue
+            ekle(UYARI, "XSD dışı alan", lyr.name(), None,
+                 f"'{caption(ad)}' ({ad}) alanı MPYY 1.1.7 XSD'sinde yok; {dolu} nesnede dolu, {sonuc}.")
+        if enkesit:
+            sonuc = ("birleşikten aktarımda atılır" if birlesik else
                      "resmî veritabanında durur; e-Plan'a yüklemeden önce kaldırılması gerekebilir")
             ekle(UYARI, "XSD dışı alan", lyr.name(), None,
-                 f"'{_ENKESIT.get(ad) or caption(ad)}' ({ad}) alanı MPYY 1.1.7 XSD'sinde yok; {dolu} nesnede dolu, "
-                 f"{sonuc}.")
+                 f"Yol enkesiti alanları ({', '.join(enkesit)}) MPYY 1.1.7 XSD'sinde yok; {sonuc}. "
+                 "e-Plan'a yolun yalnız YolGenisligi değeri gider.")
 
 
 if hasattr(Qgis, "FieldOrigin"):

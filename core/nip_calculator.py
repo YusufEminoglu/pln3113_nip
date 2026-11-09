@@ -452,7 +452,11 @@ class NipCalculatorEngine:
             # DOP ve Kamu - Özel Sınıflandırması (Kullanıcı Kuralı veya Varsayılan)
             fn = norm_tr(fonk_val)
             dop_rule = dop_rules.get(fn) or dop_rules.get(fonk_val)
-            if dop_rule is not None:
+            if not fonk_val:
+                # Fonksiyonu seçilmemiş ada ne kamu ne özeldir: DOP kesintisine ve tahsise girmez.
+                dop_durumu = "DOP İÇİ"
+                dop_turu = "FONKSİYONSUZ (HESAP DIŞI)"
+            elif dop_rule is not None:
                 inc_dop = dop_rule.get("include", True)
                 if not inc_dop:
                     dop_durumu = "DOP DIŞI"

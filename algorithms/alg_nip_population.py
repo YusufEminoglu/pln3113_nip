@@ -397,7 +397,7 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
                 # Çizilmiş platformun parçaları (taşıt yolu, refüj, kaldırım) yol satırının altında
                 rows_dop[3:3] = yol_kirilim_satirlari(dop, dop.get("nufus_ust") or 0)
                 elenen = summary.get("elenen_ada", {})
-                elenen_toplam = sum(elenen.get(k, 0) for k in ("bos_geometri", "sifir_alan", "sinir_disi"))
+                elenen_toplam = sum(elenen.get(k, 0) for k in ("bos_geometri", "sifir_alan", "sinir_disi", "fonksiyonu_bos"))
                 if elenen_toplam or elenen.get("fonksiyonu_bos"):
                     rows_dop.append((
                         "Hesaba Katılmayan / Eksik Veri Ada Sayısı", 0.0, 0.0, float(elenen_toplam),
