@@ -48,41 +48,7 @@ MIN_LINE_LENGTH = 1.0     # bundan kısa çizgi "çok kısa çizgi"
 # bulunabilir; birbirleriyle ve yol platformuyla (DigerYolNesneleri) çakışamaz.
 # Sınırlar, koruma alanları, afet tehlike alanları, havza ve mania gibi
 # katmanlar bunların üzerine bindirilen katmanlardır; çakışmaları doğaldır.
-MOSAIC_TYPES = (
-    "AcikYesilAlan",
-    "AfetHizmetAlani",
-    "AraziKullanimiDevamEttirilerekKorunacakAlanlar",
-    "AtikGeriKazTesAlani",
-    "AtiksuTesis",
-    "DigerYolNesneleri",
-    "DogalKarakter",
-    "EgitimTesisAlani",
-    "EnerjiDagitimDepolama",
-    "EnerjiUretim",
-    "GelismeKonut",
-    "HavaalaniHavalimani",
-    "IbadetAlani",
-    "IcmesuTesis",
-    "KarayoluTesisleri",
-    "KatiAtikTesis",
-    "KentselCalisma",
-    "KiyiKorumaYapilari",
-    "KiyiYapilari",
-    "KumsalPlaj",
-    "Mera",
-    "MevcutKonut",
-    "Orman",
-    "SaglikTesisAlani",
-    "SosyalKulturelAlan",
-    "SuYuzeyi",
-    "Tarim",
-    "TehlikeliTesis",
-    "TeknikAltyapi",
-    "Terminal",
-    "TopluTasimaAktarimAlani",
-    "TurizmAlani",
-    "YapayAda",
-)
+from .mpyy_turleri import MOSAIC_TYPES  # noqa: E402  (saf modülde: statü denetimi QGIS'siz)
 
 PLAN_BOUNDARY_TYPE = "PlanSiniri"
 ROAD_CENTER_TYPE = "Yolorta"

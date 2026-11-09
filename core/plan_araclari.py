@@ -467,3 +467,69 @@ def ada_bilgisi(katman, f) -> str:
         if i >= 0 and not _bos(f.attribute(i)):
             satirlar.append(f"{ad}: {f.attribute(i)}")
     return " · ".join(satirlar)
+
+
+# ---------------------------------------------------------------------------
+# Statüler: arazi kullanımı değil, adaların üstünde sınır (müdahale, sit, koruma, afet, etaplama ...)
+# ---------------------------------------------------------------------------
+def statu_fonksiyonlari() -> list:
+    """Çizilebilecek statüler (Ek-1e alan satırları, arazi kullanımı olmayan türler), katalog sırasıyla."""
+    from .nip_birlesik import katalog_satirlari
+    from .statu import statu_turu_mu
+    return [s for s in katalog_satirlari() if s["geometri"] == "alan" and statu_turu_mu(s["mpyy_tur"])
+            and s["mpyy_tur"] != "PlanSiniri"]
+
+
+def secili_adalarin_birlesimi(project=None):
+    """Haritada seçili adaların birleşimi (statüyü adalardan kurmak için) ya da None."""
+    from .mpyy_road import _polygonal
+    project = project or QgsProject.instance()
+    geomlar = []
+    for katman in ada_katmanlari(project):
+        if not katman.selectedFeatureCount():
+            continue
+        for f in katman.getFeatures(QgsFeatureRequest().setFilterFids(katman.selectedFeatureIds()).setNoAttributes()):
+            if f.hasGeometry() and _ada_mi(katman, f):
+                geomlar.append(f.geometry())
+    if not geomlar:
+        return None
+    # Komşu adalar arasındaki yol boşluğu kapatılmaz: statü adaların kendisini kaplar.
+    return _polygonal(QgsGeometry.unaryUnion(geomlar))
+
+
+def statu_ekle(fonksiyon: str, geom: QgsGeometry, project=None) -> dict:
+    """Statüyü kendi türüne yazar (birleşik şemada alan katmanı, resmî şemada türün tablosu).
+    Adalara dokunmaz; statü arazi kullanımı değildir. Dönüş: {"katman", "alan_m2"}."""
+    from qgis.core import QgsVectorLayerUtils
+
+    from ..maptools.mpyy_road_tool import _duzenle
+    from .mpyy_road import _alt, _polygonal, _yazilabilir
+    from .nip_workspace import find_mpyy_layer
+    project = project or QgsProject.instance()
+    satir = next((s for s in statu_fonksiyonlari() if s["fonksiyon"] == fonksiyon), None)
+    if satir is None:
+        raise ValueError(f"Bir statü değil: {fonksiyon}")
+    geom = _polygonal(QgsGeometry(geom).makeValid())
+    if geom is None or geom.area() < 1.0:
+        raise ValueError("Statü alanı en az 1 m² olmalı.")
+    alan = birlesik_alan(project)
+    hedef = alan if alan is not None else find_mpyy_layer(satir["mpyy_tur"], project)
+    if hedef is None:
+        raise ValueError(f"{satir['mpyy_tur']} tablosu projede yüklü değil.")
+    alanlar = hedef.fields()
+    degerler = dict(json.loads(satir["kosullar"]))
+    if alanlar.indexOf("fonksiyon") >= 0:
+        degerler.update({"fonksiyon": fonksiyon, "ust_grup": satir["detay_sinifi"],
+                         "alt_sinif": satir["detay_alt_sinifi"], "mpyy_tur": satir["mpyy_tur"]})
+    nesne = QgsVectorLayerUtils.createFeature(
+        _alt(hedef), _yazilabilir(hedef, geom),
+        {alanlar.indexOf(k): v for k, v in degerler.items() if alanlar.indexOf(k) >= 0})
+    if alanlar.indexOf("fid") >= 0:
+        nesne.setAttribute(alanlar.indexOf("fid"), None)
+
+    def ekle():
+        if not _alt(hedef).addFeature(nesne):
+            raise ValueError(f"{hedef.name()} katmanına yazılamadı.")
+    _duzenle(_alt(hedef), f"Statü: {fonksiyon}", ekle)
+    _alt(hedef).triggerRepaint()
+    return {"katman": _alt(hedef), "alan_m2": round(geom.area(), 1)}

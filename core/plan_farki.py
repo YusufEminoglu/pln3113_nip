@@ -63,9 +63,14 @@ def plan_farki(meri, meri_sutun: str, revizyon, rev_sutun: str, sinir_katmani=No
         if i < 0:
             raise ValueError(f"{katman.name()} katmanında '{sutun}' sütunu yok.")
         don = QgsCoordinateTransform(katman.crs(), krs, project) if katman.crs() != krs else None
+        from .statu import statu_mu
+        ti = katman.fields().indexOf("mpyy_tur")
         out = []
-        for f in katman.getFeatures(QgsFeatureRequest().setSubsetOfAttributes([i])):
+        for f in katman.getFeatures(QgsFeatureRequest().setSubsetOfAttributes([i] + ([ti] if ti >= 0 else []))):
             if not f.hasGeometry():
+                continue
+            tur = f.attribute(ti) if ti >= 0 else None
+            if statu_mu(f.attribute(i), None if _ad(tur) == BOS else tur):  # statü arazi kullanımı değil
                 continue
             g = QgsGeometry(f.geometry()).makeValid()
             if don is not None:

@@ -136,6 +136,9 @@ def esle(ad: str):
     Ana kategori NİP & DOP hesabıyla aynı kurallarla bulunur (identify_facility_category);
     alt tür, adda geçen sözcüklerden. Alt türü anlaşılamayan ad (kategori, BELIRSIZ) olur.
     """
+    from .statu import statu_mu
+    if statu_mu(ad):  # sağlıklaştırma alanı sınırı, milli park, sit ... statüdür, donatı değil
+        return None
     upper = " " + norm_tr(ad) + " "
     # Sözcük çakışmaları: makine parkı (PARK), endüstriyel bölge (ENDÜSTRİ meslek lisesi), çöp alanı
     # rehabilitasyonu (REHABİLİTASYON) ve enerji üretim tesisleri donatı değildir.

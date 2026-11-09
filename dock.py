@@ -34,6 +34,7 @@ from qgis.PyQt.QtWidgets import (
     QListView,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QMessageBox,
     QSizePolicy,
     QProgressBar,
@@ -1399,6 +1400,61 @@ class TireNipDockWidget(QDockWidget):
             lay_palet.addLayout(satir_palet)
         layout.addWidget(box_palet)
 
+        # Statüler: arazi kullanımı değil, adaların üstünde sınır. DOP'a, Ek-2'ye, bilançoya girmez.
+        from .core.statu import MUDAHALE
+        from .maptools.plan_araclari_tool import statu_simgesi
+        box_statu = QGroupBox("Statü (sınır)")
+        box_statu.setToolTip(
+            "Statü bir arazi kullanımı değildir; altında kalan adalar gerçek imar adalarıdır. Bu yüzden DOP'a, Ek-2 "
+            "kıyasına, plan bilançosuna girmez, Kontrol'de çakışma sayılmaz. Haritada ada seçiliyse statü seçili "
+            "adalardan kurulur, değilse sınırı çizersiniz.")
+        lay_statu = QHBoxLayout(box_statu)
+        lay_statu.setSpacing(2)
+        aciklama = {
+            "Y": "Yeniden düzenlenecek alan sınırı: mevcut yapılaşmaya esas onaylı alt ölçekli plan (1/5000 NİP, "
+                 "1/1000 UİP) kararlarının kapsamlı biçimde değiştirilmesi, yenilenmesi öngörülen alan.",
+            "K": "Mevcut plandaki durumu korunacak alan sınırı: onaylı alt ölçekli plan kararlarının genel olarak "
+                 "korunması öngörülen alan. Korunacak olan plan kararıdır; doğal, kültürel ya da arkeolojik koruma "
+                 "değildir.",
+            "S": "Sağlıklaştırma alanı sınırı: onaylı alt ölçekli plan kararlarının dokunun iyileştirilmesi, "
+                 "sağlıklaştırılması (fiziki, sosyal ve teknik altyapı) amacıyla değiştirilmesi öngörülen alan."}
+        for harf, fonksiyon in MUDAHALE:
+            d = QToolButton()
+            d.setIcon(statu_simgesi(harf, renk))
+            d.setIconSize(QSize(22, 22))
+            d.setToolTip(f"<b>{fonksiyon} ({harf})</b><br>{aciklama[harf]}")
+            d.setAutoRaise(True)
+            d.setCursor(_POINTING_HAND)
+            d.setProperty("statu", fonksiyon)
+            d.clicked.connect(self._on_statu_dugme)
+            lay_statu.addWidget(d)
+        self.btn_statu_ata = QToolButton()
+        self.btn_statu_ata.setIcon(statu_simgesi(None, renk))
+        self.btn_statu_ata.setIconSize(QSize(22, 22))
+        self.btn_statu_ata.setToolTip("<b>Statü ata</b><br>Askeri yasak bölge, sit alanları, koruma kuşakları, afete "
+                                      "maruz bölge, özel proje alanı, etaplama, kentsel dönüşüm sınırları ...")
+        self.btn_statu_ata.setAutoRaise(True)
+        self.btn_statu_ata.setCursor(_POINTING_HAND)
+        self.btn_statu_ata.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.mnu_statu = QMenu(self.btn_statu_ata)
+        from .core.plan_araclari import statu_fonksiyonlari
+        mudahale = {f for _h, f in MUDAHALE}
+        gruplar = {}
+        for satir in statu_fonksiyonlari():
+            if satir["fonksiyon"] in mudahale:
+                continue
+            gruplar.setdefault(satir["detay_alt_sinifi"] or satir["detay_sinifi"], []).append(satir["fonksiyon"])
+        for grup in sorted(gruplar):
+            alt = self.mnu_statu.addMenu(grup)
+            for fonksiyon in gruplar[grup]:
+                eylem = alt.addAction(fonksiyon)
+                eylem.setData(fonksiyon)
+        self.mnu_statu.triggered.connect(self._on_statu_menu)
+        self.btn_statu_ata.setMenu(self.mnu_statu)
+        lay_statu.addWidget(self.btn_statu_ata)
+        lay_statu.addStretch(1)
+        layout.addWidget(box_statu)
+
         # Plan bilançosu: konut adalarının brüt yapı alanı x yoğunluk kademesi = alt-üst nüfus, Ek-2 açığı.
         box_bil = QGroupBox("6. Plan bilançosu")
         box_bil.setToolTip(
@@ -1830,6 +1886,39 @@ class TireNipDockWidget(QDockWidget):
             self.iface.messageBar().pushWarning("Yol ağı", metin + ". Sorun: " + "; ".join(sonuc["hata"][:3]))
         else:
             self.iface.messageBar().pushSuccess("Yol ağı", metin + ".")
+
+    def _on_statu_dugme(self, *_):
+        dugme = self.sender()
+        if dugme is not None and dugme.property("statu"):
+            self._statu_baslat(dugme.property("statu"))
+
+    def _on_statu_menu(self, eylem):
+        if eylem is not None and eylem.data():
+            self._statu_baslat(eylem.data())
+
+    def _statu_baslat(self, fonksiyon: str):
+        """Seçili ada varsa statüyü onlardan kurar; yoksa sınır çizim aracını açar."""
+        from .core import plan_araclari as pa
+        from .maptools.plan_araclari_tool import PlanAraci
+        try:
+            secim = pa.secili_adalarin_birlesimi()
+            if secim is not None:
+                s = pa.statu_ekle(fonksiyon, secim)
+                if self.iface:
+                    self.iface.messageBar().pushSuccess(
+                        "Statü", f"{fonksiyon}: seçili adalardan kuruldu ({s['alan_m2'] / 10000:.2f} ha).")
+                return
+        except Exception as exc:  # öğrenciye açık mesaj
+            QMessageBox.warning(self, "Statü", str(exc))
+            return
+        if not self.iface:
+            return
+        for d in self._plan_dugmeleri.values():
+            d.setChecked(False)
+        self._plan_araci = PlanAraci(self.iface, "statu", self._plan_olcusu, statu=fonksiyon)
+        self._plan_araci.mesaj.connect(self._sembol_mesaji)
+        self._plan_araci.deactivated.connect(self._plan_araci_kapandi)
+        self.iface.mapCanvas().setMapTool(self._plan_araci)
 
     def _plan_olcu_goster(self, kod):
         from .maptools.plan_araclari_tool import ARACLAR

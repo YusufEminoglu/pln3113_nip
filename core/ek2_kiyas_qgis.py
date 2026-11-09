@@ -42,17 +42,23 @@ def senaryo_alanlari(layer, sutun: str, sinir_layer=None, project=None):
     idx = layer.fields().indexOf(sutun)
     if idx < 0:
         raise ValueError(f"{layer.name()} katmanında '{sutun}' sütunu yok.")
-    istek = QgsFeatureRequest().setSubsetOfAttributes([idx])
+    from .statu import statu_mu
+    tur_idx = layer.fields().indexOf("mpyy_tur")
+    istek = QgsFeatureRequest().setSubsetOfAttributes([idx] + ([tur_idx] if tur_idx >= 0 else []))
     if sinir is not None:
         istek.setFilterRect(sinir.boundingBox())
     alanlar = []
-    bos = 0
+    bos = statu = 0
     for f in layer.getFeatures(istek):
         if not f.hasGeometry():
             continue
         ad = f.attribute(idx)
         if _bos(ad):
             bos += 1
+            continue
+        tur = f.attribute(tur_idx) if tur_idx >= 0 else None
+        if statu_mu(ad, None if _bos(tur) else tur):  # statü arazi kullanımı değil: Ek-2'ye girmez
+            statu += 1
             continue
         g = f.geometry()
         if sinir is not None:
@@ -66,6 +72,8 @@ def senaryo_alanlari(layer, sutun: str, sinir_layer=None, project=None):
             alanlar.append((str(ad).strip(), alan))
     if bos:
         uyarilar.append(f"{layer.name()}: kullanımı boş {bos} alan sayılmadı.")
+    if statu:
+        uyarilar.append(f"{layer.name()}: {statu} statü nesnesi (sınır, koruma, müdahale ...) kıyasa katılmadı.")
     return alanlar, sinir_alani, uyarilar
 
 

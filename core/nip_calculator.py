@@ -17,6 +17,7 @@ from qgis.core import (
     QgsWkbTypes
 )
 
+from .statu import statu_mu
 from .tire_constants import (
     resolve_nip_density,
     identify_facility_category,
@@ -317,7 +318,7 @@ class NipCalculatorEngine:
         distance_area, el_uyari = ensure_ellipsoidal(distance_area)
         if el_uyari:
             uyarilar.append(el_uyari)
-        elenen = {"bos_geometri": 0, "sifir_alan": 0, "sinir_disi": 0, "fonksiyonu_bos": 0}
+        elenen = {"bos_geometri": 0, "sifir_alan": 0, "sinir_disi": 0, "fonksiyonu_bos": 0, "statu": 0}
         dop_rules = rules_config.get("dop", {})
         emp_rules = rules_config.get("employment", {})
         trip_rules = rules_config.get("trips", {})
@@ -349,6 +350,7 @@ class NipCalculatorEngine:
         idx_fonk = source_fields.indexOf(fonksiyon_col) if fonksiyon_col else -1
         idx_sec = source_fields.indexOf(secondary_fonk_col) if secondary_fonk_col else -1
         idx_grup = source_fields.indexOf("grup_no") if "grup_no" in source_fields.names() else -1
+        idx_tur = source_fields.indexOf("mpyy_tur")  # birleşik şema: tür statüyü kesin söyler
 
         def _alan(g):
             return distance_area.measureArea(g) if distance_area else g.area()
@@ -429,6 +431,12 @@ class NipCalculatorEngine:
 
             if fonk_val.upper() == "NULL":
                 fonk_val = ""
+            # Statü (müdahale, sit, koruma, afet, askeri yasak, etaplama ... sınırları) arazi kullanımı değildir:
+            # altındaki adalar ayrıca sayılır; DOP'a, nüfusa ve donatıya girmez.
+            tur_val = feat[idx_tur] if idx_tur != -1 else None
+            if statu_mu(fonk_val, tur_val if tur_val not in (None, "") and str(tur_val) != "NULL" else None):
+                elenen["statu"] += 1
+                continue
             if yol_poligonu_mu(fonk_val):
                 yol_poligon_m2 += alan_m2
                 yol_poligon_adet += 1
@@ -838,6 +846,9 @@ class NipCalculatorEngine:
         if sinir_kullanildi and sinir_stats["sinir_disi_elenen"]:
             elenen["sinir_disi"] = sinir_stats["sinir_disi_elenen"]
             uyarilar.append(f"{elenen['sinir_disi']} ada plan onama sınırı dışında kaldığı için elendi.")
+        if elenen["statu"]:
+            uyarilar.append(f"{elenen['statu']} statü nesnesi (müdahale, sit, koruma, afet, etaplama ... sınırı) arazi "
+                            "kullanımı olmadığı için DOP, nüfus ve donatı hesabına katılmadı.")
         if elenen["fonksiyonu_bos"]:
             uyarilar.append(
                 f"{elenen['fonksiyonu_bos']} adanın fonksiyon değeri boş (NULL); bu adalarda nüfus ve donatı 0 sayıldı.")

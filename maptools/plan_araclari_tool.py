@@ -39,6 +39,9 @@ ARACLAR = {
     "mesafe": ("Mesafe ölç", "Noktalara tıklayın; uzunluk durum çubuğunda. Sağ tık: bitir.", "cizgi", None, 0.0),
     "alan": ("Alan ölç", "Köşelere tıklayın; alan ve çevre durum çubuğunda. Sağ tık: bitir.", "poligon", None, 0.0),
     "bilgi": ("Ada bilgisi", "Adaya tıklayın: fonksiyon, alan, çevre ve plan nitelikleri.", "tikla", None, 0.0),
+    "statu": ("Statü", "Statünün sınırını çizin (sol tık nokta, sağ tık bitir). Haritada ada seçiliyse düğme "
+              "statüyü doğrudan seçili adalardan kurar. Statü arazi kullanımı değildir: DOP'a, Ek-2'ye girmez.",
+              "poligon", None, 0.0),
     "boyaci": ("Stil boyacısı", "Önce kullanımını almak istediğiniz adaya, sonra boyanacak adalara tıklayın; "
                "istediğiniz kadar. Fonksiyon, tür kodları ve plan nitelikleri (emsal, yükseklik, yoğunluk) aktarılır, "
                "adanın adı aktarılmaz. Sağ tık: yeni kaynak.", "tikla", None, 0.0),
@@ -142,7 +145,7 @@ SIRA_2 = ("ada_bol", "ada_birlestir", "yesil_serit", "mesafe", "alan", "bilgi")
 class PlanAraci(QgsMapTool):
     mesaj = pyqtSignal(str)
 
-    def __init__(self, iface, kod: str, olcu=lambda: 0.0, palet: str | None = None):
+    def __init__(self, iface, kod: str, olcu=lambda: 0.0, palet: str | None = None, statu: str | None = None):
         super().__init__(iface.mapCanvas())
         self.iface = iface
         self.canvas = iface.mapCanvas()
@@ -153,6 +156,9 @@ class PlanAraci(QgsMapTool):
         self.secim = []  # (katman, nesne) ya da yol nesnesi
         self.kaynak = None
         self.palet = palet  # hızlı palet: kaynak adası yerine bu fonksiyon boyanır
+        self.statu = statu  # çizilecek statü (Ek-1e adı)
+        if statu:
+            self.ad = statu
         if palet:
             self.ad = f"Palet: {palet}"
             self.ipucu = "Boyanacak adalara tıklayın. Esc: kapat."
@@ -316,6 +322,12 @@ class PlanAraci(QgsMapTool):
     # -- araçlar -----------------------------------------------------------
     def _cizim_bitti(self, pts):
         from ..core import plan_araclari as pa
+        if self.kod == "statu":
+            if len(pts) < 3:
+                raise ValueError("Statü sınırı için en az üç nokta.")
+            s = pa.statu_ekle(self.statu, QgsGeometry.fromPolygonXY([pts + [pts[0]]]))
+            self._bildir(f"{self.statu} çizildi ({s['alan_m2'] / 10000:.2f} ha). Statü arazi kullanımı değildir.")
+            return
         if self.kod == "kavsak_adasi":
             if len(pts) < 3:
                 raise ValueError("Kavşak adası için en az üç nokta.")
@@ -538,5 +550,33 @@ def arac_simgesi(kod: str, renk: str = "#1f2937") -> QIcon:
     elif kod == "alan":
         p.setBrush(QColor(37, 99, 235, 60))
         p.drawPolygon(QPolygonF([QPointF(6, 38), QPointF(14, 8), QPointF(40, 14), QPointF(42, 40)]))
+    p.end()
+    return QIcon(pm)
+
+
+def statu_simgesi(harf: str | None, renk: str = "#1f2937") -> QIcon:
+    """Statü düğmesi: kesik çizgili sınır ve plan notlarındaki kısa ad (Y, K, S); harf yoksa bayrak (Statü ata)."""
+    from qgis.PyQt.QtGui import QFont
+    pm = QPixmap(48, 48)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    kalem = QPen(QColor(renk))
+    kalem.setWidthF(3.0)
+    kalem.setStyle(Qt.PenStyle.DashLine)
+    p.setPen(kalem)
+    p.drawRoundedRect(QRectF(4, 4, 40, 40), 6, 6)
+    if harf:
+        yazi = QFont("Arial")
+        yazi.setPixelSize(24)
+        yazi.setBold(True)
+        p.setFont(yazi)
+        p.setPen(QPen(QColor(renk)))
+        p.drawText(QRectF(4, 4, 40, 40), Qt.AlignmentFlag.AlignCenter, harf)
+    else:  # bayrak: başka statü ata
+        p.setPen(QPen(QColor(renk), 3.0))
+        p.drawLine(QPointF(17, 12), QPointF(17, 36))
+        p.setBrush(QColor(renk))
+        p.drawPolygon(QPolygonF([QPointF(17, 12), QPointF(33, 17), QPointF(17, 23)]))
     p.end()
     return QIcon(pm)

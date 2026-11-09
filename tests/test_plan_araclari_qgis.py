@@ -583,6 +583,71 @@ def test_yol_agi_kalanlar(tmpdir):
         and "çok küçük" in str(konut_parca["Kontrol"]), f"{yol_parca['mpyy_tur']} | {konut_parca['Kontrol']}")
 
 
+def test_statuler(tmpdir):
+    """Statü arazi kullanımı değildir: bilançoya, Ek-2'ye, plan farkına girmez; Kontrol'de çakışma sayılmaz."""
+    from pln3113_nip.core import plan_araclari as pa
+    from pln3113_nip.core.ek2_kiyas_qgis import senaryo_alanlari
+    from pln3113_nip.core.plan_bilancosu import plan_bilancosu
+    from pln3113_nip.core.plan_farki import plan_farki
+    from pln3113_nip.core.statu import MUDAHALE
+    from pln3113_nip.maptools.mpyy_road_tool import adalara_fonksiyon_ver
+    from pln3113_nip.tests.test_yol_agi_qgis import X0, Y0, _izgara
+
+    print("Statüler: müdahale sınırları ve diğerleri")
+    alan, cizgi, _ = _izgara(tmpdir, "statu", 3)
+    adalar = sorted((f for f in alan.getFeatures() if not f["mpyy_tur"]), key=lambda f: f.id())
+    orta = "GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) ORTA (121-250 KİŞİ/HA)"
+    adalara_fonksiyon_ver(orta, hedefler=[(alan, [adalar[0].id(), adalar[1].id()])])
+    adalara_fonksiyon_ver("PARK VE YEŞİL ALAN", hedefler=[(alan, [adalar[2].id()])])
+    once = plan_bilancosu()
+    once_ek2 = sorted(a for a, _m in senaryo_alanlari(alan, "fonksiyon")[0])
+    adlar = {f for _h, f in MUDAHALE}
+    _ok("statü listesi: üç müdahale sınırı, askeri yasak bölge, sit, afete maruz, özel proje, etaplama var; "
+        "arazi kullanımı (ör. ASKERİ ALAN) yok", adlar <= {s["fonksiyon"] for s in pa.statu_fonksiyonlari()}
+        and {"ASKERİ YASAK VE GÜVENLİK BÖLGESİ", "KENTSEL SİT ALANI", "AFETE MARUZ BÖLGE", "ÖZEL PROJE ALANI SINIRI",
+             "ETAPLAMA SINIRI"} <= {s["fonksiyon"] for s in pa.statu_fonksiyonlari()}
+        and "ASKERİ ALAN" not in {s["fonksiyon"] for s in pa.statu_fonksiyonlari()})
+    # Seçili iki konut adasından K statüsü
+    alan.selectByIds([adalar[0].id(), adalar[1].id()])
+    birlesim = pa.secili_adalarin_birlesimi()
+    k = pa.statu_ekle("MEVCUT PLANDAKİ DURUMU KORUNACAK ALAN SINIRI", birlesim)
+    alan.removeSelection()
+    sts = [f for f in alan.getFeatures() if f["mpyy_tur"] == "MudahaleSiniri"]
+    _ok("K statüsü seçili adalardan: MudahaleSiniri, kod alanı dolu, alan iki adanın toplamı",
+        len(sts) == 1 and str(sts[0]["MudahaleSiniriTip"]) not in ("", "NULL", "None")
+        and abs(k["alan_m2"] - (adalar[0].geometry().area() + adalar[1].geometry().area())) < 1.0,
+        f"{sts[0]['MudahaleSiniriTip'] if sts else None} {k['alan_m2']}")
+    # Elle çizilmiş sağlıklaştırma ve sit alanı (adaları ve yolu kaplar)
+    kapsam = QgsGeometry.fromRect(alan.extent())
+    pa.statu_ekle("SAĞLIKLAŞTIRMA ALANI SINIRI", kapsam)
+    pa.statu_ekle("KENTSEL SİT ALANI", kapsam)
+    sonra = plan_bilancosu()
+    _ok("plan bilançosu statülerden etkilenmez (konut, donatı, nüfus, kullanım dağılımı aynı)",
+        abs(sonra.ust_nufus - once.ust_nufus) < 1e-6 and abs(sonra.donati_m2 - once.donati_m2) < 1e-6
+        and set(sonra.kullanim) == set(once.kullanim), f"{once.ust_nufus:.0f} / {sonra.ust_nufus:.0f}")
+    alanlar_ek2, _s, uyarilar = senaryo_alanlari(alan, "fonksiyon")
+    _ok("Ek-2 kıyası statüleri saymaz (sağlıklaştırma 'sağlık' donatısı olmaz) ve uyarır",
+        sorted(a for a, _m in alanlar_ek2) == once_ek2 and any("statü" in u for u in uyarilar), str(uyarilar))
+    fark = plan_farki(alan, "fonksiyon", alan, "fonksiyon")
+    _ok("plan farkında statüler yok", not any(m in adlar or "SİT" in m for (m, _r) in fark.gecis), str(list(fark.gecis)[:4]))
+    konut = alan.getFeature(adalar[0].id())
+    _ok("Kontrol: statünün altındaki ada çakışma sayılmaz", "çakışma" not in str(konut["Kontrol"]),
+        str(konut["Kontrol"]))
+    from pln3113_nip.core.nip_calculator import NipCalculatorEngine, build_distance_area
+    da = build_distance_area(alan.crs(), QgsProject.instance().transformContext())[0]
+    nesneler = [f for f in alan.getFeatures() if f.hasGeometry() and f["mpyy_tur"] != "DigerYolNesneleri"]
+    _i, ozet = NipCalculatorEngine.calculate(nesneler, alan.fields(), "fonksiyon", 65000, da)
+    statusuz = [f for f in nesneler if f["mpyy_tur"] not in ("MudahaleSiniri", "SitAlanlari")]
+    _i2, ozet2 = NipCalculatorEngine.calculate(statusuz, alan.fields(), "fonksiyon", 65000, da)
+    _ok("NİP & DOP hesabı: statüler alana, nüfusa ve DOP'a girmez, uyarılır",
+        abs(ozet["toplam_ust_nufus"] - ozet2["toplam_ust_nufus"]) < 1e-6
+        and any("statü" in str(u) for u in ozet.get("uyarilar", [])),
+        f"{ozet['toplam_ust_nufus']} / {ozet2['toplam_ust_nufus']}")
+    statu_kontrol = [str(f["Kontrol"]) for f in alan.getFeatures() if f["mpyy_tur"] in ("MudahaleSiniri", "SitAlanlari")]
+    _ok("Kontrol: statü nesnesi ada ve yolla çakışma uyarısı almaz", statu_kontrol and
+        all("çakışma" not in k for k in statu_kontrol), str(statu_kontrol[:2]))
+
+
 def run_all(tmpdir):
     alan, cizgi = test_kavsak_adalari(tmpdir)
     test_stil_boyacisi(alan)
@@ -595,6 +660,7 @@ def run_all(tmpdir):
     test_ada_no(tmpdir)
     test_plan_farki(tmpdir)
     test_yol_agi_kalanlar(tmpdir)
+    test_statuler(tmpdir)
     passed = sum(_RESULTS)
     print("-" * 60)
     print(f"  {passed}/{len(_RESULTS)} passed")
