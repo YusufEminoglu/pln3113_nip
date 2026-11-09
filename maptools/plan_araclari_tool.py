@@ -43,21 +43,41 @@ ARACLAR = {
                "istediğiniz kadar. Fonksiyon, tür kodları ve plan nitelikleri (emsal, yükseklik, yoğunluk) aktarılır, "
                "adanın adı aktarılmaz. Sağ tık: yeni kaynak.", "tikla", None, 0.0),
 }
-# Hızlı fonksiyon paleti: (kısa ad, Ek-1e fonksiyonu). Renk e-Plan sembolünden okunur.
-PALET = (
-    ("Konut düşük", "GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) DÜŞÜK (51-120 KİŞİ/HA)"),
-    ("Konut orta", "GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) ORTA (121-250 KİŞİ/HA)"),
-    ("Konut yüksek", "GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) YÜKSEK (251-400 KİŞİ/HA)"),
-    ("Ticaret", "TİCARET ALANI"),
-    ("Ticaret-konut", "TİCARET-KONUT ALANI"),
-    ("Park", "PARK VE YEŞİL ALAN"),
-    ("Eğitim", "EĞİTİM ALANI"),
-    ("Sağlık", "SAĞLIK ALANI"),
-    ("Sosyal tesis", "SOSYAL TESİS ALANI"),
-    ("İbadet", "İBADET ALANI"),
-    ("Teknik altyapı", "TEKNİK ALTYAPI ALANI"),
-    ("Belediye hizmet", "BELEDİYE HİZMET ALANI"),
+# Hızlı fonksiyon paleti: gruplar ve (kısa ad, Ek-1e fonksiyonu). Simge e-Plan sembolünden çizilir.
+_GK = "GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) "
+_MK = "MEVCUT KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) "
+PALET_GRUPLARI = (
+    ("Gelişme konut", (
+        ("Seyrek (< 50 kişi/ha)", _GK + "SEYREK (50 KİŞİ/HA ALTINDA)"),
+        ("Düşük (51-120)", _GK + "DÜŞÜK (51-120 KİŞİ/HA)"),
+        ("Orta (121-250)", _GK + "ORTA (121-250 KİŞİ/HA)"),
+        ("Yüksek (251-400)", _GK + "YÜKSEK (251-400 KİŞİ/HA)"),
+        ("Çok yüksek (> 401)", _GK + "ÇOK YÜKSEK (401 KİŞİ/HA ÜSTÜNDE)"),
+    )),
+    ("Yerleşik (mevcut) konut", (
+        ("Seyrek (< 50 kişi/ha)", _MK + "SEYREK (50 KİŞİ/HA ALTINDA )"),
+        ("Düşük (51-150)", _MK + "DÜŞÜK (51-150 KİŞİ/HA)"),
+        ("Orta (151-300)", _MK + "ORTA (151-300 KİŞİ/HA)"),
+        ("Yüksek (301-600)", _MK + "YÜKSEK (301-600 KİŞİ/HA)"),
+        ("Çok yüksek (> 601)", _MK + "ÇOK YÜKSEK (601 KİŞİ/HA ÜSTÜNDE)"),
+    )),
+    ("Ek-2 donatı (NİP)", (
+        ("Eğitim", "EĞİTİM ALANI"),
+        ("Sağlık", "SAĞLIK ALANI"),
+        ("Sosyal tesis", "SOSYAL TESİS ALANI"),
+        ("Kültürel tesis", "KÜLTÜREL TESİS ALANI"),
+        ("İbadet", "İBADET ALANI"),
+        ("Park ve yeşil alan", "PARK VE YEŞİL ALAN"),
+        ("Semt spor (Ek-2 yeşil)", "SEMT SPOR ALANI"),
+        ("Teknik altyapı", "TEKNİK ALTYAPI ALANI"),
+    )),
+    ("Çalışma", (
+        ("Ticaret", "TİCARET ALANI"),
+        ("Ticaret-konut", "TİCARET-KONUT ALANI"),
+        ("Belediye hizmet", "BELEDİYE HİZMET ALANI"),
+    )),
 )
+PALET = tuple(o for _g, ogeler in PALET_GRUPLARI for o in ogeler)
 
 
 def palet_sembolu(fonksiyon: str):

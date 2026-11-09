@@ -304,9 +304,14 @@ def test_harita_araclari(tmpdir):
 
     from pln3113_nip.maptools.plan_araclari_tool import PALET, palet_simgesi, palet_sembolu, simge_ortalama_rengi
     renkler = {f: simge_ortalama_rengi(palet_simgesi(f)) for _k, f in PALET}
-    _ok("palet: 12 fonksiyon katalogda, her birinin e-Plan sembolü var, simgeler birbirinden ayırt edilir",
-        all(pa.fonksiyon_satiri(f) is not None and palet_sembolu(f) is not None for f in renkler)
-        and len(set(renkler.values())) >= 8, str(sorted(set(renkler.values()))))
+    from pln3113_nip.core.ek2_kiyas import esle
+    from pln3113_nip.maptools.plan_araclari_tool import PALET_GRUPLARI
+    ek2 = dict(PALET_GRUPLARI)["Ek-2 donatı (NİP)"]
+    _ok("palet: 21 fonksiyon katalogda, her birinin e-Plan sembolü var, simgeler ayırt edilir; Ek-2 grubu altı "
+        "NİP kategorisinin hepsini kapsar", all(pa.fonksiyon_satiri(f) is not None and palet_sembolu(f) is not None
+                                                 for f in renkler) and len(set(renkler.values())) >= 12
+        and {esle(f)[0] for _k, f in ek2} == {"EGITIM", "SAGLIK", "SOSYAL_KULTUREL", "IBADET", "YESIL_ALAN",
+                                              "TEKNIK_ALTYAPI"}, f"{len(set(renkler.values()))} renk")
     egitim = PlanAraci(iface, "boyaci", palet="EĞİTİM ALANI")
     egitim.activate()
     p = hedef1.geometry().pointOnSurface().asPoint()
@@ -420,9 +425,11 @@ def test_panel_bilanco():
         _ok("Ek-2 'Plandan': revizyon senaryosunun nüfusu planın üst nüfusu",
             dock._ek2_girdiler["revizyon"]["nufus"].value() == int(round(beklenen.ust_nufus)),
             str(dock._ek2_girdiler["revizyon"]["nufus"].value()))
+        from pln3113_nip.maptools.plan_araclari_tool import PALET
         palet = [k for k in dock._plan_dugmeleri if k.startswith("palet:")]
-        _ok("Plan Çiz'de 12 çizim yardımcısı, stil boyacısı ve 12 renkli palet düğmesi",
-            len(dock._plan_dugmeleri) == 25 and len(palet) == 12, str(len(dock._plan_dugmeleri)))
+        _ok("Plan Çiz'de 12 çizim yardımcısı, stil boyacısı ve 21 palet düğmesi (5 gelişme, 5 yerleşik konut, "
+            "8 Ek-2 donatı, 3 çalışma)", len(PALET) == 21 and len(palet) == 21
+            and len(dock._plan_dugmeleri) == 13 + 21, str(len(dock._plan_dugmeleri)))
         # Canlı: bir konut adasına YogunlukDeger 400 girilip kaydedilince özet kendiliğinden yenilenir.
         from pln3113_nip.core import plan_araclari as pa
         alan = pa.ada_katmanlari()[0]

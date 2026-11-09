@@ -1368,25 +1368,35 @@ class TireNipDockWidget(QDockWidget):
         lay_boya.addWidget(lbl_boya, 1)
         layout.addWidget(box_boya)
         # Hızlı fonksiyon paleti: renge tıklayınca fırça o kullanımla boyar (kaynak ada gerekmez).
-        from .maptools.plan_araclari_tool import PALET, palet_simgesi
+        from .maptools.plan_araclari_tool import PALET_GRUPLARI, palet_simgesi
         box_palet = QGroupBox("Hızlı fonksiyon paleti")
-        box_palet.setToolTip("Bir renge tıklayın, sonra o kullanımı vermek istediğiniz adalara tıklayın; adanın "
-                             "önceki kullanımından kalan kodlar silinir. Aynı renge yeniden basmak ya da Esc kapatır.")
-        izgara_palet = QGridLayout(box_palet)
-        izgara_palet.setSpacing(0)
-        for i, (kisa, fonksiyon) in enumerate(PALET):
-            d = QToolButton()
-            d.setIcon(palet_simgesi(fonksiyon))
-            d.setIconSize(QSize(18, 18))
-            d.setToolTip(f"<b>{kisa}</b><br>{fonksiyon}")
-            d.setCheckable(True)
-            d.setAutoRaise(True)
-            d.setCursor(_POINTING_HAND)
-            d.setProperty("plan_araci", "boyaci")
-            d.setProperty("palet", fonksiyon)
-            d.clicked.connect(self._on_plan_araci)
-            self._plan_dugmeleri[f"palet:{fonksiyon}"] = d
-            izgara_palet.addWidget(d, i // 6, i % 6)
+        box_palet.setToolTip("Bir simgeye tıklayın, sonra o kullanımı vermek istediğiniz adalara tıklayın; adanın "
+                             "önceki kullanımından kalan kodlar silinir. Aynı simgeye yeniden basmak ya da Esc kapatır.")
+        lay_palet = QVBoxLayout(box_palet)
+        lay_palet.setSpacing(2)
+        for grup, ogeler in PALET_GRUPLARI:
+            lbl_grup = QLabel(grup)
+            lbl_grup.setStyleSheet(text_css("subtle", "8pt", bold=True))
+            lay_palet.addWidget(lbl_grup)
+            izgara_palet = QGridLayout()
+            izgara_palet.setSpacing(0)
+            for i, (kisa, fonksiyon) in enumerate(ogeler):
+                d = QToolButton()
+                d.setIcon(palet_simgesi(fonksiyon))
+                d.setIconSize(QSize(18, 18))
+                d.setToolTip(f"<b>{grup}: {kisa}</b><br>{fonksiyon}")
+                d.setCheckable(True)
+                d.setAutoRaise(True)
+                d.setCursor(_POINTING_HAND)
+                d.setProperty("plan_araci", "boyaci")
+                d.setProperty("palet", fonksiyon)
+                d.clicked.connect(self._on_plan_araci)
+                self._plan_dugmeleri[f"palet:{fonksiyon}"] = d
+                izgara_palet.addWidget(d, i // 8, i % 8)
+            satir_palet = QHBoxLayout()
+            satir_palet.addLayout(izgara_palet)
+            satir_palet.addStretch(1)
+            lay_palet.addLayout(satir_palet)
         layout.addWidget(box_palet)
 
         # Plan bilançosu: konut adalarının brüt yapı alanı x yoğunluk kademesi = alt-üst nüfus, Ek-2 açığı.
