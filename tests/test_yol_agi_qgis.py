@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """QGIS değer testleri: yol ağının yeniden kurulması (birleşik MPYY şeması).
 
 - Yerel yeniden kurma (yalnız değişen aksın çevresi) tam kurmayla aynı platformu, ada
