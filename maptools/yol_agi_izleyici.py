@@ -104,12 +104,14 @@ def yol_agini_guncelle(project=None, eski: dict | None = None) -> dict:
     hedef = (lambda: imar_adalari_katmani(project, ada_kenari.crs())) if isinstance(adalar, list) else None
     project = project or QgsProject.instance()
     kes = project.readBoolEntry(*SINIRDA_KES_OZELLIGI, False)[0]
+    from ..core.kavsak_cozumu import cozum_katmani, cozumleri_oku
+    cozumler = cozumleri_oku(cozum_katmani(project, yolorta=getattr(yolorta, "layer", yolorta)))
     if eski:
         sonuc = yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski, adalar, suzgec, sinir, ada_hedefi=hedef,
-                                    sinirda_kes=kes)
+                                    sinirda_kes=kes, cozumler=cozumler)
     else:
         sonuc = yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar, suzgec, sinir, ada_hedefi=hedef,
-                                      sinirda_kes=kes)
+                                      sinirda_kes=kes, cozumler=cozumler)
     # Her kesişim düğüm olur, aks düğümden düğüme parçalanır (platform aynı kalır).
     from ..core.mpyy_road import dugumlerde_bol
     with izleme_disi():

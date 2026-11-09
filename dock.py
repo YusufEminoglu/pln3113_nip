@@ -1455,6 +1455,34 @@ class TireNipDockWidget(QDockWidget):
         lay_statu.addStretch(1)
         layout.addWidget(box_statu)
 
+        # Kavşak çözümü: ağ her düğümü tam erişimli kavşak kurar; düğümün gerçek tipi sonradan verilir.
+        from .core.kavsak_cozumu import TIPLER
+        from .maptools.kavsak_cozumu_tool import KALDIR
+        box_kc = QGroupBox("Kavşak çözümü")
+        box_kc.setToolTip(
+            "Ağ kurulurken her kesişim tam erişimli hemzemin kavşaktır: refüj açıklıkta tam genişlikte kesilir, "
+            "uçları burunlu biter. Bir düğümün gerçek kavşak tipini burada seçip düğüme tıklayın. Çözüm düğümde "
+            "saklanır ve ağ her yeniden kurulduğunda yeniden uygulanır; e-Plan'a aktarılmaz.")
+        lay_kc = QHBoxLayout(box_kc)
+        lay_kc.setSpacing(2)
+        self.btn_kavsak_cozumu = QToolButton()
+        self.btn_kavsak_cozumu.setText("Düğüme çözüm ata")
+        self.btn_kavsak_cozumu.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.btn_kavsak_cozumu.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.btn_kavsak_cozumu.setCursor(_POINTING_HAND)
+        self.mnu_kavsak_cozumu = QMenu(self.btn_kavsak_cozumu)
+        for kod, ad in TIPLER.items():
+            eylem = self.mnu_kavsak_cozumu.addAction(ad)
+            eylem.setData(kod)
+        self.mnu_kavsak_cozumu.addSeparator()
+        eylem = self.mnu_kavsak_cozumu.addAction("Çözümü kaldır (tam erişimli kavşak)")
+        eylem.setData(KALDIR)
+        self.mnu_kavsak_cozumu.triggered.connect(self._on_kavsak_cozumu_menu)
+        self.btn_kavsak_cozumu.setMenu(self.mnu_kavsak_cozumu)
+        lay_kc.addWidget(self.btn_kavsak_cozumu)
+        lay_kc.addStretch(1)
+        layout.addWidget(box_kc)
+
         # Plan bilançosu: konut adalarının brüt yapı alanı x yoğunluk kademesi = alt-üst nüfus, Ek-2 açığı.
         box_bil = QGroupBox("6. Plan bilançosu")
         box_bil.setToolTip(
@@ -1895,6 +1923,17 @@ class TireNipDockWidget(QDockWidget):
     def _on_statu_menu(self, eylem):
         if eylem is not None and eylem.data():
             self._statu_baslat(eylem.data())
+
+    def _on_kavsak_cozumu_menu(self, eylem):
+        if eylem is None or not eylem.data() or not self.iface:
+            return
+        from .maptools.kavsak_cozumu_tool import KavsakCozumuAraci
+        for d in self._plan_dugmeleri.values():
+            d.setChecked(False)
+        self._plan_araci = KavsakCozumuAraci(self.iface, eylem.data())
+        self._plan_araci.mesaj.connect(self._sembol_mesaji)
+        self._plan_araci.deactivated.connect(self._plan_araci_kapandi)
+        self.iface.mapCanvas().setMapTool(self._plan_araci)
 
     def _statu_baslat(self, fonksiyon: str):
         """Seçili ada varsa statüyü onlardan kurar; yoksa sınır çizim aracını açar."""

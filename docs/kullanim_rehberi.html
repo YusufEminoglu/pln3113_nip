@@ -1767,6 +1767,34 @@
                 fonksiyonu seçilmemiş ada olur.
             </p>
 
+            <h4 id="t-kavsak-cozumu">Kavşak çözümü: düğümün gerçek kavşak tipi</h4>
+            <p>
+                Ağ kurulurken her kesişim tam erişimli hemzemin kavşak olarak kurulur. Kavşak kutusu açılır, köşeler yuvarlanır ve ana yolun refüjü
+                açıklıkta tam genişlikte kesilir. Açıklığın iki ucundaki refüj burnu yarım daireyle biter. Köşelerin yuvarlanması o noktanın gerçekten
+                bir kavşak olduğu anlamına gelmez; düğümün nasıl bir kavşak olacağı bir plan ve trafik kararıdır ve sonradan verilir.
+            </p>
+            <ol class="step-list">
+                <li>Plan Çiz sayfasındaki <em>Kavşak çözümü</em> kutusunda <kbd>Düğüme çözüm ata</kbd> menüsünden kavşak tipini seçin.</li>
+                <li>İmleci kavşağa yaklaştırın; düğüm turuncu bir halkayla işaretlenir. Düğüme tıklayın. Çözüm uygulanır ve düğümün çevresi yeniden kurulur.</li>
+                <li>Çözümü kaldırmak için menüden <em>Çözümü kaldır (tam erişimli kavşak)</em> seçip düğüme tıklayın.</li>
+            </ol>
+            <p>
+                Çözüm, düğümde "Kavşak çözümleri" katmanındaki bir noktada saklanır. Bu katman GeoPackage'ta MPYY dışı bir tablodur ve e-Plan'a aktarılmaz.
+                Ağ her yeniden kurulduğunda (aks taşınınca, enkesit değişince ya da Yol Ağını Onar ile) çözüm düğüme yeniden uygulanır.
+            </p>
+            <table class="ref-table">
+                <thead><tr><th>Kavşak tipi</th><th>Ne yapar</th><th>Ne zaman</th></tr></thead>
+                <tbody>
+                    <tr><td>Tam erişimli kavşak (varsayılan)</td><td>Bütün dönüşlere ve karşıya geçişe izin verilir. Ana yolun refüjü yan yolun genişliğinde açılır, uçları burunlu biter.</td><td>Hiyerarşisi yakın yolların kesişimi, ışıklı kavşaklar.</td></tr>
+                    <tr><td>Sağ giriş – sağ çıkış (refüj sürekli)</td><td>Ana yolun refüjü düğümde kesilmeden geçer. Yan yol yalnız kendi tarafındaki taşıt yoluna bağlanır; sola dönüş ve karşıya geçiş yoktur. Dört kollu kavşakta iki yan kol da kendi tarafına bağlanır.</td><td>Birinci derece yola sık aralıkla bağlanan ikinci derece yollar; refüj açıklıklarının seyreltilmesi istenen arterler.</td></tr>
+                </tbody>
+            </table>
+            <p>
+                Sağ giriş – sağ çıkış yalnız refüjlü bir ana yolun düz geçtiği düğüme verilebilir; refüjsüz yolların kavşağında açık bir uyarı verilir.
+                Hangi bağlantıda refüjün açılacağı yol kademesine, bağlantılar arasındaki uzaklığa ve izin verilen dönüşlere göre karar verilir.
+                Kanalize kavşak (su damlası adası) ve dönel kavşak çözümleri bu yapının üstüne eklenecek.
+            </p>
+
             <h4 id="t-geri-al">Tek adımda geri alma</h4>
             <p>
                 Bir yol işleminin bütün katmanlardaki değişiklikleri tek adım sayılır. Bu, yol çizmek, ağı güncellemek ve aksları düğümlerde bölmek için geçerlidir.

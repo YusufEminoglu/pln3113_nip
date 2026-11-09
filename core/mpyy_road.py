@@ -1727,7 +1727,7 @@ class _Duzenleme:
 
 def yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar=None, ada_suzgeci=None, sinir=None,
                           kaldirim: float = 0.0, refuj: float = 0.0, kose: float = 8.0, ada_hedefi=None,
-                          sinirda_kes: bool = False) -> dict:
+                          sinirda_kes: bool = False, cozumler=None) -> dict:
     """Yol ağını Yolorta akslarından ve enkesit alanlarından baştan kurar.
 
     Yol aksları planın iskeletidir: bir aksın düğümü taşınınca, düğüm eklenince ya da
@@ -1754,9 +1754,16 @@ def yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar=None, ada_suzgeci=N
             idler = [f.id() for f in katman.getFeatures(QgsFeatureRequest().setNoAttributes()
                                                         .setFlags(QgsFeatureRequest.Flag.NoGeometry))]
             _alt(katman).deleteFeatures(idler)
-        _yollari_kur(_akslar(yolorta, kaldirim, refuj, kose, sayac), diger, ada_kenari, sayac)
+        akslar = _akslar(yolorta, kaldirim, refuj, kose, sayac)
+        _yollari_kur(akslar, diger, ada_kenari, sayac)
         if sinirda_kes and sinir is not None:
             _sinirda_kes(diger, ada_kenari, sinir)
+        # Kavşak çözümleri (ör. sağ giriş - sağ çıkış) düğümlerine yeniden uygulanır; çözümü
+        # olmayan düğümde refüj açıklığı tam genişlikte ve burunlu olur.
+        from .kavsak_cozumu import uygula
+        s_ = uygula(diger, cozumler, [(g, p) for _f, g, p in akslar])
+        sayac["kavsak_cozumu"] = s_["uygulanan"]
+        sayac["hata"] += s_["uyari"]
         # 2. Kavşak adaları (pasif yeşil) platformdan yeniden oyulur; adalar yeni bloklara uyar.
         if adalar is not None:
             _kavsak_adalarini_oy(adalar, diger)
@@ -1991,7 +1998,7 @@ def _kenar_dikislerini_kapat(ada_kenari, pencere, tol: float = 0.05) -> None:
 
 def yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski: dict, adalar=None, ada_suzgeci=None, sinir=None,
                         kaldirim: float = 0.0, refuj: float = 0.0, kose: float = 8.0,
-                        tam_oran: float = 0.5, ada_hedefi=None, sinirda_kes: bool = False) -> dict:
+                        tam_oran: float = 0.5, ada_hedefi=None, sinirda_kes: bool = False, cozumler=None) -> dict:
     """Yalnız değişen aksların çevresini yeniden kurar; sonuç tam kurmayla aynıdır.
 
     ``eski``: değişen aksların fid'i -> (eski geometri ya da None, eski yarı genişlik).
@@ -2012,7 +2019,7 @@ def yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski: dict, adalar=None, ada
     if any(eski_geom is None and fid not in simdi for fid, (eski_geom, _y) in eski.items()):
         # Yeni çizilen aks kurulmadan kaydedildi (fid değişti): yeri bilinmiyor, bütün ağ kurulur.
         return yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar, ada_suzgeci, sinir, kaldirim, refuj, kose,
-                                     ada_hedefi, sinirda_kes)
+                                     ada_hedefi, sinirda_kes, cozumler)
     degisen = []
     for fid, (eski_geom, eski_yari) in eski.items():
         yeni = simdi.get(fid)
@@ -2034,7 +2041,7 @@ def yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski: dict, adalar=None, ada
             ag.combineExtentWith(b)
     if ag is None or pencere.area() > tam_oran * ag.area():
         return yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar, ada_suzgeci, sinir, kaldirim, refuj, kose,
-                                     ada_hedefi, sinirda_kes)
+                                     ada_hedefi, sinirda_kes, cozumler)
 
     # 1. Pencereye değen akslar, pencerenin bir kavşak bölgesi ötesine kadar kırpılıp ayrı kurulur.
     pay = max(_etki_yaricapi(p) for _f, _g, p in akslar)
@@ -2099,6 +2106,10 @@ def yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski: dict, adalar=None, ada
 
         if sinirda_kes and sinir is not None:
             _sinirda_kes(diger, ada_kenari, sinir, pencere)
+        from .kavsak_cozumu import uygula
+        s_ = uygula(diger, cozumler, [(g, p) for _f, g, p in akslar], pencere)
+        sayac["kavsak_cozumu"] = s_["uygulanan"]
+        sayac["hata"] += s_["uyari"]
         # 4. Kavşak adaları platformdan yeniden oyulur; pencereye değen adalar yeni bloklara uyar.
         if adalar is not None:
             _kavsak_adalarini_oy(adalar, diger, pencere)

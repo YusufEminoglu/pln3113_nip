@@ -311,24 +311,45 @@ class MpyyYolCizimAraci(QgsMapTool):
                 QgsFeatureRequest().setFilterRect(kutu).setSubsetOfAttributes([])) if f.hasGeometry()]
             aks, baglanti = uclari_bagla(aks, komsular, UC_BIRLESME_M, UC_UZATMA_M)
             cepler = _ucu_kapanan_cepler(self.katmanlar["Yolorta"], aks)
-            sayac = yol_ekle(aks, self.profil, self.katmanlar["Yolorta"],
-                             self.katmanlar["DigerYolNesneleri"], self.katmanlar["AdaKenari"])
-            # Yeni aks ve kestiği akslar kesişimlerde bölünür (düğümden düğüme parçalar).
-            from ..core.mpyy_road import dugumlerde_bol
-            from .yol_agi_izleyici import izleme_disi
-            kutu = aks.boundingBox()
-            kutu.grow(1.0)
-            yakin = [f.id() for f in self.katmanlar["Yolorta"].getFeatures(
-                QgsFeatureRequest().setFilterRect(kutu).setNoAttributes())]
-            with izleme_disi():
-                dugumlerde_bol(self.katmanlar["Yolorta"], yakin)
-            if cepler:  # yeni yol bir çıkmaz uca bağlandı: oradaki dönüş cebi kalkar
-                from .yol_agi_izleyici import yol_agini_guncelle
-                yol_agini_guncelle(eski=cepler)
+            from ..core.mpyy_road import geri_alma_etiketi
+            with geri_alma_etiketi():  # yol, bölme ve çevresinin yeniden kurulması tek Ctrl+Z
+                sayac = self._yaz(aks, cepler)
         except Exception as exc:  # öğrenciye hata çubuğunda gösterilir
             self.iface.messageBar().pushCritical("MPYY Yol", f"Yol üretilemedi: {exc}")
             self._temizle()
             return
+        self._bildir(sayac, baglanti)
+
+    def _yaz(self, aks, cepler) -> dict:
+        """Yolu yazar, kesişimlerde böler; yeni yolun kavşakları (refüj açıklığı, burun, kavşak
+        çözümleri) ve kapanan dönüş cepleri için çevresi yerel olarak yeniden kurulur."""
+        sayac = yol_ekle(aks, self.profil, self.katmanlar["Yolorta"],
+                         self.katmanlar["DigerYolNesneleri"], self.katmanlar["AdaKenari"])
+        # Yeni aks ve kestiği akslar kesişimlerde bölünür (düğümden düğüme parçalar).
+        from ..core.mpyy_road import dugumlerde_bol
+        from .yol_agi_izleyici import izleme_disi
+        kutu = aks.boundingBox()
+        kutu.grow(1.0)
+        yakin = [f.id() for f in self.katmanlar["Yolorta"].getFeatures(
+            QgsFeatureRequest().setFilterRect(kutu).setNoAttributes())]
+        with izleme_disi():
+            dugumlerde_bol(self.katmanlar["Yolorta"], yakin)
+        from ..core.mpyy_road import profil_alanlardan, yari_genislik
+        from .yol_agi_izleyici import yol_agini_guncelle
+        eski = dict(cepler)  # yeni yol bir çıkmaz uca bağlandıysa oradaki dönüş cebi kalkar
+        temas = aks.buffer(0.05, 4)
+        for f in self.katmanlar["Yolorta"].getFeatures(QgsFeatureRequest().setFilterRect(kutu)):
+            if f.hasGeometry() and f.geometry().intersects(temas) and f.id() not in eski:
+                try:
+                    eski[f.id()] = (QgsGeometry(f.geometry()), yari_genislik(profil_alanlardan(f)))
+                except ValueError:
+                    continue
+        if eski:
+            with izleme_disi():
+                yol_agini_guncelle(eski=eski)
+        return sayac
+
+    def _bildir(self, sayac, baglanti):
         # Yolun kapattığı bloklar kendiliğinden fonksiyonu seçilmemiş ada olur.
         try:
             yeni_ada = adalari_uret(secimle=False)["eklenen"]

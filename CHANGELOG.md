@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Eklendi
+- Kavşak çözümü (Plan Çiz). Ağ kurulurken her kesişim tam erişimli hemzemin kavşak olarak kurulur. Bir düğümün gerçek kavşak tipi sonradan "Düğüme çözüm ata" menüsünden seçilir ve düğüme tıklanarak verilir; imleç düğüme yaklaşınca düğüm işaretlenir. Çözüm GeoPackage'ta MPYY dışı `pln_kavsak_cozumu` tablosunda saklanır ve e-Plan'a aktarılmaz. Ağ her yeniden kurulduğunda (tam ya da yerel) çözüm düğüme yeniden uygulanır. "Çözümü kaldır" düğümü varsayılan kavşağa döndürür.
+- İlk kavşak tipi sağ giriş – sağ çıkış. Ana yolun refüjü düğümde kesintisiz geçer; yan yollar yalnız kendi taraflarındaki taşıt yoluna bağlanır. Sola dönüşe ve karşıya geçişe izin verilmez. Dört kollu kavşakta iki yan kol da kendi tarafına bağlanır. Refüjlü bir ana yolun düz geçmediği düğümde açık bir hata verir.
+
+### Değişti
+- Varsayılan kavşakta refüj açıklığı artık tam genişlikte. T kavşağında yan yolun aksı ana yolun aksında bittiği için refüj önceden yalnız aksa kadar oyuluyor ve açıklıkta bir çentik kalıyordu. Açıklığın iki ucundaki refüj burnu yarım daireyle biter.
+- Yol Çiz yolu yazdıktan sonra çevresini yerel olarak yeniden kurar. Böylece refüj açıklığı, burunlar, kavşak çözümleri ve kapanan dönüş cepleri hemen doğru çıkar. Yol, bölme ve yeniden kurma tek Ctrl+Z ile geri alınır.
+
 ## [1.8.0] - 2026-11-09
 
 ### Eklendi
