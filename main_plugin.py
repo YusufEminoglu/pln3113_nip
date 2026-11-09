@@ -84,10 +84,9 @@ class NipEklentiPlugin:
 
     def open_guide(self):
         """Metodoloji rehberini açar."""
-        # Kılavuz ve teorik rehber geophilo.com'da tek sayfada yayımlanır.
-        from qgis.PyQt.QtCore import QUrl
-        from qgis.PyQt.QtGui import QDesktopServices
-        QDesktopServices.openUrl(QUrl("https://geophilo.com/pln3113_nip/#teorik"))
+        # Kullanım rehberi eklentiyle gelir (docs/kullanim_rehberi.html); yoksa geophilo.com'daki sayfa.
+        from .core.rehber import rehberi_ac
+        rehberi_ac("teorik")
 
     def unload(self):
         """Eklenti kapatılırken temizlik yapar."""

@@ -411,8 +411,9 @@ class TireNipDockWidget(QDockWidget):
 
     def _open_theoretical_guide(self):
         """A'dan Z'ye teorik metodoloji el kitabını kullanıcının varsayılan tarayıcısında açar."""
-        # Kılavuz ve teorik rehber geophilo.com'da tek sayfada yayımlanır.
-        QDesktopServices.openUrl(QUrl("https://geophilo.com/pln3113_nip/#teorik"))
+        # Kullanım rehberi eklentiyle gelir (docs/kullanim_rehberi.html); yoksa geophilo.com'daki sayfa.
+        from .core.rehber import rehberi_ac
+        rehberi_ac("teorik")
 
     def _create_tab_guide(self) -> QWidget:
         """Metodoloji, Resmî Mevzuat ve El Kitabı sayfası."""
@@ -1239,7 +1240,7 @@ class TireNipDockWidget(QDockWidget):
         box_sembol = QGroupBox("3. Yol genişlik sembolü")
         box_sembol.setToolTip(
             "Ek-1e NİP: aksın üzerinde, çapı yol genişliğinin 1,40 katı olan daire; içinde yol beyaz "
-            "görünür, genişlik sol altta, küsurat sağ üstte yazılır (12,50 m: 12 ve 50).")
+            "görünür, genişliğin tam kısmı sol ortada, küsurat sağ üstte altı çizili yazılır (12,50 m: 12 ve 50; 12 m: 12 ve 00).")
         lay_sembol = QHBoxLayout(box_sembol)
         lay_sembol.setSpacing(6)
         from .maptools.yol_sembol_tool import sembol_simgesi

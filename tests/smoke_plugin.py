@@ -138,6 +138,16 @@ def test_icon_exists():
     return _ok("declared icon exists", (PLUGIN_DIR / icon).exists(), icon)
 
 
+def test_rehber_pakette():
+    """Yardım düğmeleri eklentiyle gelen rehberi açar (çevrimdışı da): dosya var, adres yerel."""
+    from pln3113_nip.core.rehber import REHBER_DOSYASI, rehber_adresi
+    metin = REHBER_DOSYASI.read_text(encoding="utf-8") if REHBER_DOSYASI.is_file() else ""
+    url = rehber_adresi("teorik")
+    return _ok("kullanım rehberi pakette, Yardım yerel kopyayı açar",
+               'id="teorik"' in metin and "genişlik sembolü" in metin and url.isLocalFile()
+               and url.fragment() == "teorik", url.toString()[:80])
+
+
 def test_class_factory():
     module = __import__(PACKAGE)
     return _ok("package imports and exposes classFactory",
@@ -631,6 +641,7 @@ def run_all(iface):
         test_metadata(),
         test_no_percent_in_metadata(),
         test_icon_exists(),
+        test_rehber_pakette(),
         test_class_factory(),
         test_lifecycle(iface),
         test_dop_calculation_engine(),
