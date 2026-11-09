@@ -186,6 +186,8 @@ def _get_plugin_version() -> str:
     return "1.1.3"
 
 
+YENI_SATIR = chr(10)
+
 class _TabsAdapter:
     """Compatibility adapter for test suites or scripts calling dock.tabs."""
 
@@ -988,6 +990,15 @@ class TireNipDockWidget(QDockWidget):
         self.btn_birlesik_aktar.setObjectName("SecondaryButton")
         self.btn_birlesik_aktar.setCursor(_POINTING_HAND)
         self.btn_birlesik_aktar.clicked.connect(self._on_birlesik_aktar)
+        self.btn_eplan_denetim = QPushButton("✅ e-Plan'a hazır mı? (ön denetim)")
+        self.btn_eplan_denetim.setToolTip(
+            "Aktarımdan önce planı denetler: kod listesi değerleri, eksik zorunlu öznitelik, fonksiyonu "
+            "seçilmemiş adalar, tek parçalı tabloya gidecek çok parçalı nesneler, koordinat sistemi, geçersiz "
+            "geometri, çakışma ve boşluk; e-Plan'a gitmeyecek ek alanlar da listelenir.")
+        self.btn_eplan_denetim.setObjectName("SecondaryButton")
+        self.btn_eplan_denetim.setCursor(_POINTING_HAND)
+        self.btn_eplan_denetim.clicked.connect(self._on_eplan_denetim)
+        layout.addWidget(self.btn_eplan_denetim)
         layout.addWidget(self.btn_birlesik_aktar)
 
         # Bilgilendirme Kartı: Üretilecek Katman Şeması
@@ -1146,6 +1157,9 @@ class TireNipDockWidget(QDockWidget):
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(8)
 
+        from .maptools.yol_sembol_tool import sembol_simgesi
+        renk = self.palette().color(self.foregroundRole()).name()  # simge rengi temaya uyar
+
         card_info = QFrame()
         card_info.setObjectName("nipAccentCard")
         info_lay = QVBoxLayout(card_info)
@@ -1234,6 +1248,34 @@ class TireNipDockWidget(QDockWidget):
         self.btn_mpyy_ada_tasi.clicked.connect(self._on_mpyy_ada_tasi)
         lay_ada.addWidget(self.cmb_mpyy_ada_fonksiyon)
         lay_ada.addWidget(self.btn_mpyy_ada_tasi)
+        # Ada numaraları: soldan sağa, yukarıdan aşağıya; var olan numaralar korunur.
+        satir_no = QHBoxLayout()
+        self.txt_ada_onek = QLineEdit()
+        self.txt_ada_onek.setPlaceholderText("Önek")
+        self.txt_ada_onek.setMaximumWidth(48)
+        self.txt_ada_onek.setToolTip("Ada numarasının öneki (ör. A → A1, A2 …). Plan bilançosundaki planlama "
+                                     "birimi seçiliyse birimin sırası da öneke eklenir.")
+        self.btn_ada_numarala = QPushButton("Adaları numarala")
+        self.btn_ada_numarala.setObjectName("SecondaryButton")
+        self.btn_ada_numarala.setCursor(_POINTING_HAND)
+        self.btn_ada_numarala.setToolTip(
+            "Adalara soldan sağa, yukarıdan aşağıya sıra numarası verir (AdaNo). Var olan numaralar korunur, "
+            "yalnız numarasız adalar (ör. bölünen adanın yeni parçası) sıradaki numarayı alır. Shift ile "
+            "basılırsa bütün adalar baştan numaralanır. Kavşak adaları numaralanmaz.")
+        self.btn_ada_numarala.clicked.connect(self._on_ada_numarala)
+        self.btn_ada_no_goster = QToolButton()
+        self.btn_ada_no_goster.setCheckable(True)
+        self.btn_ada_no_goster.setChecked(True)
+        self.btn_ada_no_goster.setAutoRaise(True)
+        self.btn_ada_no_goster.setIcon(sembol_simgesi("goster", renk))
+        self.btn_ada_no_goster.setToolTip("Ada numaralarını göster / gizle")
+        self.btn_ada_no_goster.clicked.connect(self._on_ada_no_goster)
+        satir_no.addWidget(QLabel("Ada no öneki:"))
+        satir_no.addWidget(self.txt_ada_onek)
+        satir_no.addStretch(1)
+        satir_no.addWidget(self.btn_ada_no_goster)
+        lay_ada.addLayout(satir_no)
+        lay_ada.addWidget(self.btn_ada_numarala)
         layout.addWidget(box_ada)
 
         # Ek-1e NİP yol genişlik sembolü: genişliğin değiştiği yollara kendiliğinden, elle ekle/kaldır.
@@ -1243,9 +1285,6 @@ class TireNipDockWidget(QDockWidget):
             "görünür, genişliğin tam kısmı sol ortada, küsurat sağ üstte altı çizili yazılır (12,50 m: 12 ve 50; 12 m: 12 ve 00).")
         lay_sembol = QHBoxLayout(box_sembol)
         lay_sembol.setSpacing(6)
-        from .maptools.yol_sembol_tool import sembol_simgesi
-        renk = self.palette().color(self.foregroundRole()).name()
-
         def sembol_dugmesi(simge, ipucu, tiklaninca, isaretlenir=False):
             d = QToolButton()
             d.setIcon(sembol_simgesi(simge, renk))
@@ -1287,13 +1326,13 @@ class TireNipDockWidget(QDockWidget):
         lay_arac = QVBoxLayout(box_arac)
         lay_arac.setSpacing(4)
         izgara_arac = QGridLayout()
-        izgara_arac.setSpacing(2)
+        izgara_arac.setSpacing(0)
 
         def arac_dugmesi(kod):
             ad, ipucu, _kip, olcu, _v = ARACLAR[kod]
             d = QToolButton()
             d.setIcon(arac_simgesi(kod, renk))
-            d.setIconSize(QSize(24, 24))
+            d.setIconSize(QSize(20, 20))
             d.setToolTip(f"<b>{ad}</b><br>{ipucu}")
             d.setCheckable(True)
             d.setAutoRaise(True)
@@ -1328,6 +1367,98 @@ class TireNipDockWidget(QDockWidget):
         lbl_boya.setStyleSheet(text_css("subtle", "8.5pt"))
         lay_boya.addWidget(lbl_boya, 1)
         layout.addWidget(box_boya)
+        # Hızlı fonksiyon paleti: renge tıklayınca fırça o kullanımla boyar (kaynak ada gerekmez).
+        from .maptools.plan_araclari_tool import PALET, palet_simgesi
+        box_palet = QGroupBox("Hızlı fonksiyon paleti")
+        box_palet.setToolTip("Bir renge tıklayın, sonra o kullanımı vermek istediğiniz adalara tıklayın; adanın "
+                             "önceki kullanımından kalan kodlar silinir. Aynı renge yeniden basmak ya da Esc kapatır.")
+        izgara_palet = QGridLayout(box_palet)
+        izgara_palet.setSpacing(0)
+        for i, (kisa, fonksiyon) in enumerate(PALET):
+            d = QToolButton()
+            d.setIcon(palet_simgesi(fonksiyon))
+            d.setIconSize(QSize(18, 18))
+            d.setToolTip(f"<b>{kisa}</b><br>{fonksiyon}")
+            d.setCheckable(True)
+            d.setAutoRaise(True)
+            d.setCursor(_POINTING_HAND)
+            d.setProperty("plan_araci", "boyaci")
+            d.setProperty("palet", fonksiyon)
+            d.clicked.connect(self._on_plan_araci)
+            self._plan_dugmeleri[f"palet:{fonksiyon}"] = d
+            izgara_palet.addWidget(d, i // 6, i % 6)
+        layout.addWidget(box_palet)
+
+        # Plan bilançosu: konut adalarının brüt yapı alanı x yoğunluk kademesi = alt-üst nüfus, Ek-2 açığı.
+        box_bil = QGroupBox("6. Plan bilançosu")
+        box_bil.setToolTip(
+            "Brüt nüfus yoğunluğu (MPYY Ek-1e açıklama 1): bir hektar brüt yapı alanına düşen nüfus. Brüt yapı "
+            "alanı = konut adası + kendi kullanımı için yerel donatı (Ek-2 kategorileri), yeşil alan ve iç "
+            "yollar (ikinci derece yollar). Pay, konut adalarına alanlarıyla orantılı dağıtılır; planlama birimi "
+            "seçilirse yalnız aynı birim içinde. YogunlukDeger girilmiş adada kademe yerine o değer kullanılır.")
+        lay_bil = QVBoxLayout(box_bil)
+        lay_bil.setSpacing(4)
+        self.cmb_bil_bolge = QgsMapLayerComboBox()
+        self.cmb_bil_bolge.setFilters(QgsMapLayerProxyModel.Filter.PolygonLayer)
+        self.cmb_bil_bolge.setAllowEmptyLayer(True)
+        self.cmb_bil_bolge.setLayer(None)
+        self.cmb_bil_bolge.setToolTip("Planlama birimi (mahalle, bölge) katmanı: donatı ve yol payı yalnız aynı "
+                                      "birimdeki konut adalarına dağıtılır. Boşsa plan geneli.")
+        lay_bil.addWidget(QLabel("Planlama birimi (isteğe bağlı):"))
+        lay_bil.addWidget(self.cmb_bil_bolge)
+        satir_pay = QHBoxLayout()
+        self.chk_bil_donati = QCheckBox("Donatı payı")
+        self.chk_bil_donati.setChecked(True)
+        self.chk_bil_donati.setToolTip("Yerel donatı ve yeşil alanlar (Ek-2 kategorileri) brüt yapı alanına girer.")
+        self.chk_bil_yol = QCheckBox("İç yol payı")
+        self.chk_bil_yol.setChecked(True)
+        self.chk_bil_yol.setToolTip("İkinci derece yollar ve kavşak adaları brüt yapı alanına girer; birinci derece "
+                                    "ve erişme kontrollü yollar girmez.")
+        satir_pay.addWidget(self.chk_bil_donati)
+        satir_pay.addWidget(self.chk_bil_yol)
+        satir_pay.addStretch(1)
+        lay_bil.addLayout(satir_pay)
+        self.lbl_bilanco = QLabel("Planı çizip Hesapla'ya basın.")
+        self.lbl_bilanco.setWordWrap(True)
+        self.lbl_bilanco.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        lay_bil.addWidget(self.lbl_bilanco)
+        self.btn_bilanco = QPushButton("Hesapla")
+        self.btn_bilanco.setObjectName("SecondaryButton")
+        self.btn_bilanco.setCursor(_POINTING_HAND)
+        self.btn_bilanco.clicked.connect(self._on_bilanco)
+        self.btn_bilanco_rapor = QPushButton("Rapor (Excel)…")
+        self.btn_bilanco_rapor.setObjectName("SecondaryButton")
+        self.btn_bilanco_rapor.setCursor(_POINTING_HAND)
+        self.btn_bilanco_rapor.setToolTip("Plan açıklama raporu tabloları: arazi kullanım dağılımı, yoğunluk ve "
+                                          "nüfus, Ek-2 (NİP kademesi, üst nüfusla).")
+        self.btn_bilanco_rapor.clicked.connect(self._on_bilanco_rapor)
+        lay_bil.addWidget(self.btn_bilanco)
+        lay_bil.addWidget(self.btn_bilanco_rapor)
+        layout.addWidget(box_bil)
+
+        # 1/5000 pafta: plan sınırını kaplayan paftalar, her biri PDF ve QGIS düzeni.
+        box_pafta = QGroupBox("7. Pafta (PDF)")
+        box_pafta.setToolTip("Plan onama sınırını (yoksa planın kapsamını) 1/5000'de kaplayan paftalar: harita, "
+                             "lejant (yalnız çizilen türler), kuzey oku, ölçek çubuğu ve künye. Her pafta PDF olarak "
+                             "yazılır ve Düzen Yöneticisi'ne eklenir, orada elle düzenlenebilir.")
+        lay_pafta_dis = QVBoxLayout(box_pafta)
+        lay_pafta_dis.setSpacing(4)
+        lay_pafta = QHBoxLayout()
+        lay_pafta.setSpacing(4)
+        self.cmb_pafta_kagit = QComboBox()
+        for kagit in ("A0", "A1", "A2", "A3"):
+            for yon, yatay in (("yatay", True), ("dikey", False)):
+                self.cmb_pafta_kagit.addItem(f"{kagit} {yon}", (kagit, yatay))
+        self.cmb_pafta_kagit.setCurrentIndex(self.cmb_pafta_kagit.findText("A1 yatay"))
+        self.cmb_pafta_kagit.setToolTip("Kağıt boyutu ve yönü")
+        self.btn_pafta = QPushButton("Paftaları üret…")
+        self.btn_pafta.setObjectName("SecondaryButton")
+        self.btn_pafta.setCursor(_POINTING_HAND)
+        self.btn_pafta.clicked.connect(self._on_pafta)
+        lay_pafta.addWidget(self.cmb_pafta_kagit, 1)
+        lay_pafta_dis.addLayout(lay_pafta)
+        lay_pafta_dis.addWidget(self.btn_pafta)
+        layout.addWidget(box_pafta)
 
         box_onar = QGroupBox("Onarım")
         lay_onar = QVBoxLayout(box_onar)
@@ -1343,6 +1474,25 @@ class TireNipDockWidget(QDockWidget):
         self.btn_mpyy_agi_kur.setCursor(_POINTING_HAND)
         self.btn_mpyy_agi_kur.clicked.connect(self._on_mpyy_agi_kur)
         lay_onar.addWidget(self.btn_mpyy_agi_kur)
+        self.chk_sinirda_kes = QCheckBox("Yolları plan sınırında kes")
+        self.chk_sinirda_kes.setToolTip(
+            "Açıkken yol platformu ve ada kenarları plan onama sınırında (PlanSiniri) kesilir; aks sınırın dışına "
+            "uzasa da yol sınırda biter. Ağ bir sonraki güncellemede kurulurken uygulanır; hemen uygulamak için "
+            "Yol Ağını Onar'a basın. Projeyle saklanır.")
+        from .maptools.yol_agi_izleyici import SINIRDA_KES_OZELLIGI
+        self.chk_sinirda_kes.setChecked(QgsProject.instance().readBoolEntry(*SINIRDA_KES_OZELLIGI, False)[0])
+        self.chk_sinirda_kes.toggled.connect(self._on_sinirda_kes)
+        lay_onar.addWidget(self.chk_sinirda_kes)
+        self.lbl_ag_durumu = QLabel("")
+        self.lbl_ag_durumu.setWordWrap(True)
+        self.lbl_ag_durumu.setStyleSheet(note_css("warn"))
+        self.lbl_ag_durumu.setVisible(False)
+        lay_onar.addWidget(self.lbl_ag_durumu)
+        self._ag_durumu_zamanlayici = QTimer(self)
+        self._ag_durumu_zamanlayici.setSingleShot(True)
+        self._ag_durumu_zamanlayici.setInterval(1500)
+        self._ag_durumu_zamanlayici.timeout.connect(self._ag_durumunu_goster)
+        QgsProject.instance().layersAdded.connect(self._ag_durumu_zamanla)
         from .maptools.yol_agi_izleyici import YolAgiIzleyici
         self._yol_izleyici = YolAgiIzleyici(self)
         self._yol_izleyici.guncellendi.connect(self._on_yol_agi_guncellendi)
@@ -1687,18 +1837,20 @@ class TireNipDockWidget(QDockWidget):
         kod = dugme.property("plan_araci") if dugme is not None else None
         if kod is None:
             return
+        palet = dugme.property("palet") or None
+        anahtar = f"palet:{palet}" if palet else kod
         if not self.iface:
             dugme.setChecked(False)
             return
         canvas = self.iface.mapCanvas()
         mevcut = getattr(self, "_plan_araci", None)
-        if mevcut is not None and canvas.mapTool() is mevcut and mevcut.kod == kod:
+        if mevcut is not None and canvas.mapTool() is mevcut and mevcut.kod == kod and mevcut.palet == palet:
             canvas.unsetMapTool(mevcut)
             return
         for k, d in self._plan_dugmeleri.items():
-            d.setChecked(k == kod)
+            d.setChecked(k == anahtar)
         self._plan_olcu_goster(kod)
-        self._plan_araci = PlanAraci(self.iface, kod, self._plan_olcusu)
+        self._plan_araci = PlanAraci(self.iface, kod, self._plan_olcusu, palet)
         self._plan_araci.mesaj.connect(self._sembol_mesaji)
         self._plan_araci.deactivated.connect(self._plan_araci_kapandi)
         canvas.setMapTool(self._plan_araci)
@@ -1718,6 +1870,194 @@ class TireNipDockWidget(QDockWidget):
         for d in self._plan_dugmeleri.values():
             d.setChecked(False)
         self._plan_olcu_goster(None)
+
+    def _bilanco(self):
+        from .core.plan_bilancosu import plan_bilancosu
+        return plan_bilancosu(bolge_katmani=self.cmb_bil_bolge.currentLayer(),
+                              donati_dahil=self.chk_bil_donati.isChecked(), yol_dahil=self.chk_bil_yol.isChecked())
+
+    @staticmethod
+    def _sayi(v) -> str:
+        return f"{v:,.0f}".replace(",", ".")
+
+    def _on_bilanco(self, *_):
+        from .core.plan_bilancosu import ek2_ozeti
+        try:
+            b = self._bilanco()
+        except Exception as exc:  # öğrenciye açık mesaj
+            self.lbl_bilanco.setText(f"Hesaplanamadı: {exc}")
+            return None
+        self._son_bilanco = b
+        self._bilancoyu_izle()
+        acik = [f"{ad.split(' (')[0]} {self._sayi(fark)} m²" for ad, _a, _i, fark in ek2_ozeti(b) if fark < 0]
+        metin = (f"Konut alanı {b.konut_m2 / 10000:.2f} ha, brüt yapı alanı {b.brut_m2 / 10000:.2f} ha "
+                 f"(donatı {b.donati_m2 / 10000:.2f}, iç yol {b.ic_yol_m2 / 10000:.2f} ha)." + YENI_SATIR
+                 + f"Nüfus {self._sayi(b.alt_nufus)} – {self._sayi(b.ust_nufus)} kişi "
+                 f"(yalnız konut alanı: {self._sayi(b.alt_nufus_konut)} – {self._sayi(b.ust_nufus_konut)}).")
+        if acik:
+            metin += YENI_SATIR + "Ek-2 açığı (üst nüfus): " + "; ".join(acik) + "."
+        elif b.konut:
+            metin += YENI_SATIR + "Ek-2: bütün kategoriler üst nüfusa yetiyor."
+        if b.uyarilar:
+            metin += YENI_SATIR + "⚠ " + " | ".join(b.uyarilar)
+        self.lbl_bilanco.setText(metin)
+        return b
+
+    def _bilancoyu_izle(self):
+        """Hesapla'dan sonra plan katmanları kaydedildikçe özet kendiliğinden yenilenir (1 sn sonra)."""
+        from .core import plan_araclari as pa
+        from .maptools.mpyy_road_tool import MpyyYolCizimAraci
+        if not hasattr(self, "_bilanco_zamanlayici"):
+            self._bilanco_zamanlayici = QTimer(self)
+            self._bilanco_zamanlayici.setSingleShot(True)
+            self._bilanco_zamanlayici.setInterval(1000)
+            self._bilanco_zamanlayici.timeout.connect(self._on_bilanco)
+            self._bilanco_izlenen = set()
+        katmanlar = list(pa.ada_katmanlari())
+        yollar, eksik = MpyyYolCizimAraci.katmanlari_bul()
+        if not eksik:
+            katmanlar += [getattr(yollar[k], "layer", yollar[k]) for k in ("Yolorta", "DigerYolNesneleri")]
+        for katman in katmanlar:
+            if katman is None or katman.id() in self._bilanco_izlenen:
+                continue
+            self._bilanco_izlenen.add(katman.id())
+            katman.afterCommitChanges.connect(self._bilanco_zamanlayici.start)
+
+    def _on_bilanco_rapor(self, *_):
+        from .core.plan_bilancosu import ek2_ozeti, rapor_yaz
+        b = self._on_bilanco()
+        if b is None:
+            return
+        yol, _f = QFileDialog.getSaveFileName(self, "Plan raporu tabloları", "plan_raporu.xlsx", "Excel (*.xlsx)")
+        if not yol:
+            return
+        try:
+            yazilan = rapor_yaz(yol, b, ek2_ozeti(b))
+        except Exception as exc:
+            QMessageBox.warning(self, "Plan raporu", str(exc))
+            return
+        if self.iface:
+            self.iface.messageBar().pushSuccess("Plan raporu", f"Yazıldı: {yazilan}")
+
+    def _on_ek2_fark(self, *_):
+        from .core.plan_farki import excel_yaz, fark_katmani, plan_farki
+        meri, rev = self._ek2_girdiler.get("meri"), self._ek2_girdiler.get("revizyon")
+        if not meri or not rev or meri["katman"].currentLayer() is None or rev["katman"].currentLayer() is None:
+            QMessageBox.warning(self, "Plan farkı", "Meri plan ve revizyon planı katmanlarını seçin.")
+            return
+        try:
+            fark = plan_farki(meri["katman"].currentLayer(), meri["sutun"].currentField(),
+                              rev["katman"].currentLayer(), rev["sutun"].currentField(), rev["sinir"].currentLayer())
+        except Exception as exc:  # öğrenciye açık mesaj
+            QMessageBox.warning(self, "Plan farkı", str(exc))
+            return
+        try:
+            katman = fark_katmani(fark, rev["katman"].currentLayer().crs())
+        except Exception as exc:
+            QMessageBox.warning(self, "Plan farkı", str(exc))
+            return
+        QgsProject.instance().addMapLayer(katman)
+        self.lbl_ek2_durum.setText(
+            f"Kullanımı değişen alan {fark.degisen_m2 / 10000:.2f} ha ({len(fark.degisen)} parça); "
+            f"karşılaştırılan alan {fark.toplam_m2 / 10000:.2f} ha. Değişiklikler haritaya eklendi.")
+        yol, _f = QFileDialog.getSaveFileName(self, "Plan farkı tabloları", "plan_farki.xlsx", "Excel (*.xlsx)")
+        if yol:
+            try:
+                yazilan = excel_yaz(yol, fark)
+            except Exception as exc:  # ör. dosya Excel'de açık
+                QMessageBox.warning(self, "Plan farkı", f"Excel yazılamadı: {exc}")
+                return
+            if self.iface:
+                self.iface.messageBar().pushSuccess("Plan farkı", f"Yazıldı: {yazilan}")
+
+    def _on_ek2_plandan(self, *_):
+        dugme = self.sender()
+        kimlik = dugme.property("ek2_senaryo") if dugme is not None else None
+        if kimlik not in self._ek2_girdiler:
+            return
+        try:
+            b = self._bilanco()
+        except Exception as exc:
+            QMessageBox.warning(self, "Ek-2 Kıyas", f"Plandan nüfus alınamadı: {exc}")
+            return
+        self._ek2_girdiler[kimlik]["nufus"].setValue(int(round(b.ust_nufus)))
+        if self.iface:
+            self.iface.messageBar().pushInfo(
+                "Ek-2 Kıyas", f"Plan nüfusu {self._sayi(b.alt_nufus)} – {self._sayi(b.ust_nufus)}; üst sınır yazıldı.")
+
+    def _on_ada_numarala(self, *_):
+        from qgis.PyQt.QtWidgets import QApplication
+
+        from .core import plan_araclari as pa
+        from .core.ada_no import etiket_kur, numarala
+        from .core.mpyy_road import _alt
+        yeniden = bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier)
+        try:
+            s = numarala(onek=self.txt_ada_onek.text().strip(), bolge_katmani=self.cmb_bil_bolge.currentLayer(),
+                         yeniden=yeniden)
+        except Exception as exc:  # öğrenciye açık mesaj
+            QMessageBox.warning(self, "Ada numaraları", str(exc))
+            return
+        for k in pa.ada_katmanlari():
+            etiket_kur(_alt(k))
+        if self.iface:
+            self.iface.messageBar().pushSuccess(
+                "Ada numaraları", f"{s['numaralanan']} ada numaralandı" + (f", {s['korunan']} numara korundu" if s["korunan"]
+                                                                          else "") + ".")
+
+    def _on_ada_no_goster(self, acik):
+        from qgis.core import QgsExpressionContextUtils
+
+        from .core import plan_araclari as pa
+        from .core.ada_no import GORUNUR_DEGISKENI
+        from .maptools.yol_sembol_tool import sembol_simgesi
+        QgsExpressionContextUtils.setProjectVariable(QgsProject.instance(), GORUNUR_DEGISKENI, 1 if acik else 0)
+        self.btn_ada_no_goster.setIcon(sembol_simgesi("goster" if acik else "gizle",
+                                                      self.palette().color(self.foregroundRole()).name()))
+        for k in pa.ada_katmanlari():
+            k.triggerRepaint()
+
+    def _on_pafta(self, *_):
+        from .core.pafta import paftalari_yaz
+        klasor = QFileDialog.getExistingDirectory(self, "Paftaların yazılacağı klasör")
+        if not klasor:
+            return
+        try:
+            kagit, yatay = self.cmb_pafta_kagit.currentData()
+            yazilan = paftalari_yaz(QgsProject.instance(), klasor, olcek=5000, kagit=kagit, yatay=yatay)
+        except Exception as exc:  # öğrenciye açık mesaj
+            QMessageBox.warning(self, "Pafta", str(exc))
+            return
+        if self.iface:
+            self.iface.messageBar().pushSuccess(
+                "Pafta", f"{len(yazilan)} pafta yazıldı ({klasor}); düzenler Düzen Yöneticisi'nde.")
+
+    def _on_sinirda_kes(self, acik):
+        from .maptools.yol_agi_izleyici import SINIRDA_KES_OZELLIGI
+        QgsProject.instance().writeEntry(*SINIRDA_KES_OZELLIGI, bool(acik))
+
+    def _ag_durumu_zamanla(self, *_):
+        from qgis.PyQt import sip
+        if sip.isdeleted(self):  # panel kapandı: proje sinyalinden çıkılır
+            with contextlib.suppress(TypeError, RuntimeError):
+                QgsProject.instance().layersAdded.disconnect(self._ag_durumu_zamanla)
+            return
+        self._ag_durumu_zamanlayici.start()
+
+    def _ag_durumunu_goster(self):
+        """Eski sürümle çizilmiş ya da onarım isteyen ağ için Plan Çiz'de uyarı (bir kez mesaj çubuğunda)."""
+        from .maptools.yol_agi_izleyici import ag_durumu
+        try:
+            durum = ag_durumu()
+        except Exception:  # uyarı yalnız yardımcıdır; okuma hatası paneli bozmasın
+            durum = None
+        self.lbl_ag_durumu.setVisible(durum is not None)
+        if durum is None:
+            return
+        self.lbl_ag_durumu.setText(f"⚠ {durum} 'Yol Ağını Onar' ile ağ akslardan yeniden kurulur.")
+        if self.iface and getattr(self, "_ag_uyarisi", None) != durum:
+            self._ag_uyarisi = durum
+            self.iface.messageBar().pushWarning("Yol ağı", f"{durum} Plan Çiz > Onarım > Yol Ağını Onar önerilir.")
 
     def _on_sembol_ata(self):
         from .core.mpyy_road import sembolleri_ata
@@ -1789,6 +2129,7 @@ class TireNipDockWidget(QDockWidget):
             QMessageBox.warning(self, "Yol ağı", str(exc))
             return
         self._on_yol_agi_guncellendi(sonuc)
+        self._ag_durumunu_goster()
 
     def _on_mpyy_platform_batch(self):
         katmanlar, eksik = MpyyYolCizimAraci.katmanlari_bul()
@@ -1806,6 +2147,16 @@ class TireNipDockWidget(QDockWidget):
         from .core.nip_birlesik import birlesik_katman
         ref = find_mpyy_layer("GelismeKonut") or find_mpyy_layer("PlanSiniri") or birlesik_katman("alan")
         return ref.source().split("|")[0] if ref is not None else self.txt_db_path.text().strip()
+
+    def _on_eplan_denetim(self, *_):
+        from .core.eplan_denetim import eplan_on_denetim, rapor_metni
+        try:
+            sonuc = eplan_on_denetim()
+        except Exception as exc:  # öğrenciye açık mesaj
+            QMessageBox.warning(self, "e-Plan ön denetimi", str(exc))
+            return
+        kutu = QMessageBox.information if sonuc["hazir"] else QMessageBox.warning
+        kutu(self, "e-Plan ön denetimi", rapor_metni(sonuc))
 
     def _on_birlesik_aktar(self):
         from .core.nip_workspace import detect_nip_schema
@@ -3673,7 +4024,17 @@ class TireNipDockWidget(QDockWidget):
             form.addRow("Katman:", katman)
             form.addRow("Kullanım sütunu:", sutun)
             form.addRow(f"{sinir_adi}:", sinir)
-            form.addRow("Nüfus:", nufus)
+            nufus_satiri = QHBoxLayout()
+            nufus_satiri.addWidget(nufus, 1)
+            plandan = QPushButton("Plandan")
+            plandan.setObjectName("SecondaryButton")
+            plandan.setCursor(_POINTING_HAND)
+            plandan.setToolTip("Nüfusu yüklü MPYY planından al: konut adalarının brüt yapı alanı x yoğunluk "
+                               "kademesi, üst sınır (Plan Çiz > Plan bilançosu ile aynı hesap).")
+            plandan.setProperty("ek2_senaryo", kimlik)
+            plandan.clicked.connect(self._on_ek2_plandan)
+            nufus_satiri.addWidget(plandan)
+            form.addRow("Nüfus:", nufus_satiri)
             layout.addWidget(kutu)
             self._ek2_girdiler[kimlik] = {"ad": ad, "katman": katman, "sutun": sutun, "sinir": sinir, "nufus": nufus}
 
@@ -3687,8 +4048,17 @@ class TireNipDockWidget(QDockWidget):
         self.btn_ek2_excel.setCursor(_POINTING_HAND)
         self.btn_ek2_excel.setEnabled(False)
         self.btn_ek2_excel.clicked.connect(self._on_ek2_excel)
+        self.btn_ek2_fark = QPushButton("Meri → revizyon farkı…")
+        self.btn_ek2_fark.setObjectName("SecondaryButton")
+        self.btn_ek2_fark.setCursor(_POINTING_HAND)
+        self.btn_ek2_fark.setToolTip(
+            "Meri plan ve revizyon planı katmanlarını (yukarıdaki sütunlarıyla) çakıştırır: kullanımı değişen "
+            "alanlar haritaya ayrı katman olarak eklenir, kullanım geçiş matrisi ve kullanım farkı Excel'e "
+            "yazılır. Revizyonun sınırı seçiliyse yalnız onun içi.")
+        self.btn_ek2_fark.clicked.connect(self._on_ek2_fark)
         dugmeler.addWidget(self.btn_ek2_hesapla)
         dugmeler.addWidget(self.btn_ek2_excel)
+        dugmeler.addWidget(self.btn_ek2_fark)
         layout.addLayout(dugmeler)
         self.lbl_ek2_durum = QLabel("")
         self.lbl_ek2_durum.setWordWrap(True)

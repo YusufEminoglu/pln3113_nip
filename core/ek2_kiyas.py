@@ -127,14 +127,21 @@ def kategori_en_kucuk_asgari(kategori: str, grup: int):
     return min(degerler) if degerler else None
 
 
+ESLE_DISI = ("MAKİNE PARKI", "GARAJ", "ENDÜSTRİYEL", "ÇÖP", "ENERJİ ÜRETİM", "YENİLENEBİLİR ENERJİ")
+
+
 def esle(ad: str):
     """Kullanım adı -> (kategori, alt kullanım adı) ya da Ek-2 dışıysa None.
 
     Ana kategori NİP & DOP hesabıyla aynı kurallarla bulunur (identify_facility_category);
     alt tür, adda geçen sözcüklerden. Alt türü anlaşılamayan ad (kategori, BELIRSIZ) olur.
     """
-    kategori = identify_facility_category(ad)
     upper = " " + norm_tr(ad) + " "
+    # Sözcük çakışmaları: makine parkı (PARK), endüstriyel bölge (ENDÜSTRİ meslek lisesi), çöp alanı
+    # rehabilitasyonu (REHABİLİTASYON) ve enerji üretim tesisleri donatı değildir.
+    if any(norm_tr(k) in upper for k in ESLE_DISI):
+        return None
+    kategori = identify_facility_category(ad)
     if kategori is None:
         # "İlköğretim", "ortaöğretim" gibi adlarda "eğitim" sözcüğü geçmez. Yalnız eğitimin alt
         # türlerine bakılır: "otopark"taki PARK ya da "acil toplanma"daki ACİL eşleşmesin.

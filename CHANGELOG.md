@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Eklendi
+- **Plan bilançosu** (Plan Çiz, 6): konut adalarının nüfusu planın kendisinden. Brüt nüfus yoğunluğu (MPYY Ek-1e açıklama 1) bir hektar brüt yapı alanına düşen nüfustur; brüt yapı alanı = konut adası + kendi kullanımı için yerel donatı (Ek-2 kategorileri), yeşil alan ve iç yolların (ikinci derece yollar, kavşak adaları) konut alanına oranla dağıtılan payı. Planlama birimi katmanı seçilirse pay yalnız aynı birim içinde dağıtılır. Alt-üst nüfus yoğunluk kademesinin sınırlarından; YogunlukDeger girilmiş adada o değer (seyrek kademede alt, çok yüksek kademede üst sınır yoktur, uyarılır). Karşılaştırma için yalnız konut alanı üzerinden nüfus da verilir. Özet canlıdır: plan katmanları kaydedildikçe yenilenir; Ek-2 açığı olan kategoriler yazılır. Plan açıklama raporu tabloları Excel'e (arazi kullanım dağılımı, yoğunluk ve nüfus, Ek-2).
+- Ek-2 Kıyas: her senaryoda "Plandan" düğmesi senaryo nüfusunu planın üst nüfusuyla doldurur; "Meri → revizyon farkı" iki planı çakıştırır, kullanımı değişen alanları haritaya ayrı katman olarak ekler, kullanım geçiş matrisini ve kullanım farkını Excel'e yazar.
+- **Pafta (PDF)** (Plan Çiz, 7): plan onama sınırını 1/5000'de kaplayan A0-A3 paftalar; harita tam 1/5000, lejant yalnız çizilen türlerle, kuzey oku, ölçek çubuğu ve künye. Her pafta PDF yazılır ve Düzen Yöneticisi'ne eklenir.
+- **Ada numaralandırma** (Plan Çiz, 2): soldan sağa, yukarıdan aşağıya AdaNo; önek ve planlama birimine göre önek. Var olan numaralar korunur, bölünen adanın yeni parçası sıradaki numarayı alır; Shift ile baştan. Etiket ve göster/gizle.
+- **e-Plan ön denetimi** (Veritabanı): aktarımdan önce kod listesi değerleri, eksik zorunlu öznitelik, fonksiyonu seçilmemiş adalar, tek parçalı tabloya gidecek çok parçalı nesneler, koordinat sistemi, geçersiz geometri, çakışma ve boşluk; e-Plan'a gitmeyecek ek alanlar listelenir.
+- **Hızlı fonksiyon paleti** (Plan Çiz): 12 sık kullanılan kullanım, simgeleri e-Plan sembolünden; renge tıklayıp adalara tıklayınca o kullanım verilir, önceki kullanımın kodları silinir.
+- Onarım: "Yolları plan sınırında kes" (yol platformu ve ada kenarları plan onama sınırının dışına taşmaz; projeyle saklanır). Eski sürümle çizilmiş ağ (kesişimlerde bölünmemiş akslar, platformsuz akslar) proje açılınca uyarılır ve Yol Ağını Onar önerilir.
+
+### Düzeltildi
+- Kontrol: yol platformunun küçük parçaları (refüj ucu, kavşak köşesi) ve kavşak adaları artık "çok küçük parça" uyarısı vermez.
+- Birleşik şemada niteliği (Nitelik) seçilmemiş plan onama sınırı haritada hiç görünmüyordu; artık plan sınırı gibi çizilir.
+
 ## [1.6.0] - 2026-11-09
 
 ### Eklendi

@@ -1,0 +1,407 @@
+# -*- coding: utf-8 -*-
+"""e-Plan uygunluk ön denetimi: plan resmî MPYY 1.1.7 (e-Plan) biçimine aktarılmadan önce.
+
+Öğrenciye planın teslime hazır olup olmadığını ve neyin düzeltilmesi gerektiğini söyler:
+
+1. Kod listesi: enum/kod listesi alanındaki her değer şemadaki kodlardan biri olmalı;
+   zorunlu alan boş olamaz.
+2. Fonksiyonu seçilmemiş adalar: birleşik şemada "mpyy_tur" boş nesneler dışa aktarımda
+   atlanır; resmî şemada "İmar Adaları (fonksiyonu seçilmemiş)" ara katmanında bekleyen adalar.
+3. Çok parçalı geometri: hedef tablosu tek parçalı (LineString, Point) olan nesneler.
+4. KRS: plan katmanları tek, izdüşümlü, metre birimli bir KRS'de olmalı; Türkiye'de yaygın
+   TM/UTM KRS'lerinden biri değilse yalnız uyarı.
+5. Topoloji: NİP Denetimi algoritmasının bulguları (geçersiz geometri, çakışma, boşluk...).
+6. XSD dışı alanlar: dışa aktarımda atılan, e-Plan'a gitmeyen alanlar (bilgi amaçlı uyarı).
+
+Sonuç: {"hazir": bool, "bulgular": [...], "ozet": {tur: sayı}}; "hata" yoksa plan hazırdır.
+"""
+from __future__ import annotations
+
+import contextlib
+
+from qgis.core import (
+    Qgis,
+    QgsFeatureRequest,
+    QgsProcessingContext,
+    QgsProcessingFeedback,
+    QgsProject,
+    QgsUnitTypes,
+    QgsVectorLayer,
+)
+
+from .nip_workspace import (
+    SCHEMA_BIRLESIK,
+    YOLORTA_EK_ALANLAR,
+    caption,
+    detect_nip_schema,
+    find_mpyy_layer,
+    get_nip_schema,
+)
+
+HATA = "hata"
+UYARI = "uyari"
+
+# maptools/mpyy_road_tool.py: resmî şemada fonksiyonu seçilmemiş adaların bellek katmanı
+ARA_KATMAN_OZELLIGI = "pln3113/imar_adalari"
+
+# Tek parçalı XSD geometrileri: dışa aktarımda çok parçalı nesne parçalara bölünür.
+_TEK_PARCA = ("LineString", "Point", "Polygon")
+
+# Türkiye'de plan çiziminde yaygın KRS'ler (yalnız uyarı için; liste dışı KRS hata değildir):
+# TUREF / TM27-TM45 (3°), ED50 / TM27-TM45 (3°), ED50 ve WGS 84 / UTM 35N-38N.
+TURKIYE_KRS = frozenset(
+    [f"EPSG:{k}" for k in range(5253, 5260)]
+    + [f"EPSG:{k}" for k in range(2319, 2326)]
+    + [f"EPSG:{k}" for k in range(23035, 23039)]
+    + [f"EPSG:{k}" for k in range(32635, 32639)]
+)
+
+# Birleşik şemanın kendi işleyiş alanları: XSD dışıdır ama öğrencinin girdiği plan bilgisi değildir.
+_ISLEYIS_ALANLARI = {"fid", "fonksiyon", "mpyy_tur", "ust_grup", "alt_sinif", "cizen", "ilk_tarih",
+                     "son_tarih", "kontrol"}
+
+# Yolorta enkesit alanlarının Türkçe adları
+_ENKESIT = {ad: etiket for ad, _, etiket in YOLORTA_EK_ALANLAR}
+
+# NİP Denetimi algoritmasının bulgu türleri -> seviye. "eksik öznitelik" ve "plan fonksiyonu
+# seçilmedi" burada ayrıca (kaydedilmemiş düzenlemeler de görülerek) denetlenir; atlanır.
+_TOPOLOJI_SEVIYE = {
+    "geçersiz geometri": HATA,
+    "çakışma": HATA,
+    "aynı katmanda çakışma": HATA,
+    "çok küçük parça": UYARI,
+    "çok kısa çizgi": UYARI,
+    "plan sınırı dışında": UYARI,
+    "boşluk": UYARI,
+    "yol platformu üretilmemiş": UYARI,
+}
+
+
+def _bos(v) -> bool:
+    return v is None or (hasattr(v, "isNull") and v.isNull()) or str(v).strip() in ("", "NULL")
+
+
+def _stilsiz(uri: str, ad: str) -> QgsVectorLayer:
+    options = QgsVectorLayer.LayerOptions(QgsProject.instance().transformContext())
+    options.loadDefaultStyle = False
+    return QgsVectorLayer(uri, ad, "ogr", options)
+
+
+def _gpkg_yolu(layer: QgsVectorLayer) -> str | None:
+    if layer is None or layer.providerType() != "ogr":
+        return None
+    yol = layer.source().split("|")[0]
+    return yol if yol.lower().endswith(".gpkg") else None
+
+
+def _parca_sayisi(geom) -> int:
+    if geom is None or geom.isEmpty():
+        return 0
+    return len(geom.asGeometryCollection()) if geom.isMultipart() else 1
+
+
+# ---------------------------------------------------------------------------
+# Katmanları bulma
+# ---------------------------------------------------------------------------
+def _katmanlar(project, gpkg):
+    """(şema, gpkg yolu, katmanlar) döner.
+
+    Birleşik şemada katmanlar {"alan"|"cizgi"|"nokta": katman}, resmî şemada {tür: katman}.
+    gpkg verilirse kayıtlı veri dosyadan okunur; verilmezse projedeki katmanlar (kaydedilmemiş
+    düzenlemeleriyle) kullanılır."""
+    from .nip_birlesik import SINIFLAR, birlesik_katman
+
+    turler = [ft["name"] for ft in get_nip_schema()["feature_types"] if ft["geometry"]]
+    if gpkg:
+        if detect_nip_schema(gpkg) == SCHEMA_BIRLESIK:
+            out = {s: _stilsiz(f"{gpkg}|layername={spec['tablo']}", spec["ad"]) for s, spec in SINIFLAR.items()}
+            return SCHEMA_BIRLESIK, gpkg, {s: k for s, k in out.items() if k.isValid()}
+        out = {t: _stilsiz(f"{gpkg}|layername={t}", t) for t in turler}
+        return "mpyy_117", gpkg, {t: k for t, k in out.items() if k.isValid()}
+    birlesik = {s: birlesik_katman(s, project) for s in SINIFLAR}
+    birlesik = {s: k for s, k in birlesik.items() if k is not None}
+    if birlesik:
+        yol = next((p for p in (_gpkg_yolu(k) for k in birlesik.values()) if p), None)
+        return SCHEMA_BIRLESIK, yol, birlesik
+    resmi = {t: find_mpyy_layer(t, project) for t in turler}
+    resmi = {t: k for t, k in resmi.items() if k is not None}
+    yol = next((p for p in (_gpkg_yolu(k) for k in resmi.values()) if p), None)
+    return "mpyy_117", yol, resmi
+
+
+# ---------------------------------------------------------------------------
+# Denetim
+# ---------------------------------------------------------------------------
+def eplan_on_denetim(project=None, gpkg: str | None = None) -> dict:
+    """Planın e-Plan (MPYY 1.1.7) teslimine hazır olup olmadığını denetler.
+
+    project: denetlenecek proje (varsayılan QgsProject.instance()); gpkg: verilirse
+    kayıtlı GeoPackage doğrudan okunur. Dönüş: {"hazir", "bulgular", "ozet"}."""
+    project = project or QgsProject.instance()
+    sema = get_nip_schema()
+    tipler = {ft["name"]: ft for ft in sema["feature_types"]}
+    kodlar = sema["codelists"]
+    bulgular = []
+
+    def ekle(seviye, tur, katman, fid, aciklama):
+        bulgular.append({"seviye": seviye, "tur": tur, "katman": katman, "fid": fid, "aciklama": aciklama})
+
+    sema_turu, yol, katmanlar = _katmanlar(project, gpkg)
+    birlesik = sema_turu == SCHEMA_BIRLESIK
+    if not katmanlar:
+        ekle(HATA, "katman yok", "", None, "Projede ya da dosyada MPYY 1.1.7 NİP katmanı bulunamadı.")
+        return _sonuc(bulgular)
+
+    # 1-3: kod listesi, zorunlu alan, fonksiyonsuz nesne, çok parçalı geometri
+    if birlesik:
+        _birlesik_nesneler(katmanlar, tipler, kodlar, ekle)
+    else:
+        _resmi_nesneler(katmanlar, tipler, kodlar, ekle)
+        ara = next((k for k in project.mapLayers().values()
+                    if isinstance(k, QgsVectorLayer) and k.customProperty(ARA_KATMAN_OZELLIGI)), None)
+        if ara is not None and ara.featureCount() > 0:
+            ekle(UYARI, "fonksiyonsuz ada", ara.name(), None,
+                 f"Fonksiyonu seçilmemiş {ara.featureCount()} ada ara katmanda bekliyor; e-Plan'a gitmez. "
+                 "Adaları seçip 'Seçili adalara fonksiyon ver' ile tablolarına geçirin.")
+
+    # 4: KRS
+    krs_uygun = _krs(katmanlar, ekle)
+
+    # 5: topoloji (kayıtlı veri)
+    duzenlenen = [k.name() for k in katmanlar.values() if k.isModified()]
+    if duzenlenen:
+        ekle(UYARI, "kaydedilmemiş düzenleme", ", ".join(duzenlenen), None,
+             "Kaydedilmemiş düzenleme var; topoloji denetimi ve dışa aktarım kayıtlı veriyi okur. Önce kaydedin.")
+    if not any(k.featureCount() for k in katmanlar.values()):
+        # Denetim algoritması boş planda ve coğrafi KRS'de hata fırlatır; o yola hiç girilmez.
+        ekle(HATA, "boş plan", "", None, "Planda hiç nesne yok; e-Plan'a aktarılacak bir şey bulunmuyor.")
+    elif not any(k.featureCount() for a, k in katmanlar.items()
+                 if (a in ("alan", "cizgi") if birlesik else tipler[a]["geometry"] != "Point")):
+        pass  # yalnız nokta var: denetim algoritması noktaları taramaz
+    elif not krs_uygun:
+        ekle(UYARI, "denetim", "", None, "KRS uygun olmadığından topoloji denetimi yapılmadı.")
+    elif yol:
+        _topoloji(yol, ekle)
+    else:
+        ekle(UYARI, "denetim", "", None, "Katmanlar bir GeoPackage'da değil; topoloji denetimi yapılamadı.")
+
+    # 6: XSD dışı alanlar
+    _ek_alanlar(katmanlar, birlesik, tipler, ekle)
+    return _sonuc(bulgular)
+
+
+def _sonuc(bulgular) -> dict:
+    ozet = {}
+    for b in bulgular:
+        ozet[b["tur"]] = ozet.get(b["tur"], 0) + 1
+    bulgular.sort(key=lambda b: b["seviye"] != HATA)  # önce hatalar (sıralama kararlı)
+    return {"hazir": not any(b["seviye"] == HATA for b in bulgular), "bulgular": bulgular, "ozet": ozet}
+
+
+def _nesne_denetimi(katman, feature, adlar, ft, kodlar, ekle):
+    """Bir nesnenin XSD alanları: zorunlu alan boş mu, kod listesi değeri geçerli mi.
+
+    adlar: küçük harfli alan adı -> katmandaki alan adı (GeoPackage adları harf duyarsız)."""
+    fid = feature.id()
+    for alan in ft["fields"]:
+        ad = alan["name"]
+        if ad == "symbolizer":
+            continue
+        v = feature[adlar[ad.lower()]] if ad.lower() in adlar else None
+        if _bos(v):
+            if alan.get("required"):
+                ekle(HATA, "eksik öznitelik", katman, fid, f"{ft['name']}: zorunlu '{ad}' alanı boş.")
+            continue
+        liste = kodlar.get(alan.get("codelist") or "")
+        if liste and str(v).strip() not in liste:
+            ornek = ", ".join(liste[:6]) + (" ..." if len(liste) > 6 else "")
+            ekle(HATA, "kod listesi", katman, fid,
+                 f"{ft['name']}.{ad} = '{v}' kod listesinde ({alan['codelist']}) yok. Geçerli: {ornek}")
+
+
+def _birlesik_nesneler(katmanlar, tipler, kodlar, ekle):
+    from .nip_birlesik import TUR
+    for sinif, lyr in katmanlar.items():
+        adlar = {f.name().lower(): f.name() for f in lyr.fields()}
+        if TUR.lower() not in adlar:
+            continue
+        tursuz, bilinmeyen = [], {}
+        for f in lyr.getFeatures(QgsFeatureRequest()):
+            fid = f.id()
+            tur = f[adlar[TUR.lower()]]
+            if _bos(tur):
+                tursuz.append(fid)
+                continue
+            ft = tipler.get(str(tur))
+            if ft is None:
+                bilinmeyen.setdefault(str(tur), []).append(fid)
+                continue
+            geom = f.geometry()
+            if geom is None or geom.isEmpty():
+                ekle(HATA, "geometri yok", lyr.name(), fid, f"{ft['name']}: nesnenin geometrisi yok.")
+                continue
+            _nesne_denetimi(lyr.name(), f, adlar, ft, kodlar, ekle)
+            n = _parca_sayisi(geom)
+            if ft["geometry"] in _TEK_PARCA and n > 1:
+                ekle(UYARI, "çok parçalı geometri", lyr.name(), fid,
+                     f"{ft['name']} tablosu tek parçalı ({ft['geometry']}); {n} parçalı nesne dışa aktarımda "
+                     f"{n} ayrı nesneye bölünür. Bölünmesi istenmiyorsa parçaları birleştirin.")
+        if tursuz:
+            ekle(UYARI, "fonksiyonsuz ada" if sinif == "alan" else "fonksiyonsuz nesne", lyr.name(), None,
+                 f"Plan fonksiyonu seçilmemiş {len(tursuz)} nesne e-Plan'a aktarılmaz "
+                 f"(nesne no: {', '.join(map(str, tursuz[:10]))}{' ...' if len(tursuz) > 10 else ''}).")
+        for tur, fids in bilinmeyen.items():
+            ekle(HATA, "bilinmeyen tür", lyr.name(), fids[0],
+                 f"'{tur}' MPYY 1.1.7 şemasında yok; {len(fids)} nesne e-Plan'a aktarılmaz.")
+
+
+def _resmi_nesneler(katmanlar, tipler, kodlar, ekle):
+    for tur, lyr in katmanlar.items():
+        ft = tipler[tur]
+        adlar = {f.name().lower(): f.name() for f in lyr.fields()}
+        tek = ft["geometry"] in _TEK_PARCA
+        for f in lyr.getFeatures():
+            fid = f.id()
+            geom = f.geometry()
+            if geom is None or geom.isEmpty():
+                ekle(HATA, "geometri yok", lyr.name(), fid, f"{tur}: nesnenin geometrisi yok.")
+                continue
+            _nesne_denetimi(lyr.name(), f, adlar, ft, kodlar, ekle)
+            n = _parca_sayisi(geom)
+            if tek and n > 1:
+                ekle(HATA, "çok parçalı geometri", lyr.name(), fid,
+                     f"{tur} tablosu tek parçalı ({ft['geometry']}) ama nesne {n} parçalı; parçalara ayırın.")
+
+
+def _metre_mi(crs) -> bool:
+    birim = crs.mapUnits()
+    if hasattr(Qgis, "DistanceUnit"):
+        return birim == Qgis.DistanceUnit.Meters
+    return birim == QgsUnitTypes.DistanceMeters
+
+
+def _krs(katmanlar, ekle) -> bool:
+    """KRS bulgularını ekler; alan/uzunluk ölçülebiliyorsa (tek, izdüşümlü, metrik KRS) True."""
+    uygun = True
+    krsler = {}
+    for lyr in katmanlar.values():
+        crs = lyr.crs()
+        krsler.setdefault(crs.authid() or crs.description() or "tanımsız", (crs, []))[1].append(lyr.name())
+    if len(krsler) > 1:
+        ayrinti = "; ".join(f"{a}: {', '.join(sorted(k)[:3])}{' ...' if len(k) > 3 else ''}"
+                            for a, (_, k) in sorted(krsler.items()))
+        ekle(HATA, "KRS", "", None, f"Plan katmanları farklı KRS'lerde ({ayrinti}); hepsi tek KRS'de olmalı.")
+    for ad, (crs, kat) in sorted(krsler.items()):
+        if not crs.isValid():
+            uygun = False
+            ekle(HATA, "KRS", kat[0], None, "Katmanın KRS'si tanımsız.")
+        elif crs.isGeographic() or not _metre_mi(crs):
+            uygun = False
+            ekle(HATA, "KRS", kat[0], None,
+                 f"{ad} izdüşümlü ve metre birimli değil; alan ve uzunluklar için TM/UTM KRS gerekir.")
+        elif ad not in TURKIYE_KRS:
+            ekle(UYARI, "KRS", kat[0], None,
+                 f"{ad} ({crs.description()}) Türkiye'de yaygın TM/UTM KRS'lerinden değil "
+                 "(ör. EPSG:5253-5259 TUREF/TM); e-Plan'ın beklediği KRS'yi doğrulayın.")
+    return uygun
+
+
+def _topoloji(yol, ekle):
+    """NİP Denetimi algoritmasını doğrudan çalıştırır (Processing başlatılmadan) ve bulgularını okur."""
+    from ..algorithms.alg_nip_denetim import NipDenetimAlgorithm
+
+    alg = NipDenetimAlgorithm()
+    alg.initAlgorithm()
+    ctx = QgsProcessingContext()
+    try:
+        sonuc, ok = alg.run({"INPUT": yol, "OUTPUT": "memory:"}, ctx, QgsProcessingFeedback())
+    except Exception as exc:  # noqa: BLE001 - denetim hatası planı bozmaz, bulgu olur
+        ekle(UYARI, "denetim", "", None, f"Topoloji denetimi çalıştırılamadı: {exc}")
+        return
+    katman = ctx.getMapLayer(sonuc.get("OUTPUT", "")) if ok else None
+    if not isinstance(katman, QgsVectorLayer):
+        ekle(UYARI, "denetim", "", None, "Topoloji denetimi sonuç vermedi.")
+        return
+    for f in katman.getFeatures():
+        kontrol = f["kontrol"]
+        seviye = _TOPOLOJI_SEVIYE.get(kontrol)
+        if seviye is None:
+            continue
+        fid = None if _bos(f["nesne_fid"]) else int(f["nesne_fid"])
+        aciklama = "" if _bos(f["aciklama"]) else str(f["aciklama"])
+        ekle(seviye, kontrol, "" if _bos(f["katman"]) else str(f["katman"]), fid, aciklama)
+    with contextlib.suppress(Exception):
+        ctx.temporaryLayerStore().removeAllMapLayers()
+
+
+def _ek_alanlar(katmanlar, birlesik, tipler, ekle):
+    """Dışa aktarımda atılan, değeri olan XSD dışı alanlar: alan başına bir bilgi uyarısı."""
+    from .nip_birlesik import birlesik_alanlar
+    for anahtar, lyr in katmanlar.items():
+        if birlesik:
+            xsd = {f["name"].lower() for f in birlesik_alanlar(anahtar) if not f.get("ek")}
+        else:
+            xsd = {f["name"].lower() for f in tipler[anahtar]["fields"]}
+        alanlar = lyr.fields()
+        for i, fld in enumerate(alanlar):
+            ad = fld.name()
+            if ad.lower() in xsd or ad.lower() in _ISLEYIS_ALANLARI:
+                continue
+            if alanlar.fieldOrigin(i) == _IFADE_KOKENI:
+                continue  # sanal alan (ör. ölçü, Kontrol): dosyada yok
+            istek = QgsFeatureRequest().setSubsetOfAttributes([i]).setFlags(_geometrisiz())
+            dolu = sum(1 for f in lyr.getFeatures(istek) if not _bos(f[i]))
+            if not dolu:
+                continue
+            not_ = " (yol enkesiti; e-Plan'a yalnız YolGenisligi gider)" if ad in _ENKESIT else ""
+            sonuc = (f"birleşikten aktarımda atılır{not_}" if birlesik else
+                     "resmî veritabanında durur; e-Plan'a yüklemeden önce kaldırılması gerekebilir")
+            ekle(UYARI, "XSD dışı alan", lyr.name(), None,
+                 f"'{_ENKESIT.get(ad) or caption(ad)}' ({ad}) alanı MPYY 1.1.7 XSD'sinde yok; {dolu} nesnede dolu, "
+                 f"{sonuc}.")
+
+
+if hasattr(Qgis, "FieldOrigin"):
+    _IFADE_KOKENI = Qgis.FieldOrigin.Expression
+else:
+    from qgis.core import QgsFields
+    _IFADE_KOKENI = QgsFields.OriginExpression
+
+
+def _geometrisiz():
+    if hasattr(Qgis, "FeatureRequestFlag"):
+        return Qgis.FeatureRequestFlag.NoGeometry
+    return QgsFeatureRequest.NoGeometry
+
+
+# ---------------------------------------------------------------------------
+# Rapor
+# ---------------------------------------------------------------------------
+def rapor_metni(sonuc: dict, en_cok: int = 10) -> str:
+    """İleti kutusu için kısa Türkçe özet: durum, türe göre sayılar ve ilk bulgular."""
+    bulgular = sonuc.get("bulgular", [])
+    hata = sum(1 for b in bulgular if b["seviye"] == HATA)
+    uyari = len(bulgular) - hata
+    if sonuc.get("hazir"):
+        satirlar = ["Plan e-Plan aktarımına hazır." + (f" {uyari} uyarıyı gözden geçirin." if uyari else "")]
+    else:
+        satirlar = [f"Plan e-Plan aktarımına hazır değil: {hata} hata, {uyari} uyarı."]
+    if not bulgular:
+        return satirlar[0]
+    satirlar.append("")
+    satirlar.append("Türe göre:")
+    seviye = {}
+    for b in bulgular:
+        if b["seviye"] == HATA or b["tur"] not in seviye:
+            seviye[b["tur"]] = b["seviye"]
+    for tur, sayi in sorted(sonuc.get("ozet", {}).items(), key=lambda x: (seviye.get(x[0]) != HATA, x[0])):
+        satirlar.append(f"  {tur}: {sayi}" + (" (hata)" if seviye.get(tur) == HATA else ""))
+    satirlar.append("")
+    satirlar.append(f"İlk {min(en_cok, len(bulgular))} bulgu:")
+    for b in bulgular[:en_cok]:
+        yer = b["katman"] + (f" #{b['fid']}" if b["fid"] is not None else "")
+        etiket = "HATA" if b["seviye"] == HATA else "Uyarı"
+        satirlar.append(f"  [{etiket}] {b['tur']}" + (f" - {yer}" if yer else "") + f": {b['aciklama']}")
+    if len(bulgular) > en_cok:
+        satirlar.append(f"  ... ve {len(bulgular) - en_cok} bulgu daha.")
+    return "\n".join(satirlar)

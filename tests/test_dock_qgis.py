@@ -242,6 +242,10 @@ class Rig:
         self.window.close()
         self.window.deleteLater()
         pump(0.1)
+        # deleteLater olay döngüsü dışında çalışmaz (TRAPS 4.2): kapanan panel zamanlayıcıları ve
+        # sinyalleriyle sonraki testlere karışmasın diye bekleyen silmeler burada işlenir.
+        from qgis.PyQt.QtCore import QCoreApplication, QEvent
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def pages(dock):
@@ -854,7 +858,7 @@ def check_nip_run_estimate_and_boundary_crs(rig_factory):
         QgsProject.instance().clear()
         rig.close()
     fail_if(problems)
-    return f"estimate labelled ({dock.lbl_dop_badge.text()!r} last); 4326 boundary kept {kept}/3 blocks"
+    return f"estimate labelled ({badge!r} last); 4326 boundary kept {kept}/3 blocks"  # panel kapandı: okunmuş değer
 
 
 # ---------------------------------------------------------------------------

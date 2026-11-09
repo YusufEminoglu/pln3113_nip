@@ -873,7 +873,7 @@
       <a href="#dop" class="btn">DOP Motoru</a>
     </div>
     <div class="hero-meta">
-      <span><strong>Sürüm:</strong> 1.6</span>
+      <span><strong>Sürüm:</strong> 1.7</span>
       <span><strong>QGIS:</strong> 3.28+ / 4.x</span>
       <span><strong>Lisans:</strong> GPL-3.0-or-later</span>
       <span><strong>Geliştirici:</strong> Geophilo</span>
@@ -1276,6 +1276,9 @@
             <tr><td>Donatı bilançosu</td><td>Kategori, standart, mevcut, gerekli, fark</td><td>MPYY Ek-2 yeterlilik kanıtı</td></tr>
             <tr><td>DOP tablosu</td><td>Parsel bazında kesinti, pay ve net alan; çizilmiş platformda taşıt yolu, refüj ve kaldırım kırılımı</td><td>Dağıtım ve itiraz incelemesi</td></tr>
             <tr><td>Ek-2 kıyas tablosu</td><td>Mevcut durum, meri plan ve revizyon için ayrıntılı (UİP) ve NİP kademesi donatı kıyası</td><td>Plan raporu donatı tablosu (Excel)</td></tr>
+            <tr><td>Plan bilançosu</td><td>Arazi kullanım dağılımı, brüt yapı alanından alt-üst nüfus, Ek-2 (NİP kademesi)</td><td>Plan açıklama raporu tabloları (Excel)</td></tr>
+            <tr><td>Plan farkı</td><td>Meri plandan revizyona kullanım farkı, geçiş matrisi, değişen alanlar katmanı</td><td>Plan değişikliği gerekçesi (Excel ve harita)</td></tr>
+            <tr><td>1/5000 pafta</td><td>Plan sınırını kaplayan A0-A3 paftalar: harita, lejant, kuzey oku, ölçek çubuğu, künye</td><td>Teslim paftası (PDF, QGIS düzeni)</td></tr>
             <tr><td>Morfoloji tablosu</td><td>TAKS, KAKS, L, OSR, doku tipi</td><td>Tasarım kontrolü ve senaryo kıyası</td></tr>
             <tr><td>Erişilebilirlik</td><td>Havza alanı, kapsama oranı, nüfus</td><td>Donatı yer seçimi ve hizmet analizi</td></tr>
             <tr><td>Gösterge panosu</td><td>Tek sayfa özet ve harita</td><td>Sunum, jüri ve idari değerlendirme</td></tr>
@@ -1318,7 +1321,7 @@
           <tbody>
             <tr><td>Ad</td><td>PLN3113 NİP ve Kentsel Analiz Stüdyosu</td></tr>
             <tr><td>Paket</td><td><code>pln3113_nip</code></td></tr>
-            <tr><td>Sürüm</td><td>1.6</td></tr>
+            <tr><td>Sürüm</td><td>1.7</td></tr>
             <tr><td>QGIS</td><td>3.28 veya daha yeni; QGIS 4 desteklenir</td></tr>
             <tr><td>Lisans</td><td>GPL-3.0-or-later</td></tr>
             <tr><td>Geliştirici</td><td>Geophilo</td></tr>
@@ -1330,7 +1333,7 @@
           </tbody>
         </table>
       </div>
-      <p style="margin-top:14px">Bu kılavuz, eklentinin 1.6 sürümünü tanımlar. Ayrıntılı kuramsal ve metodolojik arka plan için <a href="#teorik">Teorik ve Metodolojik Rehber</a> bölümünü okuyun.</p>
+      <p style="margin-top:14px">Bu kılavuz, eklentinin 1.7 sürümünü tanımlar. Ayrıntılı kuramsal ve metodolojik arka plan için <a href="#teorik">Teorik ve Metodolojik Rehber</a> bölümünü okuyun.</p>
     </section>
 
     <section id="teorik" class="teorik">
@@ -1363,13 +1366,19 @@
             <div class="sidebar-title">📑 Hızlı Erişim Menüsü</div>
             <ul class="nav-list">
                 <li class="highlight"><a href="#t-bolum0">🚀 0. A'dan Z'ye Adım Adım Kullanım</a></li>
+                <li><a href="#t-eplan-denetim">✅ 0.5. e-Plan Ön Denetimi</a></li>
                 <li><a href="#t-plan-ciz">✏️ 0.6. Plan Çiz: Yollar ve Adalar</a></li>
                 <li><a href="#t-yol-sembol">⭕ 0.6. Yol Genişlik Sembolü</a></li>
                 <li><a href="#t-cizim-yardimcilari">🧰 0.6. Çizim Yardımcıları</a></li>
                 <li><a href="#t-stil-boyacisi">🖌️ 0.6. Stil Boyacısı</a></li>
+                <li><a href="#t-palet">🎨 0.6. Hızlı Fonksiyon Paleti</a></li>
+                <li><a href="#t-plan-bilancosu">🧮 0.6. Plan Bilançosu</a></li>
+                <li><a href="#t-pafta">🗺️ 0.6. Pafta (PDF)</a></li>
                 <li><a href="#t-ek2-kiyas">📊 0.7. Ek-2 Kıyas Tablosu</a></li>
+                <li><a href="#t-plan-farki">🔀 0.7. Meri → Revizyon Farkı</a></li>
                 <li><a href="#t-bolum1">🏙️ 1. Planlama 101 & Tire Bağlamı</a></li>
                 <li><a href="#t-bolum2">👥 2. Yoğunluk Kademeleri & Formül</a></li>
+                <li><a href="#t-bilanco-teori">🧮 2.5. Brüt Yapı Alanı ve Plan Nüfusu</a></li>
                 <li><a href="#t-bolum3">📋 3. MPYY Ek-2 Donatı Dengesi</a></li>
                 <li><a href="#t-bolum4">⚖️ 4. DOP & Kamu-Özel Mülkiyet</a></li>
                 <li><a href="#t-yol-kirilim">🛣️ 4.4. Yol Alanının Kırılımı</a></li>
@@ -1627,17 +1636,46 @@
                 oluşturmaz. Yine de yeni veritabanına yeni bir dosya adı verin ve eski veritabanının katmanlarını önce projeden kaldırın.
             </div>
 
+            <h4 id="t-eplan-denetim">e-Plan ön denetimi: plan teslime hazır mı?</h4>
+            <p>
+                Veritabanı sayfasındaki <kbd>✅ e-Plan'a hazır mı? (ön denetim)</kbd> düğmesi, plan resmî MPYY 1.1.7 (e-Plan) biçimine aktarılmadan önce
+                projedeki planı denetler. Sonuç bir pencerede görünür: başta planın hazır olup olmadığı, ardından her bulgu türünün sayısı ve ilk bulgular
+                (katman, nesne numarası ve açıklama). Bulgular iki düzeydedir: <strong>hata</strong> e-Plan'a gitmeyi engeller, <strong>uyarı</strong> gözden geçirilmelidir.
+                <strong>Hiç hata yoksa plan hazırdır</strong>; uyarılar hazır olmayı engellemez.
+            </p>
+            <table class="ref-table">
+                <thead>
+                    <tr><th>Denetim</th><th>Ne arar?</th><th>Düzey</th></tr>
+                </thead>
+                <tbody>
+                    <tr><td><strong>Kod listesi</strong></td><td>Kod listesi (enum) alanındaki her değer şemadaki kodlardan biri olmalıdır.</td><td>hata</td></tr>
+                    <tr><td><strong>Eksik öznitelik</strong></td><td>Şemada zorunlu olan bir alan boş bırakılmış.</td><td>hata</td></tr>
+                    <tr><td><strong>Fonksiyonsuz ada</strong></td><td>Plan fonksiyonu seçilmemiş adalar: birleşik şemada <code>mpyy_tur</code> boş nesneler, resmî şemada <code>İmar Adaları (fonksiyonu seçilmemiş)</code> ara katmanında bekleyen adalar. Bunlar e-Plan'a aktarılmaz.</td><td>uyarı</td></tr>
+                    <tr><td><strong>Çok parçalı geometri</strong></td><td>Hedef tablosu tek parçalı (LineString, Point, Polygon) olan çok parçalı nesneler. Birleşik şemada dışa aktarımda parçalara bölünür; resmî şemanın tek parçalı tablosunda hatadır.</td><td>uyarı / hata</td></tr>
+                    <tr><td><strong>Koordinat sistemi (KRS)</strong></td><td>Bütün plan katmanları tek, tanımlı, izdüşümlü ve metre birimli bir KRS'de olmalıdır. Türkiye'de yaygın TM ya da UTM KRS'lerinden (ör. EPSG:5253-5259 TUREF/TM) biri değilse yalnız uyarı verilir.</td><td>hata / uyarı</td></tr>
+                    <tr><td><strong>Geçersiz geometri, çakışma</strong></td><td>NİP Denetimi'nin topoloji bulguları: kendini kesen poligon, üst üste binen alanlar.</td><td>hata</td></tr>
+                    <tr><td><strong>Boşluk, plan sınırı dışı, çok küçük parça</strong></td><td>Adalar arasında kalan boşluk, plan sınırının dışına taşan ve çok küçük nesneler.</td><td>uyarı</td></tr>
+                    <tr><td><strong>XSD dışı alan</strong></td><td>Katmanda olup MPYY 1.1.7 XSD'sinde bulunmayan, dolu alanlar (ör. eklentinin yol enkesit alanları). Dışa aktarımda atılır, e-Plan'a gitmez; bilgi içindir.</td><td>uyarı</td></tr>
+                </tbody>
+            </table>
+            <p>
+                Topoloji denetimi kayıtlı veriyi okur. Kaydedilmemiş düzenleme varsa uyarı verilir; önce katmanları kaydedin, sonra denetimi yeniden çalıştırın.
+                Hataları giderdikten sonra birleşik şemadaki planı <kbd>📤 Resmî MPYY'ye aktar (e-Plan)</kbd> ile e-Plan biçimine çevirin.
+            </p>
+
             <hr style="border: 0; border-top: 1px dashed var(--border); margin: 24px 0;">
 
             <h3 id="t-plan-ciz">0.6. Plan Çiz Sayfası: Yolları Çizmek, Kavşakları Düzenlemek ve Adalara Fonksiyon Vermek</h3>
             <p>
                 Plan Çiz sayfası planı yol aksından kurar. Yolun orta aksını (Yolorta) çizersiniz; taşıt yolu, refüj, kaldırım, kavşak köşeleri
                 ve ada kenarları bu akstan üretilir. Yolların kapattığı her blok kendiliğinden ada olur, siz de adalara plan fonksiyonunu verirsiniz.
-                Aks değiştikçe çevresindeki platform, kavşaklar, ada kenarları ve adalar yeniden kurulur. Sayfada beş numaralı adım ve bir onarım bölümü vardır:
-                <em>1. Yolları çiz ve düzenle</em> (MPYY Yol Çiz, Kavşak / Aks Taşı), <em>2. Adalara fonksiyon ver</em>,
+                Aks değiştikçe çevresindeki platform, kavşaklar, ada kenarları ve adalar yeniden kurulur. Plan çizildikten sonra aynı sayfada
+                nüfusu hesaplanır ve paftası basılır. Sayfada yedi numaralı adım, bir hızlı fonksiyon paleti ve bir onarım bölümü vardır:
+                <em>1. Yolları çiz ve düzenle</em> (MPYY Yol Çiz, Kavşak / Aks Taşı), <em>2. Adalara fonksiyon ver</em> (ada numaralandırma dahil),
                 <em>3. Yol genişlik sembolü</em> (Ata, Göster / Gizle, Elle ekle, Elle kaldır), <em>4. Çizim yardımcıları</em> (dönel kavşak,
-                kavşak adası, paralel yol, ada bölme ve birleştirme, yeşil şerit ve ölçme gibi on iki araç), <em>5. Stil boyacısı</em>
-                ve <em>Onarım</em> (Yol Ağını Onar).
+                kavşak adası, paralel yol, ada bölme ve birleştirme, yeşil şerit ve ölçme gibi on iki araç), <em>5. Stil boyacısı</em>,
+                <em>Hızlı fonksiyon paleti</em> (on iki sık kullanılan kullanım), <em>6. Plan bilançosu</em> (arazi kullanımı, alt-üst nüfus, Ek-2 açığı),
+                <em>7. Pafta (PDF)</em> ve <em>Onarım</em> (Yol Ağını Onar, Yolları plan sınırında kes).
             </p>
 
             <h4>Başlamadan önce</h4>
@@ -1752,6 +1790,29 @@
                 <code>İmar Adaları (fonksiyonu seçilmemiş)</code> katmanı GeoPackage'a değil belleğe yazılır. Projeyi kapatmadan önce bütün adalara fonksiyon verin;
                 fonksiyon verilen adalar MPYY tablolarına kaydedilir, ara katmanda kalanlar proje kapanınca kaybolur.
             </div>
+
+            <h4 id="t-ada-no">Ada numaralandırma</h4>
+            <p>
+                "2. Adalara fonksiyon ver" kutusunun altında adalara sıra numarası verilir. Numara adanın <code>AdaNo</code> alanına yazılır; alan katmanda yoksa
+                ilk numaralandırmada kendiliğinden eklenir. Plan raporundaki tablolar ve jüride adaya gönderme yapmak için bu numaralar kullanılır.
+            </p>
+            <ol class="step-list">
+                <li>İsterseniz <em>Ada no öneki</em> kutusuna bir önek yazın (ör. <code>A</code> yazılırsa numaralar A1, A2, A3 … olur). Boş bırakılırsa numaralar 1, 2, 3 … biçimindedir.</li>
+                <li><kbd>Adaları numarala</kbd> düğmesine basın. İleti çubuğu kaç adanın numaralandığını ve kaç numaranın korunduğunu yazar.</li>
+                <li>Numaraların haritadaki etiketi kutunun sağındaki göz simgesiyle gösterilir ya da gizlenir; veri silinmez, seçim projeyle saklanır.</li>
+            </ol>
+            <p>
+                Numaralar <strong>soldan sağa, yukarıdan aşağıya</strong> verilir: plan, yüksekliği ada boyunun yaklaşık yarısı kadar olan yatay şeritlere ayrılır,
+                en üstteki şeritten başlanır ve her şeritte adalar soldan sağa sıralanır. Plan bilançosunda bir planlama birimi katmanı seçiliyse
+                (bkz. <a href="#t-plan-bilancosu">6. Plan bilançosu</a>) birimin sırası da öneke eklenir ve sıra her birimde baştan başlar:
+                <code>A</code> önekiyle ikinci birimin üçüncü adası <code>A2-3</code> olur.
+            </p>
+            <ul class="bullet-list">
+                <li>Var olan numaralar korunur; düğmeye yeniden basınca yalnız numarası boş adalar sıradaki numarayı alır. Plan ilerledikçe numaralar kaymaz.</li>
+                <li>Bir ada yol ya da Ada böl aracıyla bölünürse en büyük parça numarasını korur, öbür parçalar numarasız kalır ve bir sonraki numaralandırmada yeni numara alır.</li>
+                <li>Bütün adaları baştan numaralamak için düğmeye <kbd>Shift</kbd> basılıyken tıklayın. Bu işlem eski numaraların hepsini değiştirir.</li>
+                <li>Kavşak adaları ve dönel kavşak orta adaları (<code>KavsakTuru</code> dolu olanlar) numaralanmaz.</li>
+            </ul>
 
             <h4 id="t-yol-sembol">3. Yol genişlik sembolü (Ek-1e NİP)</h4>
             <p>
@@ -2006,6 +2067,103 @@
                 önce o adaya fonksiyon verin ya da başka bir kaynak seçin.
             </p>
 
+            <h4 id="t-palet">Hızlı fonksiyon paleti</h4>
+            <p>
+                Stil boyacısı kutusunun altındaki palet, en sık kullanılan on iki plan fonksiyonunu iki sıra renkli düğme olarak verir. Düğmenin simgesi
+                o fonksiyonun e-Plan sembolünden çizilir; taramalı dolgular da simgede görünür, böylece düğmenin rengi haritadaki adanın rengiyle aynıdır.
+                Paletle fonksiyon vermek için kaynak ada gerekmez:
+            </p>
+            <ol class="step-list">
+                <li>Paletteki bir renge tıklayın; düğme basılı kalır. İmleci düğmenin üzerinde tutunca kısa adı ve tam Ek-1e fonksiyonu yazılır.</li>
+                <li>Haritada o kullanımı vermek istediğiniz adalara tek tek tıklayın. Her tıklamada ileti çubuğu adanın aldığı fonksiyonu yazar.</li>
+                <li>Başka bir renge geçmek için o renge tıklayın. Aynı renge yeniden basmak ya da <kbd>Esc</kbd> paleti kapatır.</li>
+            </ol>
+            <p>
+                Palet stil boyacısıyla aynı yolla yazar: adanın fonksiyonu ve tür kodları güncellenir, önceki kullanımdan kalan kodlar silinir (ör. konut
+                adası ticarete çevrilince yoğunluk kademesi boşalır). Resmî şemada ada fonksiyonun tablosuna taşınır.
+            </p>
+            <table class="ref-table">
+                <thead>
+                    <tr><th>Düğme</th><th>Ek-1e plan fonksiyonu</th><th>Düğme</th><th>Ek-1e plan fonksiyonu</th></tr>
+                </thead>
+                <tbody>
+                    <tr><td><strong>Konut düşük</strong></td><td>GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) DÜŞÜK (51-120 KİŞİ/HA)</td><td><strong>Eğitim</strong></td><td>EĞİTİM ALANI</td></tr>
+                    <tr><td><strong>Konut orta</strong></td><td>GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) ORTA (121-250 KİŞİ/HA)</td><td><strong>Sağlık</strong></td><td>SAĞLIK ALANI</td></tr>
+                    <tr><td><strong>Konut yüksek</strong></td><td>GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) YÜKSEK (251-400 KİŞİ/HA)</td><td><strong>Sosyal tesis</strong></td><td>SOSYAL TESİS ALANI</td></tr>
+                    <tr><td><strong>Ticaret</strong></td><td>TİCARET ALANI</td><td><strong>İbadet</strong></td><td>İBADET ALANI</td></tr>
+                    <tr><td><strong>Ticaret-konut</strong></td><td>TİCARET-KONUT ALANI</td><td><strong>Teknik altyapı</strong></td><td>TEKNİK ALTYAPI ALANI</td></tr>
+                    <tr><td><strong>Park</strong></td><td>PARK VE YEŞİL ALAN</td><td><strong>Belediye hizmet</strong></td><td>BELEDİYE HİZMET ALANI</td></tr>
+                </tbody>
+            </table>
+            <p>Listede olmayan bir fonksiyon için "2. Adalara fonksiyon ver" kutusundaki listeyi ya da stil boyacısını kullanın.</p>
+
+            <h4 id="t-plan-bilancosu">6. Plan bilançosu</h4>
+            <p>
+                Plan bilançosu, çizdiğiniz planın arazi kullanım dağılımını ve konut adalarının nüfusunu planın kendisinden hesaplar. Nüfus, MPYY Ek-1e
+                açıklama 1'deki tanıma göre <strong>brüt yapı alanı</strong> üzerinden bulunur: konut adasına, onun kendi kullanımı için ayrılan yerel donatı,
+                yeşil alan ve iç yolların payı eklenir, bu alan yoğunluk kademesiyle çarpılır. Hesabın mevzuat dayanağı ve bir örnek
+                <a href="#t-bilanco-teori">Bölüm 2.5</a>'tedir.
+            </p>
+            <ol class="step-list">
+                <li>İsterseniz <em>Planlama birimi</em> listesinden mahalle ya da bölge poligon katmanını seçin. Seçilirse donatı ve yol payı yalnız aynı birimdeki konut adalarına dağıtılır; boş bırakılırsa plan geneline dağıtılır.</li>
+                <li><em>Donatı payı</em> ve <em>İç yol payı</em> kutuları varsayılan olarak işaretlidir. Birini kaldırırsanız o pay brüt yapı alanına girmez; ikisi de kapalıyken sonuç yalnız konut alanı üzerinden nüfusa eşit olur.</li>
+                <li><kbd>Hesapla</kbd> düğmesine basın. Kutunun içinde özet görünür.</li>
+                <li>Plan açıklama raporu tabloları için <kbd>Rapor (Excel)…</kbd> düğmesine basın ve dosya adını verin.</li>
+            </ol>
+            <p>Özet üç satırdır:</p>
+            <ul class="bullet-list">
+                <li>konut alanı ve brüt yapı alanı (ha), brüt alana giren donatı ve iç yol alanı;</li>
+                <li>alt ve üst nüfus; parantez içinde karşılaştırma için <em>yalnız konut alanı</em> üzerinden alt ve üst nüfus;</li>
+                <li>Ek-2 açığı: üst nüfusa göre NİP kademesinde eksik kalan kategoriler ve eksik alan (m²). Açık yoksa "bütün kategoriler üst nüfusa yetiyor" yazılır.</li>
+            </ul>
+            <p>
+                Özet canlıdır. <kbd>Hesapla</kbd>'ya bir kez bastıktan sonra ada katmanları, Yolorta ya da yol platformu her kaydedildiğinde bir saniye içinde
+                yeniden hesaplanır; plan çizilirken nüfusun ve donatı açığının nasıl değiştiği izlenir.
+            </p>
+            <p>Hesapta şunlara dikkat edin:</p>
+            <ul class="bullet-list">
+                <li>Konut adası, Gelişme Konut ya da Mevcut Konut adasıdır. Alt ve üst yoğunluk adanın kademesinden alınır (<code>GelismeKonutAlaniYogunluk</code>, <code>MevcutKonutYogunluk</code>); adaya <code>YogunlukDeger</code> girilmişse alt ve üst sınırın ikisi de o değerdir.</li>
+                <li>Seyrek kademenin alt sınırı yoktur: alt nüfus 0 sayılır. Çok yüksek kademenin üst sınırı yoktur: üst nüfus alt sınırla hesaplanır. İki durumda da uyarı verilir; bu adalara <code>YogunlukDeger</code> girin.</li>
+                <li>Kademesi seçilmemiş konut adası nüfusa sayılmaz ve uyarılır.</li>
+                <li>Yerel donatı, Ek-2 kategorilerindeki alanlardır (eğitim, sağlık, sosyal-kültürel, ibadet, açık ve yeşil alan, teknik altyapı). Bölge ölçekli kullanımlar bunun dışındadır: rekreasyon, mesire, millet bahçesi, atıksu arıtma ve içme suyu tesisleri, yüksek öğretim ve fuar alanları brüt yapı alanına girmez.</li>
+                <li>İç yollar ikinci derece yollar ve kavşak adalarıdır. Yol platformunun alanı, aksların uzunluk &times; genişlik ağırlığıyla yol tiplerine bölünür; birinci derece ve erişme kontrollü yolların payı girmez. Tipi boş akslar ikinci derece sayılır ve uyarılır.</li>
+                <li>Planlama birimi seçiliyken içinde konut adası olmayan bir birimin donatı ve yol payı hiçbir konuta dağıtılamaz; özet bu payı hektar olarak uyarır.</li>
+            </ul>
+            <p>Rapor (Excel) çalışma kitabının üç sayfası vardır:</p>
+            <table class="ref-table">
+                <thead>
+                    <tr><th>Sayfa</th><th>İçerik</th></tr>
+                </thead>
+                <tbody>
+                    <tr><td><strong>Arazi kullanımı</strong></td><td>Her plan fonksiyonunun alanı (ha), plan içindeki payı (%) ve ada sayısı, yol platformu ayrı satırda; en altta toplam.</td></tr>
+                    <tr><td><strong>Nüfus</strong></td><td>Her konut adası için alt ve üst yoğunluk, konut alanı, brüt yapı alanı, alt ve üst nüfus, yalnız konut alanı üzerinden alt ve üst nüfus, uyarı notu; en altta toplam.</td></tr>
+                    <tr><td><strong>Ek-2 (NİP)</strong></td><td>NİP kademesinde her Ek-2 kategorisinin plandaki alanı, üst nüfusa göre ihtiyacı ve farkı (m²).</td></tr>
+                </tbody>
+            </table>
+            <p>QGIS'in Python ortamında <code>openpyxl</code> yoksa arazi kullanım tablosu noktalı virgülle ayrılmış bir CSV dosyasına yazılır.</p>
+
+            <h4 id="t-pafta">7. Pafta (PDF)</h4>
+            <p>
+                Bu kutu planı teslim paftasına çevirir. Pafta alanı plan onama sınırıdır (<code>PlanSiniri</code>); sınır çizilmemişse plan katmanlarının kapsamı alınır.
+            </p>
+            <ol class="step-list">
+                <li>Listeden kağıdı seçin: A0, A1, A2 ya da A3, yatay ya da dikey (varsayılan A1 yatay).</li>
+                <li><kbd>Paftaları üret…</kbd> düğmesine basın ve PDF'lerin yazılacağı klasörü seçin.</li>
+                <li>İleti çubuğu kaç pafta yazıldığını söyler. Her pafta klasörde ayrı bir PDF'tir ve QGIS'in Düzen Yöneticisi'ne de eklenir; orada açıp elle düzenleyebilir, yeniden dışa aktarabilirsiniz.</li>
+            </ol>
+            <p>
+                Harita her paftada <strong>tam 1/5000</strong> ölçektedir; plan sembolleri 1/5000'e göre tasarlandığı için ölçek yuvarlanmaz. Plan sınırı tek kağıda
+                sığmıyorsa alan kağıdın harita çerçevesi boyunda bir ızgaraya bölünür ve yalnız sınıra değen hücreler pafta olur. Paftalar plana özgü adlar alır:
+                tek paftada "1", birden çok paftada satır harfi ve sütun numarası (A1, A2, B1 …; A üst satırdır). Bu adlar ülke 1/5000 pafta bölümlemesi değildir.
+            </p>
+            <ul class="bullet-list">
+                <li><strong>Lejant</strong> yalnız paftada çizilmiş türleri gösterir; planda kullanılmayan fonksiyonlar lejantı doldurmaz.</li>
+                <li><strong>Kuzey oku</strong> ve metre birimli <strong>ölçek çubuğu</strong> her paftadadır.</li>
+                <li><strong>Künye</strong>: plan adı (plan onama sınırının <code>PlanAdi</code> alanından, yoksa proje başlığından), "1/5000 Nazım İmar Planı", pafta adı ve pafta sayısı, ölçek, tarih ve hazırlayan.</li>
+                <li>Yatay kağıtta lejant ve künye sağdaki şeritte, dikey kağıtta alttaki şerittedir. Küçük kağıtta yazılar da orantılı küçülür.</li>
+                <li>Aynı adlı bir düzen Düzen Yöneticisi'nde varsa yenisiyle değiştirilir; paftaları yeniden üretmek eski düzenleri çoğaltmaz.</li>
+            </ul>
+
             <h4>Onarım: Yol Ağını Onar</h4>
             <p>
                 <kbd>🔧 Yol Ağını Onar</kbd> bir onarım düğmesidir, her yol çiziminden sonra basılmaz. Platformu, kavşakları ve ada kenarlarını bütün Yolorta akslarından
@@ -2018,6 +2176,28 @@
                 <li>platform ya da ada kenarları elle bozulduysa.</li>
             </ul>
             <p>Platform poligonlarında elle yaptığınız düzeltmeler bu işlemde silinir.</p>
+
+            <h4>Yolları plan sınırında kes</h4>
+            <p>
+                Onarım kutusundaki <em>Yolları plan sınırında kes</em> işaretliyken yol platformu ve ada kenarları plan onama sınırında (<code>PlanSiniri</code>)
+                kesilir: aks sınırın dışına uzasa da yol sınırda biter, paftada sınırın dışına taşan platform kalmaz. Seçim ağ bir sonraki kez kurulurken uygulanır,
+                yani bir aks düzenlendiğinde canlı güncellemeyle; bütün ağa hemen uygulamak için <kbd>🔧 Yol Ağını Onar</kbd> düğmesine basın.
+                Seçim projeyle saklanır ve varsayılan olarak kapalıdır.
+            </p>
+
+            <h4>Eski ağ uyarısı</h4>
+            <p>
+                Proje açılınca ya da katman eklenince yol ağı denetlenir. Akslar kesişimlerde bölünmemişse (eklentinin eski bir sürümüyle çizilmiş ağ) ya da
+                yol aksları olduğu halde yol platformu yoksa Onarım kutusunda turuncu bir uyarı görünür ve QGIS ileti çubuğunda bir kez
+                "Plan Çiz &gt; Onarım &gt; Yol Ağını Onar önerilir" yazılır. <kbd>🔧 Yol Ağını Onar</kbd> ağı akslardan yeniden kurar ve uyarı kalkar.
+            </p>
+
+            <div class="callout callout-info">
+                <div class="callout-title">Kontrol alanındaki uyarılar</div>
+                Yol platformunun küçük parçaları (refüj uçları, kavşak köşeleri) ve kavşak adaları artık "çok küçük parça" uyarısı vermez; bu parçalar
+                yol ağının olağan sonucudur. Birleşik şemada niteliği (<code>Nitelik</code>) seçilmemiş bir plan onama sınırı önceden haritada hiç görünmüyordu;
+                artık plan sınırı gibi çizilir.
+            </div>
 
             <h4>Yollar sayfası ne zaman gerekir?</h4>
             <p>
@@ -2056,7 +2236,7 @@
                 <li><strong>Katman:</strong> senaryonun poligon katmanını seçin. Kullanmadığınız senaryonun katmanını boş bırakın; en az bir senaryo gerekir.</li>
                 <li><strong>Kullanım sütunu:</strong> kullanım adını taşıyan sütun. Katman seçilince <code>fonksiyon</code>, <code>Ort_Detay</code>, <code>nipfonksiyon</code>, <code>kullanim</code> gibi adlardan tahmin edilir; gerekirse değiştirin. Kullanımı boş alanlar sayılmaz ve uyarılır.</li>
                 <li><strong>Sınır:</strong> senaryonun esas sınırı. Verilirse yalnız sınırın içinde kalan kısımlar ölçülür; boş bırakılırsa katmanın bütünü sayılır. Üç sınırın yüzölçümü aynı olmak zorunda değildir. Alanlar elipsoit üzerinde ölçülür.</li>
-                <li><strong>Nüfus:</strong> o sınırdaki nüfus. Kişi başı alan bu nüfusla hesaplanır, EK-2 nüfus grubu da bu nüfustan seçilir; bu yüzden aynı kullanımın standardı ve asgarisi senaryodan senaryoya değişebilir.</li>
+                <li><strong>Nüfus:</strong> o sınırdaki nüfus. Kişi başı alan bu nüfusla hesaplanır, EK-2 nüfus grubu da bu nüfustan seçilir; bu yüzden aynı kullanımın standardı ve asgarisi senaryodan senaryoya değişebilir. Nüfus kutusunun yanındaki <kbd>Plandan</kbd> düğmesi, projede yüklü MPYY planının <strong>üst nüfusunu</strong> kutuya yazar; hesap Plan Çiz &gt; <a href="#t-plan-bilancosu">6. Plan bilançosu</a> ile aynıdır (brüt yapı alanı &times; yoğunluk kademesi). İleti çubuğu alt ve üst nüfusu birlikte gösterir; alt sınırla kıyaslamak isterseniz değeri elle değiştirin. Düğme çoğunlukla revizyon planı senaryosunda kullanılır.</li>
                 <li><kbd>Kıyas tablosunu hesapla</kbd> düğmesine basın.</li>
             </ol>
 
@@ -2078,6 +2258,30 @@
                 ile ayrıntılı ve NİP kademesi tabloları ayrı sayfalardadır; senaryo sütunları renkle ayrılır. QGIS'in Python ortamında <code>openpyxl</code> yoksa
                 aynı tablolar noktalı virgülle ayrılmış bir CSV dosyasına yazılır.
             </p>
+
+            <h4 id="t-plan-farki">Meri → revizyon farkı</h4>
+            <p>
+                <kbd>Meri → revizyon farkı…</kbd> düğmesi meri plan ile revizyon planını çakıştırır ve kullanımı değişen alanları bulur. Plan değişikliğinin
+                gerekçe tablosu ve haritası buradan çıkar. Düğme, yukarıda meri plan ve revizyon planı kutularında seçtiğiniz katmanları ve kullanım sütunlarını kullanır;
+                revizyon planının sınırı seçiliyse yalnız sınırın içi karşılaştırılır. Alanlar elipsoit üzerinde ölçülür.
+            </p>
+            <ol class="step-list">
+                <li>Meri plan ve revizyon planı kutularında katmanı ve kullanım sütununu seçin.</li>
+                <li><kbd>Meri → revizyon farkı…</kbd> düğmesine basın. Kullanımı değişen alan (ha), parça sayısı ve karşılaştırılan toplam alan sayfada yazılır.</li>
+                <li>Haritaya <em>Plan değişiklikleri (meri → revizyon)</em> adlı bir katman eklenir. Her parça meri kullanımı, revizyon kullanımı, alanı ve geçişi (ör. "TARIM ALANI → GELİŞME KONUT ALANI") taşır; katman geçişe göre kategorili renklendirilir.</li>
+                <li>Ardından açılan pencerede Excel dosyasının adını verin; vazgeçerseniz yalnız katman kalır.</li>
+            </ol>
+            <table class="ref-table">
+                <thead>
+                    <tr><th>Excel sayfası</th><th>İçerik</th></tr>
+                </thead>
+                <tbody>
+                    <tr><td><strong>Kullanım farkı</strong></td><td>Her kullanımın meri plandaki ve revizyondaki alanı ve farkı (ha); en çok değişen kullanım üstte.</td></tr>
+                    <tr><td><strong>Geçiş matrisi (ha)</strong></td><td>Satırlar meri kullanım, sütunlar revizyon kullanımı; hücre, meri kullanımdan revizyon kullanımına geçen alan. Köşegen değişmeyen alandır.</td></tr>
+                    <tr><td><strong>Değişen alanlar</strong></td><td>Kullanımı değişen her parça: meri kullanım, revizyon kullanımı ve alanı (m²); en büyük parça üstte. Haritadaki katmanın tablo karşılığıdır.</td></tr>
+                </tbody>
+            </table>
+            <p>Bir planın kullanımı olmayan yerleri "(kullanımı yok)" olarak sayılır; örneğin meri planın dışında kalıp revizyonda planlanan alan bu satırdan geçiş yapar. 1 m²'den küçük çakışma kırıntıları sayılmaz. <code>openpyxl</code> yoksa yalnız kullanım farkı tablosu CSV olarak yazılır.</p>
 
             <hr style="border: 0; border-top: 1px dashed var(--border); margin: 24px 0;">
 
@@ -2344,6 +2548,7 @@
             </div>
             <p>
                 1/5000 ölçekli NİP düzeyinde parsel ayrımı bulunmadığından, plan adaları üzerinden <strong>Brüt Konut Yoğunluğu</strong> hesaplanır.
+                MPYY'deki tanım ve eklentinin plan çiziminden nüfusu nasıl bulduğu <a href="#t-bilanco-teori">2.5</a>'tedir.
             </p>
 
             <h3>2.2. Neden "Tek Bir Sayı" Değil de "Alt ve Üst Sınır (Aralık)"?</h3>
@@ -2426,6 +2631,49 @@
                 <br><br>
                 <code>Nüfus = Alan (ha) × [ Komşu En Düşük Konut Yoğunluğu × 0.30 ]</code>
             </div>
+
+            <h3 id="t-bilanco-teori">2.5. Brüt Yapı Alanı ve Plandan Nüfus (Plan Bilançosu)</h3>
+            <p>
+                MPYY Ek-1e'nin 1 numaralı açıklamasına göre <strong>brüt nüfus yoğunluğu</strong>, nazım imar planında bir hektar <strong>brüt yapı alanına</strong>
+                düşen nüfustur. Brüt yapı alanı, imar parsellerinin tamamı ile bu parsellerin kendi kullanımları için gerektirdiği yeşil alanların,
+                kentsel sosyal ve teknik altyapı alanlarının ve iç yolların toplamıdır. Plan lejantındaki "121-250 kişi/ha" gibi kademeler bu alana göre
+                tanımlıdır; yalnız konut adasının alanıyla çarpılırsa nüfus olduğundan düşük çıkar.
+            </p>
+            <div class="formula-box">
+                <div class="formula-title">Plan Bilançosu Formülleri</div>
+                Pay<sub>birim</sub> = Yerel donatı ve yeşil alan + İç yollar (aynı planlama birimi içinde) [m²]<br>
+                Brüt yapı alanı<sub>i</sub> = Konut adası<sub>i</sub> × ( 1 + Pay<sub>birim</sub> / Konut alanı<sub>birim</sub> )<br>
+                Alt nüfus<sub>i</sub> = Brüt yapı alanı<sub>i</sub> (ha) × Alt yoğunluk<sub>i</sub> &nbsp;&nbsp; Üst nüfus<sub>i</sub> = Brüt yapı alanı<sub>i</sub> (ha) × Üst yoğunluk<sub>i</sub>
+            </div>
+            <p>NİP'te parsel yoktur; eklenti tanımı plan adaları üzerinden şöyle uygular:</p>
+            <ul class="bullet-list">
+                <li><strong>İmar parselleri</strong> yerine konut adası (Gelişme Konut ve Mevcut Konut) alınır.</li>
+                <li><strong>Kendi kullanımı için donatı</strong> Ek-2 kategorilerindeki yerel alanlardır: eğitim, sağlık, sosyal ve kültürel tesis, ibadet, açık ve yeşil alan, teknik altyapı. Konut alanına değil kente ya da bölgeye hizmet eden kullanımlar dışarıda kalır: rekreasyon, mesire, millet bahçesi, atıksu arıtma ve içme suyu tesisleri, yüksek öğretim ve fuar alanları.</li>
+                <li><strong>İç yollar</strong> ikinci derece yollar ve kavşak adalarıdır. Birinci derece yollar ve erişme kontrollü karayolları kenti bağlar, konut alanının iç yolu sayılmaz.</li>
+                <li>Pay, konut adalarına <strong>alanlarıyla orantılı</strong> dağıtılır. Planlama birimi katmanı verilirse her birimin payı yalnız o birimdeki konut adalarına gider; bir mahallenin parkı öbür mahallenin nüfusunu büyütmez. İçinde konut olmayan bir birimin payı dağıtılamaz ve uyarılır.</li>
+                <li><strong>Alt ve üst yoğunluk</strong> adanın yoğunluk kademesinden alınır; adaya <code>YogunlukDeger</code> girilmişse ikisi de o değerdir. Seyrek kademenin (50 kişi/ha altı) alt sınırı yoktur, alt nüfus 0 sayılır; çok yüksek kademenin (401 ya da 601 kişi/ha üstü) üst sınırı yoktur, üst nüfus alt sınırla hesaplanır. İki durumda da eklenti uyarır ve <code>YogunlukDeger</code> girilmesini önerir.</li>
+            </ul>
+            <p>
+                Karşılaştırma için aynı yoğunluklar yalnız konut adasının alanıyla da çarpılır ("yalnız konut alanı" nüfusu). İki sonuç arasındaki fark, donatı ve
+                iç yol payının nüfusa katkısıdır. Plan raporunda brüt yapı alanına dayanan değer kullanılır.
+            </p>
+            <h4>Örnek hesap</h4>
+            <p>Bir planlama biriminde 2 ha orta yoğunluklu (121-250 kişi/ha) ve 1 ha düşük yoğunluklu (51-120 kişi/ha) gelişme konut adası,
+                ayrıca toplam 1,5 ha yerel donatı ve iç yol olsun. Konut alanı 3 ha'dır; 1,5 ha'lık pay konut alanına oranla 1,0 ha ve 0,5 ha olarak dağılır:</p>
+            <table class="ref-table">
+                <thead>
+                    <tr><th>Konut adası</th><th>Konut alanı (ha)</th><th>Pay (ha)</th><th>Brüt yapı alanı (ha)</th><th>Alt-üst yoğunluk (k/ha)</th><th>Alt-üst nüfus</th><th>Yalnız konut alanı nüfusu</th></tr>
+                </thead>
+                <tbody>
+                    <tr><td>Orta yoğunluk</td><td>2,0</td><td>1,0</td><td>3,0</td><td>121-250</td><td>363 – 750</td><td>242 – 500</td></tr>
+                    <tr><td>Düşük yoğunluk</td><td>1,0</td><td>0,5</td><td>1,5</td><td>51-120</td><td>76,5 – 180</td><td>51 – 120</td></tr>
+                    <tr><td><strong>Toplam</strong></td><td><strong>3,0</strong></td><td><strong>1,5</strong></td><td><strong>4,5</strong></td><td></td><td><strong>≈ 440 – 930</strong></td><td><strong>293 – 620</strong></td></tr>
+                </tbody>
+            </table>
+            <p>
+                Plan Çiz sayfasında bu hesap <a href="#t-plan-bilancosu">6. Plan bilançosu</a> kutusundadır. Bulunan üst nüfus Ek-2 Kıyas sayfasında
+                <kbd>Plandan</kbd> düğmesiyle revizyon senaryosunun nüfusu yapılabilir; bilanço da aynı nüfusla Ek-2 açığını gösterir.
+            </p>
         </section>
 
         <!-- BÖLÜM 3: MPYY EK-2 DONATI DENGESİ -->

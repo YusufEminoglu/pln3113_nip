@@ -45,6 +45,12 @@ from pln3113_nip.core.ek2_kiyas import (  # noqa: E402
     ("OTOPARK", None),  # Ek-2 teknik altyapısına yol ve otopark girmez
     ("GELİŞME KONUT ALANI", None),
     ("SPOR ALANI", None),  # genel spor alanının Ek-2'de standardı yok
+    # Sözcük çakışmaları donatı sayılmaz
+    ("TIR, KAMYON, MAKİNE PARKI VE GARAJ ALANI", None),
+    ("ENDÜSTRİYEL GELİŞME BÖLGESİ", None),
+    ("VAHŞİ ÇÖP DEPOLAMA REHABİLİTASYON VE KAPATMA ALANI", None),
+    ("ENERJİ ÜRETİM ALANI", None),
+    ("YENİLENEBİLİR ENERJİ KAYNAKLARINA DAYALI ÜRETİM TESİSİ ALANI", None),
 ])
 def test_esle(ad, beklenen):
     assert esle(ad) == beklenen

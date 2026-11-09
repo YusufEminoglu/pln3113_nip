@@ -177,7 +177,8 @@ class NipDenetimAlgorithm(QgsProcessingAlgorithm):
             is_poly = ft["geometry"] in _POLY
             adlar = {f.name().lower(): f.name() for f in layer.fields()}
             required = [adlar.get(r.lower(), r) for r in required]
-            request = QgsFeatureRequest().setSubsetOfAttributes(required, layer.fields())
+            okunan = required + (["KavsakTuru"] if layer.fields().indexOf("KavsakTuru") >= 0 else [])
+            request = QgsFeatureRequest().setSubsetOfAttributes(okunan, layer.fields())
             if name in filtreler:
                 request.setFilterExpression(filtreler[name])
             for feature in layer.getFeatures(request):
@@ -190,11 +191,15 @@ class NipDenetimAlgorithm(QgsProcessingAlgorithm):
                 for error in geom.validateGeometry():
                     where = QgsGeometry.fromPointXY(error.where()) if error.hasWhere() else geom
                     bulgu(where, name, fid, "geçersiz geometri", error.what(), pad=2.0)
-                if is_poly:
+                # Yol platformu parçaları (refüj ucu, kavşak köşesi) ve kavşak adaları meşru olarak küçüktür.
+                kucuk_ok = name != ROAD_PLATFORM_TYPE and not (
+                    feature.fields().indexOf("KavsakTuru") >= 0 and str(feature["KavsakTuru"] or "").strip()
+                    not in ("", "NULL"))
+                if is_poly and kucuk_ok:
                     for part in geom.asGeometryCollection():
                         if part.area() < MIN_PART_AREA:
                             bulgu(part, name, fid, "çok küçük parça", f"{part.area():.1f} m²", part.area(), pad=2.0)
-                elif geom.length() < MIN_LINE_LENGTH:
+                elif not is_poly and geom.length() < MIN_LINE_LENGTH:
                     bulgu(geom, name, fid, "çok kısa çizgi", f"{geom.length():.2f} m", geom.length(), pad=2.0)
                 for fname in required:
                     value = feature[fname]

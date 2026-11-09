@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 
-from qgis.core import QgsFeatureRequest, QgsGeometry, QgsPointXY, QgsProject, QgsWkbTypes
+from qgis.core import QgsFeatureRequest, QgsGeometry, QgsPointXY, QgsProject
 
 KAVSAK_ALANI = "KavsakTuru"
 PASIF_YESIL = "PASİF YEŞİL ALAN"
@@ -25,7 +25,7 @@ DONEL_KAVSAK = "Dönel kavşak orta adası"
 KAVSAK_ADASI = "Kavşak adası"
 # Stil boyacısının aktarmadığı, adanın kendine ait alanlar.
 AKTARILMAZ = {"fid", "Kontrol", "alan_ha", "uzunluk_m", "cizen", "ilk_tarih", "son_tarih", "Adi", "AlanAdi",
-              KAVSAK_ALANI, "symbolizer"}
+              KAVSAK_ALANI, "symbolizer", "AdaNo"}
 
 
 # ---------------------------------------------------------------------------
@@ -121,10 +121,28 @@ def stil_al(katman, f) -> dict:
     nitelik = {}
     for i in range(alanlar.count()):
         ad = alanlar.at(i).name()
-        if ad in AKTARILMAZ or ad in ("fonksiyon", "ust_grup", "alt_sinif", "mpyy_tur")                 or _is_expression_origin(alanlar.fieldOrigin(i)):
+        if ad in AKTARILMAZ or ad in ("fonksiyon", "ust_grup", "alt_sinif", "mpyy_tur") \
+                    or _is_expression_origin(alanlar.fieldOrigin(i)):
             continue
         nitelik[ad] = f.attribute(i)
     return {"fonksiyon": fonksiyon, "nitelik": nitelik, "kaynak": katman.name()}
+
+
+def fonksiyon_stili(fonksiyon: str, katman) -> dict:
+    """Hızlı palet için stil: yalnız fonksiyon; hedefin önceki kullanımından kalan plan nitelikleri boşalır."""
+    from .nip_checks import _is_expression_origin
+    if fonksiyon_satiri(fonksiyon) is None:
+        raise ValueError(f"Adaya verilebilecek bir plan fonksiyonu değil: {fonksiyon}")
+    alanlar = katman.fields()
+    nitelik = {}
+    if alanlar.indexOf("fonksiyon") >= 0:  # birleşik: aynı katmanda kalan önceki kodlar silinir
+        for i in range(alanlar.count()):
+            ad = alanlar.at(i).name()
+            if ad in AKTARILMAZ or ad in ("fonksiyon", "ust_grup", "alt_sinif", "mpyy_tur") \
+                    or _is_expression_origin(alanlar.fieldOrigin(i)):
+                continue
+            nitelik[ad] = None
+    return {"fonksiyon": fonksiyon, "nitelik": nitelik, "kaynak": "palet"}
 
 
 def stil_uygula(stil: dict, katman, fid, project=None) -> dict:

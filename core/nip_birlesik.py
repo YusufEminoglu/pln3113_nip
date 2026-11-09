@@ -708,6 +708,12 @@ def tam_renderer(sinif: str) -> QgsRuleBasedRenderer:
             # Alt kural, katalogdaki Türkçe fonksiyon adıyla (SLD başlığı ya da kod eşleşmesi).
             baslik = "" if (c.label() or "").strip().isdigit() else c.label()
             c.setLabel(alt_kural_etiketi(ft["name"], baslik, c.filterExpression()))
+        if ft["name"] == PLAN_BOUNDARY_TYPE and ust.children():
+            # e-Plan SLD'si sınırı yalnız Nitelik'e göre çizer; Niteliği boş sınır hiç görünmüyordu.
+            bos = ust.children()[0].clone()
+            bos.setFilterExpression("coalesce(\"Nitelik\", '') = ''")
+            bos.setLabel("PLAN ONAMA SINIRI (NİTELİK SEÇİLMEMİŞ)")
+            ust.appendChild(bos)
         root.appendChild(ust)
     root.appendChild(_secilmemis_kurali(sinif))
     # Eklentinin kendi sembolleri de (yedek ve "fonksiyonu seçilmemiş") 1:5000 zemin metresinde.
@@ -916,7 +922,10 @@ def build_birlesik_check_expression(sinif: str, refs: dict, fast_ids: dict | Non
     if sinif == "alan":
         terms += [
             "CASE WHEN NOT is_valid($geometry) THEN 'geçersiz geometri (kendini kesen kenar ya da hatalı halka)' END",
-            "CASE WHEN array_min(array_foreach(generate_series(1, num_geometries($geometry)), "
+            # Yol platformunun parçaları (refüj ucu, kavşak köşesi) ve kavşak adaları meşru olarak küçüktür.
+            f"CASE WHEN coalesce(\"{TUR}\", '') <> '{ROAD_PLATFORM_TYPE}' "
+            "AND coalesce(try(attribute(@feature, 'KavsakTuru')), '') = '' "
+            "AND array_min(array_foreach(generate_series(1, num_geometries($geometry)), "
             f"area(geometry_n($geometry, @element)))) < {MIN_PART_AREA} "
             f"THEN {_q(f'çok küçük parça (< {MIN_PART_AREA:g} m²)')} END",
         ]

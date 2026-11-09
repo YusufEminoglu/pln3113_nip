@@ -27,6 +27,35 @@ class izleme_disi:
         return False
 
 
+SINIRDA_KES_OZELLIGI = ("pln3113", "yollari_sinirda_kes")
+
+
+def ag_durumu(project=None) -> str | None:
+    """Eski sürümle çizilmiş ya da onarım isteyen yol ağı için uyarı metni; sorun yoksa None.
+    Akslar var ama platform yoksa, ya da akslar kesişimlerde bölünmemişse (eski sürüm)."""
+    from ..core.mpyy_road import _kesim_noktalari
+    k = _katmanlar(project)
+    if k is None:
+        return None
+    yolorta, diger = k[0], k[1]
+    akslar = [f.geometry() for f in yolorta.getFeatures(QgsFeatureRequest().setNoAttributes()) if f.hasGeometry()]
+    if not akslar:
+        return None
+    if next(diger.getFeatures(QgsFeatureRequest().setNoAttributes().setLimit(1)), None) is None:
+        return "Yol aksları var ama yol platformu yok."
+    from qgis.core import QgsSpatialIndex, QgsFeature
+    dizin = QgsSpatialIndex()
+    for i, g in enumerate(akslar):
+        f = QgsFeature(i)
+        f.setGeometry(g)
+        dizin.addFeature(f)
+    bolunmemis = sum(1 for i, g in enumerate(akslar)
+                     if _kesim_noktalari(g, [akslar[j] for j in dizin.intersects(g.boundingBox()) if j != i]))
+    if bolunmemis:
+        return f"{bolunmemis} yol aksı kesişimlerde bölünmemiş (eski sürümle çizilmiş)."
+    return None
+
+
 ENKESIT_ALANLARI = {"YolGenisligi", "SolSeritSayisi", "SagSeritSayisi", "SeritGenisligi", "RefujGenisligi", "KoseYaricapi",
                     "SolKaldirimGenisligi", "SagKaldirimGenisligi"}
 
@@ -73,10 +102,14 @@ def yol_agini_guncelle(project=None, eski: dict | None = None) -> dict:
     yolorta, diger, ada_kenari, adalar, suzgec, sinir = k
     # Resmî şemada yolun böldüğü yeni bloklar ara katmana yazılır (fonksiyonu seçilmemiş).
     hedef = (lambda: imar_adalari_katmani(project, ada_kenari.crs())) if isinstance(adalar, list) else None
+    project = project or QgsProject.instance()
+    kes = project.readBoolEntry(*SINIRDA_KES_OZELLIGI, False)[0]
     if eski:
-        sonuc = yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski, adalar, suzgec, sinir, ada_hedefi=hedef)
+        sonuc = yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski, adalar, suzgec, sinir, ada_hedefi=hedef,
+                                    sinirda_kes=kes)
     else:
-        sonuc = yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar, suzgec, sinir, ada_hedefi=hedef)
+        sonuc = yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar, suzgec, sinir, ada_hedefi=hedef,
+                                      sinirda_kes=kes)
     # Her kesişim düğüm olur, aks düğümden düğüme parçalanır (platform aynı kalır).
     from ..core.mpyy_road import dugumlerde_bol
     with izleme_disi():

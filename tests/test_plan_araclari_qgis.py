@@ -129,7 +129,7 @@ def test_yol_araclari(alan, cizgi):
     from pln3113_nip.core.mpyy_road import YolProfili
     from pln3113_nip.maptools.mpyy_road_tool import MpyyYolCizimAraci
     from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
-    from pln3113_nip.tests.test_yol_agi_qgis import ARALIK, X0, Y0, _line
+    from pln3113_nip.tests.test_yol_agi_qgis import X0, Y0, _line
 
     print("Yol araçları: paralel yol, uzat, enkesit aktar, sil")
     k, _e = MpyyYolCizimAraci.katmanlari_bul()
@@ -302,6 +302,20 @@ def test_harita_araclari(tmpdir):
     _ok("sağ tık boyacıda yeni kaynak ister", boyaci.kaynak is None)
     boyaci.deactivate()
 
+    from pln3113_nip.maptools.plan_araclari_tool import PALET, palet_simgesi, palet_sembolu, simge_ortalama_rengi
+    renkler = {f: simge_ortalama_rengi(palet_simgesi(f)) for _k, f in PALET}
+    _ok("palet: 12 fonksiyon katalogda, her birinin e-Plan sembolü var, simgeler birbirinden ayırt edilir",
+        all(pa.fonksiyon_satiri(f) is not None and palet_sembolu(f) is not None for f in renkler)
+        and len(set(renkler.values())) >= 8, str(sorted(set(renkler.values()))))
+    egitim = PlanAraci(iface, "boyaci", palet="EĞİTİM ALANI")
+    egitim.activate()
+    p = hedef1.geometry().pointOnSurface().asPoint()
+    tikla(egitim, p.x() - X0, p.y() - Y0)
+    h = alan.getFeature(hedef1.id())
+    _ok("palet fırçası: tıklanan konut adası EĞİTİM ALANI olur, konut kodu ve emsal silinir",
+        h["fonksiyon"] == "EĞİTİM ALANI" and h["EgitimTesisTip"] == "EgitimAlani"
+        and _bos(h["GelismeKonutAlaniYogunluk"]) and _bos(h["Emsal"]), f"{h['fonksiyon']} {h['Emsal']}")
+    egitim.deactivate()
     bol = PlanAraci(iface, "ada_bol")
     bol.activate()
     c = adalar[3].geometry().centroid().asPoint()
@@ -329,6 +343,239 @@ def test_harita_araclari(tmpdir):
     canvas.setLayers([])
 
 
+def test_plan_bilancosu(tmpdir):
+    from pln3113_nip.core.ek2_kiyas import esle
+    from pln3113_nip.core.plan_bilancosu import ek2_ozeti, plan_bilancosu, rapor_yaz
+    from pln3113_nip.maptools.mpyy_road_tool import ada_fonksiyonlari, adalara_fonksiyon_ver
+    from pln3113_nip.tests.test_yol_agi_qgis import _izgara
+
+    print("Plan bilançosu: brüt yapı alanından alt-üst nüfus")
+    alan, cizgi, _ = _izgara(tmpdir, "bilanco", 3)
+    adalar = sorted((f for f in alan.getFeatures() if not f["mpyy_tur"]), key=lambda f: f.id())
+    orta = "GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) ORTA (121-250 KİŞİ/HA)"
+    park = "PARK VE YEŞİL ALAN"  # yerel donatı (mesire, rekreasyon gibi kent ölçekli yeşil brüt alana girmez)
+    assert (esle(park) or ("",))[0] == "YESIL_ALAN" and park in {s["fonksiyon"] for s in ada_fonksiyonlari()}
+    adalara_fonksiyon_ver(orta, hedefler=[(alan, [adalar[0].id(), adalar[1].id()])])
+    adalara_fonksiyon_ver(orta, hedefler=[(alan, [adalar[2].id()])], ek_nitelik={"YogunlukDeger": 300.0})
+    adalara_fonksiyon_ver(park, hedefler=[(alan, [adalar[3].id()])])
+    b = plan_bilancosu()
+    konut_m2 = sum(k.alan_m2 for k in b.konut)
+    pay = b.donati_m2 + b.ic_yol_m2
+    oran = 1 + pay / konut_m2
+    _ok("üç konut adası; park yerel donatı, bütün yollar ikinci derece (iç yol)",
+        len(b.konut) == 3 and abs(b.donati_m2 - b.kullanim[park][0]) < 1e-6 and abs(b.ic_yol_m2 - b.yol_m2) < 1e-3
+        and b.yol_m2 > 0, f"konut {konut_m2:.0f} donatı {b.donati_m2:.0f} yol {b.yol_m2:.0f}")
+    beklenen_alt = sum(k.alan_m2 * oran / 10000 * (300 if k.deger else 121) for k in b.konut)
+    beklenen_ust = sum(k.alan_m2 * oran / 10000 * (300 if k.deger else 250) for k in b.konut)
+    _ok("alt-üst nüfus = brüt yapı alanı (konut + park + yol payı) x yoğunluk; YogunlukDeger 300 kademeyi geçer",
+        abs(b.alt_nufus - beklenen_alt) < 0.5 and abs(b.ust_nufus - beklenen_ust) < 0.5
+        and abs(b.brut_m2 - (konut_m2 + pay)) < 0.5, f"{b.alt_nufus:.0f}-{b.ust_nufus:.0f}")
+    _ok("karşılaştırma: yalnız konut adası üzerinden nüfus daha az",
+        b.ust_nufus_konut < b.ust_nufus and abs(b.ust_nufus_konut * oran - b.ust_nufus) < 0.5)
+    b2 = plan_bilancosu(donati_dahil=False, yol_dahil=False)
+    _ok("donatı ve yol payı kapatılınca brüt = konut alanı", abs(b2.brut_m2 - konut_m2) < 0.5
+        and abs(b2.ust_nufus - b.ust_nufus_konut) < 0.5)
+    # Planlama birimi yalnız park adasını kapsıyor: o birimde konut yok, payı dağıtılamaz ve uyarılır.
+    from qgis.core import QgsFeature, QgsVectorLayer
+    birim = QgsVectorLayer("Polygon?crs=EPSG:5253&field=ad:string", "birim", "memory")
+    f = QgsFeature(birim.fields())
+    f.setGeometry(alan.getFeature(adalar[3].id()).geometry().buffer(1.0, 4))
+    birim.dataProvider().addFeature(f)
+    b3 = plan_bilancosu(bolge_katmani=birim)
+    _ok("planlama birimi: konutsuz birimin donatı payı dağıtılmaz, uyarılır; konutlar kendi (birim dışı) payını alır",
+        any("konut adası yok" in u for u in b3.uyarilar) and b3.brut_m2 < b.brut_m2,
+        f"{b3.brut_m2:.0f} < {b.brut_m2:.0f} {[u[:40] for u in b3.uyarilar]}")
+    ozet = ek2_ozeti(b)
+    yesil = next(r for r in ozet if r[0].startswith("AÇIK"))
+    _ok("Ek-2 özeti plan nüfusuyla: yeşil alan satırı parkın alanını taşır", abs(yesil[1] - b.kullanim[park][0]) < 1.0
+        and yesil[2] > 0, str([(r[0][:12], round(r[3])) for r in ozet]))
+    yol = rapor_yaz(os.path.join(tmpdir, "plan_raporu"), b, ozet)
+    import openpyxl
+    wb = openpyxl.load_workbook(yol)
+    _ok("plan raporu Excel: arazi kullanımı, nüfus, Ek-2 sayfaları; nüfus toplamı bilançoyla aynı",
+        wb.sheetnames == ["Arazi kullanımı", "Nüfus", "Ek-2 (NİP)"]
+        and wb["Nüfus"].cell(wb["Nüfus"].max_row, 7).value == round(b.ust_nufus), str(wb.sheetnames))
+
+
+def test_panel_bilanco():
+    """Panel: Hesapla özeti yazar; Ek-2 Kıyas'ta "Plandan" senaryo nüfusunu planın üst nüfusuyla doldurur."""
+    from pln3113_nip.core.plan_bilancosu import plan_bilancosu
+    from pln3113_nip.tests.test_dock_qgis import Rig, pump
+
+    print("Panel: plan bilançosu ve Ek-2 'Plandan'")
+    beklenen = plan_bilancosu()
+    rig = Rig()
+    try:
+        dock = rig.dock
+        dock.btn_bilanco.click()
+        pump(0.1)
+        metin = dock.lbl_bilanco.text()
+        ust = f"{beklenen.ust_nufus:,.0f}".replace(",", ".")
+        _ok("Hesapla: konut ve brüt alan, alt-üst nüfus, Ek-2 açığı", ust in metin and "brüt yapı alanı" in metin
+            and "Ek-2" in metin, metin[:160])
+        from qgis.PyQt.QtWidgets import QAbstractButton
+        dugme = next(d for d in dock.findChildren(QAbstractButton) if d.property("ek2_senaryo") == "revizyon")
+        dugme.click()
+        pump(0.1)
+        _ok("Ek-2 'Plandan': revizyon senaryosunun nüfusu planın üst nüfusu",
+            dock._ek2_girdiler["revizyon"]["nufus"].value() == int(round(beklenen.ust_nufus)),
+            str(dock._ek2_girdiler["revizyon"]["nufus"].value()))
+        palet = [k for k in dock._plan_dugmeleri if k.startswith("palet:")]
+        _ok("Plan Çiz'de 12 çizim yardımcısı, stil boyacısı ve 12 renkli palet düğmesi",
+            len(dock._plan_dugmeleri) == 25 and len(palet) == 12, str(len(dock._plan_dugmeleri)))
+        # Canlı: bir konut adasına YogunlukDeger 400 girilip kaydedilince özet kendiliğinden yenilenir.
+        from pln3113_nip.core import plan_araclari as pa
+        alan = pa.ada_katmanlari()[0]
+        konut = next(f for f in alan.getFeatures() if f["mpyy_tur"] == "GelismeKonut" and _bos(f["YogunlukDeger"]))
+        alan.startEditing()
+        alan.changeAttributeValue(konut.id(), alan.fields().indexOf("YogunlukDeger"), 400.0)
+        alan.commitChanges()
+        pump(1.5)
+        yeni = f"{plan_bilancosu().ust_nufus:,.0f}".replace(",", ".")
+        _ok("canlı özet: plan katmanı kaydedilince nüfus kendiliğinden yenilenir", yeni != ust
+            and yeni in dock.lbl_bilanco.text(), f"{ust} -> {yeni}")
+    finally:
+        rig.close()
+        # Eklenti kaldırılırken Kontrol'ün nip_* işlevleri de kaldırılır; sonraki testler için geri kayıt.
+        from pln3113_nip.core.nip_checks import register_functions
+        register_functions()
+
+
+def test_ada_no(tmpdir):
+    from pln3113_nip.core import plan_araclari as pa
+    from pln3113_nip.core.ada_no import ADA_NO, etiket_kur, numarala
+    from pln3113_nip.tests.test_yol_agi_qgis import X0, Y0, _izgara, _line
+
+    print("Ada numaralandırma")
+    alan, cizgi, _ = _izgara(tmpdir, "adano", 3)
+    s = numarala(onek="A")
+    adalar = [f for f in alan.getFeatures() if not f["mpyy_tur"]]
+
+    def no_ile(no):
+        return next(f for f in alan.getFeatures() if f[ADA_NO] == no)
+    c = {f[ADA_NO]: f.geometry().centroid().asPoint() for f in adalar}
+    _ok("4 ada A1-A4: soldan sağa, yukarıdan aşağıya (A1 sol üst, A2 sağ üst, A3 sol alt)",
+        s["numaralanan"] == 4 and set(c) == {"A1", "A2", "A3", "A4"} and c["A1"].x() < c["A2"].x()
+        and c["A1"].y() > c["A3"].y() and abs(c["A1"].y() - c["A2"].y()) < 1, str({k: (round(v.x() - X0), round(v.y() - Y0)) for k, v in c.items()}))
+    a2 = no_ile("A2")
+    pa.ada_bol(alan, a2.id(), _line([(c["A2"].x() - X0, 190), (c["A2"].x() - X0, 360)]))
+    parcalar = [f for f in alan.getFeatures() if not f["mpyy_tur"] and f.geometry().intersects(a2.geometry())
+                and f.geometry().intersection(a2.geometry()).area() > 10]
+    _ok("bölünen adanın büyük parçası numarayı korur, yeni parça numarasız",
+        sorted(str(f[ADA_NO]) for f in parcalar) in (["A2", "NULL"], ["A2", "None"]), str([f[ADA_NO] for f in parcalar]))
+    s2 = numarala(onek="A")
+    _ok("yeniden numaralandırma yalnız boş adaya sıradaki numarayı verir (A5), diğerleri korunur",
+        s2["numaralanan"] == 1 and s2["korunan"] == 4 and any(f[ADA_NO] == "A5" for f in alan.getFeatures()))
+    daire = QgsGeometry.fromPointXY(QgsPointXY(X0 + 200, Y0 + 200)).buffer(4, 16)
+    pa.kavsak_adasi_ekle(daire, pa.DONEL_KAVSAK)
+    numarala(onek="A")
+    _ok("kavşak adası numaralanmaz", all(_bos(f[ADA_NO]) for f in alan.getFeatures() if not _bos(f["KavsakTuru"])))
+    from qgis.core import QgsPalLayerSettings, QgsRuleBasedLabeling
+    once = alan.labeling().rootRule().clone() if isinstance(alan.labeling(), QgsRuleBasedLabeling) else None
+    if once is None:  # katmanda etiket yoksa bir tane konur: korunduğu sınansın
+        once = QgsRuleBasedLabeling.Rule(None)
+        k = QgsRuleBasedLabeling.Rule(QgsPalLayerSettings())
+        k.setDescription("ÖNCEKİ")
+        once.appendChild(k)
+        alan.setLabeling(QgsRuleBasedLabeling(once.clone()))
+        alan.setLabelsEnabled(True)
+    onceki = [r.description() for r in once.children()]
+    etiket_kur(alan)
+    etiket_kur(alan)  # ikinci kez: kural çoğalmaz
+    kurallar = [r.description() for r in alan.labeling().rootRule().children()]
+    _ok("ada no etiketi kural olarak eklenir, öbür etiket kuralları korunur, ikinci kurulumda çoğalmaz",
+        kurallar.count("ADA NO") == 1 and all(o in kurallar for o in onceki) and len(kurallar) == len(onceki) + 1,
+        f"{len(onceki)} -> {len(kurallar)}")
+
+
+def test_plan_farki(tmpdir):
+    from qgis.core import QgsFeature, QgsRectangle, QgsVectorLayer
+    from pln3113_nip.core.plan_farki import BOS, excel_yaz, fark_katmani, plan_farki
+
+    print("Meri - revizyon farkı")
+    X, Y = 500000.0, 4200000.0
+
+    def katman(ad, nesneler):
+        k = QgsVectorLayer("Polygon?crs=EPSG:5253&field=kullanim:string", ad, "memory")
+        for (x0, y0, x1, y1), a in nesneler:
+            f = QgsFeature(k.fields())
+            f.setGeometry(QgsGeometry.fromRect(QgsRectangle(X + x0, Y + y0, X + x1, Y + y1)))
+            f.setAttributes([a])
+            k.dataProvider().addFeature(f)
+        return k
+    meri = katman("meri", [((0, 0, 100, 100), "KONUT"), ((100, 0, 200, 100), "TARIM")])
+    rev = katman("rev", [((0, 0, 100, 100), "KONUT"), ((100, 0, 150, 100), "KONUT"), ((150, 0, 200, 100), "PARK"),
+                         ((200, 0, 250, 100), "PARK")])
+    fark = plan_farki(meri, "kullanim", rev, "kullanim")
+    g = {k: round(v) for k, v in fark.gecis.items()}
+    _ok("geçişler: konut kalır 1 ha, tarım→konut 0,5 ha, tarım→park 0,5 ha, yeni park 0,5 ha",
+        abs(g.get(("KONUT", "KONUT"), 0) - 10000) < 30 and abs(g.get(("TARIM", "KONUT"), 0) - 5000) < 20
+        and abs(g.get(("TARIM", "PARK"), 0) - 5000) < 20 and abs(g.get((BOS, "PARK"), 0) - 5000) < 20, str(g))
+    _ok("değişen alan 1,5 ha; kullanım farkı tarım -1 ha", abs(fark.degisen_m2 - 15000) < 50
+        and any(a == "TARIM" and abs(d + 10000) < 30 for a, _m, _r, d in fark.kullanim_farki()))
+    k = fark_katmani(fark, rev.crs())
+    _ok("değişiklik katmanı: 3 değişen parça, geçişe göre kategorili", k.featureCount() == 3
+        and len(k.renderer().categories()) == 3, str(k.featureCount()))
+    import openpyxl
+    wb = openpyxl.load_workbook(excel_yaz(os.path.join(tmpdir, "fark"), fark))
+    _ok("Excel: kullanım farkı, geçiş matrisi, değişen alanlar", wb.sheetnames == [
+        "Kullanım farkı", "Geçiş matrisi (ha)", "Değişen alanlar"])
+
+
+def test_yol_agi_kalanlar(tmpdir):
+    from qgis.core import QgsRectangle
+    from pln3113_nip.maptools.yol_agi_izleyici import SINIRDA_KES_OZELLIGI, ag_durumu, yol_agini_guncelle
+    from pln3113_nip.tests.test_yol_agi_qgis import ARALIK, X0, Y0, _izgara, _line
+
+    print("Yol ağı: eski veri uyarısı, plan sınırında kesme, küçük parça Kontrolü")
+    alan, cizgi, _ = _izgara(tmpdir, "kalan", 3)
+    _ok("güncel ağda uyarı yok", ag_durumu() is None, str(ag_durumu()))
+    cizgi.startEditing()  # eski sürüm gibi: bölünmemiş uzun aks (ağ izleyicisiz eklenir)
+    cizgi.addFeature(QgsVectorLayerUtils.createFeature(cizgi, _line([(125, -50), (125, 400)]),
+                                                       {cizgi.fields().indexOf("fonksiyon"): "İKİNCİ DERECE YOL"}))
+    cizgi.commitChanges()
+    durum = ag_durumu()
+    _ok("kesişimlerde bölünmemiş aks: 'Yol Ağını Onar' uyarısı", durum is not None and "bölünmemiş" in durum, str(durum))
+    yol_agini_guncelle()
+    _ok("onarımdan sonra uyarı kalkar", ag_durumu() is None, str(ag_durumu()))
+    # Plan sınırı ağın içinde: kesme açıkken platform ve ada kenarı sınırda biter.
+    sinir = QgsGeometry.fromRect(QgsRectangle(X0 + 0, Y0 + 0, X0 + 2 * ARALIK + 50, Y0 + 2 * ARALIK + 50))
+    alan.startEditing()
+    alan.addFeature(QgsVectorLayerUtils.createFeature(alan, sinir, {alan.fields().indexOf("fonksiyon"): "PLAN ONAMA SINIRI"}))
+    alan.commitChanges()
+    QgsProject.instance().writeEntry(*SINIRDA_KES_OZELLIGI, True)
+    yol_agini_guncelle()
+    platform = QgsGeometry.unaryUnion([f.geometry() for f in alan.getFeatures() if f["mpyy_tur"] == "DigerYolNesneleri"])
+    kenar = QgsGeometry.unaryUnion([f.geometry() for f in cizgi.getFeatures() if f["mpyy_tur"] == "AdaKenari"])
+    _ok("sınırda kesme: platform ve ada kenarları sınırın dışına taşmaz",
+        platform.difference(sinir.buffer(0.01, 2)).area() < 0.01 and kenar.difference(sinir.buffer(0.01, 2)).length() < 0.01,
+        f"{platform.difference(sinir).area():.2f} m² {kenar.difference(sinir).length():.2f} m")
+    QgsProject.instance().writeEntry(*SINIRDA_KES_OZELLIGI, False)
+    yol_agini_guncelle()
+    platform = QgsGeometry.unaryUnion([f.geometry() for f in alan.getFeatures() if f["mpyy_tur"] == "DigerYolNesneleri"])
+    _ok("kesme kapalıyken platform sınırın dışına uzanır", platform.difference(sinir).area() > 100)
+    # 20 m²'lik refüj parçası ve 20 m²'lik konut adası: yalnız konut uyarı alır.
+    from pln3113_nip.maptools.mpyy_road_tool import adalara_fonksiyon_ver
+    kare = QgsGeometry.fromRect(QgsRectangle(X0 + 600, Y0 + 600, X0 + 605, Y0 + 604))
+    kare2 = QgsGeometry.fromRect(QgsRectangle(X0 + 620, Y0 + 600, X0 + 625, Y0 + 604))
+    alan.startEditing()
+    refuj = QgsVectorLayerUtils.createFeature(alan, kare, {alan.fields().indexOf("fonksiyon"): "REFÜJ"})
+    alan.addFeature(refuj)
+    alan.addFeature(QgsVectorLayerUtils.createFeature(alan, kare2, {}))
+    alan.commitChanges()
+    def bul(g):  # katman çok parçalı: equals yerine konum ve alan
+        return next(f for f in alan.getFeatures() if f.geometry().intersects(g.centroid())
+                    and abs(f.geometry().area() - g.area()) < 0.01)
+    kucuk_konut = bul(kare2)
+    adalara_fonksiyon_ver("GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) ORTA (121-250 KİŞİ/HA)",
+                          hedefler=[(alan, [kucuk_konut.id()])])
+    yol_parca = bul(kare)
+    konut_parca = alan.getFeature(kucuk_konut.id())
+    _ok("Kontrol: 20 m² yol platformu parçası 'çok küçük parça' almaz, 20 m² konut adası alır",
+        yol_parca["mpyy_tur"] == "DigerYolNesneleri" and "çok küçük" not in str(yol_parca["Kontrol"])
+        and "çok küçük" in str(konut_parca["Kontrol"]), f"{yol_parca['mpyy_tur']} | {konut_parca['Kontrol']}")
+
+
 def run_all(tmpdir):
     alan, cizgi = test_kavsak_adalari(tmpdir)
     test_stil_boyacisi(alan)
@@ -336,6 +583,11 @@ def run_all(tmpdir):
     test_ada_araclari(alan)
     test_resmi_stil(tmpdir)
     test_harita_araclari(tmpdir)
+    test_plan_bilancosu(tmpdir)
+    test_panel_bilanco()
+    test_ada_no(tmpdir)
+    test_plan_farki(tmpdir)
+    test_yol_agi_kalanlar(tmpdir)
     passed = sum(_RESULTS)
     print("-" * 60)
     print(f"  {passed}/{len(_RESULTS)} passed")

@@ -43,6 +43,78 @@ ARACLAR = {
                "istediğiniz kadar. Fonksiyon, tür kodları ve plan nitelikleri (emsal, yükseklik, yoğunluk) aktarılır, "
                "adanın adı aktarılmaz. Sağ tık: yeni kaynak.", "tikla", None, 0.0),
 }
+# Hızlı fonksiyon paleti: (kısa ad, Ek-1e fonksiyonu). Renk e-Plan sembolünden okunur.
+PALET = (
+    ("Konut düşük", "GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) DÜŞÜK (51-120 KİŞİ/HA)"),
+    ("Konut orta", "GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) ORTA (121-250 KİŞİ/HA)"),
+    ("Konut yüksek", "GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) YÜKSEK (251-400 KİŞİ/HA)"),
+    ("Ticaret", "TİCARET ALANI"),
+    ("Ticaret-konut", "TİCARET-KONUT ALANI"),
+    ("Park", "PARK VE YEŞİL ALAN"),
+    ("Eğitim", "EĞİTİM ALANI"),
+    ("Sağlık", "SAĞLIK ALANI"),
+    ("Sosyal tesis", "SOSYAL TESİS ALANI"),
+    ("İbadet", "İBADET ALANI"),
+    ("Teknik altyapı", "TEKNİK ALTYAPI ALANI"),
+    ("Belediye hizmet", "BELEDİYE HİZMET ALANI"),
+)
+
+
+def palet_sembolu(fonksiyon: str):
+    """Fonksiyonun birleşik stildeki e-Plan sembolünün kopyası (aynı adlı kural); yoksa None."""
+    from ..core.nip_birlesik import tam_renderer
+    from ..core.plan_araclari import fonksiyon_satiri
+    renderer = tam_renderer("alan")  # kural ağacı renderer'a aittir: referans tutulur
+    kok = renderer.rootRule()
+    for kural in kok.descendants():
+        if kural.label() == fonksiyon and kural.symbol() is not None:
+            return kural.symbol().clone()
+    # Adı kurallarda geçmeyen fonksiyon (ör. TEKNİK ALTYAPI ALANI): türünün ilk sembolü.
+    satir = fonksiyon_satiri(fonksiyon)
+    if satir is not None:
+        for ust in kok.children():
+            if f"'{satir['mpyy_tur']}'" in ust.filterExpression():
+                for kural in [ust] + list(ust.descendants()):
+                    if kural.symbol() is not None:
+                        return kural.symbol().clone()
+    return None
+
+
+def palet_simgesi(fonksiyon: str, boyut: int = 32) -> QIcon:
+    """Düğme simgesi: fonksiyonun e-Plan sembolünün önizlemesi (taramalı dolgular da), çerçeveli."""
+    from qgis.core import QgsRenderContext, QgsSymbolLayerUtils
+    from qgis.PyQt.QtCore import QSize
+    pm = QPixmap(boyut, boyut)
+    pm.fill(Qt.GlobalColor.transparent)
+    sembol = palet_sembolu(fonksiyon)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    if sembol is not None:
+        onizleme = QgsSymbolLayerUtils.symbolPreviewPixmap(sembol, QSize(boyut - 6, boyut - 6), 0,
+                                                          QgsRenderContext())
+        p.drawPixmap(3, 3, onizleme)
+    else:
+        p.setBrush(QColor("#9ca3af"))
+    p.setPen(QPen(QColor("#374151"), 1.5))
+    if sembol is not None:
+        p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawRoundedRect(QRectF(3, 3, boyut - 6, boyut - 6), 4, 4)
+    p.end()
+    return QIcon(pm)
+
+
+def simge_ortalama_rengi(simge: QIcon, boyut: int = 32) -> str:
+    """Simgenin iç bölgesinin ortalama rengi (sınama ve ayırt etme için)."""
+    img = simge.pixmap(boyut, boyut).toImage()
+    r = g = b = n = 0
+    for x in range(8, boyut - 8):
+        for y in range(8, boyut - 8):
+            c = img.pixelColor(x, y)
+            if c.alpha() > 0:
+                r, g, b, n = r + c.red(), g + c.green(), b + c.blue(), n + 1
+    return QColor(r // max(n, 1), g // max(n, 1), b // max(n, 1)).name()
+
+
 SIRA_1 = ("donel", "kavsak_adasi", "paralel", "uzat", "enkesit", "yol_sil")
 SIRA_2 = ("ada_bol", "ada_birlestir", "yesil_serit", "mesafe", "alan", "bilgi")
 
@@ -50,7 +122,7 @@ SIRA_2 = ("ada_bol", "ada_birlestir", "yesil_serit", "mesafe", "alan", "bilgi")
 class PlanAraci(QgsMapTool):
     mesaj = pyqtSignal(str)
 
-    def __init__(self, iface, kod: str, olcu=lambda: 0.0):
+    def __init__(self, iface, kod: str, olcu=lambda: 0.0, palet: str | None = None):
         super().__init__(iface.mapCanvas())
         self.iface = iface
         self.canvas = iface.mapCanvas()
@@ -60,6 +132,10 @@ class PlanAraci(QgsMapTool):
         self.noktalar = []
         self.secim = []  # (katman, nesne) ya da yol nesnesi
         self.kaynak = None
+        self.palet = palet  # hızlı palet: kaynak adası yerine bu fonksiyon boyanır
+        if palet:
+            self.ad = f"Palet: {palet}"
+            self.ipucu = "Boyanacak adalara tıklayın. Esc: kapat."
         self.rb = None
         self.rb_secim = None
         self.setCursor(Qt.CursorShape.CrossCursor)
@@ -322,6 +398,10 @@ class PlanAraci(QgsMapTool):
         katman, f = pa.ada_bul(p, crs=self._plan_krs())
         if f is None:
             raise ValueError("Tıklanan yerde ada yok.")
+        if self.palet:
+            pa.stil_uygula(pa.fonksiyon_stili(self.palet, katman), katman, f.id())
+            self._bildir(f"Ada: {self.palet}.")
+            return
         if self.kaynak is None:
             self.kaynak = pa.stil_al(katman, f)
             self._vurgula([f.geometry()])

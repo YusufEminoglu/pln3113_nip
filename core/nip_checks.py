@@ -142,13 +142,17 @@ def build_check_expression(ft: dict, refs: dict, caption=lambda s: s, fast_ids: 
         "CASE WHEN $geometry IS NULL OR is_empty($geometry) THEN 'geometri yok' END",
     ]
     if geometry in _POLYGONS:
+        # Yol platformu parçaları (refüj ucu, kavşak köşesi) ve kavşak adaları meşru olarak küçüktür.
+        kucuk_ok = name != ROAD_PLATFORM_TYPE
         terms += [
             "CASE WHEN NOT is_valid($geometry) "
             "THEN 'geçersiz geometri (kendini kesen kenar ya da hatalı halka)' END",
-            "CASE WHEN array_min(array_foreach(generate_series(1, num_geometries($geometry)), "
-            f"area(geometry_n($geometry, @element)))) < {MIN_PART_AREA} "
-            f"THEN {_q(f'çok küçük parça (< {MIN_PART_AREA:g} m²)')} END",
         ]
+        if kucuk_ok:
+            terms.append(
+                "CASE WHEN coalesce(try(attribute(@feature, 'KavsakTuru')), '') = '' AND array_min(array_foreach("
+                "generate_series(1, num_geometries($geometry)), area(geometry_n($geometry, @element)))) "
+                f"< {MIN_PART_AREA} THEN {_q(f'çok küçük parça (< {MIN_PART_AREA:g} m²)')} END")
     elif geometry in _LINES:
         terms += [
             "CASE WHEN NOT is_valid($geometry) THEN 'geçersiz geometri' END",
