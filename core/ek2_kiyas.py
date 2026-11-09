@@ -287,3 +287,44 @@ def eslesme_secenekleri() -> list:
                 continue
             out.append((f"{baslik.split(' (')[0].title()} / {alt}", (kat, alt)))
     return out
+
+
+# ---------------------------------------------------------------------------
+# Elle eşleşmeler: dışa / içe aktarma (CSV, ; ayraçlı; Excel'de açılır)
+# ---------------------------------------------------------------------------
+EK2_DISI = "EK2_DISI"
+
+
+def eslesme_csv_yaz(yol: str, eslesmeler: dict) -> str:
+    """Elle eşleşmeleri CSV'ye yazar: kullanım;kategori;alt kullanım (Ek-2 dışı: kategori EK2_DISI)."""
+    import csv
+    if not yol.lower().endswith(".csv"):
+        yol += ".csv"
+    with open(yol, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f, delimiter=";")
+        w.writerow(["kullanim", "kategori", "alt_kullanim"])
+        for ad in sorted(eslesmeler):
+            hedef = eslesmeler[ad]
+            w.writerow([ad, hedef[0], hedef[1]] if hedef else [ad, EK2_DISI, ""])
+    return yol
+
+
+def eslesme_csv_oku(yol: str) -> dict:
+    """CSV'deki eşleşmeler: {kullanım: (kategori, alt) ya da None}. Bilinmeyen satır ValueError verir."""
+    import csv
+    gecerli = {h for _e, h in eslesme_secenekleri() if h}
+    out = {}
+    with open(yol, newline="", encoding="utf-8-sig") as f:
+        for i, satir in enumerate(csv.DictReader(f, delimiter=";"), start=2):
+            ad = (satir.get("kullanim") or "").strip()
+            if not ad:
+                continue
+            kat = (satir.get("kategori") or "").strip()
+            alt = (satir.get("alt_kullanim") or "").strip()
+            if kat == EK2_DISI:
+                out[ad] = None
+                continue
+            if (kat, alt) not in gecerli:
+                raise ValueError(f"{i}. satır: '{kat} / {alt}' bir Ek-2 satırı değil.")
+            out[ad] = (kat, alt)
+    return out

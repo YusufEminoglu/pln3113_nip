@@ -104,15 +104,41 @@ def test_panel(tmpdir):
         _ok("sütun kendiliğinden 'fonksiyon' seçilir, NİP tablosu 6 kategori ve toplam",
             g["sutun"].currentField() == "fonksiyon" and len(satirlar) == 7 and dock.btn_ek2_excel.isEnabled(),
             str(satirlar))
-        _ok("eşleşme sekmesinde iki kullanım adı", dock.tbl_ek2_eslesme.rowCount() == 2)
-        secim = dock.tbl_ek2_eslesme.cellWidget(0, 2)  # "ORTAOKUL"
-        secim.setCurrentIndex(0)  # Ek-2 dışı
+        _ok("gelişmiş kip kapalı: eşleşme otomatik, Eşleşmeler sekmesi gizli",
+            not dock.chk_ek2_gelismis.isChecked() and not dock.wdg_ek2_gelismis.isVisibleTo(dock))
+        dock.chk_ek2_gelismis.setChecked(True)
+        pump(0.2)
+        es = dock.tbl_ek2_eslesme
+        son = es.columnCount() - 1
+        satirlar_es = {es.item(i, 0).text(): i for i in range(es.rowCount())}
+        secim = es.cellWidget(satirlar_es["ORTAOKUL"], son)
+        _ok("gelişmiş kip: sütundaki iki benzersiz değer, senaryodaki adetleriyle; ilk seçenek 'Otomatik: ...'",
+            set(satirlar_es) == {"ORTAOKUL", "SAĞLIK ALANI"} and secim.itemText(0).startswith("Otomatik:")
+            and es.item(satirlar_es["ORTAOKUL"], 2).text() == "1", str(satirlar_es))
+        secim.setCurrentIndex(1)  # Ek-2 dışı (elle)
         pump(0.2)
         egitim = next(i for i in range(t.rowCount()) if t.item(i, 0).text().startswith("EĞİTİM"))
-        _ok("eşleşme değişince tablo yenilenir ve projeyle saklanır (ortaokul Ek-2 dışı -> eğitim 0 m²)",
+        _ok("elle eşleşme tabloyu yeniler ve projeyle saklanır (ortaokul Ek-2 dışı -> eğitim 0 m²)",
             dock.tbl_ek2_nip.item(egitim, 3).text() == "0"
             and "ORTAOKUL" in QgsProject.instance().readEntry(*dock.EK2_ESLESME_OZELLIGI, "")[0],
             dock.tbl_ek2_nip.item(egitim, 3).text())
+        dock.chk_ek2_gelismis.setChecked(False)
+        pump(0.2)
+        _ok("gelişmiş kip kapatılınca elle seçim kullanılmaz (eğitim yine sayılır), ama saklı kalır",
+            dock.tbl_ek2_nip.item(egitim, 3).text() != "0"
+            and "ORTAOKUL" in QgsProject.instance().readEntry(*dock.EK2_ESLESME_OZELLIGI, "")[0],
+            dock.tbl_ek2_nip.item(egitim, 3).text())
+        dock.chk_ek2_gelismis.setChecked(True)
+        pump(0.2)
+        es = dock.tbl_ek2_eslesme
+        secim = es.cellWidget({es.item(i, 0).text(): i for i in range(es.rowCount())}["ORTAOKUL"], son)
+        secim.setCurrentIndex(0)  # Otomatik'e dön
+        pump(0.3)
+        _ok("'Otomatik' seçilince elle eşleşme silinir", "ORTAOKUL" not in
+            QgsProject.instance().readEntry(*dock.EK2_ESLESME_OZELLIGI, "")[0]
+            and dock.tbl_ek2_nip.item(egitim, 3).text() != "0")
+        dock.chk_ek2_gelismis.setChecked(False)
+        QgsProject.instance().removeEntry(*dock.EK2_GELISMIS_OZELLIGI)
         QgsProject.instance().removeMapLayer(plan.id())
         QgsProject.instance().removeEntry(*dock.EK2_ESLESME_OZELLIGI)
     finally:

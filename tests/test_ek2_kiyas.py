@@ -116,3 +116,18 @@ def test_kullanici_eslesmesi_onceliklidir():
     assert yesil["alan_m2"] == 0  # park Ek-2 dışı sayıldı
     bul = {(r["kategori"], r["ad"]): r for r in ayrintili_tablo([fiziki], duzeltme) if r["tur"] == "alt"}
     assert bul[("EGITIM", "Ortaokul")]["hucreler"][0]["saglamayan"] == 1  # 1.400 < 6.000
+
+
+def test_eslesme_csv(tmp_path):
+    from pln3113_nip.core.ek2_kiyas import eslesme_csv_oku, eslesme_csv_yaz
+    elle = {"EĞİTİM ALANI": ("EGITIM", "Ortaokul"), "PARK": None, "SAĞLIK ALANI": ("SAGLIK", "Aile sağlık merkezi")}
+    yol = eslesme_csv_yaz(str(tmp_path / "eslesme"), elle)
+    assert eslesme_csv_oku(yol) == elle
+
+
+def test_eslesme_csv_gecersiz_satir(tmp_path):
+    from pln3113_nip.core.ek2_kiyas import eslesme_csv_oku
+    yol = tmp_path / "bozuk.csv"
+    yol.write_text("kullanim;kategori;alt_kullanim\nX;EGITIM;Olmayan\n", encoding="utf-8-sig")
+    with pytest.raises(ValueError):
+        eslesme_csv_oku(str(yol))

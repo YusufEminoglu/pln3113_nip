@@ -3984,6 +3984,8 @@ class TireNipDockWidget(QDockWidget):
                       ("meri", "Meri plan", "Meri plan sınırı"),
                       ("revizyon", "Revizyon planı", "Plan onama sınırı"))
     EK2_ESLESME_OZELLIGI = ("pln3113", "ek2_eslesme")  # proje girdisi: eşleşmeler projeyle saklanır
+    EK2_GELISMIS_OZELLIGI = ("pln3113", "ek2_gelismis")  # elle eşleştirme kipi açık mı
+    EK2_OTOMATIK = "__otomatik__"
 
     def _create_tab_ek2(self) -> QWidget:
         """Ek-2 standartlarına göre üç senaryonun kıyası (ayrıntılı ve NİP kademesi)."""
@@ -4020,6 +4022,7 @@ class TireNipDockWidget(QDockWidget):
             katman.setLayer(None)
             sutun = QgsFieldComboBox()
             katman.layerChanged.connect(self._ek2_katman_degisti)
+            sutun.fieldChanged.connect(self._ek2_katman_degisti)  # gelişmiş kipte değer listesi yenilenir
             sinir = QgsMapLayerComboBox()
             sinir.setFilters(QgsMapLayerProxyModel.Filter.PolygonLayer)
             sinir.setAllowEmptyLayer(True)
@@ -4075,6 +4078,36 @@ class TireNipDockWidget(QDockWidget):
         self.lbl_ek2_durum.setStyleSheet(text_css("subtle", "8.5pt"))
         layout.addWidget(self.lbl_ek2_durum)
 
+        # Gelişmiş kip: katmanlardaki benzersiz kullanım değerleri Ek-2 satırlarıyla elle eşleştirilir.
+        # Kapalıyken eşleştirme bütünüyle otomatiktir (elle seçimler saklanır ama kullanılmaz).
+        self.chk_ek2_gelismis = QCheckBox("Gelişmiş eşleştirme (elle)")
+        self.chk_ek2_gelismis.setToolTip(
+            "Açıkken seçili sütunlardaki her benzersiz kullanım değeri listelenir ve hangi Ek-2 satırına "
+            "sayılacağı elle seçilir ('Otomatik' seçeneği otomatik eşleşmeye döndürür; elle eşleşenler kalın). "
+            "Kapalıyken eşleştirme otomatiktir. Seçimler projeyle saklanır, CSV olarak başka projeye taşınır.")
+        self.chk_ek2_gelismis.setChecked(QgsProject.instance().readBoolEntry(*self.EK2_GELISMIS_OZELLIGI, False)[0])
+        self.chk_ek2_gelismis.toggled.connect(self._on_ek2_gelismis)
+        layout.addWidget(self.chk_ek2_gelismis)
+        self.wdg_ek2_gelismis = QWidget()
+        lay_gel = QGridLayout(self.wdg_ek2_gelismis)
+        lay_gel.setContentsMargins(0, 0, 0, 0)
+        lay_gel.setSpacing(4)
+        for i, (metin, ipucu, yuva) in enumerate((
+                ("Değerleri oku", "Seçili katman ve sütunlardaki benzersiz kullanım değerlerini listeler.",
+                 self._on_ek2_degerleri_oku),
+                ("Otomatiğe dön", "Bütün elle eşleşmeleri siler; hepsi otomatik eşleşmeye döner.",
+                 self._on_ek2_otomatige_don),
+                ("Dışa aktar…", "Elle eşleşmeleri CSV'ye yazar (başka projede İçe aktar ile kullanılır).",
+                 self._on_ek2_eslesme_disa),
+                ("İçe aktar…", "CSV'deki elle eşleşmeleri bu projeye ekler.", self._on_ek2_eslesme_ice))):
+            d = QPushButton(metin)
+            d.setObjectName("SecondaryButton")
+            d.setCursor(_POINTING_HAND)
+            d.setToolTip(ipucu)
+            d.clicked.connect(yuva)
+            lay_gel.addWidget(d, i // 2, i % 2)
+        layout.addWidget(self.wdg_ek2_gelismis)
+
         self.tabs_ek2 = QTabWidget()
         self.tbl_ek2_ayrintili = QTableWidget()
         self.tbl_ek2_nip = QTableWidget()
@@ -4091,6 +4124,7 @@ class TireNipDockWidget(QDockWidget):
             "görür ve değiştirirsiniz; değişiklik tabloları hemen yeniler ve projeyle saklanır.")
         layout.addWidget(self.tabs_ek2, 1)
         self._ek2_senaryolar = []
+        self._ek2_gelismis_goster()
         return tab
 
     def _ek2_katman_degisti(self, _layer=None) -> None:
@@ -4103,6 +4137,8 @@ class TireNipDockWidget(QDockWidget):
             if g["sutun"].layer() is not katman:
                 g["sutun"].setLayer(katman)
                 self._ek2_sutun_sec(katman, g["sutun"])
+        if getattr(self, "chk_ek2_gelismis", None) is not None and self.chk_ek2_gelismis.isChecked():
+            self._on_ek2_degerleri_oku()
 
     @staticmethod
     def _ek2_sutun_sec(layer, combo):
@@ -4122,6 +4158,91 @@ class TireNipDockWidget(QDockWidget):
             return {k: (tuple(v) if v else None) for k, v in json.loads(ham).items()}
         except (ValueError, TypeError):
             return {}
+
+    def _ek2_etkin_eslesmeler(self) -> dict:
+        """Hesapta kullanılan elle eşleşmeler: gelişmiş kip kapalıyken hiçbiri (bütünüyle otomatik)."""
+        return self._ek2_eslesmeleri() if self.chk_ek2_gelismis.isChecked() else {}
+
+    def _ek2_gelismis_goster(self):
+        acik = self.chk_ek2_gelismis.isChecked()
+        self.wdg_ek2_gelismis.setVisible(acik)
+        i = self.tabs_ek2.indexOf(self.tbl_ek2_eslesme)
+        if hasattr(self.tabs_ek2, "setTabVisible"):
+            self.tabs_ek2.setTabVisible(i, acik)
+        else:
+            self.tabs_ek2.setTabEnabled(i, acik)
+
+    def _on_ek2_gelismis(self, acik):
+        QgsProject.instance().writeEntry(*self.EK2_GELISMIS_OZELLIGI, bool(acik))
+        self._ek2_gelismis_goster()
+        if acik:
+            self._on_ek2_degerleri_oku()
+            self.tabs_ek2.setCurrentWidget(self.tbl_ek2_eslesme)
+        if self._ek2_senaryolar:
+            self._ek2_tablolari_doldur()
+
+    def _ek2_kullanim_degerleri(self) -> dict:
+        """Senaryo katmanlarının seçili sütunlarındaki benzersiz değerler: {değer: {senaryo: adet}}."""
+        from qgis.core import QgsFeatureRequest
+        degerler = {}
+        for kimlik, _ad, _sinir in self.EK2_SENARYOLAR:
+            g = self._ek2_girdiler[kimlik]
+            katman, sutun = g["katman"].currentLayer(), g["sutun"].currentField()
+            if katman is None or not sutun or katman.fields().indexOf(sutun) < 0:
+                continue
+            i = katman.fields().indexOf(sutun)
+            istek = QgsFeatureRequest().setSubsetOfAttributes([i]).setFlags(QgsFeatureRequest.Flag.NoGeometry)
+            for f in katman.getFeatures(istek):
+                v = f.attribute(i)
+                if v is None or (hasattr(v, "isNull") and v.isNull()) or str(v).strip() in ("", "NULL"):
+                    continue
+                ad = str(v).strip()
+                degerler.setdefault(ad, {}).setdefault(kimlik, 0)
+                degerler[ad][kimlik] += 1
+        return degerler
+
+    def _on_ek2_degerleri_oku(self, *_):
+        self._ek2_eslesme_tablosu(self._ek2_kullanim_degerleri())
+
+    def _on_ek2_otomatige_don(self, *_):
+        self._ek2_eslesme_kaydet({})
+        self._on_ek2_degerleri_oku()
+        if self._ek2_senaryolar:
+            self._ek2_tablolari_doldur()
+        self.lbl_ek2_durum.setText("Bütün elle eşleşmeler silindi; eşleştirme otomatik.")
+
+    def _on_ek2_eslesme_disa(self, *_):
+        from .core.ek2_kiyas import eslesme_csv_yaz
+        elle = self._ek2_eslesmeleri()
+        if not elle:
+            QMessageBox.information(self, "Ek-2 eşleşmeleri", "Elle eşleşme yok; hepsi otomatik.")
+            return
+        yol, _f = QFileDialog.getSaveFileName(self, "Ek-2 eşleşmelerini kaydet", "ek2_eslesmeler.csv", "CSV (*.csv)")
+        if yol:
+            try:
+                yazilan = eslesme_csv_yaz(yol, elle)
+            except OSError as exc:
+                QMessageBox.warning(self, "Ek-2 eşleşmeleri", str(exc))
+                return
+            self.lbl_ek2_durum.setText(f"{len(elle)} elle eşleşme yazıldı: {yazilan}")
+
+    def _on_ek2_eslesme_ice(self, *_):
+        from .core.ek2_kiyas import eslesme_csv_oku
+        yol, _f = QFileDialog.getOpenFileName(self, "Ek-2 eşleşmelerini yükle", "", "CSV (*.csv)")
+        if not yol:
+            return
+        try:
+            gelen = eslesme_csv_oku(yol)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Ek-2 eşleşmeleri", str(exc))
+            return
+        eslesmeler = self._ek2_eslesmeleri()
+        eslesmeler.update(gelen)
+        self._ek2_eslesme_kaydet(eslesmeler)
+        self._on_ek2_degerleri_oku()
+        if self._ek2_senaryolar:
+            self._ek2_tablolari_doldur()
+        self.lbl_ek2_durum.setText(f"{len(gelen)} elle eşleşme yüklendi.")
 
     def _ek2_eslesme_kaydet(self, eslesmeler: dict) -> None:
         import json
@@ -4167,7 +4288,7 @@ class TireNipDockWidget(QDockWidget):
         from .core.ek2_kiyas_qgis import (AYRINTILI_SUTUNLAR, NIP_SUTUNLAR, _asgari_metni, _std_metni,
                                           ayrintili_hucre_degerleri, nip_hucre_degerleri)
         senaryolar = self._ek2_senaryolar
-        eslesmeler = self._ek2_eslesmeleri()
+        eslesmeler = self._ek2_etkin_eslesmeler()
         eksik = QColor(self._c["bad"])
 
         def yaz(tablo, satirlar, sutunlar, std_basliklari, degerler):
@@ -4206,28 +4327,48 @@ class TireNipDockWidget(QDockWidget):
         yaz(self.tbl_ek2_nip, nip_tablosu(senaryolar, eslesmeler), NIP_SUTUNLAR,
             ("m²/kişi", "En küçük asgari (m²)"), nip_hucre_degerleri)
 
-        # Eşleşmeler: katmanlardaki her kullanım adı ve sayıldığı Ek-2 satırı (değiştirilebilir)
-        sayac = {}
-        for s in senaryolar:
-            for ad, _alan in s.alanlar:
-                sayac[ad] = sayac.get(ad, 0) + 1
+        # Eşleşmeler sekmesi: hesaplanan senaryoların kullanım adları (gelişmiş kipte okunanlarla birlikte)
+        degerler = self._ek2_kullanim_degerleri()
+        for sen in senaryolar:
+            for ad, _alan in sen.alanlar:
+                degerler.setdefault(ad, {})
+        self._ek2_eslesme_tablosu(degerler)
+
+    def _ek2_eslesme_tablosu(self, degerler: dict):
+        """Benzersiz kullanım değerleri ve Ek-2 satırı seçimi. İlk seçenek 'Otomatik: ...' (elle değil)."""
+        from .core.ek2_kiyas import esle, eslesme_secenekleri
+        elle = self._ek2_eslesmeleri()
         secenekler = eslesme_secenekleri()
+        etiket = {h: e for e, h in secenekler}
         t = self.tbl_ek2_eslesme
         t.clear()
-        t.setColumnCount(3)
-        t.setHorizontalHeaderLabels(["Kullanım adı", "Alan sayısı", "Ek-2 satırı"])
-        t.setRowCount(len(sayac))
-        for i, ad in enumerate(sorted(sayac)):
-            t.setItem(i, 0, QTableWidgetItem(ad))
-            t.setItem(i, 1, QTableWidgetItem(str(sayac[ad])))
+        basliklar = ["Kullanım değeri"] + [ad.split(" ")[0] for _k, ad, _s in self.EK2_SENARYOLAR] + ["Ek-2 satırı"]
+        t.setColumnCount(len(basliklar))
+        t.setHorizontalHeaderLabels(basliklar)
+        t.setRowCount(len(degerler))
+        for i, ad in enumerate(sorted(degerler)):
+            oge = QTableWidgetItem(ad)
+            if ad in elle:
+                f = oge.font()
+                f.setBold(True)
+                oge.setFont(f)
+                oge.setToolTip("Elle eşleştirildi")
+            t.setItem(i, 0, oge)
+            for j, (kimlik, _a, _s) in enumerate(self.EK2_SENARYOLAR):
+                n = degerler[ad].get(kimlik)
+                hucre = QTableWidgetItem(str(n) if n else "")
+                hucre.setTextAlignment(int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter))
+                t.setItem(i, 1 + j, hucre)
             secim = QComboBox()
-            for etiket, hedef in secenekler:
-                secim.addItem(etiket, hedef)
-            hedef = eslesmeler[ad] if ad in eslesmeler else esle(ad)
-            secim.setCurrentIndex(next((k for k, (_e, h) in enumerate(secenekler) if h == hedef), 0))
+            oto = esle(ad)
+            secim.addItem(f"Otomatik: {etiket.get(oto, 'Ek-2 dışı (sayılmaz)')}", self.EK2_OTOMATIK)
+            for e, h in secenekler:
+                secim.addItem(e, h)
+            if ad in elle:
+                secim.setCurrentIndex(next((k + 1 for k, (_e, h) in enumerate(secenekler) if h == elle[ad]), 0))
             secim.setProperty("ek2_ad", ad)
             secim.currentIndexChanged.connect(self._on_ek2_eslesme_secildi)
-            t.setCellWidget(i, 2, secim)
+            t.setCellWidget(i, len(basliklar) - 1, secim)
         t.resizeColumnsToContents()
 
     def _on_ek2_eslesme_secildi(self, _i=None) -> None:
@@ -4237,10 +4378,13 @@ class TireNipDockWidget(QDockWidget):
 
     def _on_ek2_eslesme(self, ad, hedef):
         eslesmeler = self._ek2_eslesmeleri()
-        eslesmeler[ad] = tuple(hedef) if hedef else None
+        if hedef == self.EK2_OTOMATIK:
+            eslesmeler.pop(ad, None)  # otomatik eşleşmeye dön
+        else:
+            eslesmeler[ad] = tuple(hedef) if hedef else None
         self._ek2_eslesme_kaydet(eslesmeler)
-        # Eşleşme sekmesi yeniden kurulurken açık açılır liste silinmesin diye kıyas tabloları sonra
-        QTimer.singleShot(0, self._ek2_tablolari_doldur)
+        # Eşleşme sekmesi yeniden kurulurken açık açılır liste silinmesin diye tablolar sonra yenilenir
+        QTimer.singleShot(0, self._ek2_tablolari_doldur if self._ek2_senaryolar else self._on_ek2_degerleri_oku)
 
     def _on_ek2_excel(self):
         from .core.ek2_kiyas_qgis import excel_yaz
@@ -4251,7 +4395,7 @@ class TireNipDockWidget(QDockWidget):
         if not yol:
             return
         try:
-            yazilan = excel_yaz(yol, self._ek2_senaryolar, self._ek2_eslesmeleri())
+            yazilan = excel_yaz(yol, self._ek2_senaryolar, self._ek2_etkin_eslesmeler())
         except OSError as exc:
             QMessageBox.warning(self, "Ek-2 Kıyas", f"Dosya yazılamadı: {exc}")
             return
