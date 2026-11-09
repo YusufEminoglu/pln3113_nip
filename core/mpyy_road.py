@@ -494,7 +494,7 @@ def _yol_ekle(center: QgsGeometry, profil: YolProfili, yolorta, diger, ada_kenar
 
         # Kavşaklar: iki yolun yol içlerinin kesiştiği kutular (refüj karesi dahil, tek kutu).
         kavsaklar = []
-        if kavsak_ici is not None and profil.kose_yaricapi > 0:
+        if kavsak_ici is not None:
             for parca in kavsak_ici.asGeometryCollection():
                 if parca.type() == QgsWkbTypes.GeometryType.PolygonGeometry and parca.area() > 1.0 \
                         and eski_tasit is not None and parca.intersects(eski_tasit):
@@ -567,10 +567,14 @@ def _yol_ekle(center: QgsGeometry, profil: YolProfili, yolorta, diger, ada_kenar
                         raise YolYazmaHatasi("AdaKenari eklenemedi.")
                     sayac["AdaKenari"] += 1
 
-        # 5. Kavşak köşeleri yuvarlanır (bordür ve ada kenarı eş merkezli yaylar).
-        kaldirim_ort = (profil.sol_kaldirim + profil.sag_kaldirim) / 2.0
+        # 5. Kavşak köşeleri yuvarlanır (bordür ve ada kenarı eş merkezli yaylar). Yarıçap ve
+        # kaldırım kavşakta buluşan bütün yollardan gelir: yarıçap en büyükleri (ana yolun geniş
+        # köşesi ara sokağın küçük yarıçapına düşmez), kaldırım ortalamaları.
         for kutu_k in kavsaklar:
-            sonuc = kavsak_yuvarla(diger, ada_kenari, kutu_k, profil.kose_yaricapi, kaldirim_ort)
+            r_k, kaldirim_k = kavsak_olculeri(kutu_k, profil, yolorta)
+            if r_k <= 0:
+                continue
+            sonuc = kavsak_yuvarla(diger, ada_kenari, kutu_k, r_k, kaldirim_k)
             sayac["kavsak"] = sayac.get("kavsak", 0) + 1
             sayac["kose_alani"] = round(sayac.get("kose_alani", 0.0) + sonuc["eklenen_alan"], 2)
             sayac["bordur_kose"] = sayac.get("bordur_kose", 0) + sonuc["bordur"]
@@ -717,21 +721,56 @@ def _merge_into(layer, features, piece, prefer_types, tip_index):
     return True
 
 
+# Dar açı: 15°'ye kadar kavşak köşesi yuvarlanır. Dolgu alanı sınırı (r² katı) ve köşe bölgesinin
+# yarıçapı (bordür yarıçapı katı; 15°'de teğet noktası köşeden cot(7,5°) ≈ 7,6 R uzakta).
+KOSE_DOLGU_SINIRI = 6.5
+KOSE_BOLGESI = 8.0
+
+_AKS_KAYNAGI = [None]  # yol ağı kurulurken bütün akslar [(geometri, profil)]; Yolorta katmanı yerine
+
+
+def kavsak_olculeri(kavsak: QgsGeometry, profil: YolProfili, yolorta=None) -> tuple:
+    """Kavşakta buluşan yolların köşe yarıçapı (en büyüğü) ve kaldırım genişliği (ortalaması).
+
+    Kavşak kutusuna değen akslar yol ağı kurulurken bellekteki listeden, tek yol çizilirken
+    Yolorta katmanından okunur; eklenen yolun kendi profili her zaman sayılır. Herhangi bir
+    yolun yarıçapı 0 ise (köşe yuvarlanmasın) kavşak yuvarlanmaz.
+    """
+    profiller = [profil]
+    temas = kavsak.buffer(0.5, 4)
+    if _AKS_KAYNAGI[0] is not None:
+        profiller += [p for g, p in _AKS_KAYNAGI[0] if g.intersects(temas) and p is not profil]
+    elif yolorta is not None:
+        adlar = [a for a in ENKESIT_ALANLARI if yolorta.fields().indexOf(a) >= 0]
+        istek = QgsFeatureRequest().setFilterRect(temas.boundingBox()).setSubsetOfAttributes(adlar, yolorta.fields())
+        for f in yolorta.getFeatures(istek):
+            if not f.hasGeometry() or not f.geometry().intersects(temas):
+                continue
+            try:
+                profiller.append(profil_alanlardan(f, profil.sol_kaldirim, profil.refuj, profil.kose_yaricapi))
+            except ValueError:
+                continue
+    if any(p.kose_yaricapi <= 0 for p in profiller):
+        return 0.0, 0.0
+    kaldirimlar = [k for p in profiller for k in (p.sol_kaldirim, p.sag_kaldirim)]
+    return max(p.kose_yaricapi for p in profiller), sum(kaldirimlar) / len(kaldirimlar)
+
+
 def _corner_fill(parca: QgsGeometry, kavsak: QgsGeometry, yaricap: float, temas: float,
                  bolge_siniri: QgsGeometry | None = None) -> bool:
     """Kapanış dolgusu gerçek bir köşe dolgusu mu?
 
     Köşe dolgusu kavşak kutusuna bitişiktir (bordür dolgusu kutunun köşesine,
     ada köşesi dolgusu kaldırım genişliği kadar ötesine değer) ve alanı açıya
-    bağlıdır: 90°'de r²(1 - π/4) ≈ 0,21 r², 30°'de ≈ 2,4 r², 23°'de ≈ 4 r². Kavşağa
-    değmeyen ya da 4 r²'den büyük dolgular, yakın iki yol arasındaki dar adayı ya da yakın
+    bağlıdır: 90°'de r²(1 - π/4) ≈ 0,21 r², 30°'de ≈ 2,4 r², 20°'de ≈ 4,3 r², 15°'de ≈ 6,2 r².
+    Kavşağa değmeyen ya da 6,5 r²'den büyük dolgular, yakın iki yol arasındaki dar adayı ya da yakın
     yol uçlarını yutan kapanış artıklarıdır ve kabul edilmez. Gerçek köşe dolgusu
     kavşak bölgesinin içinde kalır; bölge sınırına dayanan dolgu, dar bir adayı
     bölge boyunca yutan kapanıştır.
     """
     if bolge_siniri is not None and parca.intersects(bolge_siniri):
         return False
-    return parca.area() <= 4.0 * yaricap * yaricap and parca.intersects(kavsak.buffer(temas, 4))
+    return parca.area() <= KOSE_DOLGU_SINIRI * yaricap * yaricap and parca.intersects(kavsak.buffer(temas, 4))
 
 
 def _centikler(geom: QgsGeometry, kavsak: QgsGeometry, bolge: QgsGeometry, bolge_siniri, sinir: float) -> list:
@@ -774,8 +813,8 @@ def kavsak_yuvarla(diger, ada_kenari, kavsak: QgsGeometry, kose_yaricapi: float,
     rc = rb + kaldirim
     box = kavsak.boundingBox()
     diag = (box.width() ** 2 + box.height() ** 2) ** 0.5
-    # Bölge dar açılı köşelerin teğet noktalarını da içerir (25°'de köşeden ~4,5 R).
-    bolge = kavsak.centroid().buffer(diag / 2.0 + 5.0 * rc + kaldirim + 3.0, 64)
+    # Bölge dar açılı köşelerin teğet noktalarını da içerir (15°'de köşeden ~7,6 R).
+    bolge = kavsak.centroid().buffer(diag / 2.0 + KOSE_BOLGESI * rc + kaldirim + 3.0, 64)
     bolge_siniri = QgsGeometry(bolge.constGet().boundary()).buffer(0.05, 2)
     alan = bolge.boundingBox()
     alan.grow(2.0 * rc + 1.0)
@@ -1219,21 +1258,38 @@ def _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, pe
     if pencere is not None:
         yeni_bloklar = [b for b in yeni_bloklar if b.intersects(pencere)]
     kullanilan = set()
-    for (no, fid), eski in bagli.items():
+    sahip = {}  # yeni blok -> (katman sırası, fid): bloğu alan ada
+    ortaklar = {}  # yeni blok -> [(katman sırası, fid, kendi parçası)]: aynı bloğa düşen öbür adalar
+    # Büyük ada önce: yol silinip iki blok birleşince birleşen bloğu büyük ada alır.
+    for (no, fid), eski in sorted(bagli.items(), key=lambda t: -t[1].area()):
         adaylar = [(i, _ortusme(eski, b)) for i, b in enumerate(yeni_bloklar) if i not in kullanilan]
-        if not adaylar:
-            continue
-        i, oran = max(adaylar, key=lambda t: t[1])
-        if oran <= 0.0:
+        i, oran = max(adaylar, key=lambda t: t[1]) if adaylar else (None, 0.0)
+        if i is None or oran <= 0.0:
+            # Bloğu başka bir ada aldıysa (birleşen bloklar): bu ada kendi parçasını korur, sahibinden çıkar.
+            ev = next((j for j in sahip if yeni_bloklar[j].intersects(eski)
+                       and yeni_bloklar[j].intersection(eski, _HASSAS).area() > 0.5 * eski.area()), None)
+            if ev is not None:
+                parca = _polygonal(eski.intersection(yeni_bloklar[ev], _HASSAS))
+                if parca is not None:
+                    ortaklar.setdefault(ev, []).append((no, fid, parca))
             continue
         # Yol adanın bloğunu böldüyse parçaların her biri bu adanın niteliklerini taşıyan ayrı
         # ada olur (bölme): blok alanının yarısından çoğu eski bloğun içinde kalan yeni bloklar.
         parcalar = [j for j, b in enumerate(yeni_bloklar) if j not in kullanilan and j != i and b.intersects(eski)
                     and eski.intersection(b, _HASSAS).area() > 0.5 * b.area()]
         kullanilan.update([i, *parcalar])
-        katman = katmanlar[no]
-        _parcalara_yaz(katman, fid, [yeni_bloklar[i]] + [yeni_bloklar[j] for j in parcalar], sayac)
+        sahip[i] = (no, fid, [yeni_bloklar[j] for j in parcalar])
         sayac["guncellenen_ada"] += 1
+    for i, (no, fid, ek_parcalar) in sahip.items():
+        blok = yeni_bloklar[i]
+        if i in ortaklar:  # birleşen blok: öbür adaların parçaları sahibin bloğundan çıkarılır
+            blok = _polygonal(blok.difference(QgsGeometry.unaryUnion([p for _n, _f, p in ortaklar[i]]), _HASSAS))
+            for o_no, o_fid, parca in ortaklar[i]:
+                _alt(katmanlar[o_no]).changeGeometry(o_fid, _yazilabilir(katmanlar[o_no], parca))
+                sayac["guncellenen_ada"] += 1
+            if blok is None:
+                continue
+        _parcalara_yaz(katmanlar[no], fid, [blok] + ek_parcalar, sayac)
     yeni = [b for i, b in enumerate(yeni_bloklar) if i not in kullanilan]
     if yeni:
         # Bir adanın (ör. bloğa bağlanamayan elle çizilmiş kullanım) zaten kapladığı blok eklenmez.
@@ -1400,8 +1456,10 @@ def _yollari_kur(akslar, diger, ada_kenari, sayac, birlestir: bool = True, serit
     Düğümden düğüme parçalar önce düz devam ettikleri yerde tek aksa birleşir (seritle=False:
     akslar zaten birleştirilmiş, yerel kurmada kırpılmış)."""
     _ERTELENEN[0] = []
+    seritler = seritlere_birlestir(akslar) if seritle else akslar
+    _AKS_KAYNAGI[0] = [(geom, profil) for _f, geom, profil in seritler]
     try:
-        for fid, geom, profil in (seritlere_birlestir(akslar) if seritle else akslar):
+        for fid, geom, profil in seritler:
             try:
                 s_ = yol_ekle(geom, profil, None, diger, ada_kenari, yolorta_yaz=False, komut=False)
                 sayac["yol"] += 1
@@ -1411,6 +1469,7 @@ def _yollari_kur(akslar, diger, ada_kenari, sayac, birlestir: bool = True, serit
         bolgeler = _ERTELENEN[0]
     finally:
         _ERTELENEN[0] = None
+        _AKS_KAYNAGI[0] = None
     if birlestir:
         _ertelenenleri_birlestir(diger, bolgeler)
 
@@ -1650,7 +1709,7 @@ def _etki_yaricapi(profil: YolProfili) -> float:
     kapanışın okuduğu pay (2 rc)."""
     k = max(profil.sol_kaldirim, profil.sag_kaldirim)
     rc = profil.kose_yaricapi + k
-    return 5.0 * rc + k + 3.0 + 2.0 * rc + 1.0
+    return KOSE_BOLGESI * rc + k + 3.0 + 2.0 * rc + 1.0
 
 
 def _yerel_pencere(akslar, degisen):

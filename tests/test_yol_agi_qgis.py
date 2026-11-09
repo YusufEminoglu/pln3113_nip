@@ -821,10 +821,102 @@ def test_genislik_sembolu(tmpdir):
     _ok("göster / gizle: sembol kuralı proje değişkenine uyar", not gizli and gorunur())
 
 
+def test_ada_birlesmesi(tmpdir):
+    """Yol silinip iki blok birleşince: biri bloğu alır, öbürü kendi parçasını korur, çakışma olmaz."""
+    from pln3113_nip.core import plan_araclari as pa
+    from pln3113_nip.maptools.mpyy_road_tool import MpyyYolCizimAraci, adalara_fonksiyon_ver
+    from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
+
+    print("Yol silinince ada birleşmesi")
+    alan, cizgi, _ = _izgara(tmpdir, "birlesme", 3)
+    adalar = {round(f.geometry().centroid().asPoint().x() - X0): f for f in alan.getFeatures() if not f["mpyy_tur"]
+              and f.geometry().centroid().asPoint().y() - Y0 < 200}
+    sol, sag = adalar[125], adalar[275]
+    adalara_fonksiyon_ver("GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) ORTA (121-250 KİŞİ/HA)",
+                          hedefler=[(alan, [sol.id()])])
+    adalara_fonksiyon_ver("PARK VE YEŞİL ALAN", hedefler=[(alan, [sag.id()])])
+    k, _e = MpyyYolCizimAraci.katmanlari_bul()
+    aks, _d = pa.en_yakin_aks(k["Yolorta"], QgsPointXY(X0 + 200, Y0 + 125), 2.0)
+    pa.yol_sil(k["Yolorta"], aks.id())
+    s = yol_agini_guncelle()
+    sol2, sag2 = alan.getFeature(sol.id()), alan.getFeature(sag.id())
+    cakisma = sol2.geometry().intersection(sag2.geometry()).area()
+    platform = QgsGeometry.unaryUnion([f.geometry() for f in alan.getFeatures()
+                                       if f["mpyy_tur"] and f.id() not in (sol.id(), sag.id())
+                                       and f.geometry().intersects(sol2.geometry().combine(sag2.geometry()))])
+    yol_ustu = sol2.geometry().combine(sag2.geometry()).intersection(platform).area()
+    _ok("iki ada da kalır, çakışmaz; biri kendi alanını korur, öbürü eski yol şeridini alır",
+        not s["hata"] and cakisma < 0.05 and abs(sol2.geometry().area() - sol.geometry().area()) < 0.5
+        and sag2.geometry().area() > sag.geometry().area() + 1000, f"{cakisma:.2f} {sag2.geometry().area():.0f}")
+    _ok("birleşen adalar platformla çakışmaz", yol_ustu < 0.5, f"{yol_ustu:.2f}")
+
+
+
+def test_kavsak_sinifi(tmpdir):
+    """Kavşak köşesi buluşan yolların en büyük yarıçapıyla yuvarlanır; dar açıda köşe dolgusu reddedilmez."""
+    import pln3113_nip.core.mpyy_road as m
+    from pln3113_nip.core.nip_workspace import create_nip_workspace, load_nip_layers
+    from pln3113_nip.maptools.mpyy_road_tool import MpyyYolCizimAraci
+    from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
+
+    print("Kavşak yarıçapı yol sınıfına göre, dar açı")
+    project = QgsProject.instance()
+    project.clear()
+    QgsApplication.processEvents()
+    gpkg = os.path.join(tmpdir, "kose_sinif.gpkg")
+    create_nip_workspace(gpkg, schema_type="mpyy_birlesik")
+    load_nip_layers(gpkg, project=project)
+    k, _ = MpyyYolCizimAraci.katmanlari_bul()
+    kayit = []
+    asil = m.kavsak_yuvarla
+
+    def izle(diger, ada, kavsak, r, kaldirim):
+        kayit.append((r, kaldirim))
+        sonuc = asil(diger, ada, kavsak, r, kaldirim)
+        kayit[-1] += (sonuc["reddedilen"], sonuc["kose"])
+        return sonuc
+    m.kavsak_yuvarla = izle
+    try:
+        ana = m.YolProfili(serit_sayisi=2, serit_genisligi=3.5, sol_kaldirim=4.0, sag_kaldirim=4.0, kose_yaricapi=12.0)
+        ara = m.YolProfili(serit_sayisi=1, serit_genisligi=3.5, sol_kaldirim=2.0, sag_kaldirim=2.0, kose_yaricapi=4.0)
+        m.yol_ekle(_line([(0, 100), (300, 100)]), ana, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+        m.yol_ekle(_line([(100, 0), (100, 300)]), ara, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+        cizim = list(kayit)
+        kayit.clear()
+        yol_agini_guncelle()
+        kurma = list(kayit)
+    finally:
+        m.kavsak_yuvarla = asil
+    _ok("ara sokak ana yolu kesince köşe ana yolun yarıçapıyla (12 m), kaldırım ortalamayla (3 m) yuvarlanır; "
+        "ağ yeniden kurulunca da aynı", [c[:2] for c in cizim] == [(12.0, 3.0)] and [c[:2] for c in kurma] == [(12.0, 3.0)],
+        f"{cizim} {kurma}")
+    project.clear()
+    QgsApplication.processEvents()
+
+    # Dar açı: ikinci yol birinciyi 20 derecede keser. Dar köşelerde dolgu reddedilmez.
+    gpkg = os.path.join(tmpdir, "dar_aci.gpkg")
+    create_nip_workspace(gpkg, schema_type="mpyy_birlesik")
+    load_nip_layers(gpkg, project=project)
+    k, _ = MpyyYolCizimAraci.katmanlari_bul()
+    m.kavsak_yuvarla = izle
+    kayit.clear()
+    try:
+        p = m.YolProfili(serit_sayisi=1, serit_genisligi=3.5, sol_kaldirim=2.0, sag_kaldirim=2.0, kose_yaricapi=8.0)
+        m.yol_ekle(_line([(0, 100), (400, 100)]), p, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+        m.yol_ekle(_line([(12.06, 31.6), (387.94, 168.4)]), p, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+    finally:
+        m.kavsak_yuvarla = asil
+    _ok("20° kavşakta iki dar köşe de yuvarlanır, dolgu reddedilmez", len(kayit) == 1 and kayit[0][3] >= 2
+        and kayit[0][2] == 0, str(kayit))
+    project.clear()
+    QgsApplication.processEvents()
+
+
 def run_all(tmpdir):
     test_kaydirici()
     test_sembol_birimleri()
     test_kose_yaricapi(tmpdir)
+    test_kavsak_sinifi(tmpdir)
     test_resmi_sema(tmpdir)
     test_birlesik_fonksiyon(tmpdir)
     test_uclari_bagla()
@@ -837,6 +929,7 @@ def run_all(tmpdir):
     test_buyuk_ag(tmpdir)
     test_dugumden_dugume(tmpdir)
     test_genislik_sembolu(tmpdir)
+    test_ada_birlesmesi(tmpdir)
     QgsProject.instance().clear()
     passed = sum(_RESULTS)
     print("-" * 60)
