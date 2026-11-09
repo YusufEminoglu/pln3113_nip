@@ -249,11 +249,116 @@ def test_kanalize(tmpdir):
     QgsProject.instance().clear()
 
 
+def _otoyol_izgarasi(tmpdir, ad):
+    """Ortadaki yatay yol otoyol (y = 100), öbürleri ikinci derece; dokuz düğüm, dört ada."""
+    import pln3113_nip.core.mpyy_road as m
+    from pln3113_nip.core.nip_workspace import create_nip_workspace, load_nip_layers
+    from pln3113_nip.maptools.mpyy_road_tool import MpyyYolCizimAraci, adalari_uret
+    from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
+
+    project = QgsProject.instance()
+    project.clear()
+    QgsApplication.processEvents()
+    gpkg = os.path.join(tmpdir, f"{ad}.gpkg")
+    create_nip_workspace(gpkg, schema_type="mpyy_birlesik")
+    load_nip_layers(gpkg, project=project)
+    k, _ = MpyyYolCizimAraci.katmanlari_bul()
+    otoyol = m.YolProfili(yol_tipi="ErismeKontrolluKarayoluOtoyol", serit_sayisi=3, serit_genisligi=3.75, refuj=4.0,
+                          sol_kaldirim=2.0, sag_kaldirim=2.0)
+    yan = m.YolProfili(serit_sayisi=1, serit_genisligi=3.5, refuj=2.0, sol_kaldirim=2.0, sag_kaldirim=2.0)
+    for y, p in ((0, yan), (100, otoyol), (220, yan)):
+        m.yol_ekle(_line([(0, y), (400, y)]), p, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+    for x in (50, 200, 350):
+        m.yol_ekle(_line([(x, -40), (x, 260)]), yan, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+    yol_agini_guncelle()
+    adalari_uret(secimle=False)
+    return k
+
+
+def test_katli(tmpdir):
+    """Katlı kesişme: kavşak yok, üst yol kesintisiz, köşeler keskin; adalar köşeyi geri alır."""
+    from pln3113_nip.core import kavsak_cozumu as kc
+    from pln3113_nip.core.nip_birlesik import birlesik_katman
+    from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
+
+    print("Katlı kesişme (otoyol x ikinci derece yol)")
+    k = _otoyol_izgarasi(tmpdir, "katli")
+    alan = birlesik_katman("alan", QgsProject.instance())
+
+    def adalar():
+        return [f.geometry() for f in alan.getFeatures() if not f["mpyy_tur"]]
+
+    def cakisma():
+        a = adalar()
+        platform = _birlesim(k, "TasitYolu").combine(_birlesim(k, "Kaldirim")).combine(_birlesim(k, "Refuj"))
+        ada_ada = sum(a[i].intersection(a[j]).area() for i in range(len(a)) for j in range(i + 1, len(a)))
+        return ada_ada, sum(g.intersection(platform).area() for g in a)
+    kose = QgsGeometry.fromPointXY(_nokta(207.5, 116.75))  # otoyol üst kenarı 115,25; yan yol (refüjlü) sağ kenarı 206,5
+    once = (_turler(k, 207.5, 116.75), len(adalar()))
+    _ok("bölünmemiş aksların X kesişimi de düğümdür: ilk kurmada refüj burunları yarım daire",
+        _turler(k, 195.3, 101.8) == ["TasitYolu"] and _turler(k, 194.5, 100.0) == ["Refuj"]
+        and _turler(k, 201.8, 106.2) == ["TasitYolu"], f"{_turler(k, 195.3, 101.8)} {_turler(k, 201.8, 106.2)}")
+    s = kc.cozum_ata(kc.KATLI, _nokta(201, 101))
+    ada_ada, ada_yol = cakisma()
+    _ok("varsayılanda köşe yuvarlanmış (köşe noktası kaldırım); katlı kesişmede köşe keskin, nokta adaya geçer",
+        once[0] != [] and _turler(k, 207.5, 116.75) == [] and any(g.contains(kose) for g in adalar())
+        and not s["uyari"], f"{once} {_turler(k, 207.5, 116.75)} {s['uyari']}")
+    _ok("otoyol düğümden kesintisiz geçer: refüjü sürekli, yan yolun refüjü otoyolun altında kalır",
+        _turler(k, 200.3, 100.4) == ["Refuj"] and _birlesim(k, "Refuj").contains(_line([(170, 100), (230, 100)]))
+        and _turler(k, 200.3, 108.0) == ["TasitYolu"], f"{_turler(k, 200.3, 100.4)} {_turler(k, 200.3, 108.0)}")
+    _ok("adalar çakışmaz, platformla çakışmaz; ada sayısı değişmez", ada_ada < 0.05 and ada_yol < 0.05
+        and len(adalar()) == once[1], f"{ada_ada:.3f} {ada_yol:.3f} {len(adalar())}/{once[1]}")
+    yol_agini_guncelle()
+    ada_ada, ada_yol = cakisma()
+    _ok("ağ baştan kurulunca katlı kesişme korunur, çakışma yok", _turler(k, 207.5, 116.75) == []
+        and _turler(k, 200.3, 100.4) == ["Refuj"] and ada_ada < 0.05 and ada_yol < 0.05,
+        f"{_turler(k, 207.5, 116.75)} {ada_ada:.3f} {ada_yol:.3f}")
+    try:
+        kc.cozum_ata(kc.KATLI, _nokta(200, 220))  # T değil ama dört kollu; geçerli
+        kc.cozum_kaldir(_nokta(200, 220))
+        hata = ""
+        kc.cozum_ata(kc.KATLI, _nokta(125, 160))  # yakında düğüm yok
+    except ValueError as exc:
+        hata = str(exc)
+    _ok("başka dört kollu düğüme verilip kaldırılabilir; düğüm olmayan yerde açık hata", "kavşak düğümü" in hata, hata)
+    _ok("çözüm kaldırılınca köşe yeniden yuvarlanır", kc.cozum_kaldir(_nokta(200, 100))
+        and _turler(k, 207.5, 116.75) != [] and cakisma()[0] < 0.05 and cakisma()[1] < 0.05,
+        str(_turler(k, 207.5, 116.75)))
+    QgsProject.instance().clear()
+
+
+def test_cozum_dugumu_izler(tmpdir):
+    """Düğüm kayınca (yan yolun ucu ana yol boyunca kaydırılınca) çözüm yeni düğüme taşınır."""
+    from pln3113_nip.core import kavsak_cozumu as kc
+    from pln3113_nip.core.mpyy_road import profil_alanlardan, yari_genislik
+    from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
+
+    print("Kavşak çözümü düğümü izler")
+    k = _kur(tmpdir, "izler")
+    kc.cozum_ata(kc.SAG_GIRIS_CIKIS, _nokta(150, 100))
+    yan = next(f for f in k["Yolorta"].getFeatures() if f.geometry().boundingBox().width() < 1
+               and abs(f.geometry().boundingBox().xMinimum() - X0 - 150) < 1e-3)
+    eski = {yan.id(): (QgsGeometry(yan.geometry()), yari_genislik(profil_alanlardan(yan)))}
+    alt = getattr(k["Yolorta"], "layer", k["Yolorta"])
+    alt.startEditing()
+    alt.changeGeometry(yan.id(), _line([(158, 100), (150, 250)]))
+    alt.commitChanges()
+    s = yol_agini_guncelle(eski=eski)
+    cozumler = kc.cozumleri_oku(kc.cozum_katmani())
+    _ok("çözüm 8 m kayan düğüme taşınır ve orada uygulanır (refüj sürekli), uyarı yok",
+        s.get("tasinan_cozum") == 1 and len(cozumler) == 1 and cozumler[0].nokta.sqrDist(_nokta(158, 100)) < 1e-6
+        and _turler(k, 158.3, 100.4) == ["Refuj"] and not s["hata"],
+        f"{s.get('tasinan_cozum')} {[(c.nokta.x() - X0, c.nokta.y() - Y0) for c in cozumler]} {s['hata']}")
+    QgsProject.instance().clear()
+
+
 def run_all(tmpdir):
     test_sag_giris_cikis(tmpdir)
     test_harita_araci(tmpdir)
     test_yol_ciz(tmpdir)
     test_kanalize(tmpdir)
+    test_katli(tmpdir)
+    test_cozum_dugumu_izler(tmpdir)
     QgsProject.instance().clear()
     passed = sum(_RESULTS)
     print("-" * 60)

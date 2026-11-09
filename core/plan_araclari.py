@@ -183,7 +183,7 @@ def _yesil_hedef(project):
     return katman
 
 
-def kavsak_adasi_ekle(geom: QgsGeometry, tur: str, project=None) -> dict:
+def kavsak_adasi_ekle(geom: QgsGeometry, tur: str, project=None, oy: bool = True) -> dict:
     """Kavşak adasını PASİF YEŞİL ALAN olarak yazar, yol platformundan oyar.
 
     ``geom`` yol katmanlarının KRS'sinde. Dönüş: {"katman", "alan_m2", "oyulan_m2"}."""
@@ -215,7 +215,7 @@ def kavsak_adasi_ekle(geom: QgsGeometry, tur: str, project=None) -> dict:
     _duzenle(hedef, f"Kavşak adası: {tur}", ekle)
     katmanlar, eksik = MpyyYolCizimAraci.katmanlari_bul()
     oyulan = 0.0
-    if not eksik:
+    if not eksik and oy:  # oy=False: ardından ağ yeniden kurulur, ada orada oyulur
         diger = katmanlar["DigerYolNesneleri"]
         oyulan = _platformdan_oy(diger, [geom])
     hedef.triggerRepaint()

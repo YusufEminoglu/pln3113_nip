@@ -1788,6 +1788,7 @@
                 <tbody>
                     <tr><td>Tam erişimli kavşak (varsayılan)</td><td>Bütün dönüşlere ve karşıya geçişe izin verilir. Ana yolun refüjü yan yolun genişliğinde açılır, uçları burunlu biter.</td><td>Hiyerarşisi yakın yolların kesişimi, ışıklı kavşaklar.</td></tr>
                     <tr><td>Kanalize kavşak (yan yolda damla adası)</td><td>Her yan kola bir damla adası kurulur (PASİF YEŞİL ALAN, KavsakTuru "Damla adası"). Damlanın iki yanında birer şerit kalacak şekilde yan yolun taşıt yolu kaldırımdan genişletilir ve damlanın ucundan sonra normal genişliğe döner. Ana yolun refüjü tam erişimdeki gibi açılır.</td><td>Yan yoldan gelen trafiğin yönlendirilmesi, bekleme yeri ve yaya sığınağı gereken bağlantılar.</td></tr>
+                    <tr><td>Katlı kesişme (alt/üst geçit, bağlantı yok)</td><td>Düğümde kavşak kurulmaz. Üstten geçen yolun platformu ve refüjü kesintisizdir, alttaki yol onun altında kalır. Üstteki yol, yol sınıfı yüksek olandır; sınıflar eşitse geniş olan. Köşeler yuvarlanmaz, ada kenarları keskin köşeyle kapanır. Yalnız iki yolun birbirini düz kestiği dört kollu düğüme verilir.</td><td>Otoyolun (erişme kontrollü karayolu) başka bir yolla kesiştiği yer; hemzemin kavşağın istenmediği arter geçişleri.</td></tr>
                     <tr><td>Sağ giriş – sağ çıkış (refüj sürekli)</td><td>Ana yolun refüjü düğümde kesilmeden geçer. Yan yol yalnız kendi tarafındaki taşıt yoluna bağlanır; sola dönüş ve karşıya geçiş yoktur. Dört kollu kavşakta iki yan kol da kendi tarafına bağlanır.</td><td>Birinci derece yola sık aralıkla bağlanan ikinci derece yollar; refüj açıklıklarının seyreltilmesi istenen arterler.</td></tr>
                 </tbody>
             </table>
@@ -1795,6 +1796,11 @@
                 Sağ giriş – sağ çıkış yalnız refüjlü bir ana yolun düz geçtiği düğüme verilebilir; refüjsüz yolların kavşağında açık bir uyarı verilir.
                 Hangi bağlantıda refüjün açılacağı yol kademesine, bağlantılar arasındaki uzaklığa ve izin verilen dönüşlere göre karar verilir.
                 Dönel kavşak çözümü bu yapının üstüne eklenecek.
+            </p>
+            <p>
+                Kavşak çözümü düğümü izler. Düğümü Kavşak / Aks Taşı ya da QGIS'in düğüm aracıyla kaydırırsanız, çözüm ağ kurulmadan önce 15 m içindeki en yakın
+                boş düğüme taşınır; kanalize kavşağın damla adaları yeni düğüme göre yeniden kurulur. Yakında düğüm kalmazsa (ör. yol silindiyse) çözüm yerinde
+                kalır ve ağ kurulurken uyarılır; çözümü kaldırın ya da yeniden atayın.
             </p>
             <p>
                 Kanalize kavşak seçilince damla adasının ölçüleri bir pencerede sorulur; son girilen değerler hatırlanır, <em>Varsayılanlara dön</em> KGM değerlerini geri getirir.

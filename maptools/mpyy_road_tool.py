@@ -334,11 +334,13 @@ class MpyyYolCizimAraci(QgsMapTool):
             QgsFeatureRequest().setFilterRect(kutu).setNoAttributes())]
         with izleme_disi():
             dugumlerde_bol(self.katmanlar["Yolorta"], yakin)
-        from ..core.mpyy_road import profil_alanlardan, yari_genislik
+        from ..core.mpyy_road import ENKESIT_ALANLARI, profil_alanlardan, yari_genislik
         from .yol_agi_izleyici import yol_agini_guncelle
         eski = dict(cepler)  # yeni yol bir çıkmaz uca bağlandıysa oradaki dönüş cebi kalkar
         temas = aks.buffer(0.05, 4)
-        for f in self.katmanlar["Yolorta"].getFeatures(QgsFeatureRequest().setFilterRect(kutu)):
+        yo = self.katmanlar["Yolorta"]
+        adlar = [a for a in ENKESIT_ALANLARI if yo.fields().indexOf(a) >= 0]
+        for f in yo.getFeatures(QgsFeatureRequest().setFilterRect(kutu).setSubsetOfAttributes(adlar, yo.fields())):
             if f.hasGeometry() and f.geometry().intersects(temas) and f.id() not in eski:
                 try:
                     eski[f.id()] = (QgsGeometry(f.geometry()), yari_genislik(profil_alanlardan(f)))
@@ -373,10 +375,13 @@ def _ucu_kapanan_cepler(yolorta, aks) -> dict:
     from ..core.mpyy_road import profil_alanlardan, yari_genislik
     if yolorta.fields().indexOf("DonusCebi") < 0:
         return {}
+    from ..core.mpyy_road import ENKESIT_ALANLARI
     kutu = aks.boundingBox()
     kutu.grow(1.0)
     out = {}
-    for f in yolorta.getFeatures(QgsFeatureRequest().setFilterRect(kutu)):
+    # Yalnız enkesit alanları okunur: bütün sütunlar Kontrol sanal alanını hesaplatır (nesne başına ~50 ms).
+    adlar = [a for a in ENKESIT_ALANLARI if yolorta.fields().indexOf(a) >= 0]
+    for f in yolorta.getFeatures(QgsFeatureRequest().setFilterRect(kutu).setSubsetOfAttributes(adlar, yolorta.fields())):
         if not f.hasGeometry() or not f["DonusCebi"] or str(f["DonusCebi"]) == "NULL":
             continue
         g = f.geometry()

@@ -76,13 +76,15 @@ def _katmanlar(project=None):
     if birlesik:
         mozaik = ", ".join(f"'{t}'" for t in MOSAIC_TYPES if t != "DigerYolNesneleri")
         suzgec = f"\"mpyy_tur\" IN ({mozaik}) OR coalesce(\"mpyy_tur\", '') = ''"
-        sinirlar = [f.geometry() for f in alan.getFeatures(
-            QgsFeatureRequest().setFilterExpression("\"mpyy_tur\" = 'PlanSiniri'")) if f.hasGeometry()]
+        istek = QgsFeatureRequest().setFilterExpression("\"mpyy_tur\" = 'PlanSiniri'").setSubsetOfAttributes(
+            ["mpyy_tur"], alan.fields())  # bütün sütunlar Kontrol sanal alanını hesaplatır
+        sinirlar = [f.geometry() for f in alan.getFeatures(istek) if f.hasGeometry()]
         adalar = alan
     else:
         # Resmî şemada adalar fonksiyon tablolarına ve "İmar Adaları" ara katmanına dağılmıştır.
         katman = find_mpyy_layer("PlanSiniri", project)
-        sinirlar = [f.geometry() for f in katman.getFeatures() if f.hasGeometry()] if katman is not None else []
+        sinirlar = [f.geometry() for f in katman.getFeatures(QgsFeatureRequest().setNoAttributes())
+                    if f.hasGeometry()] if katman is not None else []
         adalar, suzgec = resmi_ada_katmanlari(project), None
     sinir = QgsGeometry.unaryUnion(sinirlar) if sinirlar else None
     return katmanlar["Yolorta"], katmanlar["DigerYolNesneleri"], katmanlar["AdaKenari"], adalar, suzgec, sinir
@@ -104,8 +106,13 @@ def yol_agini_guncelle(project=None, eski: dict | None = None) -> dict:
     hedef = (lambda: imar_adalari_katmani(project, ada_kenari.crs())) if isinstance(adalar, list) else None
     project = project or QgsProject.instance()
     kes = project.readBoolEntry(*SINIRDA_KES_OZELLIGI, False)[0]
-    from ..core.kavsak_cozumu import cozum_katmani, cozumleri_oku
-    cozumler = cozumleri_oku(cozum_katmani(project, yolorta=getattr(yolorta, "layer", yolorta)))
+    from ..core.kavsak_cozumu import _ag_akslari, cozum_katmani, cozumleri_dugumlere_tasi, cozumleri_oku
+    cozum_katmani_ = cozum_katmani(project, yolorta=getattr(yolorta, "layer", yolorta))
+    tasinan = 0
+    if cozum_katmani_ is not None and cozum_katmani_.featureCount():
+        # Düğümü taşınan kavşak çözümü yeni düğüme gider (Kavşak / Aks Taşı, düğüm aracı).
+        tasinan = cozumleri_dugumlere_tasi(cozum_katmani_, [(g, p) for _f, g, p in _ag_akslari(yolorta)], project)
+    cozumler = cozumleri_oku(cozum_katmani_)
     if eski:
         sonuc = yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski, adalar, suzgec, sinir, ada_hedefi=hedef,
                                     sinirda_kes=kes, cozumler=cozumler)
@@ -116,6 +123,7 @@ def yol_agini_guncelle(project=None, eski: dict | None = None) -> dict:
     from ..core.mpyy_road import dugumlerde_bol
     with izleme_disi():
         sonuc["bolunen_aks"] = dugumlerde_bol(yolorta, list(eski) if eski else None)["bolunen"]
+    sonuc["tasinan_cozum"] = tasinan
     return sonuc
 
 

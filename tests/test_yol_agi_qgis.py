@@ -1153,6 +1153,49 @@ def test_resmi_cep_ve_geri_al(tmpdir):
     QgsApplication.processEvents()
 
 
+def test_ada_birlesmesi_paylasilan_blok(tmpdir):
+    """Komşu blok iki adaya bölünmüşken (park ve eğitim, bloğa bağlanmayan adalar) aradaki yol silinince
+    bloğu alan konut adası onların üstüne binmez (gerçek plan dayanıklılık testinde bulundu)."""
+    from qgis.core import QgsVectorLayerUtils
+    from pln3113_nip.core import plan_araclari as pa
+    from pln3113_nip.maptools.mpyy_road_tool import MpyyYolCizimAraci, adalara_fonksiyon_ver
+    from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
+
+    print("Yol silinince birleşen blokta, bloğu paylaşan adalar")
+    alan, cizgi, _ = _izgara(tmpdir, "paylasilan", 3)
+    adalar = {round(f.geometry().centroid().asPoint().x() - X0): f for f in alan.getFeatures() if not f["mpyy_tur"]
+              and f.geometry().centroid().asPoint().y() - Y0 < 200}
+    sol, sag = adalar[125], adalar[275]
+    adalara_fonksiyon_ver("GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) ORTA (121-250 KİŞİ/HA)", hedefler=[(alan, [sol.id()])])
+    # Sağdaki blok ikiye bölünür: alt yarısı park, üst yarısı eğitim (ikisi de bloğa bağlanmaz).
+    b = sag.geometry().boundingBox()
+    orta = (b.yMinimum() + b.yMaximum()) / 2.0
+    from qgis.core import QgsRectangle
+    alt_yari = sag.geometry().intersection(QgsGeometry.fromRect(QgsRectangle(b.xMinimum(), b.yMinimum(), b.xMaximum(), orta)))
+    ust_yari = sag.geometry().intersection(QgsGeometry.fromRect(QgsRectangle(b.xMinimum(), orta, b.xMaximum(), b.yMaximum())))
+    alan.startEditing()
+    alan.changeGeometry(sag.id(), alt_yari)
+    yeni = QgsVectorLayerUtils.createFeature(alan, ust_yari)
+    alan.addFeature(yeni)
+    alan.commitChanges()
+    ust = next((f for f in alan.getFeatures() if not f["mpyy_tur"] and f.geometry().intersects(ust_yari)
+                and f.geometry().intersection(ust_yari).area() > 0.9 * ust_yari.area()), None)
+    adalara_fonksiyon_ver("PARK VE YEŞİL ALAN", hedefler=[(alan, [sag.id()])])
+    if ust is not None:
+        adalara_fonksiyon_ver("EĞİTİM ALANI", hedefler=[(alan, [ust.id()])])
+    k, _e = MpyyYolCizimAraci.katmanlari_bul()
+    aks, _d = pa.en_yakin_aks(k["Yolorta"], QgsPointXY(X0 + 200, Y0 + 125), 2.0)
+    pa.yol_sil(k["Yolorta"], aks.id())
+    s = yol_agini_guncelle()
+    kalan = [f for f in alan.getFeatures() if f["mpyy_tur"] and f["mpyy_tur"] != "DigerYolNesneleri"]
+    cakisma = sum(kalan[i].geometry().intersection(kalan[j].geometry()).area()
+                  for i in range(len(kalan)) for j in range(i + 1, len(kalan)))
+    konut = alan.getFeature(sol.id()).geometry().area()
+    _ok("bloğu alan konut adası, bloğu paylaşan park ve eğitim alanının üstüne binmez",
+        not s["hata"] and ust is not None and cakisma < 0.05 and konut > sol.geometry().area() + 1000,
+        f"çakışma {cakisma:.1f} m², konut {sol.geometry().area():.0f} -> {konut:.0f}, eğitim {ust is not None}")
+
+
 def run_all(tmpdir):
     test_kaydirici()
     test_sembol_birimleri()
@@ -1175,6 +1218,7 @@ def run_all(tmpdir):
     test_dugumden_dugume(tmpdir)
     test_genislik_sembolu(tmpdir)
     test_ada_birlesmesi(tmpdir)
+    test_ada_birlesmesi_paylasilan_blok(tmpdir)
     QgsProject.instance().clear()
     passed = sum(_RESULTS)
     print("-" * 60)
