@@ -548,7 +548,7 @@ def _duzenle(katman, ad, islem):
         raise ValueError(f"{katman.name()} kaydedilemedi: {hata}")
 
 
-def adalara_fonksiyon_ver(fonksiyon: str, project=None) -> dict:
+def adalara_fonksiyon_ver(fonksiyon: str, project=None, hedefler=None, ek_nitelik: dict | None = None) -> dict:
     """Haritada seçili adalara plan fonksiyonu verir; iki şemada aynı iş.
 
     Birleşik şemada fonksiyon, üst grup, alt sınıf, MPYY türü ve tür kodları (ör.
@@ -556,7 +556,10 @@ def adalara_fonksiyon_ver(fonksiyon: str, project=None) -> dict:
     ayrı tablosu olduğu için ada o tabloya kodlarıyla yazılır ve eski yerinden (ara katman
     ya da önceki fonksiyonun tablosu) silinir; aynı tablodaysa yalnız kodlar değişir.
 
-    Dönüş: {"ada", "tablo"}
+    ``hedefler``: [(katman, [fid])]; verilmezse haritada seçili adalar. ``ek_nitelik``: fonksiyon
+    kodlarına ek olarak yazılacak nitelikler (ad -> değer; stil boyacısı, kavşak adası).
+
+    Dönüş: {"ada", "tablo", "yeni": [(katman, nesne)] resmî şemada yeni tabloya yazılanlar}
     """
     import json
 
@@ -566,32 +569,34 @@ def adalara_fonksiyon_ver(fonksiyon: str, project=None) -> dict:
     satir = next((s for s in ada_fonksiyonlari() if s["fonksiyon"] == fonksiyon), None)
     if satir is None:
         raise ValueError(f"Adaya verilebilecek bir plan fonksiyonu değil: {fonksiyon}")
-    secim = _secili_adalar(project)
+    secim = [(k, list(f)) for k, f in hedefler if f] if hedefler is not None else _secili_adalar(project)
     if not secim:
         raise ValueError("Haritada seçili ada yok. Fonksiyon vermek istediğiniz adaları seçin.")
     tur = satir["mpyy_tur"]
     kosullar = json.loads(satir["kosullar"])
+    ek = dict(ek_nitelik or {})
     toplam = sum(len(fidler) for _k, fidler in secim)
 
     from ..core.nip_birlesik import birlesik_katman
     alan = birlesik_katman("alan", project)
     if alan is not None:
-        degerler = {"fonksiyon": fonksiyon, "ust_grup": satir["detay_sinifi"],
+        degerler = {**ek, "fonksiyon": fonksiyon, "ust_grup": satir["detay_sinifi"],
                     "alt_sinif": satir["detay_alt_sinifi"], "mpyy_tur": tur, **kosullar}
         degerler = {alan.fields().indexOf(k): v for k, v in degerler.items() if alan.fields().indexOf(k) >= 0}
 
         def yaz():
-            for fid in secim[0][1]:
-                alan.changeAttributeValues(fid, degerler)
+            for katman, fidler in secim:
+                for fid in fidler:
+                    katman.changeAttributeValues(fid, degerler)
         _duzenle(alan, f"Adalar: {fonksiyon}", yaz)
         alan.triggerRepaint()
-        return {"ada": toplam, "tablo": alan.name()}
+        return {"ada": toplam, "tablo": alan.name(), "yeni": []}
 
     hedef = find_mpyy_layer(tur, project)
     if hedef is None:
         raise ValueError(f"{tur} tablosu projede yüklü değil.")
     alanlar = hedef.fields()
-    kodlar = {alanlar.indexOf(k): v for k, v in kosullar.items() if alanlar.indexOf(k) >= 0}
+    kodlar = {alanlar.indexOf(k): v for k, v in {**ek, **kosullar}.items() if alanlar.indexOf(k) >= 0}
     cok = QgsWkbTypes.isMultiType(hedef.wkbType())
     tasinacak = []  # (kaynak katman, fid)
     yeni = []
@@ -634,4 +639,4 @@ def adalara_fonksiyon_ver(fonksiyon: str, project=None) -> dict:
                 _duzenle(kaynak, f"Adalar: {fonksiyon}", lambda k=kaynak, ids=fidler: k.deleteFeatures(ids))
             kaynak.triggerRepaint()
     hedef.triggerRepaint()
-    return {"ada": toplam, "tablo": hedef.name()}
+    return {"ada": toplam, "tablo": hedef.name(), "yeni": [(hedef, n) for n in yeni]}

@@ -873,7 +873,7 @@
       <a href="#dop" class="btn">DOP Motoru</a>
     </div>
     <div class="hero-meta">
-      <span><strong>Sürüm:</strong> 1.5</span>
+      <span><strong>Sürüm:</strong> 1.6</span>
       <span><strong>QGIS:</strong> 3.28+ / 4.x</span>
       <span><strong>Lisans:</strong> GPL-3.0-or-later</span>
       <span><strong>Geliştirici:</strong> Geophilo</span>
@@ -1318,7 +1318,7 @@
           <tbody>
             <tr><td>Ad</td><td>PLN3113 NİP ve Kentsel Analiz Stüdyosu</td></tr>
             <tr><td>Paket</td><td><code>pln3113_nip</code></td></tr>
-            <tr><td>Sürüm</td><td>1.5</td></tr>
+            <tr><td>Sürüm</td><td>1.6</td></tr>
             <tr><td>QGIS</td><td>3.28 veya daha yeni; QGIS 4 desteklenir</td></tr>
             <tr><td>Lisans</td><td>GPL-3.0-or-later</td></tr>
             <tr><td>Geliştirici</td><td>Geophilo</td></tr>
@@ -1330,7 +1330,7 @@
           </tbody>
         </table>
       </div>
-      <p style="margin-top:14px">Bu kılavuz, eklentinin 1.5 sürümünü tanımlar. Ayrıntılı kuramsal ve metodolojik arka plan için <a href="#teorik">Teorik ve Metodolojik Rehber</a> bölümünü okuyun.</p>
+      <p style="margin-top:14px">Bu kılavuz, eklentinin 1.6 sürümünü tanımlar. Ayrıntılı kuramsal ve metodolojik arka plan için <a href="#teorik">Teorik ve Metodolojik Rehber</a> bölümünü okuyun.</p>
     </section>
 
     <section id="teorik" class="teorik">
@@ -1365,6 +1365,8 @@
                 <li class="highlight"><a href="#t-bolum0">🚀 0. A'dan Z'ye Adım Adım Kullanım</a></li>
                 <li><a href="#t-plan-ciz">✏️ 0.6. Plan Çiz: Yollar ve Adalar</a></li>
                 <li><a href="#t-yol-sembol">⭕ 0.6. Yol Genişlik Sembolü</a></li>
+                <li><a href="#t-cizim-yardimcilari">🧰 0.6. Çizim Yardımcıları</a></li>
+                <li><a href="#t-stil-boyacisi">🖌️ 0.6. Stil Boyacısı</a></li>
                 <li><a href="#t-ek2-kiyas">📊 0.7. Ek-2 Kıyas Tablosu</a></li>
                 <li><a href="#t-bolum1">🏙️ 1. Planlama 101 & Tire Bağlamı</a></li>
                 <li><a href="#t-bolum2">👥 2. Yoğunluk Kademeleri & Formül</a></li>
@@ -1631,9 +1633,11 @@
             <p>
                 Plan Çiz sayfası planı yol aksından kurar. Yolun orta aksını (Yolorta) çizersiniz; taşıt yolu, refüj, kaldırım, kavşak köşeleri
                 ve ada kenarları bu akstan üretilir. Yolların kapattığı her blok kendiliğinden ada olur, siz de adalara plan fonksiyonunu verirsiniz.
-                Aks değiştikçe çevresindeki platform, kavşaklar, ada kenarları ve adalar yeniden kurulur. Sayfada üç numaralı adım ve bir onarım bölümü vardır:
+                Aks değiştikçe çevresindeki platform, kavşaklar, ada kenarları ve adalar yeniden kurulur. Sayfada beş numaralı adım ve bir onarım bölümü vardır:
                 <em>1. Yolları çiz ve düzenle</em> (MPYY Yol Çiz, Kavşak / Aks Taşı), <em>2. Adalara fonksiyon ver</em>,
-                <em>3. Yol genişlik sembolü</em> (Ata, Göster / Gizle, Elle ekle, Elle kaldır) ve <em>Onarım</em> (Yol Ağını Onar).
+                <em>3. Yol genişlik sembolü</em> (Ata, Göster / Gizle, Elle ekle, Elle kaldır), <em>4. Çizim yardımcıları</em> (dönel kavşak,
+                kavşak adası, paralel yol, ada bölme ve birleştirme, yeşil şerit ve ölçme gibi on iki araç), <em>5. Stil boyacısı</em>
+                ve <em>Onarım</em> (Yol Ağını Onar).
             </p>
 
             <h4>Başlamadan önce</h4>
@@ -1858,6 +1862,148 @@
                 Önceki sürümle oluşturulmuş bir veritabanı açılınca bu alanlar ve sembol stili kendiliğinden eklenir. Alanları öznitelik tablosunda elle de
                 değiştirebilirsiniz; örneğin <code>SembolKonumu</code> değerini 0,5'ten 0,3'e çekmek sembolü parçanın başına doğru kaydırır. <code>SembolDurumu</code> boş kalırsa Ata bu değeri yeniden hesaplar;
                 yerin korunmasını istiyorsanız <code>SembolDurumu</code> alanını 1 yapın.
+            </p>
+
+            <h4 id="t-cizim-yardimcilari">4. Çizim yardımcıları</h4>
+            <p>
+                "4. Çizim yardımcıları" kutusunda iki sırada altışar simge düğmesi vardır. Üst sıra yollar ve kavşaklar içindir, alt sıra adalar ve ölçme içindir.
+                İmleci bir düğmenin üzerinde tutunca aracın adı ve kullanımı yazılır. Bir düğmeye basınca araç açılır ve düğme basılı kalır; aynı düğmeye
+                yeniden basmak ya da <kbd>Esc</kbd> aracı kapatır. Araç açılınca ne yapacağınız QGIS durum çubuğunda yazılır, işin sonucu ileti çubuğunda görünür.
+            </p>
+            <p>
+                Araçların ortak kullanımı şöyledir: sol tık nokta koyar ya da bir yol veya ada seçer. Çizim isteyen araçlarda sağ tık ya da <kbd>Enter</kbd> çizimi bitirir,
+                <kbd>Backspace</kbd> son noktayı geri alır. Kaynak seçilen araçlarda (Paralel yol, Enkesit aktar ve Stil boyacısı) sağ tık seçili kaynağı bırakır,
+                yeni bir kaynak seçebilirsiniz.
+            </p>
+            <p>
+                Kutunun altındaki <em>Ölçü</em> satırı yalnız ölçü isteyen bir araç açıkken görünür ve etiketi araca göre değişir: Dönel kavşakta <em>Yarıçap</em>
+                (varsayılan 8 m), Paralel yolda <em>Mesafe</em> (varsayılan 100 m), Yeşil şeritte <em>Şerit</em> (varsayılan 5 m). Değeri araç açıkken değiştirebilirsiniz;
+                her araç kendi son değerini oturum boyunca hatırlar.
+            </p>
+
+            <h4>Üst sıra: yollar ve kavşaklar</h4>
+            <table class="ref-table sym-buttons">
+                <thead>
+                    <tr><th>Düğme</th><th>Ad</th><th>Nasıl kullanılır?</th></tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><g stroke="#1f2937" stroke-width="10"><line x1="0" y1="24" x2="48" y2="24"/><line x1="24" y1="0" x2="24" y2="48"/></g><circle cx="24" cy="24" r="15" fill="#1f2937" stroke="#1f2937" stroke-width="3"/><circle cx="24" cy="24" r="8" fill="#16a34a"/></svg></td>
+                        <td><strong>Dönel kavşak</strong></td>
+                        <td>Ölçü satırına yarıçapı girin (varsayılan 8 m) ve bir kavşağa tıklayın. Tıkladığınız yere en yakın kavşak düğümünde, yani en az üç yol parçasının buluştuğu noktada, o yarıçapta bir orta ada çizilir. Yakında böyle bir düğüm yoksa uyarı verilir. Orta ada PASİF YEŞİL ALAN olarak yazılır ve yol platformundan oyulur (aşağıya bakın).</td>
+                    </tr>
+                    <tr>
+                        <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><line x1="0" y1="24" x2="48" y2="24" stroke="#1f2937" stroke-width="16"/><polygon points="14,20 34,20 24,30" fill="#16a34a"/></svg></td>
+                        <td><strong>Kavşak adası</strong></td>
+                        <td>Yol platformunun içinde bir yönlendirme adası (ör. üçgen ada) çizin: köşelere sol tıklayın, sağ tık ya da <kbd>Enter</kbd> adayı yazar. En az üç nokta gerekir; <kbd>Backspace</kbd> son noktayı geri alır. Ada PASİF YEŞİL ALAN olur ve platformdan oyulur; ileti çubuğu adanın alanını ve platformdan oyulan alanı yazar.</td>
+                    </tr>
+                    <tr>
+                        <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><line x1="4" y1="14" x2="44" y2="14" stroke="#1f2937" stroke-width="6"/><line x1="4" y1="36" x2="44" y2="36" stroke="#1f2937" stroke-width="6" stroke-dasharray="12 6"/></svg></td>
+                        <td><strong>Paralel yol</strong></td>
+                        <td>Ölçü satırına mesafeyi girin (varsayılan 100 m). Önce kaynak yolun aksına, sonra yeni yolun gideceği yana tıklayın. Yeni aks kaynak aksa verilen mesafede, kaynak yolla aynı enkesitte (yol tipi, şerit, refüj, kaldırım, köşe yarıçapı) çizilir. MPYY Yol Çiz'deki gibi platformuyla yazılır, kestiği yollarla birleştirilir ve kesişimlerde düğümden düğüme bölünür. Sağ tık seçili kaynağı bırakır.</td>
+                    </tr>
+                    <tr>
+                        <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><g stroke="#1f2937" stroke-width="6"><line x1="4" y1="24" x2="28" y2="24"/><line x1="42" y1="4" x2="42" y2="44"/></g><line x1="30" y1="24" x2="40" y2="24" stroke="#1f2937" stroke-width="3" stroke-linecap="round" stroke-dasharray="0.1 5"/></svg></td>
+                        <td><strong>Yolu uzat</strong></td>
+                        <td>Bir yolun ucuna yakın tıklayın. Yol, son parçasının doğrultusunda ilk kestiği yola kadar uzar; platform, kavşak ve adalar güncellenir. Uç doğrultusunda 500 m içinde kesilecek yol yoksa uyarı verilir. İleti çubuğu uzama miktarını yazar.</td>
+                    </tr>
+                    <tr>
+                        <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><g stroke="#1f2937" stroke-width="8"><line x1="4" y1="14" x2="30" y2="14"/><line x1="4" y1="34" x2="30" y2="34"/></g><g stroke="#1f2937" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"><polyline points="36,12 44,20 36,28"/><line x1="36" y1="36" x2="44" y2="36"/></g></svg></td>
+                        <td><strong>Enkesit aktar</strong></td>
+                        <td>Önce enkesitini almak istediğiniz yola, sonra enkesiti alacak yollara tıklayın; istediğiniz kadar. Aktarılanlar yol tipi, şerit sayısı ve genişliği, refüj, sol ve sağ kaldırım ile kavşak köşe yarıçapıdır. Birleşik şemada yol tipi plan fonksiyonundan geldiği için yolun fonksiyonu da aktarılır. Her tıklamadan sonra o yolun platformu ve kavşakları yeni enkesitle kurulur. Sağ tık yeni kaynak seçtirir.</td>
+                    </tr>
+                    <tr>
+                        <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><line x1="4" y1="24" x2="44" y2="24" stroke="#1f2937" stroke-width="10"/><g stroke="#dc2626" stroke-width="4"><line x1="14" y1="10" x2="34" y2="38"/><line x1="34" y1="10" x2="14" y2="38"/></g></svg></td>
+                        <td><strong>Yol sil</strong></td>
+                        <td>Silinecek yol parçasına (iki düğüm arası) tıklayın. Aks, platformu ve ada kenarlarıyla silinir; çevredeki kavşaklar ve adalar yeniden kurulur.</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h4>Alt sıra: adalar ve ölçme</h4>
+            <table class="ref-table sym-buttons">
+                <thead>
+                    <tr><th>Düğme</th><th>Ad</th><th>Nasıl kullanılır?</th></tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><rect x="6" y="8" width="36" height="32" rx="4" fill="none" stroke="#1f2937" stroke-width="3"/><line x1="30" y1="4" x2="18" y2="44" stroke="#dc2626" stroke-width="3" stroke-dasharray="9 6"/></svg></td>
+                        <td><strong>Ada böl</strong></td>
+                        <td>Adayı baştan sona kesen bir çizgi çizin: noktalara sol tıklayın, sağ tık ya da <kbd>Enter</kbd> bölmeyi yapar. Çizginin ortası bölünecek adanın içinde olmalı ve çizgi adayı tam kesmelidir. Parçaların her biri adanın bütün nitelikleriyle (fonksiyon, tür kodları, plan bilgileri) ayrı bir satır olur.</td>
+                    </tr>
+                    <tr>
+                        <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><rect x="6" y="8" width="36" height="32" rx="4" fill="none" stroke="#1f2937" stroke-width="3"/><line x1="24" y1="8" x2="24" y2="40" stroke="#1f2937" stroke-width="3"/><g stroke="#16a34a" stroke-width="3.5" stroke-linecap="round"><line x1="17" y1="24" x2="31" y2="24"/><line x1="24" y1="17" x2="24" y2="31"/></g></svg></td>
+                        <td><strong>Ada birleştir</strong></td>
+                        <td>Birleşecek adalara sırayla tıklayın; seçilenler turuncu vurgulanır. Sağ tık ya da <kbd>Enter</kbd> adaları birleştirir. Yalnız birbirine değen adalar birleşir. İlk tıkladığınız adanın nitelikleri kalır, öbür adalar silinir. Resmî şemada adalar aynı tabloda olmalıdır; farklı fonksiyonlu adaları birleştirmek için önce onlara aynı fonksiyonu verin.</td>
+                    </tr>
+                    <tr>
+                        <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><rect x="6" y="8" width="36" height="32" rx="4" fill="none" stroke="#1f2937" stroke-width="3"/><rect x="10" y="12" width="28" height="24" rx="2" fill="none" stroke="#16a34a" stroke-width="6"/></svg></td>
+                        <td><strong>Yeşil şerit</strong></td>
+                        <td>Ölçü satırına şerit genişliğini girin (varsayılan 5 m) ve bir adaya tıklayın. Adanın kenarı boyunca, içe doğru o genişlikte bir PASİF YEŞİL ALAN şeridi ayrılır; ada içeride kalan kısma küçülür ve niteliklerini korur. Şerit adanın tamamını kaplayacaksa uyarı verilir, daha dar bir şerit girin. İleti çubuğu şeridin ve kalan adanın alanını yazar.</td>
+                    </tr>
+                    <tr>
+                        <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><g stroke="#1f2937" stroke-width="3" stroke-linecap="round"><line x1="4" y1="30" x2="44" y2="30"/><line x1="4" y1="30" x2="4" y2="22"/><line x1="14" y1="30" x2="14" y2="26"/><line x1="24" y1="30" x2="24" y2="22"/><line x1="34" y1="30" x2="34" y2="26"/><line x1="44" y1="30" x2="44" y2="22"/></g></svg></td>
+                        <td><strong>Mesafe ölç</strong></td>
+                        <td>Noktalara sol tıklayın. Toplam uzunluk imleç hareket ettikçe durum çubuğunda güncellenir. Sağ tık ya da <kbd>Enter</kbd> ölçümü bitirir ve sonucu ileti çubuğuna yazar. Plana bir şey yazılmaz.</td>
+                    </tr>
+                    <tr>
+                        <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><polygon points="6,38 14,8 40,14 42,40" fill="rgba(37,99,235,0.24)" stroke="#1f2937" stroke-width="3" stroke-linejoin="round"/></svg></td>
+                        <td><strong>Alan ölç</strong></td>
+                        <td>Alanın köşelerine sol tıklayın. Alan (m² ve ha) ve çevre durum çubuğunda görünür. Sağ tık ya da <kbd>Enter</kbd> ölçümü bitirir ve sonucu ileti çubuğuna yazar. Plana bir şey yazılmaz.</td>
+                    </tr>
+                    <tr>
+                        <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><rect x="6" y="8" width="36" height="32" rx="4" fill="none" stroke="#1f2937" stroke-width="3"/><circle cx="24" cy="15.5" r="2.5" fill="#1f2937"/><line x1="24" y1="22" x2="24" y2="34" stroke="#1f2937" stroke-width="4.5" stroke-linecap="round"/></svg></td>
+                        <td><strong>Ada bilgisi</strong></td>
+                        <td>Bir adaya tıklayın. Ada vurgulanır; ileti çubuğunda fonksiyonu (ya da "Fonksiyonu seçilmemiş ada"), alanı, çevresi ve dolu plan nitelikleri (emsal, yapı yüksekliği, yoğunluk, en küçük ifraz, ad, kavşak bilgisi) yazılır.</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h4>Kavşak alanları neden pasif yeşil alandır?</h4>
+            <p>
+                Mevzuatta "kavşak" diye bir arazi kullanımı yoktur; MPYY plan fonksiyonları arasında kavşak adası için ayrı bir sınıf bulunmaz.
+                Bu yüzden Dönel kavşak aracının çizdiği orta ada ve Kavşak adası aracıyla çizilen yönlendirme adaları <strong>PASİF YEŞİL ALAN</strong> olarak yazılır:
+                birleşik şemada fonksiyon PASİF YEŞİL ALAN, resmî şemada <code>AcikYesilAlan</code> tablosunda <code>YesilTip = PasifYesilAlan</code>.
+                Adanın bir kavşak öğesi olduğu bilgisi ayrı bir nitelikte, <code>KavsakTuru</code> alanında durur: dönel kavşakta "Dönel kavşak orta adası",
+                elle çizilen adada "Kavşak adası". Önceki sürümle oluşturulmuş bir veritabanında bu alan yoksa ilk kullanımda kendiliğinden eklenir.
+            </p>
+            <p>
+                Kavşak adası yol platformundan oyulur: taşıt yolu, refüj ve kaldırım poligonlarından adanın alanı çıkarılır, yol ile yeşil alan üst üste binmez.
+                Yol ağı yeniden kurulduğunda, ister canlı güncellemeyle yalnız çevresi, ister Yol Ağını Onar ile bütünü kurulsun, oyuk yerinde kalır ve ada çoğalmaz.
+                Resmî şemada adalar <code>AcikYesilAlan</code> tablosuna yazıldığı için bu tablonun projede yüklü olması gerekir; Yeşil şerit aracının ayırdığı şeritler de aynı tabloya gider.
+            </p>
+
+            <h4 id="t-stil-boyacisi">5. Stil boyacısı</h4>
+            <p>
+                Stil boyacısı, ofis programlarındaki biçim boyacısı gibi çalışır: bir adanın kullanımını alıp tıkladığınız adalara aktarır, öznitelikler de güncellenir.
+                "5. Stil boyacısı" kutusundaki fırça simgeli düğmeyle açılır.
+            </p>
+            <table class="ref-table sym-buttons">
+                <thead>
+                    <tr><th>Düğme</th><th>Ad</th><th>Nasıl kullanılır?</th></tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><rect x="6" y="8" width="36" height="32" rx="4" fill="none" stroke="#1f2937" stroke-width="3"/><rect x="14" y="2" width="20" height="12" fill="#eab308" stroke="#1f2937" stroke-width="3"/><rect x="21" y="14" width="6" height="20" fill="#1f2937" stroke="#1f2937" stroke-width="3"/><rect x="18" y="34" width="12" height="10" rx="2" fill="#1f2937" stroke="#1f2937" stroke-width="3"/></svg></td>
+                        <td><strong>Stil boyacısı</strong></td>
+                        <td>Önce kaynak adaya, sonra boyanacak adalara tıklayın; istediğiniz kadar. Sağ tık yeni kaynak seçtirir, <kbd>Esc</kbd> aracı kapatır.</td>
+                    </tr>
+                </tbody>
+            </table>
+            <ol class="step-list">
+                <li>Düğmeye basın, sonra kullanımını almak istediğiniz kaynak adaya tıklayın. Kaynak ada vurgulanır; durum çubuğunda fonksiyonu yazılır.</li>
+                <li>Boyanacak adalara tek tek tıklayın; istediğiniz kadar ada boyayabilirsiniz. Her tıklamada ileti çubuğu adanın aldığı fonksiyonu yazar.</li>
+                <li>Başka bir kaynak seçmek için sağ tıklayın ya da <kbd>Enter</kbd>'a basın, sonra yeni kaynağa tıklayın. <kbd>Esc</kbd> aracı kapatır.</li>
+            </ol>
+            <p>
+                Aktarılanlar adanın plan fonksiyonu, tür kodları ve plan nitelikleridir (emsal, yapı yüksekliği, yoğunluk, en küçük ifraz gibi).
+                Adanın kendi adı, çizim bilgisi (çizen, tarihler) ve <code>KavsakTuru</code> aktarılmaz; alan ve kontrol gibi adanın kendisinden hesaplanan alanlar da aktarılmaz.
+                Hedef adanın önceki kullanımından kalan kodlar silinir: kaynakta boş olan bir nitelik hedefte de boşalır, ada eski fonksiyonun kodlarını taşımaz.
+                Resmî şemada her fonksiyonun ayrı tablosu olduğu için boyanan ada kaynağın tablosuna taşınır.
+            </p>
+            <p>
+                Stil yalnız fonksiyonu verilmiş bir adadan alınır. Kaynak olarak fonksiyonu seçilmemiş bir adaya tıklarsanız uyarı verilir ve kaynak seçilmez;
+                önce o adaya fonksiyon verin ya da başka bir kaynak seçin.
             </p>
 
             <h4>Onarım: Yol Ağını Onar</h4>

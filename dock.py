@@ -1278,6 +1278,57 @@ class TireNipDockWidget(QDockWidget):
                                                       renk))
         layout.addWidget(box_sembol)
 
+        # Hafif çizim yardımcıları: iki sıra, altışar simge düğmesi (planX CAD araçlarından uyarlandı).
+        from .maptools.plan_araclari_tool import ARACLAR, SIRA_1, SIRA_2, arac_simgesi
+        self._plan_dugmeleri = {}
+        box_arac = QGroupBox("4. Çizim yardımcıları")
+        box_arac.setToolTip("Dönel kavşak ve kavşak adası PASİF YEŞİL ALAN olur, kavşak bilgisi KavsakTuru "
+                            "niteliğinde durur. Sağ tık ya da Enter: çizimi bitir; Esc: aracı kapat.")
+        lay_arac = QVBoxLayout(box_arac)
+        lay_arac.setSpacing(4)
+        izgara_arac = QGridLayout()
+        izgara_arac.setSpacing(2)
+
+        def arac_dugmesi(kod):
+            ad, ipucu, _kip, olcu, _v = ARACLAR[kod]
+            d = QToolButton()
+            d.setIcon(arac_simgesi(kod, renk))
+            d.setIconSize(QSize(24, 24))
+            d.setToolTip(f"<b>{ad}</b><br>{ipucu}")
+            d.setCheckable(True)
+            d.setAutoRaise(True)
+            d.setCursor(_POINTING_HAND)
+            d.setProperty("plan_araci", kod)
+            d.clicked.connect(self._on_plan_araci)
+            self._plan_dugmeleri[kod] = d
+            return d
+        for satir, kodlar in enumerate((SIRA_1, SIRA_2)):
+            for sutun, kod in enumerate(kodlar):
+                izgara_arac.addWidget(arac_dugmesi(kod), satir, sutun)
+        lay_arac.addLayout(izgara_arac)
+        olcu_satiri = QHBoxLayout()
+        self.lbl_plan_olcu = QLabel("Ölçü:")
+        self.spn_plan_olcu = QDoubleSpinBox()
+        self.spn_plan_olcu.setRange(0.5, 2000.0)
+        self.spn_plan_olcu.setDecimals(1)
+        self.spn_plan_olcu.setSuffix(" m")
+        self.spn_plan_olcu.setToolTip("Seçili aracın ölçüsü: dönel kavşak yarıçapı, paralel yol mesafesi, yeşil şerit genişliği.")
+        olcu_satiri.addWidget(self.lbl_plan_olcu)
+        olcu_satiri.addWidget(self.spn_plan_olcu, 1)
+        lay_arac.addLayout(olcu_satiri)
+        self._plan_olcu_goster(None)
+        layout.addWidget(box_arac)
+
+        box_boya = QGroupBox("5. Stil boyacısı")
+        lay_boya = QHBoxLayout(box_boya)
+        lay_boya.setSpacing(6)
+        lay_boya.addWidget(arac_dugmesi("boyaci"))
+        lbl_boya = QLabel("Bir adanın kullanımını alıp tıkladığınız adalara aktarır; öznitelikler de güncellenir.")
+        lbl_boya.setWordWrap(True)
+        lbl_boya.setStyleSheet(text_css("subtle", "8.5pt"))
+        lay_boya.addWidget(lbl_boya, 1)
+        layout.addWidget(box_boya)
+
         box_onar = QGroupBox("Onarım")
         lay_onar = QVBoxLayout(box_onar)
         lay_onar.setSpacing(6)
@@ -1619,6 +1670,54 @@ class TireNipDockWidget(QDockWidget):
             self.iface.messageBar().pushWarning("Yol ağı", metin + ". Sorun: " + "; ".join(sonuc["hata"][:3]))
         else:
             self.iface.messageBar().pushSuccess("Yol ağı", metin + ".")
+
+    def _plan_olcu_goster(self, kod):
+        from .maptools.plan_araclari_tool import ARACLAR
+        etiket = ARACLAR[kod][3] if kod else None
+        for w in (self.lbl_plan_olcu, self.spn_plan_olcu):
+            w.setVisible(etiket is not None)
+        if etiket is not None:
+            self.lbl_plan_olcu.setText(f"{etiket}:")
+            onceki = getattr(self, "_plan_olculeri", {}).get(kod, ARACLAR[kod][4])
+            self.spn_plan_olcu.setValue(onceki)
+
+    def _on_plan_araci(self, *_):
+        from .maptools.plan_araclari_tool import PlanAraci
+        dugme = self.sender()
+        kod = dugme.property("plan_araci") if dugme is not None else None
+        if kod is None:
+            return
+        if not self.iface:
+            dugme.setChecked(False)
+            return
+        canvas = self.iface.mapCanvas()
+        mevcut = getattr(self, "_plan_araci", None)
+        if mevcut is not None and canvas.mapTool() is mevcut and mevcut.kod == kod:
+            canvas.unsetMapTool(mevcut)
+            return
+        for k, d in self._plan_dugmeleri.items():
+            d.setChecked(k == kod)
+        self._plan_olcu_goster(kod)
+        self._plan_araci = PlanAraci(self.iface, kod, self._plan_olcusu)
+        self._plan_araci.mesaj.connect(self._sembol_mesaji)
+        self._plan_araci.deactivated.connect(self._plan_araci_kapandi)
+        canvas.setMapTool(self._plan_araci)
+
+    def _plan_olcusu(self) -> float:
+        arac = getattr(self, "_plan_araci", None)
+        if arac is not None:
+            if not hasattr(self, "_plan_olculeri"):
+                self._plan_olculeri = {}
+            self._plan_olculeri[arac.kod] = self.spn_plan_olcu.value()
+        return self.spn_plan_olcu.value()
+
+    def _plan_araci_kapandi(self):
+        arac = getattr(self, "_plan_araci", None)
+        if arac is not None and self.iface and self.iface.mapCanvas().mapTool() is arac:
+            return
+        for d in self._plan_dugmeleri.values():
+            d.setChecked(False)
+        self._plan_olcu_goster(None)
 
     def _on_sembol_ata(self):
         from .core.mpyy_road import sembolleri_ata

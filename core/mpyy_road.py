@@ -1275,6 +1275,36 @@ def _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, pe
                 sayac["kesilen"] += 1
 
 
+KAVSAK_ALANI = "KavsakTuru"
+
+
+def _kavsak_adalarini_oy(adalar, diger, pencere=None) -> int:
+    """Kavşak adaları (KavsakTuru dolu pasif yeşil alanlar: dönel kavşak orta adası, yönlendirme
+    adası) yol platformundan oyulur. Yeniden kurulan platform onları yeniden kaplar; oyulunca
+    ada platformdaki bir delik, yani kendi bloğu olur. Dönüş: oyulan ada sayısı."""
+    oyuklar = []
+    for katman in _ada_katmanlari(adalar):
+        if katman.fields().indexOf(KAVSAK_ALANI) < 0:
+            continue
+        istek = QgsFeatureRequest().setFilterExpression(f"\"{KAVSAK_ALANI}\" IS NOT NULL").setSubsetOfAttributes([])
+        if pencere is not None:
+            istek.setFilterRect(pencere.boundingBox())
+        oyuklar += [f.geometry() for f in katman.getFeatures(istek)
+                    if f.hasGeometry() and (pencere is None or f.geometry().intersects(pencere))]
+    alt = _alt(diger)
+    for ada in oyuklar:
+        for f in _features_near(diger, ada.boundingBox(), []):
+            g = f.geometry()
+            if not g.intersects(ada) or g.intersection(ada, _HASSAS).area() < 0.01:
+                continue
+            kalan = _polygonal(g.difference(ada, _HASSAS))
+            if kalan is None:
+                alt.deleteFeature(f.id())
+            else:
+                alt.changeGeometry(f.id(), _single_like(alt, kalan))
+    return len(oyuklar)
+
+
 def _parcalara_yaz(katman, fid, parcalar, sayac=None) -> int:
     """Adanın yeni şekli birden çok parçaysa en büyüğü adanın kendisinde kalır, her diğer parça
     aynı niteliklerle ayrı ada olur (QGIS'in nesne bölmesi gibi; tek satırda çok parçalı
@@ -1437,8 +1467,9 @@ def yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar=None, ada_suzgeci=N
                                                         .setFlags(QgsFeatureRequest.Flag.NoGeometry))]
             _alt(katman).deleteFeatures(idler)
         _yollari_kur(_akslar(yolorta, kaldirim, refuj, kose, sayac), diger, ada_kenari, sayac)
-        # 2. Adalar yeni bloklara uyar.
+        # 2. Kavşak adaları (pasif yeşil) platformdan yeniden oyulur; adalar yeni bloklara uyar.
         if adalar is not None:
+            _kavsak_adalarini_oy(adalar, diger)
             _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, ada_hedefi=ada_hedefi,
                            ada_suzgeci=ada_suzgeci)
     return sayac
@@ -1774,8 +1805,9 @@ def yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski: dict, adalar=None, ada
                     raise YolYazmaHatasi("AdaKenari eklenemedi.")
         _kenar_dikislerini_kapat(ada_kenari, pencere)
 
-        # 4. Pencereye değen adalar yeni bloklara uyar.
+        # 4. Kavşak adaları platformdan yeniden oyulur; pencereye değen adalar yeni bloklara uyar.
         if adalar is not None:
+            _kavsak_adalarini_oy(adalar, diger, pencere)
             _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, pencere, kutu, ada_hedefi,
                            ada_suzgeci)
     sayac["pencere_alani"] = round(pencere.area(), 1)

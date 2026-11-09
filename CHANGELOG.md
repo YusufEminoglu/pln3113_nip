@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - 2026-11-09
+
+### Eklendi
+- **Çizim yardımcıları** (Plan Çiz, 4): iki sırada altışar simge düğmesi, planX CAD araçlarından plan veri modeline uyarlandı. Yol ve kavşak: Dönel kavşak (tıklanan kavşak düğümünde verilen yarıçapta orta ada), Kavşak adası (platform içinde elle çizilen yönlendirme adası), Paralel yol (kaynak yolun enkesitiyle, verilen mesafede; kesiştiği yollarla bağlanır), Yolu uzat (uç, doğrultusunda ilk kestiği yola), Enkesit aktar (yol tipi, şerit, refüj, kaldırım, köşe yarıçapı; birleşik şemada yol fonksiyonu da), Yol sil. Ada ve ölçme: Ada böl (parçalar aynı niteliklerle ayrı satır), Ada birleştir (komşu adalar, ilk tıklananın nitelikleri), Yeşil şerit (ada kenarında verilen genişlikte PASİF YEŞİL ALAN), Mesafe ölç, Alan ölç, Ada bilgisi. Ölçü kutusu yalnız ölçü isteyen araçta görünür (yarıçap 8 m, mesafe 100 m, şerit 5 m).
+- **Kavşak alanları pasif yeşil alan.** Mevzuatta kavşak bir arazi kullanımı olmadığı için dönel kavşak orta adası ve kavşak adaları PASİF YEŞİL ALAN (AcikYesilAlan, YesilTip = PasifYesilAlan) olarak yazılır; kavşak bilgisi ayrı nitelikte durur (KavsakTuru: "Dönel kavşak orta adası", "Kavşak adası"). Ada yol platformundan oyulur; yol ağı yeniden kurulunca (tam ve yerel) oyuk kalır, ada çoğalmaz. Resmî şemada AcikYesilAlan tablosuna yazılır; KavsakTuru alanı yoksa eklenir.
+- **Stil boyacısı** (Plan Çiz, 5): önce kaynak adaya, sonra istenen kadar adaya tıklanır; fonksiyon, tür kodları ve plan nitelikleri (emsal, yükseklik, yoğunluk ...) aktarılır, hedefin önceki kullanımının kodları silinir. Adanın kendi adı, çizim bilgisi ve kavşak bilgisi aktarılmaz. Resmî şemada ada kaynağın tablosuna geçer. Sağ tık: yeni kaynak. Fonksiyonsuz adadan stil alınmaz.
+- `adalara_fonksiyon_ver` belirli adalara (seçimsiz) ve ek niteliklerle çalışır; stil boyacısı ve kavşak adaları bunu kullanır.
+
 ## [1.5.0] - 2026-11-09
 
 ### Eklendi
