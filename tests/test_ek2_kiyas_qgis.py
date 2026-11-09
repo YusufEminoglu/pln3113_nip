@@ -92,7 +92,8 @@ def test_panel(tmpdir):
     rig = Rig()
     try:
         dock = rig.dock
-        plan = _katman([(_kare(0, 0, 100, 60), "ORTAOKUL"), (_kare(200, 0, 100, 100), "SAĞLIK ALANI")])
+        plan = _katman([(_kare(0, 0, 100, 60), "ORTAOKUL"), (_kare(200, 0, 100, 100), "SAĞLIK ALANI"),
+                        (_kare(0, 0, 400, 200), "SAĞLIKLAŞTIRMA ALANI SINIRI")])  # statü: sayılmaz, listelenmez
         QgsProject.instance().addMapLayer(plan)
         g = dock._ek2_girdiler["meri"]
         g["katman"].setLayer(plan)

@@ -281,6 +281,17 @@ def nip_tablosu(senaryolar: list, eslesmeler: dict | None = None) -> list:
     return satirlar
 
 
+def tr_baslik(metin: str) -> str:
+    """Türkçe büyük harf düzeltmeli başlık: "EĞİTİM TESİSLERİ ALANI" -> "Eğitim Tesisleri Alanı".
+    str.title() Türkçede İ ve I harflerini bozar ("Eği̇ti̇m")."""
+    def kucuk(s):
+        return s.replace("I", "ı").replace("İ", "i").lower()
+
+    def buyuk(c):
+        return {"i": "İ", "ı": "I"}.get(c, c.upper())
+    return " ".join(buyuk(k[0]) + kucuk(k[1:]) if k else k for k in metin.split(" "))
+
+
 def eslesme_secenekleri() -> list:
     """Eşleşme düzenleyicisi için seçenekler: [(etiket, (kategori, alt) ya da None)]."""
     out = [("Ek-2 dışı (sayılmaz)", None)]
@@ -288,7 +299,7 @@ def eslesme_secenekleri() -> list:
         for alt in SATIR_SIRASI[kat] + (BELIRSIZ,):
             if alt == BELIRSIZ and len(SATIR_SIRASI[kat]) == 1:
                 continue
-            out.append((f"{baslik.split(' (')[0].title()} / {alt}", (kat, alt)))
+            out.append((f"{tr_baslik(baslik.split(' (')[0])} / {alt}", (kat, alt)))
     return out
 
 

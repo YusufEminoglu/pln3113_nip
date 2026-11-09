@@ -1372,9 +1372,11 @@
                 <li><a href="#t-cizim-yardimcilari">🧰 0.6. Çizim Yardımcıları</a></li>
                 <li><a href="#t-stil-boyacisi">🖌️ 0.6. Stil Boyacısı</a></li>
                 <li><a href="#t-palet">🎨 0.6. Hızlı Fonksiyon Paleti</a></li>
+                <li><a href="#t-statu">🚧 0.6. Statü (Sınır)</a></li>
                 <li><a href="#t-plan-bilancosu">🧮 0.6. Plan Bilançosu</a></li>
                 <li><a href="#t-pafta">🗺️ 0.6. Pafta (PDF)</a></li>
                 <li><a href="#t-ek2-kiyas">📊 0.7. Ek-2 Kıyas Tablosu</a></li>
+                <li><a href="#t-ek2-gelismis">🔗 0.7. Gelişmiş Eşleştirme</a></li>
                 <li><a href="#t-plan-farki">🔀 0.7. Meri → Revizyon Farkı</a></li>
                 <li><a href="#t-bolum1">🏙️ 1. Planlama 101 & Tire Bağlamı</a></li>
                 <li><a href="#t-bolum2">👥 2. Yoğunluk Kademeleri & Formül</a></li>
@@ -1670,12 +1672,15 @@
                 Plan Çiz sayfası planı yol aksından kurar. Yolun orta aksını (Yolorta) çizersiniz; taşıt yolu, refüj, kaldırım, kavşak köşeleri
                 ve ada kenarları bu akstan üretilir. Yolların kapattığı her blok kendiliğinden ada olur, siz de adalara plan fonksiyonunu verirsiniz.
                 Aks değiştikçe çevresindeki platform, kavşaklar, ada kenarları ve adalar yeniden kurulur. Plan çizildikten sonra aynı sayfada
-                nüfusu hesaplanır ve paftası basılır. Sayfada yedi numaralı adım, bir hızlı fonksiyon paleti ve bir onarım bölümü vardır:
+                nüfusu hesaplanır ve paftası basılır. Sayfada yedi numaralı adım, bir hızlı fonksiyon paleti, bir statü kutusu ve bir onarım bölümü vardır:
                 <em>1. Yolları çiz ve düzenle</em> (MPYY Yol Çiz, Kavşak / Aks Taşı), <em>2. Adalara fonksiyon ver</em> (ada numaralandırma dahil),
                 <em>3. Yol genişlik sembolü</em> (Ata, Göster / Gizle, Elle ekle, Elle kaldır), <em>4. Çizim yardımcıları</em> (dönel kavşak,
                 kavşak adası, paralel yol, ada bölme ve birleştirme, yeşil şerit ve ölçme gibi on iki araç), <em>5. Stil boyacısı</em>,
-                <em>Hızlı fonksiyon paleti</em> (on iki sık kullanılan kullanım), <em>6. Plan bilançosu</em> (arazi kullanımı, alt-üst nüfus, Ek-2 açığı),
+                <em>Hızlı fonksiyon paleti</em> (dört grupta 21 kullanım), <em>Statü (sınır)</em> (Y, K, S müdahale sınırları ve öbür statüler),
+                <em>6. Plan bilançosu</em> (arazi kullanımı, alt-üst nüfus, Ek-2 açığı),
                 <em>7. Pafta (PDF)</em> ve <em>Onarım</em> (Yol Ağını Onar, Yolları plan sınırında kes).
+                Adalara arazi kullanımı fonksiyonla verilir; statü ise adaların üstüne konan bir sınırdır ve arazi kullanımı değildir
+                (bkz. <a href="#t-statu">Statü (sınır)</a>).
             </p>
 
             <h4>Başlamadan önce</h4>
@@ -2069,33 +2074,176 @@
 
             <h4 id="t-palet">Hızlı fonksiyon paleti</h4>
             <p>
-                Stil boyacısı kutusunun altındaki palet, en sık kullanılan on iki plan fonksiyonunu iki sıra renkli düğme olarak verir. Düğmenin simgesi
-                o fonksiyonun e-Plan sembolünden çizilir; taramalı dolgular da simgede görünür, böylece düğmenin rengi haritadaki adanın rengiyle aynıdır.
-                Paletle fonksiyon vermek için kaynak ada gerekmez:
+                Stil boyacısı kutusunun altındaki palet, en sık kullanılan 21 plan fonksiyonunu dört grupta simge düğmesi olarak verir:
+                gelişme konut alanının beş yoğunluk kademesi, yerleşik (mevcut) konut alanının beş kademesi, NİP kademesindeki Ek-2 donatıları
+                ve çalışma alanları. Her grubun adı düğmelerin üstünde yazılıdır. Düğmenin simgesi o fonksiyonun e-Plan sembolünden çizilir;
+                taramalı dolgular da simgede görünür, böylece düğmenin rengi haritadaki adanın rengiyle aynıdır. Konut kademeleri seyrekten
+                çok yükseğe açıktan koyuya gider. Paletle fonksiyon vermek için kaynak ada gerekmez:
             </p>
             <ol class="step-list">
-                <li>Paletteki bir renge tıklayın; düğme basılı kalır. İmleci düğmenin üzerinde tutunca kısa adı ve tam Ek-1e fonksiyonu yazılır.</li>
+                <li>Paletteki bir simgeye tıklayın; düğme basılı kalır. İmleci düğmenin üzerinde tutunca grup, kısa ad ve tam Ek-1e fonksiyonu yazılır.</li>
                 <li>Haritada o kullanımı vermek istediğiniz adalara tek tek tıklayın. Her tıklamada ileti çubuğu adanın aldığı fonksiyonu yazar.</li>
-                <li>Başka bir renge geçmek için o renge tıklayın. Aynı renge yeniden basmak ya da <kbd>Esc</kbd> paleti kapatır.</li>
+                <li>Başka bir kullanıma geçmek için o simgeye tıklayın. Aynı simgeye yeniden basmak ya da <kbd>Esc</kbd> paleti kapatır.</li>
             </ol>
             <p>
                 Palet stil boyacısıyla aynı yolla yazar: adanın fonksiyonu ve tür kodları güncellenir, önceki kullanımdan kalan kodlar silinir (ör. konut
                 adası ticarete çevrilince yoğunluk kademesi boşalır). Resmî şemada ada fonksiyonun tablosuna taşınır.
             </p>
+            <div class="table-wrap">
             <table class="ref-table">
                 <thead>
-                    <tr><th>Düğme</th><th>Ek-1e plan fonksiyonu</th><th>Düğme</th><th>Ek-1e plan fonksiyonu</th></tr>
+                    <tr><th>Grup</th><th>Düğme</th><th>Ek-1e plan fonksiyonu</th></tr>
                 </thead>
                 <tbody>
-                    <tr><td><strong>Konut düşük</strong></td><td>GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) DÜŞÜK (51-120 KİŞİ/HA)</td><td><strong>Eğitim</strong></td><td>EĞİTİM ALANI</td></tr>
-                    <tr><td><strong>Konut orta</strong></td><td>GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) ORTA (121-250 KİŞİ/HA)</td><td><strong>Sağlık</strong></td><td>SAĞLIK ALANI</td></tr>
-                    <tr><td><strong>Konut yüksek</strong></td><td>GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) YÜKSEK (251-400 KİŞİ/HA)</td><td><strong>Sosyal tesis</strong></td><td>SOSYAL TESİS ALANI</td></tr>
-                    <tr><td><strong>Ticaret</strong></td><td>TİCARET ALANI</td><td><strong>İbadet</strong></td><td>İBADET ALANI</td></tr>
-                    <tr><td><strong>Ticaret-konut</strong></td><td>TİCARET-KONUT ALANI</td><td><strong>Teknik altyapı</strong></td><td>TEKNİK ALTYAPI ALANI</td></tr>
-                    <tr><td><strong>Park</strong></td><td>PARK VE YEŞİL ALAN</td><td><strong>Belediye hizmet</strong></td><td>BELEDİYE HİZMET ALANI</td></tr>
+                    <tr><td rowspan="5"><strong>Gelişme konut</strong></td><td>Seyrek (&lt; 50 kişi/ha)</td><td>GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) SEYREK (50 KİŞİ/HA ALTINDA)</td></tr>
+                    <tr><td>Düşük (51-120)</td><td>GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) DÜŞÜK (51-120 KİŞİ/HA)</td></tr>
+                    <tr><td>Orta (121-250)</td><td>GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) ORTA (121-250 KİŞİ/HA)</td></tr>
+                    <tr><td>Yüksek (251-400)</td><td>GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) YÜKSEK (251-400 KİŞİ/HA)</td></tr>
+                    <tr><td>Çok yüksek (&gt; 401)</td><td>GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) ÇOK YÜKSEK (401 KİŞİ/HA ÜSTÜNDE)</td></tr>
+                    <tr><td rowspan="5"><strong>Yerleşik (mevcut) konut</strong></td><td>Seyrek (&lt; 50 kişi/ha)</td><td>MEVCUT KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) SEYREK (50 KİŞİ/HA ALTINDA)</td></tr>
+                    <tr><td>Düşük (51-150)</td><td>MEVCUT KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) DÜŞÜK (51-150 KİŞİ/HA)</td></tr>
+                    <tr><td>Orta (151-300)</td><td>MEVCUT KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) ORTA (151-300 KİŞİ/HA)</td></tr>
+                    <tr><td>Yüksek (301-600)</td><td>MEVCUT KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) YÜKSEK (301-600 KİŞİ/HA)</td></tr>
+                    <tr><td>Çok yüksek (&gt; 601)</td><td>MEVCUT KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) ÇOK YÜKSEK (601 KİŞİ/HA ÜSTÜNDE)</td></tr>
+                    <tr><td rowspan="8"><strong>Ek-2 donatı (NİP)</strong></td><td>Eğitim</td><td>EĞİTİM ALANI</td></tr>
+                    <tr><td>Sağlık</td><td>SAĞLIK ALANI</td></tr>
+                    <tr><td>Sosyal tesis</td><td>SOSYAL TESİS ALANI</td></tr>
+                    <tr><td>Kültürel tesis</td><td>KÜLTÜREL TESİS ALANI</td></tr>
+                    <tr><td>İbadet</td><td>İBADET ALANI</td></tr>
+                    <tr><td>Park ve yeşil alan</td><td>PARK VE YEŞİL ALAN</td></tr>
+                    <tr><td>Semt spor (Ek-2 yeşil)</td><td>SEMT SPOR ALANI</td></tr>
+                    <tr><td>Teknik altyapı</td><td>TEKNİK ALTYAPI ALANI</td></tr>
+                    <tr><td rowspan="3"><strong>Çalışma</strong></td><td>Ticaret</td><td>TİCARET ALANI</td></tr>
+                    <tr><td>Ticaret-konut</td><td>TİCARET-KONUT ALANI</td></tr>
+                    <tr><td>Belediye hizmet</td><td>BELEDİYE HİZMET ALANI</td></tr>
                 </tbody>
             </table>
+            </div>
+            <p>
+                Ek-2 donatı grubu NİP kademesindeki altı Ek-2 kategorisinin hepsini karşılar: eğitim; sağlık; sosyal ve kültürel tesisler (sosyal tesis,
+                kültürel tesis); ibadet yeri; açık ve yeşil alanlar (park ve yeşil alan, semt spor); teknik altyapı. Semt spor alanı, Ek-2 açıklama 9'a göre
+                açık ve yeşil alan olarak sayılır; bu yüzden düğmenin adında "Ek-2 yeşil" yazar.
+            </p>
             <p>Listede olmayan bir fonksiyon için "2. Adalara fonksiyon ver" kutusundaki listeyi ya da stil boyacısını kullanın.</p>
+
+            <h4 id="t-statu">Statü (sınır)</h4>
+            <p>
+                Paletin altındaki "Statü (sınır)" kutusu plana statü koyar: müdahale sınırları, sit alanları, koruma kuşakları, afet alanları,
+                etaplama ve kentsel dönüşüm sınırları gibi. Kutuda dört simge düğmesi vardır. İlk üçü plan notlarında kısa adlarıyla anılan üç müdahale
+                sınırıdır (Y, K, S); dördüncüsü, <em>Statü ata</em>, öbür statüleri gruplu bir menüden verir.
+            </p>
+            <div class="callout callout-info">
+                <div class="callout-title">Statü bir arazi kullanımı değildir</div>
+                Arazi kullanımı bir adanın ne için kullanılacağını söyler: konut, ticaret, eğitim, park. Statü ise gerçek imar adalarının üstüne konan
+                bir sınırdır; sınırın içindeki adaların hangi kurala, hangi müdahale biçimine ya da hangi yasal duruma bağlı olduğunu söyler.
+                Sınırın altındaki adalar kendi arazi kullanımlarıyla planda kalır ve hesaplara o kullanımlarla girer. Statü aynı toprağı ikinci kez
+                saymamak için hiçbir alan hesabına girmez: <strong>NİP &amp; DOP</strong>, <strong>Ek-2 Kıyas</strong>, <strong>plan bilançosu</strong>
+                ve <strong>meri → revizyon farkı</strong> statüleri dışarıda bırakır. Kontrol de statünün adalarla üst üste gelmesini çakışma saymaz;
+                statü zaten adaların üstünde durmak için vardır.
+            </div>
+            <figure class="sym-figure">
+                <svg viewBox="0 0 360 170" width="420" role="img" aria-labelledby="stTitle stDesc">
+                    <title id="stTitle">İmar adalarının üstünde bir sağlıklaştırma alanı sınırı</title>
+                    <desc id="stDesc">Bir yolun iki yanında üç imar adası vardır: iki konut adası ve bir park. Kesik çizgili, köşeleri yuvarlak bir sınır soldaki iki adayı çevreler ve üzerinde S harfi yazar.</desc>
+                    <rect x="0" y="0" width="360" height="170" fill="#e5e7eb"/>
+                    <rect x="20" y="24" width="96" height="122" fill="#fde68a" stroke="#111" stroke-width="1.6"/>
+                    <rect x="136" y="24" width="96" height="122" fill="#fcd34d" stroke="#111" stroke-width="1.6"/>
+                    <rect x="252" y="24" width="88" height="122" fill="#86efac" stroke="#111" stroke-width="1.6"/>
+                    <g font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#111" text-anchor="middle">
+                        <text x="68" y="90">Konut</text>
+                        <text x="184" y="90">Konut</text>
+                        <text x="296" y="90">Park</text>
+                    </g>
+                    <rect x="10" y="12" width="232" height="146" rx="12" fill="none" stroke="#1f2937" stroke-width="3" stroke-dasharray="12 6"/>
+                    <rect x="114" y="0" width="24" height="24" rx="4" fill="#ffffff" stroke="#1f2937" stroke-width="2"/>
+                    <text x="126" y="18" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="16" fill="#1f2937">S</text>
+                </svg>
+                <figcaption>Sağlıklaştırma alanı sınırı (S) iki konut adasının üstündedir. Adalar konut ve park olarak sayılır; sınırın kendisi hiçbir alan hesabına girmez.</figcaption>
+            </figure>
+
+            <h4>Üç müdahale sınırı: Y, K, S</h4>
+            <p>
+                Üç sınır da aynı soruya cevap verir: mevcut yapılaşmaya esas olan onaylı alt ölçekli planların (1/5000 nazım imar planı, 1/1000
+                uygulama imar planı) kararlarına bu alanda ne olacak? Değiştirilecek mi, korunacak mı, yoksa dokuyu iyileştirmek için mi değiştirilecek?
+            </p>
+            <table class="ref-table sym-buttons">
+                <thead>
+                    <tr><th>Düğme</th><th>Sınır</th><th>Ne anlama gelir?</th></tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><rect x="4" y="4" width="40" height="40" rx="6" fill="none" stroke="#1f2937" stroke-width="3" stroke-dasharray="12 6"/><text x="24" y="32.5" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="24" fill="#1f2937">Y</text></svg></td>
+                        <td><strong>Yeniden düzenlenecek alan sınırı</strong></td>
+                        <td>Onaylı alt ölçekli plan kararlarının kapsamlı biçimde değiştirilmesi ve yenilenmesi öngörülen alan. Plan kararıyla fiziki doku ve işlevler yeniden yapılandırılır.</td>
+                    </tr>
+                    <tr>
+                        <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><rect x="4" y="4" width="40" height="40" rx="6" fill="none" stroke="#1f2937" stroke-width="3" stroke-dasharray="12 6"/><text x="24" y="32.5" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="24" fill="#1f2937">K</text></svg></td>
+                        <td><strong>Mevcut plandaki durumu korunacak alan sınırı</strong></td>
+                        <td>Onaylı alt ölçekli plan kararlarının genel olarak korunması öngörülen alan. Bu alanda yürürlükteki plan kararları sürer.</td>
+                    </tr>
+                    <tr>
+                        <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><rect x="4" y="4" width="40" height="40" rx="6" fill="none" stroke="#1f2937" stroke-width="3" stroke-dasharray="12 6"/><text x="24" y="32.5" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="24" fill="#1f2937">S</text></svg></td>
+                        <td><strong>Sağlıklaştırma alanı sınırı</strong></td>
+                        <td>Onaylı alt ölçekli plan kararlarının dokunun iyileştirilmesi ve sağlıklaştırılması amacıyla değiştirilmesi öngörülen alan. Yerleşmenin fiziki, sosyal ve teknik altyapısı iyileştirilir.</td>
+                    </tr>
+                    <tr>
+                        <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><rect x="4" y="4" width="40" height="40" rx="6" fill="none" stroke="#1f2937" stroke-width="3" stroke-dasharray="12 6"/><line x1="17" y1="12" x2="17" y2="36" stroke="#1f2937" stroke-width="3"/><polygon points="17,12 33,17 17,23" fill="#1f2937" stroke="#1f2937" stroke-width="3" stroke-linejoin="round"/></svg></td>
+                        <td><strong>Statü ata</strong></td>
+                        <td>Öbür statüleri gruplu bir menüden verir (aşağıya bakın).</td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="callout callout-warning">
+                <div class="callout-title">"Korunacak" plan kararının korunmasıdır</div>
+                K sınırındaki "korunacak" sözcüğü sık yanlış anlaşılır. Burada korunan, <strong>yürürlükteki plan kararıdır</strong>: alt ölçekli planların
+                o alan için verdiği kullanım ve yapılaşma kararları genel olarak değişmez. Doğal, kültürel ya da arkeolojik koruma değildir; tarım arazisinin
+                korunması da değildir. Doğal ya da arkeolojik sit, koruma kuşağı ya da tarım alanı göstermek istiyorsanız K sınırını değil, kendi statüsünü
+                (Statü ata menüsünden) ya da kendi arazi kullanımını kullanın.
+            </div>
+
+            <h4>Statü ata menüsü</h4>
+            <p>
+                Dördüncü düğme bir menü açar. Menüde Ek-1e'de alan olarak çizilen ve arazi kullanımı olmayan bütün türler, Ek-1e'deki sınıflarına göre
+                gruplanmış olarak yer alır. Başlıcaları:
+            </p>
+            <ul class="bullet-list">
+                <li><strong>Özel kanunlarla belirlenen alan ve sınırlar:</strong> askeri yasak ve güvenlik bölgesi; kentsel dönüşüm sınırları (riskli alan sınırı, rezerv yapı alanı sınırı, yenileme alanı sınırı); toplu konut alanı sınırı, sahil şeridi gibi.</li>
+                <li><strong>Korunacak alanlar:</strong> doğal, arkeolojik, tarihi ve kentsel sit alanları; milli park, tabiat parkı, tabiatı koruma alanı; özel çevre koruma bölgesi.</li>
+                <li><strong>Yapı sınırlaması getirilerek korunacak alanlar:</strong> içme ve kullanma suyu koruma alanları (mutlak, kısa, orta, uzun mesafeli), yeraltı suyu koruma kuşağı, sulak alan bölgeleri, mania planı alanı, havaalanı hava koridoru.</li>
+                <li><strong>Afet tehlikeli alanlar:</strong> afete maruz bölge, taşkına maruz alan, kütle hareketi riskli alan, fay sakınım zonu, tsunami riskli alan, önlemli alan gibi.</li>
+                <li><strong>Planlama sınırları:</strong> özel proje alanı sınırı, etaplama sınırı, imar hakkı aktarım alanı sınırı, plan değişikliği onama sınırı gibi.</li>
+                <li><strong>İdari sınırlar</strong> ve öbür sınıflar.</li>
+            </ul>
+            <p>Plan onama sınırı bu menüde yoktur; o planın kendi sınırıdır ve Veritabanı sayfasındaki <code>PlanSiniri</code> katmanına çizilir.</p>
+
+            <h4>Statü nasıl konur?</h4>
+            <ol class="step-list">
+                <li>Statünün kaplayacağı adalar zaten çizilmişse onları haritada seçin (birden çok ada seçebilirsiniz). Sonra Y, K ya da S düğmesine basın ya da Statü ata menüsünden statüyü seçin. Statü <strong>seçili adalardan</strong> kurulur: sınır adaların birleşimidir ve ileti çubuğu alanını hektar olarak yazar.</li>
+                <li>Haritada seçili ada yoksa aynı düğme bir çizim aracı açar. Sınırın köşelerine sol tıklayın; sağ tık ya da <kbd>Enter</kbd> sınırı bitirir ve yazar. <kbd>Backspace</kbd> son noktayı geri alır. En az üç nokta gerekir.</li>
+            </ol>
+            <ul class="bullet-list">
+                <li>Adalara dokunulmaz: fonksiyonları, kodları ve geometrileri olduğu gibi kalır. Statü ayrı bir nesne olarak yazılır.</li>
+                <li>Seçili adalardan kurulan statü adaların kendisini kaplar; adalar arasındaki yol boşluğu doldurulmaz. Yolları da içine alan tek parça bir sınır istiyorsanız sınırı çizin.</li>
+                <li>Birleşik şemada statü alan katmanına kendi Ek-1e adıyla yazılır. Resmî şemada türünün tablosuna gider (ör. üç müdahale sınırı <code>MudahaleSiniri</code>, sit alanları <code>SitAlanlari</code>). Tablo projede yüklü değilse uyarı verilir.</li>
+            </ul>
+
+            <div class="callout callout-warning">
+                <div class="callout-title">Giderilen hata: statüler arazi kullanımı sayılıyordu</div>
+                Eklenti alanları adlarındaki sözcüklere bakarak sınıflandırdığı için 1.7'den önceki sürümlerde bazı statüler arazi kullanımı gibi sayılıyordu:
+                "SAĞLIKLAŞTIRMA ALANI SINIRI" Ek-2 ve DOP'ta sağlık donatısı, "TOPLU KONUT ALANI SINIRI" konut (nüfus), "MİLLİ PARK" ve "TABİAT PARKI"
+                park. Bu yüzden donatı alanı ve nüfus olduğundan büyük çıkabiliyordu. Artık statüler NİP &amp; DOP, Ek-2 Kıyas, plan bilançosu ve
+                meri → revizyon farkı hesaplarına girmez; hesap kaç statü nesnesini dışarıda bıraktığını uyarı olarak yazar. Eski bir planı yeniden
+                hesaplarsanız donatı ve nüfus değerlerinin küçülmesi bu düzeltmedendir.
+            </div>
+
+            <div class="callout callout-academic">
+                <div class="callout-title">Kaynaklar</div>
+                <ul class="bullet-list">
+                    <li><strong>MPYY Ek-1e:</strong> üç sınır <code>MudahaleSiniri</code> türündedir; K sınırının Ek-1e'deki adı "MEVCUT PLANDAKİ DURUMU KORUNACAK ALAN SINIRI"dır.</li>
+                    <li><strong>Ek-1e açıklamalar 2 ve 3:</strong> "Yeniden düzenlenecek alan sınırı: plan kararı ile fiziki dokunun ve işlevlerin yeniden yapılandırılacağı alan." "Sağlıklaştırma alanı sınırı: yerleşme alanlarının fiziki, sosyal ve teknik altyapısının iyileştirilmesi öngörülen alan."</li>
+                    <li><strong>Örnek plan notları:</strong> Konya Merkez Planlama Alt Bölgesi 1/25000 Nazım İmar Planı plan notları, 1.1.6–1.1.7 ve 3.1.8 / 3.1.10 numaralı notlar. Y, K ve S kısa adları ile sınırların onaylı alt ölçekli plan kararlarına göre tanımlanışı bu notlardan alınmıştır.</li>
+                </ul>
+            </div>
 
             <h4 id="t-plan-bilancosu">6. Plan bilançosu</h4>
             <p>
@@ -2244,13 +2392,37 @@
             <ul class="bullet-list">
                 <li><span class="ui-tag">1. Ayrıntılı (UİP)</span> &rarr; Uygulama imar planı kademesinde EK-2'nin alt kullanımları: anaokulu, ilkokul, ortaokul, liseler, park, çocuk bahçesi, aile sağlık merkezi, ibadet yerleri ve diğerleri. Her senaryo için alan (m²), adet, asgari birim alanı sağlayan ve sağlamayan adet, kişi başı alan (m²/kişi) ve fark (m²). Alt türü adından anlaşılamayan alanlar (ör. NİP'teki "EĞİTİM ALANI") kategorinin "Alt türü belirtilmemiş" satırına girer.</li>
                 <li><span class="ui-tag">2. NİP kademesi</span> &rarr; Altı ana kullanım (eğitim, açık ve yeşil alanlar, sağlık, sosyal ve kültürel tesisler, ibadet yeri, teknik altyapı) ve toplam: alan, kişi başı alan, ihtiyaç (nüfus × kategori standardı), fark, asgariyi sağlayan ve sağlamayan adet.</li>
-                <li><span class="ui-tag">Eşleşmeler</span> &rarr; Katmanlardaki her kullanım adının hangi EK-2 satırına sayıldığı. Bir eşleşmeyi değiştirince tablolar hemen yenilenir; eşleşmeler projeyle saklanır.</li>
+                <li><span class="ui-tag">Eşleşmeler</span> &rarr; Katmanlardaki her kullanım adının hangi EK-2 satırına sayıldığı. Bu sekme yalnız gelişmiş eşleştirme açıkken görünür (bkz. <a href="#t-ek2-gelismis">Gelişmiş eşleştirme</a>).</li>
             </ul>
             <p>
                 İki tabloda da negatif fark (eksik alan) kırmızı yazılır. Asgari birim alanlar EK-2 tablosundan alınır; aralık verilmişse alt sınırı kullanılır (ör. 501.000 ve üstü nüfus grubunda anaokulu 2.000 m²,
                 150.001 ve üstünde büyük ibadet yeri 15.000 m²). Alt türü belirtilmemiş alanlar kategorinin en küçük asgarisiyle denetlenir.
                 Asgarisi ünit ya da yatak başına tanımlı kullanımlar (kapasiteye bağlı olanlar) denetlenmez.
             </p>
+            <p>
+                Statüler (müdahale sınırları, sit alanları, koruma kuşakları, afet alanları ...) hiçbir senaryoda kıyasa girmez; katmanda statü varsa
+                kaç nesnenin katılmadığı uyarı olarak yazılır (bkz. <a href="#t-statu">Statü (sınır)</a>).
+            </p>
+
+            <h4 id="t-ek2-gelismis">Gelişmiş eşleştirme</h4>
+            <p>
+                Varsayılan eşleştirme otomatiktir: eklenti her kullanım adını, NİP &amp; DOP hesabındaki kurallarla ve adda geçen sözcüklerle bir Ek-2
+                satırına ya da Ek-2 dışına koyar. Katmanınızdaki adlar Ek-1e adları değilse (ör. mevcut durum paftasında "Ortaokul+Lise", "Cami",
+                "Mahalle parkı" gibi serbest yazımlar) ya da otomatik eşleşme yanlışsa eşleştirmeyi elle yaparsınız.
+            </p>
+            <ol class="step-list">
+                <li>Senaryoların katmanlarını ve kullanım sütunlarını seçin.</li>
+                <li><em>Gelişmiş eşleştirme (elle)</em> kutusunu işaretleyin. <span class="ui-tag">Eşleşmeler</span> sekmesi açılır ve seçili sütunlardaki <strong>benzersiz kullanım değerleri</strong>, hesaplamadan önce listelenir. Her değerin yanında senaryo başına kaç nesnede geçtiği yazılır (Fiziki, Meri, Revizyon sütunları). Katmanı ya da sütunu değiştirdikten sonra listeyi <kbd>Değerleri oku</kbd> ile yenileyin.</li>
+                <li>Her satırın son sütunundaki listeden değerin sayılacağı Ek-2 satırını (ör. eğitim tesisleri alanı / ilkokul) ya da <em>Ek-2 dışı (sayılmaz)</em> seçeneğini seçin.</li>
+                <li>İlk seçenek <em>Otomatik: …</em> otomatik eşleşmenin ne olduğunu gösterir. Bu seçeneği seçmek o değerin elle seçimini kaldırır, değer otomatik eşleşmeye döner. Elle eşlenen değerler kalın yazılır.</li>
+                <li><kbd>Kıyas tablosunu hesapla</kbd> düğmesine basın. Hesaptan sonra bir eşleşmeyi değiştirirseniz tablolar hemen yenilenir.</li>
+            </ol>
+            <ul class="bullet-list">
+                <li>Elle seçimler projeyle saklanır. Kutunun işaretini kaldırınca eşleştirme yeniden bütünüyle otomatik olur; elle seçimler silinmez ama kullanılmaz, kutu yeniden işaretlenince geri gelir.</li>
+                <li><kbd>Otomatiğe dön</kbd> bütün elle seçimleri siler.</li>
+                <li><kbd>Dışa aktar…</kbd> elle seçimleri bir CSV dosyasına yazar, <kbd>İçe aktar…</kbd> başka bir projede bu dosyayı yükler; aynı adlı değerlerin seçimi dosyadakiyle değişir. Dosya noktalı virgülle ayrılır ve Excel'de açılır. Sütunları <code>kullanim</code>, <code>kategori</code> ve <code>alt_kullanim</code>'dır; Ek-2 dışına eşlenen değerde <code>kategori</code> <code>EK2_DISI</code> olur ve <code>alt_kullanim</code> boş kalır. Dosyada Ek-2'de olmayan bir kategori ya da alt kullanım varsa içe aktarma o satırın numarasıyla durur.</li>
+                <li>Statüler eşleştirmeden önce ayıklanır: listede görünseler bile otomatik eşleşmeleri "Ek-2 dışı"dır ve elle bir Ek-2 satırına eşlenseler de kıyasa girmezler.</li>
+            </ul>
 
             <h4>Excel çıktısı</h4>
             <p>

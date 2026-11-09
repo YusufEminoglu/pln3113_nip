@@ -4271,8 +4271,11 @@ class TireNipDockWidget(QDockWidget):
             self._ek2_tablolari_doldur()
 
     def _ek2_kullanim_degerleri(self) -> dict:
-        """Senaryo katmanlarının seçili sütunlarındaki benzersiz değerler: {değer: {senaryo: adet}}."""
+        """Senaryo katmanlarının seçili sütunlarındaki benzersiz değerler: {değer: {senaryo: adet}}.
+        Statüler (sınırlar) listelenmez."""
         from qgis.core import QgsFeatureRequest
+
+        from .core.statu import statu_mu
         degerler = {}
         for kimlik, _ad, _sinir in self.EK2_SENARYOLAR:
             g = self._ek2_girdiler[kimlik]
@@ -4286,6 +4289,8 @@ class TireNipDockWidget(QDockWidget):
                 if v is None or (hasattr(v, "isNull") and v.isNull()) or str(v).strip() in ("", "NULL"):
                     continue
                 ad = str(v).strip()
+                if statu_mu(ad):  # statü arazi kullanımı değil: eşleştirilecek bir şey yok
+                    continue
                 degerler.setdefault(ad, {}).setdefault(kimlik, 0)
                 degerler[ad][kimlik] += 1
         return degerler

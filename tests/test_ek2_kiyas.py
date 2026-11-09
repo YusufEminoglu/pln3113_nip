@@ -131,3 +131,11 @@ def test_eslesme_csv_gecersiz_satir(tmp_path):
     yol.write_text("kullanim;kategori;alt_kullanim\nX;EGITIM;Olmayan\n", encoding="utf-8-sig")
     with pytest.raises(ValueError):
         eslesme_csv_oku(str(yol))
+
+
+
+def test_tr_baslik():
+    from pln3113_nip.core.ek2_kiyas import eslesme_secenekleri, tr_baslik
+    assert tr_baslik("EĞİTİM TESİSLERİ ALANI") == "Eğitim Tesisleri Alanı"
+    assert tr_baslik("AÇIK VE YEŞİL ALANLAR") == "Açık Ve Yeşil Alanlar"
+    assert not any("i\u0307" in e for e, _h in eslesme_secenekleri())  # noktalı i bozulması yok
