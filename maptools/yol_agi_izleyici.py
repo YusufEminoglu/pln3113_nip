@@ -117,6 +117,154 @@ def yol_agini_guncelle(project=None, eski: dict | None = None) -> dict:
     return sonuc
 
 
+def _adres(komut) -> int:
+    from qgis.PyQt import sip
+    return sip.unwrapinstance(komut) if komut is not None else 0
+
+
+class AgGeriAlma(QObject):
+    """Bir Ctrl+Z ile yol işleminin bütün katmanlardaki adımlarını birlikte geri alır.
+
+    Yol motoru her işlemin düzenleme adımlarına aynı etiketi yazar ("⟨ağ 12⟩"). Katmanlardan
+    birinde etiketli bir adım geri alınınca (ya da yinelenince) öbür katmanlardaki aynı
+    etiketli adımlar ve ağ kurmayı tetikleyen aks düzenlemeleri de geri alınır. Bütün
+    adımlar geri alınabildiyse ağ yeniden kurulmaz (zincir izleme dışında yürür); işlem bir
+    katmanı kaydettiyse (düzenlemede değildi) aks geri alınır ve izleyici ağı yeniden kurar.
+    """
+
+    zincir = pyqtSignal(int, bool)  # etiket, ağ olduğu gibi geri geldi mi (yeniden kurma gerekmez)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._yiginlar = {}  # katman id -> [katman, yığın, son indeks]
+        self._baglar = {}  # etiket -> (katman id, {(adres, ad)}): ağ kurmayı tetikleyen aks adımları
+        self._zincirde = False
+
+    def ac(self) -> None:
+        from ..core import mpyy_road
+        if self._kanca not in mpyy_road.KOMUT_KANCALARI:
+            mpyy_road.KOMUT_KANCALARI.append(self._kanca)
+
+    def kapat(self) -> None:
+        from ..core import mpyy_road
+        if self._kanca in mpyy_road.KOMUT_KANCALARI:
+            mpyy_road.KOMUT_KANCALARI.remove(self._kanca)
+        for lid in list(self._yiginlar):
+            self._birak(lid)
+        self._baglar.clear()
+
+    def _kanca(self, katman, _n) -> None:
+        self.bagla(katman)
+
+    def bagla(self, katman) -> None:
+        lid = katman.id()
+        if lid in self._yiginlar:
+            return
+        yigin = katman.undoStack()
+        if yigin is None:
+            return
+        self._yiginlar[lid] = [katman, yigin, yigin.index()]
+        yigin.indexChanged.connect(self._indeks)
+        katman.willBeDeleted.connect(self._katman_gidiyor)
+
+    def _katman_gidiyor(self):
+        katman = self.sender()
+        for lid, (k, _y, _i) in list(self._yiginlar.items()):
+            if k is katman:
+                self._birak(lid)
+
+    def _birak(self, lid) -> None:
+        katman, yigin, _ = self._yiginlar.pop(lid)
+        for sinyal, yuva in ((yigin.indexChanged, self._indeks), (katman.willBeDeleted, self._katman_gidiyor)):
+            try:
+                sinyal.disconnect(yuva)
+            except (TypeError, RuntimeError):
+                pass
+
+    def tetikleyenler(self, n: int, katman, bas: int, son: int) -> None:
+        """Etiket n'deki ağ kurmayı tetikleyen aks adımları: katmanın yığınında [bas, son)."""
+        from ..core.mpyy_road import etiket_no
+        self.bagla(katman)
+        yigin = katman.undoStack()
+        adimlar = set()
+        for i in range(max(0, bas), min(son, yigin.count())):
+            komut = yigin.command(i)
+            if komut is not None and etiket_no(komut.text()) is None:
+                adimlar.add((_adres(komut), komut.text()))
+        if adimlar:
+            self._baglar[n] = (katman.id(), adimlar)
+
+    def _bagin_etiketi(self, lid, komut):
+        anahtar = (_adres(komut), komut.text())
+        return next((n for n, (k, adimlar) in self._baglar.items() if k == lid and anahtar in adimlar), None)
+
+    def _indeks(self, yeni) -> None:
+        from ..core.mpyy_road import _ETIKET, etiket_no
+        yigin = self.sender()
+        lid = next((k for k, v in self._yiginlar.items() if v[1] is yigin), None)
+        if lid is None:
+            return
+        eski, self._yiginlar[lid][2] = self._yiginlar[lid][2], yeni
+        if self._zincirde or _ETIKET[0] is not None:  # zincirin kendisi ya da süren bir yol işlemi
+            return
+        if yeni == eski - 1:
+            komut = yigin.command(yeni)
+            ileri = False
+        elif yeni == eski + 1:
+            komut = yigin.command(yeni - 1)
+            ileri = True
+        else:
+            return
+        if komut is None:
+            return
+        n = etiket_no(komut.text())
+        if n is None:
+            n = self._bagin_etiketi(lid, komut)
+        if n is not None:
+            self._yinele(n) if ileri else self._geri_al(n)
+
+    def _adimlar(self, n, ileri: bool):
+        """Etiket n'nin yığınlarında sıradaki adımı geri alır ya da yineler; adım kalmayınca biter."""
+        from ..core.mpyy_road import etiket_no
+        lid_bag, bag = self._baglar.get(n, (None, set()))
+
+        def sirada(lid, yigin):
+            komut = yigin.command(yigin.index() if ileri else yigin.index() - 1)
+            if komut is None:
+                return False
+            return etiket_no(komut.text()) == n or (lid == lid_bag and (_adres(komut), komut.text()) in bag)
+        for lid, (_k, yigin, _i) in list(self._yiginlar.items()):
+            while (yigin.canRedo() if ileri else yigin.canUndo()) and sirada(lid, yigin):
+                yigin.redo() if ileri else yigin.undo()
+            self._yiginlar[lid][2] = yigin.index()
+
+    def _geri_al(self, n) -> None:
+        from ..core.mpyy_road import KALICI_ETIKETLER
+        tam = n not in KALICI_ETIKETLER
+        self._zincirde = True
+        try:
+            if tam:
+                with izleme_disi():
+                    self._adimlar(n, ileri=False)
+            else:
+                self._adimlar(n, ileri=False)
+        finally:
+            self._zincirde = False
+        self.zincir.emit(n, tam)
+
+    def _yinele(self, n) -> None:
+        from ..core.mpyy_road import KALICI_ETIKETLER
+        if n in KALICI_ETIKETLER:
+            return  # ağ yeniden kurulmuştu; yinelenen aksı izleyici kurar
+        self._zincirde = True
+        try:
+            with izleme_disi():
+                self._adimlar(n, ileri=True)
+        finally:
+            self._zincirde = False
+        self.zincir.emit(n, True)
+
+
 class YolAgiIzleyici(QObject):
     """Yolorta katmanını dinler; aks değişikliğinden kısa süre sonra ağı yeniden kurar."""
 
@@ -134,6 +282,9 @@ class YolAgiIzleyici(QObject):
         self._degisen = {}  # son kurmadan beri değişen akslar -> eski halleri
         self._kuruluyor = False
         self._acik = False
+        self._ilk = None  # son kurmadan beri ilk aks değişikliğinin yığındaki yeri
+        self.geri_alma = AgGeriAlma(self)
+        self.geri_alma.zincir.connect(self._zincir_bitti)
 
     # -- bağlantı ---------------------------------------------------------
     def etkin(self, acik: bool) -> None:
@@ -141,8 +292,10 @@ class YolAgiIzleyici(QObject):
         proje = QgsProject.instance()
         if acik:
             proje.layersAdded.connect(self._yeniden_bagla)
+            self.geri_alma.ac()
             self._yeniden_bagla()
         else:
+            self.geri_alma.kapat()
             try:
                 proje.layersAdded.disconnect(self._yeniden_bagla)
             except (TypeError, RuntimeError):
@@ -226,6 +379,8 @@ class YolAgiIzleyici(QObject):
         if self._kuruluyor or not self._yol_mu(fid):
             return
         if _TOPLU[0] == 0 and _IZLEME_DISI[0] == 0:
+            if self._ilk is None:
+                self._ilk = self._katman.undoStack().index()
             self._degisen.setdefault(fid, (None, 0.0))
             self._zamanlayici.start()
         from ..core.mpyy_road import ENKESIT_ALANLARI as PROFIL_ALANLARI, profil_alanlardan, yari_genislik
@@ -245,8 +400,19 @@ class YolAgiIzleyici(QObject):
         # Aksın son kurmadan önceki hali; önbellekte yoksa (eski hali bilinmiyor) tam kurma.
         if _IZLEME_DISI[0]:
             return
+        if self._ilk is None and self._katman is not None:
+            self._ilk = self._katman.undoStack().index()
         self._degisen.setdefault(fid, self._onbellek.get(fid))
         self._zamanlayici.start()
+
+    def _zincir_bitti(self, _n, tam: bool) -> None:
+        """Geri alma zinciri bitti. Ağ olduğu gibi geri geldiyse ilk Ctrl+Z'nin (zincirden önce,
+        izleme içinde) bıraktığı değişiklik kaydı silinir: yeniden kurmaya gerek yok."""
+        if tam:
+            self._zamanlayici.stop()
+            self._degisen = {}
+            self._ilk = None
+            self._yollari_say()
 
     def _geometri(self, fid, *_):
         if not self._kuruluyor and self._yol_mu(fid):
@@ -265,12 +431,18 @@ class YolAgiIzleyici(QObject):
     def _calistir(self):
         if not self._acik or self._kuruluyor:
             return
+        from ..core.mpyy_road import geri_alma_etiketi
         self._kuruluyor = True
         degisen, self._degisen = self._degisen, {}
         # Eski hali bilinmeyen aks (önbellekten önce eklenmiş) varsa bütün ağ kurulur.
         eski = None if not degisen or any(v is None for v in degisen.values()) else degisen
+        katman, ilk, self._ilk = self._katman, self._ilk, None
+        son = katman.undoStack().index() if katman is not None else 0
         try:
-            sonuc = yol_agini_guncelle(eski=eski)
+            with geri_alma_etiketi() as n:
+                if katman is not None:  # ağ kurmayı tetikleyen aks adımları bu işlemle birlikte geri alınır
+                    self.geri_alma.tetikleyenler(n, katman, son - 1 if ilk is None else ilk, son)
+                sonuc = yol_agini_guncelle(eski=eski)
         except Exception as exc:  # öğrenciye mesaj çubuğunda gösterilir
             self.hata.emit(str(exc))
         else:

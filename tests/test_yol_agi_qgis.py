@@ -201,6 +201,64 @@ def test_izleyici(tmpdir):
     cizgi.rollBack()
 
 
+def test_tek_adimda_geri_al(tmpdir):
+    """Bir Ctrl+Z aksı, platformu ve adaları birlikte geri alır; yineleme de birlikte."""
+    from qgis.PyQt.QtCore import QEventLoop, QTimer
+    from pln3113_nip.maptools.yol_agi_izleyici import YolAgiIzleyici
+
+    def bekle(ms=1500):
+        dongu = QEventLoop()
+        QTimer.singleShot(ms, dongu.quit)
+        dongu.exec()
+
+    def durum():
+        platform = QgsGeometry.unaryUnion([f.geometry() for f in alan.getFeatures()
+                                           if f["mpyy_tur"] == "DigerYolNesneleri"])
+        adalar = sorted(round(f.geometry().area(), 1) for f in alan.getFeatures() if not f["mpyy_tur"])
+        return platform, adalar, QgsGeometry(cizgi.getFeature(hedef.id()).geometry())
+
+    print("Tek adımda geri alma (aks + yol ağı)")
+    alan, cizgi, _ = _izgara(tmpdir, "geri", 4)
+    izleyici = YolAgiIzleyici(gecikme_ms=100)
+    gelen, hatalar = [], []
+    izleyici.guncellendi.connect(gelen.append)
+    izleyici.hata.connect(hatalar.append)
+    izleyici.etkin(True)
+    hedef, c, y1, y2 = _orta_dikey(cizgi)
+    alan.startEditing()
+    cizgi.startEditing()
+    once = durum()
+    cizgi.beginEditCommand("düğüm taşı")
+    cizgi.changeGeometry(hedef.id(), _line([(c, y1), (c - 15, 50 + 1.5 * ARALIK), (c, y2)]))
+    cizgi.endEditCommand()
+    bekle()
+    sonra = durum()
+    _ok("aks taşınınca ağ bir kez kurulur", len(gelen) == 1 and not hatalar
+        and not sonra[0].equals(once[0]), str(hatalar))
+    gelen.clear()
+    cizgi.undoStack().undo()  # tek Ctrl+Z (yığının üstündeki ağ adımı)
+    bekle(800)
+    geri = durum()
+    fark = geri[0].symDifference(once[0]).area()
+    _ok("tek Ctrl+Z: aks, platform ve adalar eski haline döner, ağ yeniden kurulmaz",
+        geri[2].equals(once[2]) and fark < 0.01 and geri[1] == once[1] and not gelen and not alan.undoStack().canUndo(),
+        f"aks {geri[2].equals(once[2])} fark {fark:.3f} ada {geri[1] == once[1]} kurma {len(gelen)}")
+    cizgi.undoStack().redo()  # tek Ctrl+Y
+    bekle(800)
+    ileri = durum()
+    fark = ileri[0].symDifference(sonra[0]).area()
+    _ok("tek Ctrl+Y: aks ve ağ birlikte yinelenir", ileri[2].equals(sonra[2]) and fark < 0.01
+        and ileri[1] == sonra[1] and not gelen, f"aks {ileri[2].equals(sonra[2])} fark {fark:.3f} kurma {len(gelen)}")
+    alan.undoStack().undo()  # öbür katmandan Ctrl+Z da hepsini geri alır
+    bekle(800)
+    geri = durum()
+    _ok("Alanlar katmanında Ctrl+Z da aksı ve ağı birlikte geri alır", geri[2].equals(once[2])
+        and geri[0].symDifference(once[0]).area() < 0.01 and not gelen, str(len(gelen)))
+    izleyici.etkin(False)
+    cizgi.rollBack()
+    alan.rollBack()
+
+
 def test_refujlu_ag(tmpdir):
     import pln3113_nip.core.mpyy_road as m
 
@@ -972,6 +1030,7 @@ def run_all(tmpdir):
     test_elle_cizilen_aks(tmpdir)
     test_yerel_tam(tmpdir)
     test_izleyici(tmpdir)
+    test_tek_adimda_geri_al(tmpdir)
     test_refujlu_ag(tmpdir)
     test_buyuk_ag(tmpdir)
     test_dugumden_dugume(tmpdir)

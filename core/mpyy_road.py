@@ -33,6 +33,57 @@ from qgis.core import (
 
 from .compat import CAP_FLAT, JOIN_MITER, SIDE_LEFT, SIDE_RIGHT
 
+# Tek adımda geri alma: bir işlemin (yol çizme, ağ kurma, düğümlerde bölme) bütün katmanlardaki
+# düzenleme adımları aynı etiketi taşır ("⟨ağ 12⟩"); canlı izleyici bir Ctrl+Z ile hepsini, ağ
+# kurmayı tetikleyen aks düzenlemesiyle birlikte geri alır (maptools/yol_agi_izleyici.py).
+_ETIKET = [None]  # etkin işlemin etiket numarası
+_ETIKET_SAYACI = [0]
+KALICI_ETIKETLER = set()  # bir katmanı kaydedilmiş işlemler: geri alınırsa ağ yeniden kurulur
+KOMUT_KANCALARI = []  # f(gerçek katman, numara): etiketli düzenleme adımı açılınca
+
+
+def etiket_no(metin: str):
+    """Düzenleme adımı adındaki etiket numarası; etiketsizse None."""
+    i = metin.rfind("⟨ağ ") if metin else -1
+    if i < 0 or not metin.endswith("⟩"):
+        return None
+    try:
+        return int(metin[i + 4:-1])
+    except ValueError:
+        return None
+
+
+class geri_alma_etiketi:
+    """İç içe kullanılabilir: en dıştaki bağlam yeni etiket açar, içtekiler onu paylaşır."""
+
+    def __enter__(self):
+        self.yeni = _ETIKET[0] is None
+        if self.yeni:
+            _ETIKET_SAYACI[0] += 1
+            _ETIKET[0] = _ETIKET_SAYACI[0]
+        return _ETIKET[0]
+
+    def __exit__(self, *_):
+        if self.yeni:
+            _ETIKET[0] = None
+        return False
+
+
+def komut_ac(katman, ad: str) -> None:
+    """beginEditCommand; etkin işlem varsa adına etiketi ekler ve kancalara bildirir."""
+    n = _ETIKET[0]
+    katman.beginEditCommand(f"{ad} ⟨ağ {n}⟩" if n else ad)
+    if n:
+        for kanca in list(KOMUT_KANCALARI):
+            kanca(_alt(katman), n)
+
+
+def _kaydedildi(katman) -> None:
+    """İşlem projedeki bir katmanı kaydetti: geri alınamaz (geçici kurma katmanları sayılmaz)."""
+    from qgis.core import QgsProject
+    if _ETIKET[0] and QgsProject.instance().mapLayer(_alt(katman).id()) is not None:
+        KALICI_ETIKETLER.add(_ETIKET[0])
+
 YOL_TIPLERI = (
     ("ErismeKontrolluKarayoluOtoyol", "Erişme Kontrollü Karayolu (Otoyol)"),
     ("1DereceYol", "Birinci Derece Yol"),
@@ -468,7 +519,7 @@ class YolYazmaHatasi(RuntimeError):
 def yol_ekle(center: QgsGeometry, profil: YolProfili, yolorta, diger, ada_kenari,
              yolorta_yaz: bool = True, komut: bool = True) -> dict:
     """Bir yolu üç MPYY katmanına yazar ve kavşakları çözer (bkz. _yol_ekle)."""
-    with toplu_duzenleme([yolorta if yolorta_yaz else None, diger, ada_kenari]):
+    with geri_alma_etiketi(), toplu_duzenleme([yolorta if yolorta_yaz else None, diger, ada_kenari]):
         return _yol_ekle(center, profil, yolorta, diger, ada_kenari, yolorta_yaz, komut)
 
 
@@ -525,7 +576,7 @@ def _yol_ekle(center: QgsGeometry, profil: YolProfili, yolorta, diger, ada_kenar
             acilan.append(katman)
     if komut:  # yol ağı yeniden kurulurken bütün yollar tek geri alma adımıdır
         for katman in katmanlar:
-            katman.beginEditCommand("MPYY yol platformu")
+            komut_ac(katman, "MPYY yol platformu")
     komut_acik = komut
 
     sayac = {"Yolorta": 0, TASIT_YOLU: 0, REFUJ: 0, KALDIRIM: 0, "AdaKenari": 0,
@@ -655,6 +706,7 @@ def _yol_ekle(center: QgsGeometry, profil: YolProfili, yolorta, diger, ada_kenar
                 katman.endEditCommand()
         komut_acik = False
         for katman in acilan:
+            _kaydedildi(katman)
             if not katman.commitChanges():
                 raise YolYazmaHatasi(f"{katman.name()} kaydedilemedi: " + "; ".join(katman.commitErrors()))
     except Exception:
@@ -1570,6 +1622,15 @@ class _Duzenleme:
         self.ad = ad
 
     def __enter__(self):
+        self.etiket = geri_alma_etiketi()
+        self.etiket.__enter__()
+        try:
+            return self._baslat()
+        except Exception:
+            self.etiket.__exit__(None, None, None)
+            raise
+
+    def _baslat(self):
         self.acilan = []
         for katman in self.katmanlar:
             if not katman.isEditable():
@@ -1577,19 +1638,26 @@ class _Duzenleme:
                     raise YolYazmaHatasi(f"{katman.name()} düzenlemeye açılamadı.")
                 self.acilan.append(katman)
         for katman in self.katmanlar:
-            katman.beginEditCommand(self.ad)
+            komut_ac(katman, self.ad)
         self.toplu = toplu_duzenleme(self.katmanlar)
         self.toplu.__enter__()
         self.toplu_acik = True
         return self
 
     def __exit__(self, tur, *_):
+        try:
+            return self._bitir(tur)
+        finally:
+            self.etiket.__exit__(None, None, None)
+
+    def _bitir(self, tur):
         if tur is None:
             self.toplu_acik = False
             self.toplu.__exit__(None, None, None)  # son düzenleme tarihleri kayıttan önce yazılır
             for katman in self.katmanlar:
                 katman.endEditCommand()
             for katman in self.acilan:
+                _kaydedildi(katman)
                 if not katman.commitChanges():
                     hata = YolYazmaHatasi(f"{katman.name()} kaydedilemedi: " + "; ".join(katman.commitErrors()))
                     self._geri_al()
@@ -2125,7 +2193,7 @@ def dugumlerde_bol(yolorta, fidler=None) -> dict:
     from .nip_checks import kontrolleri_askiya_al
     askida = kontrolleri_askiya_al()
     askida.__enter__()  # her changeGeometry Kontrol'ü hesaplatmasın
-    alt.beginEditCommand("Yolları düğümlerde böl")
+    komut_ac(alt, "Yolları düğümlerde böl")
     try:
         okunan = [i for i in range(alanlar.count()) if not _is_expression_origin(alanlar.fieldOrigin(i))]
         for fid, parcalar in plan.items():
@@ -2162,6 +2230,8 @@ def dugumlerde_bol(yolorta, fidler=None) -> dict:
                 bas += boy
             sonuc["bolunen"] += 1
         alt.endEditCommand()
+        if acildi:
+            _kaydedildi(alt)
         if acildi and not alt.commitChanges():
             raise YolYazmaHatasi(f"{alt.name()} kaydedilemedi: " + "; ".join(alt.commitErrors()))
     except Exception:
