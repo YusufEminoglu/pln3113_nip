@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.8.0] - 2026-11-09
 
 ### Eklendi
 - Çıkmaz sokak sonunda dönüş cebi. Yol Çiz panelinde "Çıkmaz uçta dönüş cebi" yarıçapı var; değer Yolorta'nın DonusCebi alanına yazılır. Başka bir yola değmeyen aks ucunda taşıt yolu bu yarıçapla daireye açılır ve kaldırım çevresinden dolanır. Cebin yola bağlandığı boyun kavşak köşe yarıçapıyla yuvarlanır. Ada kenarı tek çizgi olarak cebin çevresinden geçer. Ağ yeniden kurulduğunda cep de korunur. Kavşağa bağlanan uçta cep açılmaz; Yol Çiz ile cepli uca yeni yol bağlanınca cep kalkar.
