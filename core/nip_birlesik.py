@@ -721,6 +721,9 @@ def tam_renderer(sinif: str) -> QgsRuleBasedRenderer:
         from .yol_genislik_sembolu import sembol_kurali
         root.appendChild(sembol_kurali(f"\"{TUR}\" = '{ROAD_CENTER_TYPE}'"))
     renderer = QgsRuleBasedRenderer(root)
+    if sinif == "cizgi":
+        from .yol_genislik_sembolu import en_uste_al
+        en_uste_al(renderer)
     _RENDERER_CACHE[sinif] = renderer
     return renderer
 
@@ -789,7 +792,10 @@ def lejant_daralt(layer: QgsVectorLayer) -> int:
             if not kullanilan:
                 yeni.removeChild(alt)
         root.appendChild(yeni)
-    layer.setRenderer(QgsRuleBasedRenderer(root))
+    yeni_renderer = QgsRuleBasedRenderer(root)
+    yeni_renderer.setOrderBy(tam.orderBy())  # yol genişlik sembolü en üstte
+    yeni_renderer.setOrderByEnabled(tam.orderByEnabled())
+    layer.setRenderer(yeni_renderer)
     layer.triggerRepaint()
     with contextlib.suppress(Exception):
         from qgis.utils import iface

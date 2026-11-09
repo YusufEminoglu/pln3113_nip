@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """Ek-1e NİP yol genişlik sembolü.
 
-Sembol yol aksının üzerinde, gerçek ölçüdedir: çapı yol genişliğinin 1,25 katıdır (12 m yolda
-15 m). Dairenin içinde yol "röntgenlenir": taşıt yolunun siyah dolgusu beyaz görünür, yalnız
+Sembol yol aksının üzerinde, gerçek ölçüdedir: çapı yol genişliğinin 1,40 katıdır (12 m yolda
+16,8 m). Dairenin içinde yol "röntgenlenir": taşıt yolunun siyah dolgusu beyaz görünür, yalnız
 yolun çizgileri kalır (Ek-1e çizimindeki gibi hepsi ince, 0,3 mm; dışarıda cephe çizgisi 0,8 mm sürer). Genişliğin
-tam kısmı dairenin sol yarısında, küsurat varsa sağ üstte kısa bir çizginin üzerinde yazılır
-(12,50 m: "12" ve "50").
+tam kısmı dairenin sol ortasında, küsurat sağ üstte kısa bir çizginin üzerinde yazılır; tam sayıda
+küsurat 00'dır (12,50 m: "12" ve "50"; 12 m: "12" ve "00").
 
 Sembol ayrı bir nokta değil, Yolorta parçasının iki alanıdır: SembolKonumu (aks boyunca yeri,
 0-1) ve SembolDurumu (boş: otomatik, 1: elle eklendi, -1: elle kaldırıldı). Böylece sembol aksa
@@ -26,7 +26,7 @@ from qgis.core import (
 
 SEMBOL_ETIKETI = "YOL GENİŞLİK SEMBOLÜ"
 GORUNUR_DEGISKENI = "nip_yol_genislik_sembolu"
-CAP_ORANI = 1.25  # sembol çapı / yol genişliği
+CAP_ORANI = 1.40  # sembol çapı / yol genişliği
 YAZI_AILESI = "Arial"
 YAZI_HALESI_MM = 0.5
 CIZGI_MM = 0.3  # dairenin içinde bütün çizgiler ince (Ek-1e çizimi)
@@ -89,8 +89,8 @@ def genislik_sembolu() -> QgsLineSymbol:
     # 4. Daire.
     sembol.appendSymbolLayer(_uret(f"boundary({_DAIRE})", _cizgi(CIZGI_MM), cizgi))
     # 5. Küsuratın altındaki kısa çizgi (yazılar etiketle: etiket_kurallari).
-    cizgi_yer = (f"if({_KUSURAT} = 0, NULL, make_line(translate({_MERKEZ}, 0.14 * {_D}, 0), "
-                 f"translate({_MERKEZ}, 0.45 * {_D}, 0)))")
+    cizgi_yer = (f"make_line(translate({_MERKEZ}, 0.14 * {_D}, 0), "
+                 f"translate({_MERKEZ}, 0.45 * {_D}, 0))")
     sembol.appendSymbolLayer(_uret(cizgi_yer, _cizgi(CIZGI_MM), cizgi))
     return sembol
 
@@ -114,6 +114,7 @@ def sembol_kurali_ekle(layer, tur_suzgeci: str = "") -> None:
         if kural.label() == SEMBOL_ETIKETI:
             kok.removeChild(kural)
     kok.appendChild(sembol_kurali(tur_suzgeci))
+    en_uste_al(renderer)
 
 
 def gorunur_mu(project) -> bool:
@@ -162,16 +163,16 @@ def _etiket(ifade: str, yer: str, boy: str):
 
 
 def etiket_kurallari(tur_suzgeci: str = ""):
-    """Tam kısım (küsurat yoksa ortada, varsa sol yarıda) ve küsurat (sağ üstte) etiket kuralları."""
+    """Tam kısım (sol orta) ve küsurat (sağ üstte, altı çizili; tam sayıda 00) etiket kuralları."""
     from qgis.core import QgsRuleBasedLabeling
     suzgec = sembol_suzgeci(tur_suzgeci)
     # Etiket kutusu metnin yazı yüksekliğiyle ortalanır; rakam yüksekliği boyun ~0,72'si.
     tam = _etiket(f"to_string(floor({_W}))",
-                  f"translate({_MERKEZ}, if({_KUSURAT} = 0, 0, -0.19 * {_D}), 0)", f"0.47 * {_D}")
+                  f"translate({_MERKEZ}, -0.19 * {_D}, 0)", f"0.47 * {_D}")
     kus = _etiket(f"lpad(to_string({_KUSURAT}), 2, '0')",
                   f"translate({_MERKEZ}, 0.29 * {_D}, 0.10 * {_D})", f"0.24 * {_D}")
     out = []
-    for ad, ayar, ek in ((SEMBOL_ETIKETI, tam, ""), (SEMBOL_ETIKETI + " (KÜSURAT)", kus, f" AND {_KUSURAT} > 0")):
+    for ad, ayar, ek in ((SEMBOL_ETIKETI, tam, ""), (SEMBOL_ETIKETI + " (KÜSURAT)", kus, "")):
         kural = QgsRuleBasedLabeling.Rule(ayar)
         kural.setFilterExpression(suzgec + ek)
         kural.setDescription(ad)
@@ -187,3 +188,15 @@ def etiketleri_kur(layer, tur_suzgeci: str = "") -> None:
         kok.appendChild(kural)
     layer.setLabeling(QgsRuleBasedLabeling(kok))
     layer.setLabelsEnabled(True)
+
+
+SIRALAMA = "\"SembolKonumu\" IS NOT NULL AND coalesce(\"SembolDurumu\", 0) <> -1"
+
+
+def en_uste_al(renderer) -> None:
+    """Sembollü aks katmandaki öbür çizgilerden (ada kenarları, akslar) sonra çizilir: sembol üstte."""
+    from qgis.core import QgsFeatureRequest
+    if renderer is None:
+        return
+    renderer.setOrderBy(QgsFeatureRequest.OrderBy([QgsFeatureRequest.OrderByClause(SIRALAMA, True)]))
+    renderer.setOrderByEnabled(True)

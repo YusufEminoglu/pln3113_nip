@@ -1238,7 +1238,7 @@ class TireNipDockWidget(QDockWidget):
         # Ek-1e NİP yol genişlik sembolü: genişliğin değiştiği yollara kendiliğinden, elle ekle/kaldır.
         box_sembol = QGroupBox("3. Yol genişlik sembolü")
         box_sembol.setToolTip(
-            "Ek-1e NİP: aksın üzerinde, çapı yol genişliğinin 1,25 katı olan daire; içinde yol beyaz "
+            "Ek-1e NİP: aksın üzerinde, çapı yol genişliğinin 1,40 katı olan daire; içinde yol beyaz "
             "görünür, genişlik sol altta, küsurat sağ üstte yazılır (12,50 m: 12 ve 50).")
         lay_sembol = QHBoxLayout(box_sembol)
         lay_sembol.setSpacing(6)

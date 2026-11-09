@@ -917,7 +917,7 @@ def load_mpyy_117_layers(path: str, project: QgsProject | None = None, **kwargs)
     for group_name, geometries in groups_def:
         members = sorted(
             [t for t in schema["feature_types"] if t["geometry"] in geometries],
-            key=lambda t: t["name"]
+            key=lambda t: (t["name"] != "Yolorta", t["name"])  # Yolorta grubun üstünde: genişlik sembolü üstte
         )
         if not members:
             continue

@@ -155,10 +155,15 @@ def test_workspace(tmpdir):
     from pln3113_nip.core.yol_genislik_sembolu import SEMBOL_ETIKETI
     etiketler = [r.description() for r in cizgi.labeling().rootRule().children()] if cizgi.labeling() else []
     sembol = [r for r in cizgi.renderer().rootRule().children() if r.label() == SEMBOL_ETIKETI]         if hasattr(cizgi.renderer(), "rootRule") else []
-    _ok("Yol genişlik sembolü: stilde kural, iki etiket kuralı (tam kısım, küsurat); aks etiketi yok",
+    kusurat = [r for r in cizgi.labeling().rootRule().children() if "KÜSURAT" in r.description()]
+    _ok("Yol genişlik sembolü: stilde kural, iki etiket kuralı (tam kısım, küsurat; tam sayıda da 00), "
+        "sembollü aks katmanda en son çizilir; aks etiketi yok",
         cizgi.labelsEnabled() and len(etiketler) == 2 and SEMBOL_ETIKETI in etiketler
+        and kusurat and "* 100) > 0" not in kusurat[0].filterExpression()
+        and cizgi.renderer().orderByEnabled() and nb.tam_renderer("cizgi").orderByEnabled()
         and any(r.label() == SEMBOL_ETIKETI for r in nb.tam_renderer("cizgi").rootRule().children()),
-        f"{etiketler} {len(sembol)}")
+        f"{etiketler} {len(sembol)} {[k.filterExpression()[-40:] for k in kusurat]} "
+        f"{cizgi.renderer().orderByEnabled()} {nb.tam_renderer('cizgi').orderByEnabled()}")
     return gpkg, project, alan, cizgi
 
 
