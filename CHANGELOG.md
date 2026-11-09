@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.9.0] - 2026-11-10
 
 ### Eklendi
 - Kavşak çözümü (Plan Çiz). Ağ kurulurken her kesişim tam erişimli hemzemin kavşak olarak kurulur. Bir düğümün gerçek kavşak tipi sonradan "Düğüme çözüm ata" menüsünden seçilir ve düğüme tıklanarak verilir; imleç düğüme yaklaşınca düğüm işaretlenir. Çözüm GeoPackage'ta MPYY dışı `pln_kavsak_cozumu` tablosunda saklanır ve e-Plan'a aktarılmaz. Ağ her yeniden kurulduğunda (tam ya da yerel) çözüm düğüme yeniden uygulanır. "Çözümü kaldır" düğümü varsayılan kavşağa döndürür.
