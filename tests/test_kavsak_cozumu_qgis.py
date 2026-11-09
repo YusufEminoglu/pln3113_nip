@@ -157,6 +157,26 @@ def test_harita_araci(tmpdir):
     _ok("kaldır kipinde tıklanan düğümün çözümü kalkar", _turler(k, 150.3, 100.4) == ["TasitYolu"]
         and kc.cozum_katmani().featureCount() == 0, str(_turler(k, 150.3, 100.4)))
     kaldir.deactivate()
+    # Kanalize: ölçü penceresi (son değerler hatırlanır) ve araçla atama.
+    from qgis.core import QgsSettings
+    from qgis.PyQt.QtCore import QTimer
+    from qgis.PyQt.QtWidgets import QApplication
+    from pln3113_nip.maptools.kavsak_cozumu_tool import damla_olculeri
+    QgsSettings().setValue("pln3113_nip/damla/uzunluk", 22.0)
+    QTimer.singleShot(300, lambda: QApplication.activeModalWidget() and QApplication.activeModalWidget().accept())
+    olculer = damla_olculeri()
+    _ok("damla ölçü penceresi: KGM varsayılanları, son girilen uzunluk hatırlanır",
+        olculer is not None and olculer["uzunluk"] == 22.0 and olculer["bas_yaricap"] == kc.DAMLA_VARSAYILAN["bas_yaricap"],
+        str(olculer))
+    kanal = KavsakCozumuAraci(iface, kc.KANALIZE, olculer)
+    kanal.activate()
+    olay(kanal, QEvent.Type.MouseButtonRelease, 152, 102)
+    damla = [f for f in kc.cozumleri_oku(kc.cozum_katmani()) if f.tip == kc.KANALIZE]
+    _ok("araçla kanalize kavşak: çözüm ölçüleri ve damla geometrisi saklanır",
+        len(damla) == 1 and damla[0].olculer.get("uzunluk") == 22.0 and len(damla[0].olculer.get("adalar", [])) == 1,
+        str([c.olculer.get("uzunluk") for c in damla]))
+    kanal.deactivate()
+    QgsSettings().remove("pln3113_nip/damla")
     QgsProject.instance().clear()
 
 
@@ -195,10 +215,45 @@ def test_yol_ciz(tmpdir):
     QgsProject.instance().clear()
 
 
+def test_kanalize(tmpdir):
+    """Kanalize kavşak: yan kolda damla adası (PASİF YEŞİL ALAN), iki yanında şerit; kaldırılınca geri döner."""
+    from pln3113_nip.core import kavsak_cozumu as kc
+    from pln3113_nip.core.nip_birlesik import birlesik_katman
+    from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
+
+    print("Kanalize kavşak: damla adası")
+    k = _kur(tmpdir, "kanalize")
+    alan = birlesik_katman("alan", QgsProject.instance())
+    once = _turler(k, 154.5, 120)
+    s = kc.cozum_ata(kc.KANALIZE, _nokta(151, 101))
+    damlalar = [f for f in alan.getFeatures() if f["KavsakTuru"] == kc.DAMLA_ADASI]
+    bas = QgsGeometry.fromPointXY(_nokta(150, 112.5))
+    _ok("yan kolda bir damla adası: PASİF YEŞİL ALAN, başı ana yol kenarından 3 m geride, yaklaşık 25 m",
+        len(damlalar) == 1 and damlalar[0]["fonksiyon"] == "PASİF YEŞİL ALAN" and damlalar[0].geometry().contains(bas)
+        and 24.0 < damlalar[0].geometry().boundingBox().height() < 26.0, f"{len(damlalar)} {s['uyari']}")
+    _ok("damla platformdan oyulur; iki yanında şerit kalır (kaldırımdan alınır); refüj açıklığı tam",
+        _turler(k, 150, 112.5) == [] and once == ["Kaldirim"] and _turler(k, 154.5, 120) == ["TasitYolu"]
+        and _turler(k, 152.6, 112.5) == ["TasitYolu"] and _turler(k, 150.3, 99.3) == ["TasitYolu"],
+        f"{_turler(k, 150, 112.5)} {once} {_turler(k, 154.5, 120)} {_turler(k, 150.3, 99.3)}")
+    yol_agini_guncelle()
+    _ok("ağ baştan kurulunca damla oyuğu ve genişleme korunur", _turler(k, 150, 112.5) == []
+        and _turler(k, 154.5, 120) == ["TasitYolu"], f"{_turler(k, 150, 112.5)} {_turler(k, 154.5, 120)}")
+    kc.cozum_ata(kc.KANALIZE, _nokta(150, 100), {"uzunluk": 20.0})
+    damlalar = [f for f in alan.getFeatures() if f["KavsakTuru"] == kc.DAMLA_ADASI]
+    _ok("yeniden atanınca eski damla silinir, yeni ölçüyle (20 m) tek damla kalır",
+        len(damlalar) == 1 and 19.0 < damlalar[0].geometry().boundingBox().height() < 21.0, str(len(damlalar)))
+    _ok("çözüm kaldırılınca damla silinir, kaldırım geri gelir",
+        kc.cozum_kaldir(_nokta(150, 100)) and not [f for f in alan.getFeatures() if f["KavsakTuru"] == kc.DAMLA_ADASI]
+        and _turler(k, 154.5, 120) == ["Kaldirim"] and _turler(k, 150, 112.5) == ["TasitYolu"],
+        f"{_turler(k, 154.5, 120)} {_turler(k, 150, 112.5)}")
+    QgsProject.instance().clear()
+
+
 def run_all(tmpdir):
     test_sag_giris_cikis(tmpdir)
     test_harita_araci(tmpdir)
     test_yol_ciz(tmpdir)
+    test_kanalize(tmpdir)
     QgsProject.instance().clear()
     passed = sum(_RESULTS)
     print("-" * 60)

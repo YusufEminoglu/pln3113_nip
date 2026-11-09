@@ -1927,10 +1927,16 @@ class TireNipDockWidget(QDockWidget):
     def _on_kavsak_cozumu_menu(self, eylem):
         if eylem is None or not eylem.data() or not self.iface:
             return
-        from .maptools.kavsak_cozumu_tool import KavsakCozumuAraci
+        from .core.kavsak_cozumu import KANALIZE
+        from .maptools.kavsak_cozumu_tool import KavsakCozumuAraci, damla_olculeri
+        olculer = None
+        if eylem.data() == KANALIZE:
+            olculer = damla_olculeri(self)
+            if olculer is None:
+                return
         for d in self._plan_dugmeleri.values():
             d.setChecked(False)
-        self._plan_araci = KavsakCozumuAraci(self.iface, eylem.data())
+        self._plan_araci = KavsakCozumuAraci(self.iface, eylem.data(), olculer)
         self._plan_araci.mesaj.connect(self._sembol_mesaji)
         self._plan_araci.deactivated.connect(self._plan_araci_kapandi)
         self.iface.mapCanvas().setMapTool(self._plan_araci)

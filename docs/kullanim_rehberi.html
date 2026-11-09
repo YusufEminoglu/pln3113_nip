@@ -1786,13 +1786,35 @@
                 <thead><tr><th>Kavşak tipi</th><th>Ne yapar</th><th>Ne zaman</th></tr></thead>
                 <tbody>
                     <tr><td>Tam erişimli kavşak (varsayılan)</td><td>Bütün dönüşlere ve karşıya geçişe izin verilir. Ana yolun refüjü yan yolun genişliğinde açılır, uçları burunlu biter.</td><td>Hiyerarşisi yakın yolların kesişimi, ışıklı kavşaklar.</td></tr>
+                    <tr><td>Kanalize kavşak (yan yolda damla adası)</td><td>Her yan kola bir damla adası kurulur (PASİF YEŞİL ALAN, KavsakTuru "Damla adası"). Damlanın iki yanında birer şerit kalacak şekilde yan yolun taşıt yolu kaldırımdan genişletilir ve damlanın ucundan sonra normal genişliğe döner. Ana yolun refüjü tam erişimdeki gibi açılır.</td><td>Yan yoldan gelen trafiğin yönlendirilmesi, bekleme yeri ve yaya sığınağı gereken bağlantılar.</td></tr>
                     <tr><td>Sağ giriş – sağ çıkış (refüj sürekli)</td><td>Ana yolun refüjü düğümde kesilmeden geçer. Yan yol yalnız kendi tarafındaki taşıt yoluna bağlanır; sola dönüş ve karşıya geçiş yoktur. Dört kollu kavşakta iki yan kol da kendi tarafına bağlanır.</td><td>Birinci derece yola sık aralıkla bağlanan ikinci derece yollar; refüj açıklıklarının seyreltilmesi istenen arterler.</td></tr>
                 </tbody>
             </table>
             <p>
                 Sağ giriş – sağ çıkış yalnız refüjlü bir ana yolun düz geçtiği düğüme verilebilir; refüjsüz yolların kavşağında açık bir uyarı verilir.
                 Hangi bağlantıda refüjün açılacağı yol kademesine, bağlantılar arasındaki uzaklığa ve izin verilen dönüşlere göre karar verilir.
-                Kanalize kavşak (su damlası adası) ve dönel kavşak çözümleri bu yapının üstüne eklenecek.
+                Dönel kavşak çözümü bu yapının üstüne eklenecek.
+            </p>
+            <p>
+                Kanalize kavşak seçilince damla adasının ölçüleri bir pencerede sorulur; son girilen değerler hatırlanır, <em>Varsayılanlara dön</em> KGM değerlerini geri getirir.
+                Damla yan yol ekseni üzerindedir. Geniş başı ana yola, dar sonu yan yola bakar ve sonu ana yola giden sürücünün soluna kaydırılmıştır.
+                Dört kollu kavşakta iki damla birbirinin 180° dönmüşüdür.
+            </p>
+            <table class="ref-table">
+                <thead><tr><th>Ölçü</th><th>Varsayılan</th><th>Not</th></tr></thead>
+                <tbody>
+                    <tr><td>Damla başının ana yol kenarına uzaklığı</td><td>3 m</td><td>En az 2 m, en çok 4 m.</td></tr>
+                    <tr><td>Damla başı yarıçapı</td><td>1,5 m</td><td>Baş genişliği 1,5–5 m olacak şekilde değiştirilebilir.</td></tr>
+                    <tr><td>Damla uzunluğu</td><td>25 m</td><td>Yaklaşık değer.</td></tr>
+                    <tr><td>Damla sonu yarıçapı</td><td>0,75 m</td><td></td></tr>
+                    <tr><td>Damla sonunun kaydırılması</td><td>1 m</td><td>Yan yol ekseninden sola.</td></tr>
+                    <tr><td>Genişlemenin dönüş boyu</td><td>15 m</td><td>Eklentinin varsayılanı; damlanın ucundan sonra yol bu boyda normal genişliğine döner.</td></tr>
+                </tbody>
+            </table>
+            <p>
+                İlk beş değer KGM Karayolu Tasarım El Kitabı'nın eşdüzey kavşak bölümündeki damla tasarımından alınmıştır. Değerler el kitabının internetteki
+                kopyalarından derlenmiştir; projede kullanmadan önce el kitabının güncel basımıyla karşılaştırın.
+                Damlanın yanında kaldırım 1,5 m'nin altına inerse çözüm atanırken uyarı verilir. Bu durumda yan yolu genişletin ya da damlayı küçültün.
             </p>
 
             <h4 id="t-geri-al">Tek adımda geri alma</h4>

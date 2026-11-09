@@ -13,11 +13,12 @@ KALDIR = "KALDIR"  # araç kipi: düğümdeki çözümü kaldır, varsayılan ta
 class KavsakCozumuAraci(QgsMapTool):
     mesaj = pyqtSignal(str)
 
-    def __init__(self, iface, tip: str):
+    def __init__(self, iface, tip: str, olculer: dict | None = None):
         super().__init__(iface.mapCanvas())
         self.iface = iface
         self.canvas = iface.mapCanvas()
         self.tip = tip
+        self.olculer = olculer or {}
         self.isaret = None
         self.setCursor(Qt.CursorShape.CrossCursor)
 
@@ -91,7 +92,7 @@ class KavsakCozumuAraci(QgsMapTool):
                 else:
                     self.iface.messageBar().pushInfo("Kavşak çözümü", "Bu düğümde atanmış çözüm yok.")
             else:
-                s = kc.cozum_ata(self.tip, dugum)
+                s = kc.cozum_ata(self.tip, dugum, self.olculer)
                 metin = f"{kc.TIPLER[self.tip]} uygulandı."
                 if s["uyari"]:
                     self.iface.messageBar().pushWarning("Kavşak çözümü", metin + " " + " ".join(s["uyari"]))
@@ -100,3 +101,62 @@ class KavsakCozumuAraci(QgsMapTool):
         except Exception as exc:  # öğrenciye ileti çubuğunda
             self.iface.messageBar().pushWarning("Kavşak çözümü", str(exc))
         self.canvas.refresh()
+
+
+_AYAR = "pln3113_nip/damla/"
+_DAMLA_ALANLARI = (
+    ("bas_uzaklik", "Damla başının ana yol kenarına uzaklığı (m)", 0.5, 10.0,
+     "KGM Karayolu Tasarım El Kitabı: en az 2 m, en çok 4 m."),
+    ("bas_yaricap", "Damla başı yarıçapı (m)", 0.5, 3.0, "R = 1,5 m; baş genişliği 1,5-5 m olacak şekilde değişebilir."),
+    ("uzunluk", "Damla uzunluğu (m)", 8.0, 60.0, "Yaklaşık 25 m."),
+    ("son_yaricap", "Damla sonu yarıçapı (m)", 0.25, 2.0, "R = 0,75 m."),
+    ("son_kaydirma", "Damla sonunun eksenden kaydırılması (m)", 0.0, 3.0,
+     "Yan yol ekseninden 1 m sola (ana yola giden sürücünün soluna)."),
+    ("gecis", "Genişlemenin normal yola dönüş boyu (m)", 1.0, 60.0,
+     "Damlanın ucundan sonra yol bu boyda normal genişliğine döner."),
+)
+
+
+def damla_olculeri(parent=None) -> dict | None:
+    """Kanalize kavşak için damla adası ölçüleri penceresi; son girilen değerler hatırlanır.
+    İptal edilirse None."""
+    from qgis.core import QgsSettings
+    from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QLabel, QVBoxLayout
+    from ..core.kavsak_cozumu import DAMLA_VARSAYILAN
+    ayar = QgsSettings()
+    pencere = QDialog(parent)
+    pencere.setWindowTitle("Kanalize kavşak: damla adası ölçüleri")
+    lay = QVBoxLayout(pencere)
+    form = QFormLayout()
+    kutular = {}
+    for ad, etiket, en_az, en_cok, ipucu in _DAMLA_ALANLARI:
+        kutu = QDoubleSpinBox()
+        kutu.setRange(en_az, en_cok)
+        kutu.setDecimals(2)
+        kutu.setSingleStep(0.25)
+        kutu.setSuffix(" m")
+        kutu.setValue(ayar.value(_AYAR + ad, DAMLA_VARSAYILAN[ad], type=float))
+        kutu.setToolTip(ipucu)
+        form.addRow(etiket, kutu)
+        kutular[ad] = kutu
+    lay.addLayout(form)
+    not_ = QLabel("Varsayılanlar KGM Karayolu Tasarım El Kitabı'nın eşdüzey kavşak damla tasarımı değerleridir. "
+                  "Damlanın iki yanında birer şerit kalacak şekilde yan yolun taşıt yolu kaldırımdan genişletilir.")
+    not_.setWordWrap(True)
+    lay.addWidget(not_)
+    dugmeler = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+                                | QDialogButtonBox.StandardButton.RestoreDefaults)
+    dugmeler.accepted.connect(pencere.accept)
+    dugmeler.rejected.connect(pencere.reject)
+
+    def varsayilan():
+        for ad, kutu in kutular.items():
+            kutu.setValue(DAMLA_VARSAYILAN[ad])
+    dugmeler.button(QDialogButtonBox.StandardButton.RestoreDefaults).clicked.connect(varsayilan)
+    lay.addWidget(dugmeler)
+    if pencere.exec() != QDialog.DialogCode.Accepted:
+        return None
+    olculer = {ad: kutu.value() for ad, kutu in kutular.items()}
+    for ad, deger in olculer.items():
+        ayar.setValue(_AYAR + ad, deger)
+    return olculer
