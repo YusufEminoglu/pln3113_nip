@@ -137,16 +137,22 @@ def test_yerel_tam(tmpdir):
     from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
 
     n = 4
-    for senaryo in ("bükme", "silme", "enkesit"):
+    for senaryo in ("bükme", "silme", "enkesit", "cep"):
         print(f"Yerel kurma = tam kurma: {senaryo}")
         alan, cizgi, _ = _izgara(tmpdir, f"yerel_{n}_{senaryo}", n)
         hedef, c, y1, y2 = _orta_dikey(cizgi)
+        if senaryo == "cep":  # alttaki yatay yolun batı ucundaki parça (çıkmaz uç)
+            hedef = next(f for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta"
+                         and abs(f.geometry().boundingBox().xMinimum() - X0 + 50) < 1e-3
+                         and abs(f.geometry().boundingBox().yMinimum() - Y0 - 50) < 1e-3)
         k, eski = _katmanlar_ve_eski(hedef.id())
         cizgi.startEditing()
         if senaryo == "bükme":  # iki kavşak arasındaki parçanın ortası kaydırılır
             cizgi.changeGeometry(hedef.id(), _line([(c, y1), (c + 20, 50 + 1.5 * ARALIK), (c, y2)]))
         elif senaryo == "silme":
             cizgi.deleteFeature(hedef.id())
+        elif senaryo == "cep":
+            cizgi.changeAttributeValue(hedef.id(), cizgi.fields().indexOf("DonusCebi"), 9.0)
         else:
             cizgi.changeAttributeValue(hedef.id(), cizgi.fields().indexOf("SagKaldirimGenisligi"), 5.0)
         cizgi.commitChanges()
@@ -662,12 +668,13 @@ def test_kose_yaricapi(tmpdir):
     create_nip_workspace(eski, schema_type="mpyy_birlesik")
     con = sqlite3.connect(eski)
     con.execute("ALTER TABLE nip_cizgi DROP COLUMN KoseYaricapi")
+    con.execute("ALTER TABLE nip_cizgi DROP COLUMN DonusCebi")
     con.commit()
     con.close()
     load_nip_layers(eski, project=project)
     cizgi = nb.birlesik_katman("cizgi", project)
-    _ok("eski veritabanına KoseYaricapi sütunu eklenir, yeni Yolorta'da varsayılan 8 m",
-        cizgi.fields().indexOf("KoseYaricapi") >= 0
+    _ok("eski veritabanına KoseYaricapi ve DonusCebi sütunları eklenir, yeni Yolorta'da köşe varsayılanı 8 m",
+        cizgi.fields().indexOf("KoseYaricapi") >= 0 and cizgi.fields().indexOf("DonusCebi") >= 0
         and QgsVectorLayerUtils.createFeature(cizgi, _line([(0, 0), (10, 0)]), {
             cizgi.fields().indexOf("fonksiyon"): "İKİNCİ DERECE YOL"})["KoseYaricapi"] == 8.0)
     project.clear()
@@ -1002,16 +1009,146 @@ def test_donus_cebi(tmpdir):
         kenar = [f.geometry() for f in k["AdaKenari"].getFeatures()
                  if f.geometry().distance(nokta(150, 262)) < 0.1]
         return (tur(158, 250), tur(161, 250), tur(150, 263), len(kenar),
-                kenar[0].length() if kenar else 0.0, tur(158, 108))
+                kenar[0].length() if kenar else 0.0, tur(158, 108), tur(155.5, 238.8))
     cizim = durum()
     _ok("Yol Çiz: çıkmaz uçta 10 m taşıt dairesi ve 2 m kaldırım halkası, kenar tek çizgi; kavşak ucunda cep yok",
         s.get("donus_cebi") == 1 and cizim[0] == ["TasitYolu"] and cizim[1] == ["Kaldirim"] and cizim[2] == []
         and cizim[3] == 1 and cizim[4] > 100 and cizim[5] == [], str(cizim))
+    _ok("cebin boynu köşe yarıçapıyla yuvarlanır (gövdeyle daire arasındaki çentik kaldırımla dolar)",
+        cizim[6] == ["Kaldirim"], str(cizim[6]))
     yazilan = [f["DonusCebi"] for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta" and f["DonusCebi"]]
     yol_agini_guncelle()
     kurma = durum()
     _ok("cep yarıçapı Yolorta'ya yazılır, ağ yeniden kurulunca cep aynı çıkar", yazilan == [10.0]
         and kurma[:4] == cizim[:4] and abs(kurma[4] - cizim[4]) < 0.5, f"{yazilan} {kurma}")
+    # Yol Çiz'in yaptığı gibi: yeni yol çıkmaz uca bağlanınca oradaki cep kalkar.
+    from pln3113_nip.maptools.mpyy_road_tool import _ucu_kapanan_cepler
+    yeni = _line([(150, 250), (150, 400)])
+    cepler = _ucu_kapanan_cepler(k["Yolorta"], yeni)
+    m.yol_ekle(yeni, ana, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+    yol_agini_guncelle(eski=cepler)
+    _ok("yeni yol çıkmaz uca bağlanınca dönüş cebi kalkar, yol düz devam eder",
+        len(cepler) == 1 and tur(158, 250) == [] and tur(150, 262) == ["TasitYolu"], f"{len(cepler)} {tur(158, 250)} {tur(150, 262)}")
+    project.clear()
+    QgsApplication.processEvents()
+
+
+def test_asimetrik_kaldirim(tmpdir):
+    """Asimetrik kaldırımda her kavşak köşesinin bordürü kendi kaldırımıyla eş merkezli yuvarlanır."""
+    import pln3113_nip.core.mpyy_road as m
+    from qgis.core import QgsRectangle
+    from pln3113_nip.core.nip_workspace import create_nip_workspace, load_nip_layers
+    from pln3113_nip.maptools.mpyy_road_tool import MpyyYolCizimAraci
+
+    print("Asimetrik kaldırımda köşe başına bordür")
+    project = QgsProject.instance()
+    project.clear()
+    QgsApplication.processEvents()
+    gpkg = os.path.join(tmpdir, "asimetrik.gpkg")
+    create_nip_workspace(gpkg, schema_type="mpyy_birlesik")
+    load_nip_layers(gpkg, project=project)
+    k, _ = MpyyYolCizimAraci.katmanlari_bul()
+    # Doğuya giden yolun solu (kuzey) 5 m, sağı 1 m; kuzeye giden yolun solu (batı) 5 m, sağı 1 m.
+    # Kuzeybatı köşesi iki yandan 5 m, güneydoğu köşesi 1 m kaldırımlı.
+    a = m.YolProfili(serit_sayisi=1, serit_genisligi=3.5, sol_kaldirim=5.0, sag_kaldirim=1.0, kose_yaricapi=8.0)
+    sonuc = m.yol_ekle(_line([(0, 150), (300, 150)]), a, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+    sonuc = m.yol_ekle(_line([(150, 0), (150, 300)]), a, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+    tasit = QgsGeometry.unaryUnion([f.geometry() for f in k["DigerYolNesneleri"].getFeatures()
+                                    if f["DigerYolNesneTip"] == "TasitYolu"])
+    kenar = QgsGeometry.unaryUnion([f.geometry() for f in k["AdaKenari"].getFeatures()])
+    merkez = QgsGeometry.fromPointXY(QgsPointXY(X0 + 150, Y0 + 150))
+
+    def genislik(dx, dy):
+        kutu = QgsRectangle(X0 + 150, Y0 + 150, X0 + 150 + 40 * dx, Y0 + 150 + 40 * dy)
+        kutu.normalize()
+        parca = kenar.intersection(QgsGeometry.fromRect(kutu))
+        nokta = parca.nearestPoint(merkez)  # köşe yayının ortası
+        return nokta.distance(tasit)
+    kb, gd = genislik(-1, 1), genislik(1, -1)
+    _ok("kuzeybatı köşesinde kaldırım 5 m, güneydoğuda 1 m kalır (bordür köşe başına eş merkezli)",
+        sonuc.get("bordur_kose") == 4 and abs(kb - 5.0) < 0.3 and abs(gd - 1.0) < 0.3,
+        f"bordür {sonuc.get('bordur_kose')} kb {kb:.2f} gd {gd:.2f}")
+    project.clear()
+    QgsApplication.processEvents()
+
+
+def test_resmi_cep_ve_geri_al(tmpdir):
+    """Resmî şemada (ayrı katmanlar) dönüş cebi ve tek adımda geri alma."""
+    from qgis.PyQt.QtCore import QEventLoop, QTimer
+    from pln3113_nip.core.nip_workspace import create_nip_workspace, find_mpyy_layer, load_nip_layers
+    from pln3113_nip.maptools.mpyy_road_tool import imar_adalari_katmani
+    from pln3113_nip.maptools.yol_agi_izleyici import YolAgiIzleyici, yol_agini_guncelle
+
+    def bekle(ms=1500):
+        dongu = QEventLoop()
+        QTimer.singleShot(ms, dongu.quit)
+        dongu.exec()
+
+    print("Resmî şema: dönüş cebi ve tek adımda geri alma")
+    project = QgsProject.instance()
+    project.clear()
+    QgsApplication.processEvents()
+    gpkg = os.path.join(tmpdir, "resmi_geri.gpkg")
+    create_nip_workspace(gpkg)
+    load_nip_layers(gpkg, project=project)
+    yo = find_mpyy_layer("Yolorta", project)
+    alanlar = yo.fields()
+    uzun = 2 * ARALIK + 100
+    yo.startEditing()
+    for i in range(3):
+        c = 50 + i * ARALIK
+        for pts in ([(-50, c), (uzun, c)], [(c, -50), (c, uzun)]):
+            degerler = {alanlar.indexOf("YolTip"): "2DereceYol"}
+            if i == 0 and pts[0][0] == -50:
+                degerler[alanlar.indexOf("DonusCebi")] = 8.0
+            yo.addFeature(QgsVectorLayerUtils.createFeature(yo, _line(pts), degerler))
+    yo.commitChanges()
+    yol_agini_guncelle()
+    diger, kenar = find_mpyy_layer("DigerYolNesneleri", project), find_mpyy_layer("AdaKenari", project)
+    ara = imar_adalari_katmani(project, olustur=False)
+
+    def tur(x, y):
+        n = QgsGeometry.fromPointXY(QgsPointXY(X0 + x, Y0 + y))
+        return [f["DigerYolNesneTip"] for f in diger.getFeatures() if f.geometry().contains(n)]
+    _ok("resmî şemada DonusCebi verilen yolun iki çıkmaz ucunda cep açılır, öbür yolların ucunda açılmaz",
+        tur(-50, 56) == ["TasitYolu"] and tur(uzun, 56) == ["TasitYolu"] and tur(-50, 50 + ARALIK + 6) == [],
+        f"{tur(-50, 56)} {tur(uzun, 56)} {tur(-50, 50 + ARALIK + 6)}")
+
+    def durum():
+        platform = QgsGeometry.unaryUnion([f.geometry() for f in diger.getFeatures()])
+        adalar = sorted(round(f.geometry().area(), 1) for f in ara.getFeatures())
+        kenarlar = round(sum(f.geometry().length() for f in kenar.getFeatures()), 2)
+        return platform, adalar, kenarlar
+    x = 50 + ARALIK
+    hedef = next(f for f in yo.getFeatures() if f.geometry().boundingBox().width() < 1
+                 and abs(f.geometry().boundingBox().xMinimum() - X0 - x) < 1e-3
+                 and f.geometry().boundingBox().yMinimum() - Y0 < 50 + 1.5 * ARALIK < f.geometry().boundingBox().yMaximum() - Y0)
+    b = hedef.geometry().boundingBox()
+    izleyici = YolAgiIzleyici(gecikme_ms=100)
+    gelen = []
+    izleyici.guncellendi.connect(gelen.append)
+    izleyici.etkin(True)
+    for k in (yo, diger, kenar, ara):
+        k.startEditing()
+    once, once_aks = durum(), QgsGeometry(hedef.geometry())
+    yo.beginEditCommand("düğüm taşı")
+    yo.changeGeometry(hedef.id(), _line([(x, b.yMinimum() - Y0), (x - 15, 50 + 1.5 * ARALIK), (x, b.yMaximum() - Y0)]))
+    yo.endEditCommand()
+    bekle()
+    sonra = durum()
+    gelen_kurma = len(gelen)
+    gelen.clear()
+    yo.undoStack().undo()
+    bekle(800)
+    geri = durum()
+    fark = geri[0].symDifference(once[0]).area()
+    _ok("resmî şema: tek Ctrl+Z aksı, platformu, ada kenarlarını ve ara katmandaki adaları birlikte geri alır",
+        gelen_kurma == 1 and not sonra[0].equals(once[0]) and yo.getFeature(hedef.id()).geometry().equals(once_aks)
+        and fark < 0.01 and geri[1] == once[1] and abs(geri[2] - once[2]) < 0.01 and not gelen,
+        f"kurma {gelen_kurma} fark {fark:.3f} ada {geri[1] == once[1]} kenar {geri[2]}/{once[2]} sonra {len(gelen)}")
+    izleyici.etkin(False)
+    for k in (yo, diger, kenar, ara):
+        k.rollBack()
     project.clear()
     QgsApplication.processEvents()
 
@@ -1022,6 +1159,8 @@ def run_all(tmpdir):
     test_kose_yaricapi(tmpdir)
     test_kavsak_sinifi(tmpdir)
     test_donus_cebi(tmpdir)
+    test_asimetrik_kaldirim(tmpdir)
+    test_resmi_cep_ve_geri_al(tmpdir)
     test_resmi_sema(tmpdir)
     test_birlesik_fonksiyon(tmpdir)
     test_uclari_bagla()

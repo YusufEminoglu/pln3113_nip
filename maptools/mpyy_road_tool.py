@@ -310,6 +310,7 @@ class MpyyYolCizimAraci(QgsMapTool):
             komsular = [f.geometry() for f in self.katmanlar["Yolorta"].getFeatures(
                 QgsFeatureRequest().setFilterRect(kutu).setSubsetOfAttributes([])) if f.hasGeometry()]
             aks, baglanti = uclari_bagla(aks, komsular, UC_BIRLESME_M, UC_UZATMA_M)
+            cepler = _ucu_kapanan_cepler(self.katmanlar["Yolorta"], aks)
             sayac = yol_ekle(aks, self.profil, self.katmanlar["Yolorta"],
                              self.katmanlar["DigerYolNesneleri"], self.katmanlar["AdaKenari"])
             # Yeni aks ve kestiği akslar kesişimlerde bölünür (düğümden düğüme parçalar).
@@ -321,6 +322,9 @@ class MpyyYolCizimAraci(QgsMapTool):
                 QgsFeatureRequest().setFilterRect(kutu).setNoAttributes())]
             with izleme_disi():
                 dugumlerde_bol(self.katmanlar["Yolorta"], yakin)
+            if cepler:  # yeni yol bir çıkmaz uca bağlandı: oradaki dönüş cebi kalkar
+                from .yol_agi_izleyici import yol_agini_guncelle
+                yol_agini_guncelle(eski=cepler)
         except Exception as exc:  # öğrenciye hata çubuğunda gösterilir
             self.iface.messageBar().pushCritical("MPYY Yol", f"Yol üretilemedi: {exc}")
             self._temizle()
@@ -341,6 +345,29 @@ class MpyyYolCizimAraci(QgsMapTool):
         self._yollari_tazele()
         self._temizle()
         self._durum()
+
+
+def _ucu_kapanan_cepler(yolorta, aks) -> dict:
+    """Ucu yeni aksa değen, dönüş cebi olan akslar: {fid: (geometri, yarı genişlik)} (yerel kurma için)."""
+    from ..core.mpyy_road import profil_alanlardan, yari_genislik
+    if yolorta.fields().indexOf("DonusCebi") < 0:
+        return {}
+    kutu = aks.boundingBox()
+    kutu.grow(1.0)
+    out = {}
+    for f in yolorta.getFeatures(QgsFeatureRequest().setFilterRect(kutu)):
+        if not f.hasGeometry() or not f["DonusCebi"] or str(f["DonusCebi"]) == "NULL":
+            continue
+        g = f.geometry()
+        cizgi = g.asPolyline() if not g.isMultipart() else [n for p in g.asMultiPolyline() for n in p]
+        if len(cizgi) < 2:
+            continue
+        if any(QgsGeometry.fromPointXY(u).distance(aks) < 0.05 for u in (cizgi[0], cizgi[-1])):
+            try:
+                out[f.id()] = (QgsGeometry(g), yari_genislik(profil_alanlardan(f)))
+            except ValueError:
+                continue
+    return out
 
 
 def adalari_uret(project=None, secimle: bool = True) -> dict:

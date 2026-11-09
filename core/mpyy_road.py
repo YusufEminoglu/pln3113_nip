@@ -447,7 +447,8 @@ def donus_cebi_ekle(yeni: dict, center: QgsGeometry, profil: YolProfili, uclar) 
     if r <= 0 or not uclar:
         return 0
     kaldirim = max(profil.sol_kaldirim, profil.sag_kaldirim)
-    govde = _union([yeni[TASIT_YOLU], yeni[REFUJ], yeni[KALDIRIM]])
+    rb = float(profil.kose_yaricapi)
+    platform = _union([yeni[TASIT_YOLU], yeni[REFUJ], yeni[KALDIRIM]])
     for nokta in uclar:
         merkez = QgsGeometry.fromPointXY(nokta)
         ic = merkez.buffer(r, 32)
@@ -455,14 +456,44 @@ def donus_cebi_ekle(yeni: dict, center: QgsGeometry, profil: YolProfili, uclar) 
         yeni[TASIT_YOLU] = _polygonal(_union([yeni[TASIT_YOLU], ic]))
         if yeni[REFUJ] is not None:  # refüj cebin içinde biter
             yeni[REFUJ] = _polygonal(yeni[REFUJ].difference(ic, _HASSAS))
-        yol_ici = _union([yeni[TASIT_YOLU], yeni[REFUJ]])
-        if kaldirim > 0:
-            yeni[KALDIRIM] = _polygonal(_union([yeni[KALDIRIM], dis]).difference(yol_ici, _HASSAS))
-        # Ada kenarı: yolun iki kenarı dış dairede kesilir, dairenin yol gövdesi dışındaki yayı eklenir.
-        yay = _line_parts(QgsGeometry(dis.constGet().boundary()).difference(govde, _HASSAS))
-        kenarlar = [p for k in yeni["kenarlar"] for p in _line_parts(k.difference(dis, _HASSAS))]
-        birlesik = QgsGeometry.unaryUnion(kenarlar + yay).mergeLines()
-        yeni["kenarlar"] = _line_parts(birlesik) or kenarlar + yay
+        platform = _union([platform, dis])
+        if rb > 0:
+            # Boyun: cebin yol gövdesine bağlandığı içbükey köşeler kavşak köşesi gibi yuvarlanır;
+            # platform köşe yarıçapıyla, taşıt yolu onunla eş merkezli (yarıçap + kaldırım).
+            yakin = merkez.buffer(r + kaldirim + 2.0 * rb + 1.0, 32)
+            boyun = _polygonal(_closing(platform, rb).intersection(yakin, _HASSAS).difference(platform, _HASSAS))
+            if boyun is not None:
+                platform = _union([platform, boyun])
+            yol_ici = _union([yeni[TASIT_YOLU], yeni[REFUJ]])
+            ty = _closing(yol_ici, rb + kaldirim).intersection(yakin, _HASSAS).intersection(platform, _HASSAS)
+            ty = _polygonal(ty.difference(yol_ici, _HASSAS))
+            if ty is not None:
+                yeni[TASIT_YOLU] = _polygonal(_union([yeni[TASIT_YOLU], ty]))
+    platform = platform.removeInteriorRings()  # birleşimin bıraktığı kıl delikleri; platformda delik olmaz
+    yol_ici = _union([yeni[TASIT_YOLU], yeni[REFUJ]])
+    yeni[KALDIRIM] = _polygonal(platform.difference(yol_ici, _HASSAS)) if kaldirim > 0 else None
+    if kaldirim <= 0:
+        yeni[TASIT_YOLU] = _polygonal(platform.difference(yeni[REFUJ], _HASSAS)) if yeni[REFUJ] else platform
+    # Ada kenarı: platformun dış çizgisi; cep açılmayan uçtaki düz kapak çizgisi kenar değildir.
+    cizgi = center.asPolyline() if not center.isMultipart() else [n for p in center.asMultiPolyline() for n in p]
+    kapaklar = []
+    for uc, onceki in ((cizgi[0], cizgi[1]), (cizgi[-1], cizgi[-2])):
+        if any(QgsPointXY(uc).sqrDist(u) < 1e-4 for u in uclar):
+            continue
+        dx, dy = uc.x() - onceki.x(), uc.y() - onceki.y()
+        boy = (dx * dx + dy * dy) ** 0.5 or 1.0
+        w = yari_genislik(profil) + 1.0
+        nx, ny = -dy / boy * w, dx / boy * w
+        kapaklar.append(QgsGeometry.fromPolylineXY([QgsPointXY(uc.x() - nx, uc.y() - ny),
+                                                     QgsPointXY(uc.x() + nx, uc.y() + ny)]).buffer(0.01, 2))
+    sinir = QgsGeometry(platform.constGet().boundary()) if not platform.isMultipart() else         QgsGeometry.unaryUnion([QgsGeometry(p.constGet().boundary()) for p in platform.asGeometryCollection()])
+    if kapaklar:
+        sinir = sinir.difference(QgsGeometry.unaryUnion(kapaklar), _HASSAS)
+    parcalar = _line_parts(sinir)
+    parcalar = [p for p in parcalar if p.length() >= 0.5] or parcalar  # boyun birleşiminin kıl çıkıntıları
+    if len(parcalar) > 1:  # halkanın başlangıç noktası ve boyun düğümleri kenarı bölmesin
+        parcalar = _line_parts(QgsGeometry.unaryUnion(parcalar).mergeLines()) or parcalar
+    yeni["kenarlar"] = parcalar or yeni["kenarlar"]
     return len(uclar)
 
 
@@ -985,15 +1016,29 @@ def kavsak_yuvarla(diger, ada_kenari, kavsak: QgsGeometry, kose_yaricapi: float,
 
     # 2. Bordür: taşıt yolu + refüj kapanışı (R + kaldırım, eş merkezli). Yalnız ada köşesi
     # yuvarlanan köşede; kaldırım yoksa iki yay aynıdır. Dolgu ada yayının içinde kalır.
+    # Asimetrik kaldırımda her köşenin kendi kaldırımı var: ada köşesi dolgusunun yol içine
+    # uzaklığı. Bordür her köşede ada yayıyla eş merkezli olsun diye kapanış her kaldırım
+    # genişliği için ayrı yapılır; köşe, kendi kaldırımına ait bordür dolgusunu alır.
+    yerel = {i: round(k.distance(yol_ici), 2) for i, k in enumerate(koseler)} if kaldirim > 0 else {}
+    genislikler = sorted(set(yerel.values())) or [kaldirim]
     bordurler = [p for p in (_polygonal(c.intersection(tum, _HASSAS)) for c in ty_centik) if p is not None]
-    for parca in _pieces(_closing(yol_ici, rc).intersection(bolge, _HASSAS).difference(yol_ici, _HASSAS), kil=0.02):
-        yakin = kaldirim <= 0 or any(parca.distance(k) <= kaldirim + 0.5 for k in koseler)
-        if not yakin or not _corner_fill(parca, kavsak, rc, 0.5, bolge_siniri):
-            sonuc["reddedilen"] += 1
-            continue
-        parca = _kesisim(parca, son_platform)
-        if parca is not None:
-            bordurler.append(parca)
+    for kd in genislikler:
+        rc_k = rb + kd
+        for parca in _pieces(_closing(yol_ici, rc_k).intersection(bolge, _HASSAS).difference(yol_ici, _HASSAS),
+                             kil=0.02):
+            if yerel:
+                i = min(yerel, key=lambda j: parca.distance(koseler[j]))
+                if abs(yerel[i] - kd) > 0.05:
+                    continue  # bu köşenin bordürü kendi kaldırımıyla kurulur
+                yakin = parca.distance(koseler[i]) <= kd + 0.5
+            else:
+                yakin = kaldirim <= 0
+            if not yakin or not _corner_fill(parca, kavsak, rc_k, 0.5, bolge_siniri):
+                sonuc["reddedilen"] += 1
+                continue
+            parca = _kesisim(parca, son_platform)
+            if parca is not None:
+                bordurler.append(parca)
 
     # Yazım: ada köşesi dolgusu kaldırıma (kaldırım yoksa taşıt yoluna); bordür dolgusu
     # kaldırımdan alınıp taşıt yoluna katılır.

@@ -8,11 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Eklendi
-- Çıkmaz sokak sonunda dönüş cebi. Yol Çiz panelinde "Çıkmaz uçta dönüş cebi" yarıçapı var; değer Yolorta'nın DonusCebi alanına yazılır. Başka bir yola değmeyen aks ucunda taşıt yolu bu yarıçapla daireye açılır ve kaldırım çevresinden dolanır. Ada kenarı dairenin yayıyla yolun iki kenarını tek çizgide birleştirir. Ağ yeniden kurulduğunda cep de korunur. Kavşağa bağlanan uçta cep açılmaz.
-- Tek adımda geri alma. Bir yol işleminin bütün katmanlardaki adımları birlikte geri alınır: yol çizme, ağ güncelleme ve düğümlerde bölme. Ağı yeniden kurduran aks düzenlemesi de aynı adımda geri gelir. Bir Ctrl+Z aksı, platformu ve adaları önceki haline döndürür, bir Ctrl+Y hepsini yineler. Bu, hangi katmanda Ctrl+Z'ye basıldığından bağımsız çalışır. İşlem düzenleme kipinde olmayan bir katmanı kaydetmişse aks geri alınır ve canlı izleyici ağı yeniden kurar.
+- Çıkmaz sokak sonunda dönüş cebi. Yol Çiz panelinde "Çıkmaz uçta dönüş cebi" yarıçapı var; değer Yolorta'nın DonusCebi alanına yazılır. Başka bir yola değmeyen aks ucunda taşıt yolu bu yarıçapla daireye açılır ve kaldırım çevresinden dolanır. Cebin yola bağlandığı boyun kavşak köşe yarıçapıyla yuvarlanır. Ada kenarı tek çizgi olarak cebin çevresinden geçer. Ağ yeniden kurulduğunda cep de korunur. Kavşağa bağlanan uçta cep açılmaz; Yol Çiz ile cepli uca yeni yol bağlanınca cep kalkar.
+- Tek adımda geri alma. Bir yol işleminin bütün katmanlardaki adımları birlikte geri alınır: yol çizme, ağ güncelleme ve düğümlerde bölme. Ağı yeniden kurduran aks düzenlemesi de aynı adımda geri gelir. Bir Ctrl+Z aksı, platformu ve adaları önceki haline döndürür, bir Ctrl+Y hepsini yineler. Bu, hangi katmanda Ctrl+Z'ye basıldığından bağımsız çalışır ve resmî şemada da geçerlidir. İşlem düzenleme kipinde olmayan bir katmanı kaydetmişse aks geri alınır ve canlı izleyici ağı yeniden kurar.
 
 ### Değişti
-- Kavşak köşe yarıçapı artık kavşakta buluşan yolların en büyüğüdür; önceden son çizilen yolunki kullanılıyordu. Bir ara sokak ana yola bağlandığında köşe, ana yolun geniş yarıçapıyla yuvarlanır. Bordür yarıçapında kullanılan kaldırım, buluşan yolların kaldırımlarının ortalamasıdır. Buluşan yollardan birinin yarıçapı 0 ise köşe yuvarlanmaz.
+- Kavşak köşe yarıçapı artık kavşakta buluşan yolların en büyüğüdür; önceden son çizilen yolunki kullanılıyordu. Bir ara sokak ana yola bağlandığında köşe, ana yolun geniş yarıçapıyla yuvarlanır. Asimetrik kaldırımda her köşenin bordürü o köşedeki kaldırımla eş merkezli kurulur. Buluşan yollardan birinin yarıçapı 0 ise köşe yuvarlanmaz.
 - 15°'ye kadar dar açılı kavşakların köşeleri de yuvarlanır; önceden 25°'nin altındaki köşe dolgusu reddediliyordu.
 
 ### Düzeltildi

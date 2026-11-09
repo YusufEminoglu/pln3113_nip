@@ -873,7 +873,7 @@
       <a href="#dop" class="btn">DOP Motoru</a>
     </div>
     <div class="hero-meta">
-      <span><strong>Sürüm:</strong> 1.7</span>
+      <span><strong>Sürüm:</strong> 1.8</span>
       <span><strong>QGIS:</strong> 3.28+ / 4.x</span>
       <span><strong>Lisans:</strong> GPL-3.0-or-later</span>
       <span><strong>Geliştirici:</strong> Geophilo</span>
@@ -1321,7 +1321,7 @@
           <tbody>
             <tr><td>Ad</td><td>PLN3113 NİP ve Kentsel Analiz Stüdyosu</td></tr>
             <tr><td>Paket</td><td><code>pln3113_nip</code></td></tr>
-            <tr><td>Sürüm</td><td>1.7</td></tr>
+            <tr><td>Sürüm</td><td>1.8</td></tr>
             <tr><td>QGIS</td><td>3.28 veya daha yeni; QGIS 4 desteklenir</td></tr>
             <tr><td>Lisans</td><td>GPL-3.0-or-later</td></tr>
             <tr><td>Geliştirici</td><td>Geophilo</td></tr>
@@ -1697,7 +1697,8 @@
                 <li>Panelde yol tipini (Erişme Kontrollü Karayolu, Birinci Derece Yol, İkinci Derece Yol) seçin; şerit sayısını, şerit genişliğini, refüjü, sol ve sağ kaldırımı ve kavşak köşe yarıçapını kaydırıcıyla, kesin değeri yanındaki kutuyla girin. Panelin üstünde enkesit gerçek oranlarıyla çizilir. Son girilen enkesit hatırlanır. İkinci derece yolda refüj olmaz (Ek-1e NİP): İkinci Derece Yol seçilince refüj 0'a iner ve kutusu kapanır.</li>
                 <li>Haritada yolun orta aksını sol tıkla nokta nokta çizin. Platform önizlemesi haritada aksla birlikte görünür; değerleri çizim sırasında da değiştirebilirsiniz, önizleme hemen güncellenir.</li>
                 <li><kbd>Backspace</kbd> son noktayı geri alır, <kbd>Esc</kbd> çizimi temizler. Sağ tık ya da <kbd>Enter</kbd> yolu yazar: aks, platform ve ada kenarları üç tabloya birlikte eklenir.</li>
-                <li>Var olan bir yolu kesen yeni yolda kavşak açılır. Kavşak köşeleri yuvarlanır: ada kenarı köşe yarıçapı R ile (varsayılan 8 m; 0 girilirse yuvarlanmaz), bordür onunla eş merkezli olarak R + kaldırım genişliğiyle. Köşedeki kaldırım eşit genişlikte bir halka olarak kalır. Yarıçap yolun "Kavşak köşe yarıçapı (m)" alanında saklanır; ağ yeniden kurulurken her yol kendi değerini kullanır, bir kavşakta sonra çizilen yolun yarıçapı geçerlidir. Önceki sürümle çizilmiş yollarda bu alan boştur ve 8 m sayılır; değiştirmek için öznitelik tablosunda alanı düzeltin, ağ kendiliğinden güncellenir.</li>
+                <li>Var olan bir yolu kesen yeni yolda kavşak açılır. Kavşak köşeleri yuvarlanır: ada kenarı köşe yarıçapı R ile (varsayılan 8 m; 0 girilirse yuvarlanmaz), bordür onunla eş merkezli olarak R + kaldırım genişliğiyle. Köşedeki kaldırım eşit genişlikte bir halka olarak kalır. Yarıçap yolun "Kavşak köşe yarıçapı (m)" alanında saklanır. Bir kavşakta buluşan yolların en büyük yarıçapı geçerlidir: ana yola bağlanan ara sokağın köşesi ana yolun geniş yarıçapıyla yuvarlanır. Buluşan yollardan birinin yarıçapı 0 ise o kavşak yuvarlanmaz. Kaldırımı iki yanda farklı olan yolda her köşenin bordürü o köşedeki kaldırımla eş merkezli kurulur. 15°'ye kadar dar açılı kavşakların köşeleri de yuvarlanır. Önceki sürümle çizilmiş yollarda bu alan boştur ve 8 m sayılır; değiştirmek için öznitelik tablosunda alanı düzeltin, ağ kendiliğinden güncellenir.</li>
+                <li>Çıkmaz sokak için panelde "Çıkmaz uçta dönüş cebi" yarıçapını girin (0: cep yok). Değer yolun "Çıkmaz uçta dönüş cebi yarıçapı (m)" alanına yazılır. Başka bir yola değmeyen aks ucunda taşıt yolu bu yarıçapla daireye açılır, kaldırım dairenin çevresinden dolanır. Cebin yola bağlandığı boyun kavşak köşe yarıçapıyla yuvarlanır, ada kenarı tek çizgi olarak cebin çevresinden geçer. Kavşağa bağlanan uçta cep açılmaz. Sonradan bu uca yeni bir yol bağlarsanız cep kendiliğinden kalkar ve yol düz devam eder.</li>
             </ol>
 
             <h4>Yakalama, açı kilidi ve uçların bağlanması</h4>
@@ -1764,6 +1765,24 @@
             <p>
                 Yollarla çevrili bir bloğa oturan ada yeni bloğun şeklini alır, fonksiyonu ve bilgileri korunur. Yolun böldüğü yeni bloklar
                 fonksiyonu seçilmemiş ada olur.
+            </p>
+
+            <h4 id="t-geri-al">Tek adımda geri alma</h4>
+            <p>
+                Bir yol işleminin bütün katmanlardaki değişiklikleri tek adım sayılır. Bu, yol çizmek, ağı güncellemek ve aksları düğümlerde bölmek için geçerlidir.
+                Bir aks düğümünü taşıdıktan sonra tek <kbd>Ctrl</kbd>+<kbd>Z</kbd> aksı, platformu, ada kenarlarını ve adaları önceki haline döndürür; ağ yeniden kurulmaz.
+                Tek <kbd>Ctrl</kbd>+<kbd>Y</kbd> hepsini birlikte yineler. Hangi katman etkin olursa olsun sonuç aynıdır.
+            </p>
+            <p>
+                Bunun için canlı güncelleme açık olmalı, plan katmanları da (birleşik şemada Alanlar ve Çizgiler) düzenleme kipinde olmalı. Düzenleme kipinde
+                olmayan bir katman işlem sonunda kaydedilir; kaydedilen değişiklik geri alınamaz. O durumda <kbd>Ctrl</kbd>+<kbd>Z</kbd> aksı geri alır ve ağı canlı güncelleme
+                yeniden kurar. Sonuç yine tutarlıdır ama <kbd>Ctrl</kbd>+<kbd>Y</kbd> ağı birlikte yinelemez.
+            </p>
+
+            <h4>Yol silinince birleşen adalar</h4>
+            <p>
+                İki adanın arasındaki yolu silince iki blok birleşir. Büyük ada birleşen bloğu alır, öbür ada kendi kısmını korur ve aradaki eski yol şeridi
+                bloğu alan adaya katılır. Adalar çakışmaz. İki adayı tek ada yapmak isterseniz Çizim yardımcılarındaki Ada birleştir aracını kullanın.
             </p>
 
             <h4>Yolun böldüğü ada ayrı satırlara ayrılır</h4>
