@@ -272,10 +272,38 @@ def test_resmi(tmpdir):
     project.clear()
 
 
+def test_otoyol_hemzemin(tmpdir):
+    """Otoyolun başka yolla hemzemin buluştuğu, katlı kesişme çözümü olmayan düğümler uyarılır; katlı kesişme
+    verilen düğüm düşer; hemzemin bir çözüm atanan düğüm ayrı açıklamayla kalır. Uyarı planı hazır olmaktan
+    çıkarmaz."""
+    from pln3113_nip.core import kavsak_cozumu as kc
+    from pln3113_nip.core.eplan_denetim import eplan_on_denetim
+    from pln3113_nip.tests.test_kavsak_cozumu_qgis import _nokta, _otoyol_izgarasi
+
+    print("Otoyolda hemzemin kesişme")
+    _otoyol_izgarasi(tmpdir, "otoyol_hemzemin")
+
+    def uyarilar():
+        s = eplan_on_denetim()
+        return s, sorted(b["aciklama"] for b in s["bulgular"] if b["tur"] == "otoyol hemzemin")
+    s, u = uyarilar()
+    _ok("otoyolu ikinci derece yolların kestiği üç düğüm uyarılır (uyarı, hata değil)",
+        len(u) == 3 and all("ikinci derece yol ile hemzemin" in a and "çözümü verilmemiş" in a for a in u)
+        and all(b["seviye"] == "uyari" for b in s["bulgular"] if b["tur"] == "otoyol hemzemin"), str(u))
+    kc.cozum_ata(kc.KATLI, _nokta(200, 100))
+    kc.cozum_ata(kc.SAG_GIRIS_CIKIS, _nokta(50, 100))
+    _s, u = uyarilar()
+    _ok("katlı kesişme verilen düğüm düşer; sağ giriş - sağ çıkış verilen düğüm hemzemin bağlantı olarak kalır",
+        len(u) == 2 and sum("Sağ giriş" in a and "de hemzemin bağlantıdır" in a for a in u) == 1
+        and not any("(500200.0, 4200100.0)" in a for a in u), str(u))
+    QgsProject.instance().clear()
+
+
 def run_all(tmpdir):
     test_birlesik(tmpdir)
     test_krs(tmpdir)
     test_resmi(tmpdir)
+    test_otoyol_hemzemin(tmpdir)
     passed = sum(_RESULTS)
     print(f"\n{passed}/{len(_RESULTS)} passed")
     return passed == len(_RESULTS)

@@ -741,6 +741,29 @@ def _sag_giris_cikis(diger, nokta: QgsPointXY, akslar) -> str | None:
 
 
 # ---------------------------------------------------------------------------
+# Denetim: otoyolda hemzemin kesişme
+# ---------------------------------------------------------------------------
+OTOYOL = "ErismeKontrolluKarayoluOtoyol"
+
+
+def otoyol_hemzemin(akslar, cozumler) -> list:
+    """Otoyolun (erişme kontrollü karayolu) hemzemin buluştuğu düğümler: katlı kesişme çözümü olmayan ve
+    otoyolun en az bir kolu olan her düğüm; yalnız otoyolların buluştuğu düğüm de (hemzemin otoyol kavşağı).
+    akslar: [(geometri, profil)]; cozumler: [Cozum]. Dönüş: [(düğüm, çözüm tipi ya da None, öbür yol tipleri)];
+    öbür yol tipleri boşsa düğümde yalnız otoyollar buluşur."""
+    out = []
+    for n in dugumler(akslar):
+        tipler = [p.yol_tipi for _g, p, _a in kollar(n, akslar)]
+        if OTOYOL not in tipler:
+            continue
+        cozum = next((c for c in cozumler or [] if c.nokta.sqrDist(n) <= 0.25), None)
+        if cozum is not None and cozum.tip == KATLI:
+            continue
+        out.append((n, cozum.tip if cozum is not None else None, sorted({t for t in tipler if t != OTOYOL})))
+    return out
+
+
+# ---------------------------------------------------------------------------
 # Atama (Plan Çiz aracı ve testler)
 # ---------------------------------------------------------------------------
 def _ag_akslari(yolorta) -> list:

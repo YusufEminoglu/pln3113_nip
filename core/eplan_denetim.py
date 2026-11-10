@@ -12,6 +12,8 @@
    TM/UTM KRS'lerinden biri değilse yalnız uyarı.
 5. Topoloji: NİP Denetimi algoritmasının bulguları (geçersiz geometri, çakışma, boşluk...).
 6. XSD dışı alanlar: dışa aktarımda atılan, e-Plan'a gitmeyen alanlar (bilgi amaçlı uyarı).
+7. Otoyolda hemzemin kesişme: otoyolun başka bir yolla buluştuğu ve katlı kesişme çözümü
+   olmayan düğümler (uyarı; projede yüklü yol ağından okunur).
 
 Sonuç: {"hazir": bool, "bulgular": [...], "ozet": {tur: sayı}}; "hata" yoksa plan hazırdır.
 """
@@ -190,7 +192,48 @@ def eplan_on_denetim(project=None, gpkg: str | None = None) -> dict:
 
     # 7: XSD dışı alanlar
     _ek_alanlar(katmanlar, birlesik, tipler, ekle)
+
+    # 8: otoyolda hemzemin kesişme
+    _otoyol_hemzemin(project, ekle)
     return _sonuc(bulgular)
+
+
+def _otoyol_hemzemin(project, ekle) -> None:
+    """Erişme kontrollü karayolunda (otoyol) bağlantılar katlı kavşakla olur: otoyolun başka bir yolla
+    buluştuğu, katlı kesişme çözümü verilmemiş her düğüm uyarılır. Hemzemin bir çözüm (kanalize, dönel,
+    sağ giriş - sağ çıkış) atanmış düğüm de hemzemin bağlantıdır."""
+    from . import kavsak_cozumu as kc
+    from .mpyy_road import YOL_TIPLERI, _alt
+    from ..maptools.mpyy_road_tool import MpyyYolCizimAraci
+    katmanlar, eksik = MpyyYolCizimAraci.katmanlari_bul()
+    if eksik:
+        return
+    yolorta = katmanlar["Yolorta"]
+    akslar = [(g, p) for _f, g, p in kc._ag_akslari(yolorta)]
+    if not any(p.yol_tipi == kc.OTOYOL for _g, p in akslar):
+        return
+    cozumler = kc.cozumleri_oku(kc.cozum_katmani(project, yolorta=_alt(yolorta)))
+    adlar = dict(YOL_TIPLERI)
+    for n, tip, obur in kc.otoyol_hemzemin(akslar, cozumler):
+        yer = f"({n.x():.1f}, {n.y():.1f}) düğümünde"
+        if not obur:
+            ekle(UYARI, "otoyol hemzemin", "Yolorta", None,
+                 f"{yer} otoyollar hemzemin buluşuyor. Otoyol kavşağı katlı olur (bağlantı kollarıyla); kavşak "
+                 "çözümündeki katlı kesişme yalnız düz kesişen dört kollu düğüme verilebildiği için kolları çizin.")
+            continue
+        yollar = ", ".join(_kucuk(adlar.get(t, t)) for t in obur)
+        if tip is None:
+            neden = "kavşak çözümü verilmemiş"
+        else:
+            neden = f"atanan çözüm ({kc.TIPLER.get(tip, tip)}) de hemzemin bağlantıdır"
+        ekle(UYARI, "otoyol hemzemin", "Yolorta", None,
+             f"{yer} otoyol {yollar} ile hemzemin buluşuyor; {neden}. Erişme kontrollü karayolunda bağlantı katlı "
+             "kavşakla olur: Plan Çiz > Kavşak çözümü > Katlı kesişme verin ya da bağlantıyı bir katlı kavşağa taşıyın.")
+
+
+def _kucuk(metin: str) -> str:
+    """Türkçe küçük harf (İ -> i, I -> ı)."""
+    return metin.replace("İ", "i").replace("I", "ı").lower()
 
 
 def _plan_siniri(katmanlar, birlesik, ekle) -> None:

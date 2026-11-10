@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Eklendi
 - Yol Ağını Onar ve kavşak çözümü atama/kaldırma uzun sürerse iptal düğmeli bir ilerleme penceresi açılır (kısa işlemde görünmez). İptal edilince ağ, adalar ve çözüm kayıtları işlemden önceki haline döner; katmanlar düzenlemede değilse kaydedilmez, düzenlemedeyse geri alma yığını değişmez.
+- e-Plan ön denetimi otoyolun (erişme kontrollü karayolu) hemzemin buluştuğu düğümleri uyarır: başka bir yolla buluşup katlı kesişme çözümü verilmemiş her düğüm. Kanalize, dönel ya da sağ giriş – sağ çıkış çözümü verilmiş düğüm de hemzemin bağlantıdır ve ayrı açıklamayla uyarılır; yalnız otoyolların buluştuğu düğüm de uyarılır (otoyol kavşağı bağlantı kollarıyla katlı kurulur). Uyarı planı hazır olmaktan çıkarmaz.
 
 ### Değişti
 - Kavşak çözümü atama ve kaldırma tek Ctrl+Z ile geri alınır: çözüm kaydı, kavşak adaları ve platform birlikte; Ctrl+Y birlikte yineler. Yol katmanı düzenlemedeyken çözüm tablosu da düzenlemede kalır ve yol katmanıyla birlikte kaydedilir ya da bırakılır. Önceden çözüm kaydı hemen kaydediliyor, Ctrl+Z yalnız platformu geri alıyordu.
