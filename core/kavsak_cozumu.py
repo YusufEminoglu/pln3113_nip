@@ -42,6 +42,7 @@ DONEL_VARSAYILAN = {"dis_cap": 36.0, "dolasim": 6.0, "giris_yaricap": 15.0, "ayi
 # Katlı kesişmede üstten geçen yol: yol sınıfı yüksek olan (eşitse geniş olan).
 YOL_SINIFI = {"ErismeKontrolluKarayoluOtoyol": 3, "1DereceYol": 2, "2DereceYol": 1}
 DAMLA_ADASI = "Damla adası"
+AYIRICI_ADA = "Ayırıcı ada"  # dönel kavşağın kollarındaki ada (1.11.0'dan önce "Damla adası" yazılıyordu)
 # Damla adası varsayılanları: KGM Karayolu Tasarım El Kitabı (eşdüzey kavşak, damla tasarımı) kopyalarında
 # geçen değerler: damla başı R = 1,5 m ve ana yol kenarından 2-4 m geride, baş genişliği 1,5-5 m,
 # damla yaklaşık 25 m, sonu yan yol ekseninden 1 m sola kaydırılmış ve R = 0,75 m.
@@ -869,7 +870,7 @@ def _adalari_kur(tip: str, dugum: QgsPointXY, akslar, olculer: dict, project) ->
         _cakisan_kavsak_adalarini_sil([orta] + [a for a, _p in adalar], project)
         kavsak_adasi_ekle(orta, DONEL_KAVSAK, project, oy=False)
         for ada, _p in adalar:
-            kavsak_adasi_ekle(ada, DAMLA_ADASI, project, oy=False)
+            kavsak_adasi_ekle(ada, AYIRICI_ADA, project, oy=False)
         o["adalar"] = [ada.asWkt(2) for ada, _p in adalar]
         o["orta"] = orta.asWkt(2)
         o["gecis"] = damla["gecis"]
@@ -954,7 +955,7 @@ def _damlalari_sil(dugum: QgsPointXY, katman, project) -> int:
             istek = QgsFeatureRequest().setFilterRect(eski.boundingBox()).setSubsetOfAttributes(
                 [KAVSAK_ALANI], ada_katmani.fields())
             for f in ada_katmani.getFeatures(istek):
-                if f[KAVSAK_ALANI] in (DAMLA_ADASI, DONEL_KAVSAK) and f.hasGeometry()                         and f.geometry().intersects(eski) and f.geometry().intersection(eski).area() > 0.5 * eski.area():
+                if f[KAVSAK_ALANI] in (DAMLA_ADASI, AYIRICI_ADA, DONEL_KAVSAK) and f.hasGeometry()                         and f.geometry().intersects(eski) and f.geometry().intersection(eski).area() > 0.5 * eski.area():
                     fidler.append(f.id())
         if fidler:
             _duzenle(ada_katmani, "Damla adalarını sil", lambda k=ada_katmani, ids=fidler: k.deleteFeatures(ids))

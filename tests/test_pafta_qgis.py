@@ -151,8 +151,60 @@ def test_pafta(tmpdir):
         and os.path.getsize(yollar[0]) > 10 * 1024 and len(yonetici.printLayouts()) == len(cok), str(yollar))
 
 
+def test_kavsak_adasi_lejanti(tmpdir):
+    """Kavşak adaları (PASİF YEŞİL ALAN, türü KavsakTuru'nda) lejantta ayrı satırdır: dönel kavşak orta adası,
+    ayırıcı ada, damla adası, kavşak adası. Kavşak adası olmayan pasif yeşil alan kendi satırında kalır;
+    yalnız çizilen türler görünür; paftanın lejantı da aynı satırları gösterir."""
+    from pln3113_nip.core import kavsak_cozumu as kc
+    from pln3113_nip.core import pafta as pf
+    from pln3113_nip.core import plan_araclari as pa
+    from pln3113_nip.core.nip_birlesik import KAVSAK_ADASI_TURLERI, lejant_daralt
+    from pln3113_nip.maptools.mpyy_road_tool import MpyyYolCizimAraci, adalara_fonksiyon_ver
+    from pln3113_nip.tests.test_yol_agi_qgis import ARALIK, X0, Y0, _izgara
+
+    print("Pafta lejantında kavşak adaları")
+    alan, _cizgi, _ = _izgara(tmpdir, "kavsak_lejant", 3)
+    k, _e = MpyyYolCizimAraci.katmanlari_bul()
+    etiket = dict(KAVSAK_ADASI_TURLERI)
+
+    def satirlar():
+        lejant_daralt(alan)
+        ust = next(r for r in alan.renderer().rootRule().children() if "AcikYesilAlan" in r.filterExpression())
+        return [c.label() for c in ust.children()]
+
+    def ucgen(x, y):
+        return QgsGeometry.fromPolygonXY([[QgsPointXY(X0 + 50 + x + a, Y0 + 50 + y + b)
+                                           for a, b in ((-2, 2), (2, 2), (0, -2), (-2, 2))]])
+    orta = QgsPointXY(X0 + 50 + ARALIK, Y0 + 50 + ARALIK)
+    daire, _m = pa.donel_kavsak_adasi(k["Yolorta"], orta, 4.0)
+    pa.kavsak_adasi_ekle(daire, pa.DONEL_KAVSAK)
+    pa.kavsak_adasi_ekle(ucgen(2 * ARALIK, ARALIK), kc.DAMLA_ADASI)
+    _ok("yalnız çizilen kavşak adası türleri lejantta, kendi adlarıyla; düz pasif yeşil satırı yok",
+        satirlar() == [etiket[pa.DONEL_KAVSAK], etiket[kc.DAMLA_ADASI]], str(satirlar()))
+    pa.kavsak_adasi_ekle(ucgen(ARALIK, 2 * ARALIK), kc.AYIRICI_ADA)
+    pa.kavsak_adasi_ekle(ucgen(2 * ARALIK, 2 * ARALIK), pa.KAVSAK_ADASI)
+    ada = next(f for f in alan.getFeatures() if not f["mpyy_tur"])
+    adalara_fonksiyon_ver(pa.PASIF_YESIL, hedefler=[(alan, [ada.id()])])
+    beklenen = ["PASİF YEŞİL ALAN"] + [e for _t, e in KAVSAK_ADASI_TURLERI]
+    _ok("dört kavşak adası türü ve düz pasif yeşil alan ayrı satırlar (orta ada, ayırıcı, damla, kavşak adası)",
+        satirlar() == beklenen, str(satirlar()))
+    anahtarlar = [r.ruleKey() for r in alan.renderer().rootRule().descendants()]
+    _ok("kural anahtarları tekil (lejant satırı açılıp kapanabilir)", len(anahtarlar) == len(set(anahtarlar)))
+    kapsam = pf.pafta_alani(QgsProject.instance())
+    duzen = pf.pafta_duzeni(QgsProject.instance(), pf.paftalar(kapsam, 5000, "A3", yatay=False)[0], 5000, "A3",
+                            yatay=False)
+    leg = pf.lejant_ogesi(duzen)
+    leg.updateFilterByMap(False)
+    model = leg.model()
+    yazilar = [n.data(0) for nl in model.rootGroup().findLayers() for n in model.layerLegendNodes(nl)]
+    _ok("pafta lejantında kavşak adası satırları var", all(any(e in (y or "") for y in yazilar) for e in beklenen[1:]),
+        str([y for y in yazilar if y and ("ADA" in y or "YEŞİL" in y)]))
+    QgsProject.instance().clear()
+
+
 def run_all(tmpdir):
     test_pafta(tmpdir)
+    test_kavsak_adasi_lejanti(tmpdir)
     passed = sum(_RESULTS)
     print("-" * 60)
     print(f"  {passed}/{len(_RESULTS)} passed")

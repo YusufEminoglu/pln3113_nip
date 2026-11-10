@@ -375,13 +375,13 @@ def test_donel(tmpdir):
         return [f.geometry() for f in alan.getFeatures() if f["KavsakTuru"] == tur]
 
     def cakisma():
-        a = adalar() + kavsak_adalari(DONEL_KAVSAK) + kavsak_adalari(kc.DAMLA_ADASI)
+        a = adalar() + kavsak_adalari(DONEL_KAVSAK) + kavsak_adalari(kc.AYIRICI_ADA)
         platform = _birlesim(k, "TasitYolu").combine(_birlesim(k, "Kaldirim")).combine(_birlesim(k, "Refuj"))
         ada_ada = sum(a[i].intersection(a[j]).area() for i in range(len(a)) for j in range(i + 1, len(a)))
         return ada_ada, sum(g.intersection(platform).area() for g in a)
     once = (_turler(k, 212.0, 232.0), len(adalar()))  # 45°'de merkezden 17 m: köşedeki adada
     s = kc.cozum_ata(kc.DONEL, _nokta(202, 221))
-    orta, ayirici = kavsak_adalari(DONEL_KAVSAK), kavsak_adalari(kc.DAMLA_ADASI)
+    orta, ayirici = kavsak_adalari(DONEL_KAVSAK), kavsak_adalari(kc.AYIRICI_ADA)
     _ok("merkez ada (24 m çap) ve dört kolda ayırıcı ada, PASİF YEŞİL ALAN; uyarılar tekil",
         len(orta) == 1 and abs(orta[0].area() - math.pi * 12 ** 2) < 5 and len(ayirici) == 4
         and len(s["uyari"]) == len(set(s["uyari"])), f"{len(orta)} {[round(g.area()) for g in orta]} {len(ayirici)}")
@@ -402,7 +402,7 @@ def test_donel(tmpdir):
         hata = str(exc)
     _ok("komşu kavşağa taşan çapta açık hata (bölge komşuya taşmaz)", "Komşu kavşak çok yakın" in hata, hata)
     _ok("çözüm kaldırılınca merkez ada ve ayırıcı adalar silinir, köşe geri gelir",
-        kc.cozum_kaldir(_nokta(200, 220)) and not kavsak_adalari(DONEL_KAVSAK) and not kavsak_adalari(kc.DAMLA_ADASI)
+        kc.cozum_kaldir(_nokta(200, 220)) and not kavsak_adalari(DONEL_KAVSAK) and not kavsak_adalari(kc.AYIRICI_ADA)
         and _turler(k, 212.0, 232.0) == [] and cakisma()[0] < 0.05 and cakisma()[1] < 0.05
         and len(adalar()) == once[1], f"{_turler(k, 212.0, 232.0)} {len(adalar())}/{once[1]}")
     QgsSettings().setValue("pln3113_nip/donel/dis_cap", 40.0)

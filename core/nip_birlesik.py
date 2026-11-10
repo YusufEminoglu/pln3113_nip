@@ -708,6 +708,8 @@ def tam_renderer(sinif: str) -> QgsRuleBasedRenderer:
             # Alt kural, katalogdaki Türkçe fonksiyon adıyla (SLD başlığı ya da kod eşleşmesi).
             baslik = "" if (c.label() or "").strip().isdigit() else c.label()
             c.setLabel(alt_kural_etiketi(ft["name"], baslik, c.filterExpression()))
+        if sinif == "alan":
+            kavsak_adasi_kurallari(ust)
         if ft["name"] == PLAN_BOUNDARY_TYPE and ust.children():
             # e-Plan SLD'si sınırı yalnız Nitelik'e göre çizer; Niteliği boş sınır hiç görünmüyordu.
             bos = ust.children()[0].clone()
@@ -732,6 +734,41 @@ def tam_renderer(sinif: str) -> QgsRuleBasedRenderer:
         en_uste_al(renderer)
     _RENDERER_CACHE[sinif] = renderer
     return renderer
+
+
+# Kavşak adaları (kavşak bir arazi kullanımı olmadığı için PASİF YEŞİL ALAN; türü KavsakTuru niteliğinde)
+# lejantta ayrı satırdır: dönel kavşak orta adası, damla adası, ayırıcı ada, kavşak adası. Sıra lejant sırasıdır.
+KAVSAK_ADASI_TURLERI = (("Dönel kavşak orta adası", "DÖNEL KAVŞAK ORTA ADASI"),
+                        ("Ayırıcı ada", "DÖNEL KAVŞAK AYIRICI ADASI"),
+                        ("Damla adası", "KANALİZE KAVŞAK DAMLA ADASI"),
+                        ("Kavşak adası", "KAVŞAK ADASI"))
+_KAVSAK_TURU = "coalesce(try(attribute(@feature, 'KavsakTuru')), '')"
+
+
+def kavsak_adasi_kurallari(ust) -> int:
+    """PASİF YEŞİL ALAN alt kuralını kavşak adası olmayan nesnelere daraltır; her kavşak adası türüne
+    aynı sembolle ayrı bir kural (lejant satırı) ekler. Damla ve ayırıcı adası 1.11.0'dan önce aynı
+    türle ("Damla adası") yazılmıştı; o adalar damla satırında görünür. Eklenen kural sayısı."""
+    from .plan_araclari import PASIF_YESIL
+    eklenen = 0
+    for i, c in enumerate(list(ust.children())):
+        if (c.label() or "").strip().upper() != PASIF_YESIL or not c.filterExpression():
+            continue
+        temel = c.filterExpression()
+        bilinen = ", ".join(f"'{t}'" for t, _e in KAVSAK_ADASI_TURLERI)
+        c.setFilterExpression(f"({temel}) AND {_KAVSAK_TURU} = ''")
+        kurallar = [(f"({temel}) AND {_KAVSAK_TURU} = '{t}'", etiket) for t, etiket in KAVSAK_ADASI_TURLERI]
+        # Elle yazılmış başka bir tür de görünsün (kavşak adası satırına).
+        kurallar[-1] = (f"({temel}) AND {_KAVSAK_TURU} <> '' AND ({_KAVSAK_TURU} = 'Kavşak adası' OR "
+                        f"{_KAVSAK_TURU} NOT IN ({bilinen}))", kurallar[-1][1])
+        for j, (suzgec, etiket) in enumerate(kurallar):
+            k = c.clone()
+            k.setFilterExpression(suzgec)
+            k.setLabel(etiket)
+            ust.insertChild(i + 1 + j, k)
+            eklenen += 1
+        break
+    return eklenen
 
 
 SECILMEMIS_SUZGEC = f"coalesce(\"{TUR}\", '') = ''"
