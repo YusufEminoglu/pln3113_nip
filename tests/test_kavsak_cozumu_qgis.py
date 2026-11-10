@@ -600,6 +600,17 @@ def test_ada_kenari_cozumden_sonra(tmpdir):
         ortulu = sinir.intersection(kenar.buffer(0.3, 4)).length()
         yolda = kenar.intersection(b.buffer(-1.0, 16)).difference(QgsGeometry(dis.constGet().boundary()).buffer(0.3, 4)).length()
         return ortulu / max(sinir.length(), 1e-9), yolda
+    agiz = _line([(195, 259.5), (205, 259.5)]).buffer(1.0, 4)  # (200, 260) çıkmaz yol ucu, dönel bölgesinde
+
+    def agizda():
+        return sum(f.geometry().intersection(agiz).length() for f in k["AdaKenari"].getFeatures(
+            QgsFeatureRequest().setFilterRect(agiz.boundingBox())))
+    agiz_once = agizda()
+    kc.cozum_ata(kc.DONEL, _nokta(200, 220))
+    agiz_sonra = agizda()
+    kc.cozum_kaldir(_nokta(200, 220))
+    _ok("dönel kavşak bölgesindeki çıkmaz yolun ucuna ada kenarı çizilmez (yol açık biter)",
+        agiz_once < 0.5 and agiz_sonra < 0.5, f"{agiz_once:.1f} -> {agiz_sonra:.1f} m")
     sonuc = {}
     for ad, tip, x, y in (("dönel", kc.DONEL, 200, 220), ("katlı", kc.KATLI, 200, 100), ("kanalize", kc.KANALIZE, 50, 220)):
         once = ortusme(x, y)

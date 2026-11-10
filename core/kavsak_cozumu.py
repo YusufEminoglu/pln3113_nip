@@ -580,7 +580,7 @@ def _katli(diger, ada_kenari, nokta: QgsPointXY, akslar) -> str | None:
         parcalar = [g for g in (ust[t], alttaki) if g is not None]
         yeni[t] = _polygonal(QgsGeometry.unaryUnion(parcalar)) if parcalar else None
 
-    return _bolgeyi_yaz(diger, ada_kenari, daire, genis, yeni, "Katlı kesişme")
+    return _bolgeyi_yaz(diger, ada_kenari, daire, genis, yeni, "Katlı kesişme", akslar)
 
 
 def donel_uyarilari(olculer: dict) -> list:
@@ -666,12 +666,42 @@ def _donel(diger, ada_kenari, cozum: Cozum, akslar) -> str | None:
         refuj_g = _polygonal(hassas_kesisim(refuj_g, yol_ici))
     yeni = {TASIT_YOLU: _polygonal(hassas_fark(yol_ici, refuj_g)) if refuj_g is not None else yol_ici,
             REFUJ: refuj_g, KALDIRIM: _polygonal(hassas_fark(platform, yol_ici))}
-    return _bolgeyi_yaz(diger, ada_kenari, daire, genis, yeni, "Dönel kavşak")
+    return _bolgeyi_yaz(diger, ada_kenari, daire, genis, yeni, "Dönel kavşak", akslar)
 
 
-def _bolgeyi_yaz(diger, ada_kenari, daire, genis, yeni: dict, ad: str) -> str | None:
+def _cikmaz_agizlari(akslar, daire) -> QgsGeometry | None:
+    """Dairedeki çıkmaz yol uçlarının ağzı (yolun ucunu enine kesen kısa bant): platformun dış çizgisi orada
+    ada kenarı değildir, yol açık biter."""
+    from .mpyy_road import bos_uclar, yari_genislik
+    if not akslar:
+        return None
+    uclar = [u for u in bos_uclar([g for g, _p in akslar]) if daire.contains(QgsGeometry.fromPointXY(u))]
+    bantlar = []
+    for u in uclar:
+        for g, p in akslar:
+            pl = _noktalar(g)
+            if len(pl) < 2:
+                continue
+            if pl[0].sqrDist(u) < 1e-4:
+                a, b = pl[0], pl[1]
+            elif pl[-1].sqrDist(u) < 1e-4:
+                a, b = pl[-1], pl[-2]
+            else:
+                continue
+            dx, dy = a.x() - b.x(), a.y() - b.y()
+            boy = math.hypot(dx, dy) or 1.0
+            nx, ny = -dy / boy, dx / boy
+            w = yari_genislik(p) + 1.0
+            agiz = QgsGeometry.fromPolylineXY([QgsPointXY(a.x() - nx * w, a.y() - ny * w),
+                                               QgsPointXY(a.x() + nx * w, a.y() + ny * w)])
+            bantlar.append(agiz.buffer(0.3, 2))
+    return QgsGeometry.unaryUnion(bantlar) if bantlar else None
+
+
+def _bolgeyi_yaz(diger, ada_kenari, daire, genis, yeni: dict, ad: str, akslar=None) -> str | None:
     """Dairenin içindeki platformu yeni parçalarla değiştirir; ada kenarını platformun yeni dış çizgisiyle
-    yeniler ve dairenin sınırında dikiş yerlerini birleştirir."""
+    yeniler ve dairenin sınırında dikiş yerlerini birleştirir. Çıkmaz yol uçlarının ağzına ada kenarı çizilmez
+    (``akslar``: [(geometri, profil)])."""
     from qgis.core import QgsFeature
     from .mpyy_road import (ADA_KENARI_KALINLIK, ADA_KENARI_TIPI, NESNE_TIP_ALANI, _alt, _features_near, hassas_fark, hassas_kesisim,
                             _kenar_dikislerini_kapat, _line_parts, _merge_into, _new_feature, _polygonal,
@@ -721,6 +751,9 @@ def _bolgeyi_yaz(diger, ada_kenari, daire, genis, yeni: dict, ad: str) -> str | 
     cizgi = QgsGeometry.unaryUnion([QgsGeometry(p.constGet().boundary()) for p in
                                     (platform.asGeometryCollection() if platform.isMultipart() else [platform])])
     ozellik = {"AdaKenariCizgiTip": ADA_KENARI_TIPI, "CizgiKalinligi": ADA_KENARI_KALINLIK}
+    agizlar = _cikmaz_agizlari(akslar, daire)
+    if agizlar is not None:
+        cizgi = hassas_fark(cizgi, agizlar)
     for parca in _line_parts(hassas_kesisim(cizgi, daire)):
         if not ada_kenari.addFeature(_new_feature(ada_kenari, parca, ozellik)):
             return f"{ad} ada kenarı yazılamadı."

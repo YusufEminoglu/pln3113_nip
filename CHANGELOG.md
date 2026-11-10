@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Kavşak çözümü menü yerine simge düğmeleriyle seçilir: sağ giriş – sağ çıkış, kanalize, dönel, katlı kesişme, çözümü kaldır ve kavşak aralığı eşikleri. Etkin düğmeye yeniden basmak aracı kapatır.
 
 ### Düzeltildi
-- Dönel kavşak ve katlı kesişme atanınca düğümün çevresindeki ada kenarları (Çizgiler katmanındaki cephe çizgileri) siliniyor, yerine yenisi yazılmıyordu; çözüm kaldırılınca geri geliyordu. Izgaralı kesişim çizgiyi geometri koleksiyonu olarak döndürüyor, çizgi parçalayıcı koleksiyonu tanımıyordu. Platform parçaları arasındaki çatlaklar da artık yolun içinde ada kenarı çizmez.
+- Dönel kavşak ve katlı kesişme atanınca düğümün çevresindeki ada kenarları (Çizgiler katmanındaki cephe çizgileri) siliniyor, yerine yenisi yazılmıyordu; çözüm kaldırılınca geri geliyordu. Izgaralı kesişim çizgiyi geometri koleksiyonu olarak döndürüyor, çizgi parçalayıcı koleksiyonu tanımıyordu. Platform parçaları arasındaki çatlaklar da artık yolun içinde ada kenarı çizmez. Bölgedeki çıkmaz yolun ucuna da ada kenarı çizilmez (yol açık biter).
 - Yerel kurma penceresinin sınırı bir refüj burnunu ortadan kestiğinde burnun yarısı taşıt yolu kalıyordu. Refüjlü varsayılan kavşakların açıklık ve burun bölgesi artık pencereye bütün olarak girer.
 - Kanalize ve dönel kavşakta kaldırım darlığı uyarısı halkanın şerit sayısını hesaba katar.
 
