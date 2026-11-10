@@ -82,14 +82,21 @@ class YolProfilDialog(QDialog):
         return self.panel.profil()
 
 
+DUZ, YAY, YUVARLAK = "duz", "yay", "yuvarlak"  # çizim kipleri
+
+
 class MpyyYolCizimAraci(QgsMapTool):
+    """MPYY Yol Çiz. Kipler: düz (kırık çizgi), yay (başlangıç, yay üzerinde bir nokta, bitiş; üçüncü tıkta yazılır)
+    ve köşeleri yuvarlatılmış kırık çizgi (her köşe ``yaricap`` metrelik teğet yay)."""
     mesaj = pyqtSignal(str)
 
-    def __init__(self, iface, profil: YolProfili):
+    def __init__(self, iface, profil: YolProfili, kip: str = DUZ, yaricap: float = 30.0):
         super().__init__(iface.mapCanvas())
         self.iface = iface
         self.canvas = iface.mapCanvas()
         self.profil = profil
+        self.kip = kip
+        self.yaricap = yaricap
         self.noktalar: list[QgsPointXY] = []
         self.katmanlar = {}
         self.rb_aks = None
@@ -229,6 +236,9 @@ class MpyyYolCizimAraci(QgsMapTool):
                     p1, p2 = _kenar_uclari(match)
                     self._ilk_yon = math.atan2(p2.y() - p1.y(), p2.x() - p1.x())
             self.noktalar.append(self._nokta(event, match))
+            if self.kip == YAY and len(self.noktalar) == 3:
+                self._bitir()  # yay üç noktayla tamamdır
+                return
             self._ciz()
             self._durum()
         elif event.button() == Qt.MouseButton.RightButton:
@@ -264,8 +274,18 @@ class MpyyYolCizimAraci(QgsMapTool):
         return QgsCoordinateTransform(
             self.canvas.mapSettings().destinationCrs(), self.katmanlar["Yolorta"].crs(), QgsProject.instance())
 
+    def _aks_noktalari(self, noktalar: list) -> list:
+        """Tıklanan noktalardan aks: kipe göre yay ya da köşeleri yuvarlatılmış çizgi (harita KRS'sinde)."""
+        from ..core.mpyy_road import koseleri_yuvarla, yay_noktalari
+        adim = max(1.0, self.canvas.mapUnitsPerPixel() * 4)
+        if self.kip == YAY and len(noktalar) == 3:
+            return yay_noktalari(noktalar[0], noktalar[1], noktalar[2], adim)
+        if self.kip == YUVARLAK and len(noktalar) >= 3:
+            return koseleri_yuvarla(noktalar, self.yaricap, adim)
+        return list(noktalar)
+
     def _ciz(self, imlec: QgsPointXY | None = None):
-        noktalar = self.noktalar + ([imlec] if imlec is not None else [])
+        noktalar = self._aks_noktalari(self.noktalar + ([imlec] if imlec is not None else []))
         self.rb_aks.reset(QgsWkbTypes.GeometryType.LineGeometry)
         for n in noktalar:
             self.rb_aks.addPoint(n)
@@ -285,8 +305,13 @@ class MpyyYolCizimAraci(QgsMapTool):
 
     def _durum(self):
         p = self.profil
+        if self.kip == YAY:
+            adim = ("başlangıcı", "yayın geçeceği bir noktayı", "bitişi")[min(len(self.noktalar), 2)]
+            self.mesaj.emit(f"◠ Yay ile yol — {p.toplam_genislik:.2f} m | {adim} tıklayın | Backspace: geri al, Esc: iptal")
+            return
+        kip = f"köşeler R = {self.yaricap:.0f} m yuvarlanır | " if self.kip == YUVARLAK else ""
         self.mesaj.emit(
-            f"🛣 Yol çiz — {p.toplam_genislik:.2f} m | {len(self.noktalar)} nokta | "
+            f"🛣 Yol çiz — {p.toplam_genislik:.2f} m | {kip}{len(self.noktalar)} nokta | "
             "Sol tık: nokta, Shift: açı kilidi, Backspace: geri al, Sağ tık/Enter: bitir, Esc: iptal")
 
     def _temizle(self):
@@ -301,7 +326,9 @@ class MpyyYolCizimAraci(QgsMapTool):
         if len(self.noktalar) < 2:
             self.mesaj.emit("🛣 En az iki nokta gerekli.")
             return
-        aks = QgsGeometry.fromPolylineXY(self.noktalar)
+        if self.kip == YAY and len(self.noktalar) == 2:
+            self.mesaj.emit("◠ Yay için üçüncü nokta (bitiş) gerekli; iki noktayla düz yol yazılır.")
+        aks = QgsGeometry.fromPolylineXY(self._aks_noktalari(self.noktalar))
         try:
             aks.transform(self._donusum())
             # Aksa 0,5 m kala biten ya da 2 m kısa kalan uç aksa bağlanır.
@@ -697,3 +724,103 @@ def adalara_fonksiyon_ver(fonksiyon: str, project=None, hedefler=None, ek_niteli
             kaynak.triggerRepaint()
     hedef.triggerRepaint()
     return {"ada": toplam, "tablo": hedef.name(), "yeni": [(hedef, n) for n in yeni]}
+
+
+def cizim_simgesi(kod: str, renk: str = "#1f2937"):
+    """Plan Çiz simgeleri (48 piksel, tema rengiyle): duz, yay, yuvarlak, tasi, fonksiyon, numarala."""
+    from qgis.PyQt.QtCore import QPointF, QRectF
+    from qgis.PyQt.QtGui import QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
+    pm = QPixmap(48, 48)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    koyu, kirmizi, yesil = QColor(renk), QColor(220, 38, 38), QColor(22, 163, 74)
+
+    def kalem(c, w, kesik=False):
+        k = QPen(c)
+        k.setWidthF(w)
+        k.setCapStyle(Qt.PenCapStyle.FlatCap)
+        k.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        if kesik:
+            k.setStyle(Qt.PenStyle.DashLine)
+        p.setPen(k)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+
+    def nokta(x, y):
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(kirmizi)
+        p.drawEllipse(QRectF(x - 3.5, y - 3.5, 7, 7))
+
+    if kod == DUZ:  # kırık çizgi yol
+        kalem(koyu, 9)
+        p.drawPolyline(QPolygonF([QPointF(4, 40), QPointF(20, 18), QPointF(44, 14)]))
+        kalem(QColor(255, 255, 255), 1.5, True)
+        p.drawPolyline(QPolygonF([QPointF(4, 40), QPointF(20, 18), QPointF(44, 14)]))
+        for x, y in ((4, 40), (20, 18), (44, 14)):
+            nokta(x, y)
+    elif kod == YAY:  # üç noktalı yay
+        yol = QPainterPath(QPointF(5, 40))
+        yol.quadTo(QPointF(24, -2), QPointF(43, 40))
+        kalem(koyu, 9)
+        p.drawPath(yol)
+        kalem(QColor(255, 255, 255), 1.5, True)
+        p.drawPath(yol)
+        for x, y in ((5, 40), (24, 19), (43, 40)):
+            nokta(x, y)
+    elif kod == YUVARLAK:  # köşesi teğet yayla yuvarlanmış yol, ince kırık çizgi kılavuz
+        kalem(QColor(156, 163, 175), 1.5, True)
+        p.drawPolyline(QPolygonF([QPointF(4, 42), QPointF(4, 8), QPointF(42, 8)]))
+        yol = QPainterPath(QPointF(8, 44))
+        yol.lineTo(QPointF(8, 28))
+        yol.quadTo(QPointF(8, 12), QPointF(24, 12))
+        yol.lineTo(QPointF(44, 12))
+        kalem(koyu, 9)
+        p.drawPath(yol)
+        kalem(QColor(255, 255, 255), 1.5, True)
+        p.drawPath(yol)
+        kalem(kirmizi, 2)
+        p.drawLine(QPointF(24, 30), QPointF(13, 19))
+        f = QFont()
+        f.setPixelSize(13)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(kirmizi)
+        p.drawText(QRectF(24, 24, 22, 20), Qt.AlignmentFlag.AlignCenter, "R")
+    elif kod == "tasi":  # kavşağı tutup kaydır: artı yol ve dört yönlü ok
+        kalem(koyu, 8)
+        p.drawLine(QPointF(4, 30), QPointF(30, 30))
+        p.drawLine(QPointF(18, 44), QPointF(18, 16))
+        kalem(kirmizi, 2.5)
+        for (x1, y1, x2, y2) in ((34, 4, 34, 24), (24, 14, 44, 14)):
+            p.drawLine(QPointF(x1, y1), QPointF(x2, y2))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(kirmizi)
+        for tri in (((34, 1), (30, 6), (38, 6)), ((34, 27), (30, 22), (38, 22)),
+                    ((21, 14), (26, 10), (26, 18)), ((47, 14), (42, 10), (42, 18))):
+            p.drawPolygon(QPolygonF([QPointF(*q) for q in tri]))
+        p.setBrush(QColor(255, 255, 255))
+        kalem(kirmizi, 2)
+        p.drawEllipse(QRectF(14, 26, 8, 8))
+    elif kod == "fonksiyon":  # seçili adaya renk ver
+        kalem(QColor(217, 119, 6), 2.5, True)
+        p.setBrush(QColor(254, 243, 199))
+        p.drawRect(QRectF(5, 12, 26, 26))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(250, 204, 21))
+        p.drawRect(QRectF(17, 4, 26, 26))
+        kalem(koyu, 2)
+        p.drawRect(QRectF(17, 4, 26, 26))
+        kalem(yesil, 3.5)
+        p.drawPolyline(QPolygonF([QPointF(22, 18), QPointF(28, 24), QPointF(39, 11)]))
+    elif kod == "numarala":  # ada numaraları
+        kalem(koyu, 2)
+        f = QFont()
+        f.setPixelSize(14)
+        f.setBold(True)
+        p.setFont(f)
+        for i, (x, y) in enumerate(((3, 3), (25, 3), (3, 25), (25, 25))):
+            p.setPen(QPen(koyu, 2))
+            p.drawRect(QRectF(x, y, 20, 20))
+            p.drawText(QRectF(x, y, 20, 20), Qt.AlignmentFlag.AlignCenter, str(i + 1))
+    p.end()
+    return QIcon(pm)

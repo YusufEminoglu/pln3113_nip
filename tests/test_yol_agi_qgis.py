@@ -1154,6 +1154,71 @@ def test_izgarali_bindirme_hatasi():
     _ok("meşru boş fark boş kalır (null değil)", not bos.isNull() and bos.isEmpty(), bos.asWkt())
 
 
+def test_kavisli_yol(tmpdir):
+    """Yol Çiz kipleri: üç noktalı yay (çember yayı, ara noktadan geçer) ve köşeleri yuvarlatılmış yol (teğet yay,
+    kısa parçada yarıçap küçülür); araç yolu kavisli aksla yazar."""
+    from pln3113_nip.core import mpyy_road as m
+    from pln3113_nip.maptools.mpyy_road_tool import YAY, YUVARLAK, MpyyYolCizimAraci
+
+    print("Kavisli yol: yay ve köşeleri yuvarlatılmış yol")
+    P = QgsPointXY
+    yay = m.yay_noktalari(P(0, 0), P(10, 10), P(20, 0), adim=1.0)
+    uzunluk = QgsGeometry.fromPolylineXY(yay).length()
+    _ok("üç noktalı yay: bütün noktalar merkezden 10 m, ara noktadan geçer, boyu yarım çember (31,4 m)",
+        all(abs(q.distance(P(10, 0)) - 10.0) < 1e-6 for q in yay) and min(q.distance(P(10, 10)) for q in yay) < 0.6
+        and abs(uzunluk - math.pi * 10) < 0.3 and yay[0] == P(0, 0) and yay[-1] == P(20, 0), f"{uzunluk:.2f}")
+    ters = m.yay_noktalari(P(0, 0), P(10, -10), P(20, 0), adim=1.0)
+    _ok("ara nokta öbür yandaysa yay o yandan geçer; doğrusal üç nokta düz çizgi",
+        min(q.y() for q in ters) < -9.9 and len(m.yay_noktalari(P(0, 0), P(5, 0), P(10, 0))) == 2)
+    kose = m.koseleri_yuvarla([P(0, 0), P(100, 0), P(100, 100)], 20.0, adim=1.0)
+    g = QgsGeometry.fromPolylineXY(kose)
+    beklenen = 80 + math.pi / 2 * 20 + 80
+    _ok("köşe R = 20 m teğet yayla yuvarlanır: teğet noktaları (80, 0) ve (100, 20), boy 80 + πR/2 + 80",
+        abs(g.length() - beklenen) < 0.3 and min(q.distance(P(80, 0)) for q in kose) < 1e-6
+        and min(q.distance(P(100, 20)) for q in kose) < 1e-6
+        and g.distance(QgsGeometry.fromPointXY(P(100, 0))) > 5.0, f"{g.length():.2f} / {beklenen:.2f}")
+    kisa = m.koseleri_yuvarla([P(0, 0), P(10, 0), P(10, 10), P(20, 10)], 50.0, adim=1.0)
+    _ok("kısa parçada yarıçap küçülür, çizgi uçları yerinde kalır", kisa[0] == P(0, 0) and kisa[-1] == P(20, 10)
+        and QgsGeometry.fromPolylineXY(kisa).length() < 30.0)
+
+    alan, cizgi, _ = _izgara(tmpdir, "kavisli", 2)
+
+    class _Iface:
+        def __init__(self):
+            from qgis.gui import QgsMapCanvas
+            self.c = QgsMapCanvas()
+            self.c.setDestinationCrs(cizgi.crs())
+
+        def mapCanvas(self):
+            return self.c
+
+        def messageBar(self):
+            return _Bar()
+    iface = _Iface()
+    once = {f.id() for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta"}
+    arac = MpyyYolCizimAraci(iface, m.YolProfili(), YAY)
+    arac.activate()
+    arac.noktalar = [QgsPointXY(X0 + 80, Y0 + 110),
+                     QgsPointXY(X0 + 125, Y0 + 140), QgsPointXY(X0 + 170, Y0 + 110)]
+    arac._bitir()
+    yeni = [f.geometry() for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta" and f.id() not in once]
+    boy = sum(g.length() for g in yeni)
+    _ok("Yay kipi: aks kavisli yazılır (kirişten uzun, ara noktadan geçer)", len(yeni) == 1 and boy > 95.0
+        and yeni[0].distance(QgsGeometry.fromPointXY(QgsPointXY(X0 + 125, Y0 + 140))) < 0.6, f"{len(yeni)} {boy:.1f}")
+    arac.deactivate()
+    once = {f.id() for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta"}
+    arac = MpyyYolCizimAraci(iface, m.YolProfili(), YUVARLAK, yaricap=15.0)
+    arac.activate()
+    arac.noktalar = [QgsPointXY(X0 + 260, Y0 + 80), QgsPointXY(X0 + 300, Y0 + 80), QgsPointXY(X0 + 300, Y0 + 170)]
+    arac._bitir()
+    yeni = [f.geometry() for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta" and f.id() not in once]
+    _ok("Köşeleri yuvarlatılmış kip: köşe aksta yuvarlanır (köşe noktasından uzak geçer)", len(yeni) == 1
+        and yeni[0].distance(QgsGeometry.fromPointXY(QgsPointXY(X0 + 300, Y0 + 80))) > 3.0,
+        str([round(g.length(), 1) for g in yeni]))
+    arac.deactivate()
+    QgsProject.instance().clear()
+
+
 def test_l_kosesi_diken():
     """L köşesinde (iki yol aynı düğümde düz uçla biter) dış çentik, platformda sıfır kalınlıklı bir
     diken olsa da paralelkenara tamamlanır. Önceden diken çentiği üçgen olmaktan çıkarıyordu: uzaktaki
@@ -1394,6 +1459,7 @@ def run_all(tmpdir):
     test_kose_yaricapi(tmpdir)
     test_kavsak_sinifi(tmpdir)
     test_l_kosesi_diken()
+    test_kavisli_yol(tmpdir)
     test_izgarali_bindirme_hatasi()
     test_ilerleme_ve_iptal(tmpdir)
     test_donus_cebi(tmpdir)

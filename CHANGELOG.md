@@ -8,11 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Eklendi
+- Kavisli yol çizimi: "Yay ile yol çiz" (başlangıç, yay üzerinde bir nokta, bitiş; üç noktadan geçen çember yayı) ve "Köşeleri yuvarlatılmış yol" (kırık çizginin her köşesi R yarıçaplı teğet yaya çevrilir, kısa parçada yarıçap küçülür; R hatırlanır). İki kipte de yakalama, uçların akslara bağlanması ve kavşak açılması düz yoldaki gibidir.
 - Çok şeritli dönel kavşak: ölçü penceresinde dolaşım yolu şerit sayısı ve "Çok şeritli" düğmesi (50 m dış çap, 2 × 4,5 m dolaşım yolu; Özinal ve Uz 2021: çok şeritli dış çap İngiltere 36–100 m, ABD 46–91 m, Almanya 40 m'den; dolaşım yolu şerit başına 3,5–4,9 m). İki şeritli halkada kollar ayırıcı adanın yanında iki şeride genişler. Şerit sayısıyla uyuşmayan çap ya da dolaşım yolu pencerede ve atamada uyarılır.
 - e-Plan ön denetiminde kavşak aralığı: birinci ve ikinci derece yolda ardışık kavşaklar (refüj açıklıkları) eşikten yakınsa uyarı. Katlı kesişme ve refüjlü yolda sağ giriş – sağ çıkış sayılmaz. Eşikler Plan Çiz'den ayarlanır; varsayılanlar (200 m, 100 m) Karayolları Kenarında Yapılacak ve Açılacak Tesisler Hakkında Yönetmelik md. 17'den benzetmedir, kentsel arter için resmî bir eşik bulunamadı.
 - Kavşak adalarının ayrı lejant satırları resmî şemada da (AcikYesilAlan katmanı).
 
 ### Değişti
+- Plan Çiz'de yol çizme ve düzenleme (MPYY Yol Çiz, yay, köşeleri yuvarlatılmış yol, Kavşak / Aks Taşı), "Seçili adalara fonksiyon ver" ve "Adaları numarala" simge düğmeleri oldu.
 - Plan Çiz sayfası yeniden düzenlendi: 1 yolları çiz ve düzenle (yol genişlik sembolü bu bölümde), 2 çizim yardımcıları, 3 kavşak çözümü, 4 adalar (seçili adalara fonksiyon ver, hızlı fonksiyon paleti, stil boyacısı, statü), 5 onarım, 6 plan bilançosu, 7 çıktı (plan paftaları).
 - Kavşak çözümü menü yerine simge düğmeleriyle seçilir: sağ giriş – sağ çıkış, kanalize, dönel, katlı kesişme, çözümü kaldır ve kavşak aralığı eşikleri. Etkin düğmeye yeniden basmak aracı kapatır.
 

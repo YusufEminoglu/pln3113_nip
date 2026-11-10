@@ -64,6 +64,7 @@ from qgis.core import (
     QgsMarkerSymbol,
     QgsPointXY,
     QgsProject,
+    QgsSettings,
     QgsRasterLayer,
     QgsRendererCategory,
     QgsRendererRange,
@@ -1182,31 +1183,54 @@ class TireNipDockWidget(QDockWidget):
         box_ciz.setToolTip("Ek-1e: NİP yolları Yolorta + AdaKenari + DigerYolNesneleri olarak birlikte çizilir")
         lay_ciz = QVBoxLayout(box_ciz)
         lay_ciz.setSpacing(6)
-        self.btn_mpyy_road = QPushButton("🛣 MPYY Yol Çiz")
-        self.btn_mpyy_road.setToolTip(
-            "Enkesit paneli açılır ve çizim başlar. Sol tık: nokta, Backspace: geri al, "
-            "Sağ tık/Enter: yolu yaz, Esc: çizimi temizle. Değerler çizerken de değiştirilebilir.")
-        self.btn_mpyy_road.setObjectName("PrimaryButton")
-        self.btn_mpyy_road.setCheckable(True)
-        self.btn_mpyy_road.setCursor(_POINTING_HAND)
-        self.btn_mpyy_road.clicked.connect(self._on_mpyy_road_draw)
-        lay_ciz.addWidget(self.btn_mpyy_road)
+        from .maptools.mpyy_road_tool import DUZ, YAY, YUVARLAK, cizim_simgesi
+        satir_ciz = QHBoxLayout()
+        satir_ciz.setSpacing(0)
+
+        def ciz_dugmesi(kod, ipucu, tiklaninca):
+            d = QToolButton()
+            d.setIcon(cizim_simgesi(kod, renk))
+            d.setIconSize(QSize(26, 26))
+            d.setToolTip(ipucu)
+            d.setCheckable(True)
+            d.setAutoRaise(True)
+            d.setCursor(_POINTING_HAND)
+            d.clicked.connect(tiklaninca)
+            satir_ciz.addWidget(d)
+            return d
+        kisayol = "Backspace: son noktayı geri al, Esc: çizimi temizle. Enkesit paneli açılır; değerler çizerken de değişir."
+        self.btn_mpyy_road = ciz_dugmesi(
+            DUZ, f"<b>MPYY Yol Çiz</b><br>Sol tık: nokta, Shift: açı kilidi, sağ tık / Enter: yolu yaz. {kisayol}",
+            lambda: self._on_mpyy_road_draw(DUZ))
+        self.btn_mpyy_yay = ciz_dugmesi(
+            YAY, f"<b>Yay ile yol çiz</b><br>Başlangıcı, yayın geçeceği bir noktayı ve bitişi tıklayın; üçüncü tıkta "
+                 f"yol yazılır. Uçlar yakındaki akslara yakalanır. {kisayol}", lambda: self._on_mpyy_road_draw(YAY))
+        self.btn_mpyy_yuvarlak = ciz_dugmesi(
+            YUVARLAK, f"<b>Köşeleri yuvarlatılmış yol</b><br>Kırık çizgiyi çizin; her köşe yandaki R yarıçapıyla teğet "
+                      f"yaya çevrilir (kısa parçada yarıçap küçülür). Sağ tık / Enter: yolu yaz. {kisayol}",
+            lambda: self._on_mpyy_road_draw(YUVARLAK))
+        self.spn_mpyy_yaricap = QDoubleSpinBox()
+        self.spn_mpyy_yaricap.setRange(5.0, 2000.0)
+        self.spn_mpyy_yaricap.setDecimals(0)
+        self.spn_mpyy_yaricap.setSingleStep(5.0)
+        self.spn_mpyy_yaricap.setPrefix("R ")
+        self.spn_mpyy_yaricap.setSuffix(" m")
+        self.spn_mpyy_yaricap.setToolTip("Köşeleri yuvarlatılmış yolda köşe yarıçapı (aks üzerinde).")
+        self.spn_mpyy_yaricap.setValue(QgsSettings().value("pln3113_nip/yol/kose_yaricapi", 30.0, type=float))
+        self.spn_mpyy_yaricap.valueChanged.connect(self._on_mpyy_yaricap)
+        satir_ciz.addWidget(self.spn_mpyy_yaricap)
+        satir_ciz.addSpacing(8)
+        self.btn_mpyy_tasi = ciz_dugmesi(
+            "tasi", "<b>Kavşak / Aks Taşı</b><br>Bir kavşağa tıklayıp sürükleyince oradan geçen bütün akslar birlikte "
+                    "kayar; aksın başka bir yerine tıklayıp sürükleyince oraya düğüm eklenir ve aks bükülür. Bırakınca "
+                    "platform, kavşaklar, ada kenarları ve adalar yeni şekle uyar. Esc: iptal.", self._on_mpyy_tasi)
+        satir_ciz.addStretch(1)
+        lay_ciz.addLayout(satir_ciz)
         # Enkesit paneli: araç etkinken açık; kaydırıcılar çizim sırasında da profili değiştirir.
         self.pnl_mpyy_profil = YolProfilPaneli()
         self.pnl_mpyy_profil.setVisible(False)
         self.pnl_mpyy_profil.profilDegisti.connect(self._on_mpyy_profil_changed)
         lay_ciz.addWidget(self.pnl_mpyy_profil)
-        self.btn_mpyy_tasi = QPushButton("✥ Kavşak / Aks Taşı")
-        self.btn_mpyy_tasi.setToolTip(
-            "Var olan yol ağını tutup kaydırın: bir kavşağa tıklayıp sürükleyince oradan geçen bütün "
-            "akslar birlikte kayar; aksın başka bir yerine tıklayıp sürükleyince oraya düğüm eklenir ve "
-            "aks bükülür. Bırakınca platform, kavşaklar, ada kenarları ve adalar yeni şekle uyar. "
-            "Esc: iptal.")
-        self.btn_mpyy_tasi.setObjectName("SecondaryButton")
-        self.btn_mpyy_tasi.setCheckable(True)
-        self.btn_mpyy_tasi.setCursor(_POINTING_HAND)
-        self.btn_mpyy_tasi.clicked.connect(self._on_mpyy_tasi)
-        lay_ciz.addWidget(self.btn_mpyy_tasi)
         self.chk_mpyy_canli = QCheckBox("Aks düzenlenince ağı güncelle")
         self.chk_mpyy_canli.setToolTip(
             "Düğüm Aracı ile bir yol aksının düğümünü taşıyın, çift tıklayıp yeni düğüm ekleyin ya da "
@@ -1221,7 +1245,7 @@ class TireNipDockWidget(QDockWidget):
         lay_ada.setSpacing(6)
         lbl_ada = QLabel(
             "Yolların kapattığı bloklar fonksiyonu seçilmemiş ada olur (turuncu kesik çizgi). Haritada "
-            "adaları seçin, plan fonksiyonunu seçip düğmeye basın.")
+            "adaları seçin, plan fonksiyonunu seçip yandaki simgeye basın.")
         lbl_ada.setWordWrap(True)
         lbl_ada.setStyleSheet(text_css("subtle", "8.5pt"))
         lay_ada.addWidget(lbl_ada)
@@ -1237,17 +1261,23 @@ class TireNipDockWidget(QDockWidget):
                 f"{satir['detay_sinifi']} / {satir['detay_alt_sinifi']} → {satir['mpyy_tur']}",
                 Qt.ItemDataRole.ToolTipRole)
         self.cmb_mpyy_ada_fonksiyon.setToolTip("Seçili adalara verilecek plan fonksiyonu (Ek-1e).")
-        self.btn_mpyy_ada_tasi = QPushButton("Seçili adalara fonksiyon ver")
+        from .maptools.mpyy_road_tool import cizim_simgesi as _simge
+        self.btn_mpyy_ada_tasi = QToolButton()
+        self.btn_mpyy_ada_tasi.setIcon(_simge("fonksiyon", renk))
+        self.btn_mpyy_ada_tasi.setIconSize(QSize(24, 24))
+        self.btn_mpyy_ada_tasi.setAutoRaise(True)
         self.btn_mpyy_ada_tasi.setToolTip(
             "Yollar çizildikçe kapanan bloklar fonksiyonu seçilmemiş ada olur (turuncu kesik çizgi). "
             "Haritada adaları seçin, listeden plan fonksiyonunu seçin ve basın. Fonksiyonu verilmiş "
             "bir ada da başka fonksiyona çevrilebilir. Resmî (88 tablolu) şemada ada, fonksiyonun "
             "MPYY tablosuna kendiliğinden geçer.")
-        self.btn_mpyy_ada_tasi.setObjectName("SecondaryButton")
+        self.btn_mpyy_ada_tasi.setToolTip("<b>Seçili adalara fonksiyon ver</b><br>" + self.btn_mpyy_ada_tasi.toolTip())
         self.btn_mpyy_ada_tasi.setCursor(_POINTING_HAND)
         self.btn_mpyy_ada_tasi.clicked.connect(self._on_mpyy_ada_tasi)
-        lay_ada.addWidget(self.cmb_mpyy_ada_fonksiyon)
-        lay_ada.addWidget(self.btn_mpyy_ada_tasi)
+        satir_fonk = QHBoxLayout()
+        satir_fonk.addWidget(self.cmb_mpyy_ada_fonksiyon, 1)
+        satir_fonk.addWidget(self.btn_mpyy_ada_tasi)
+        lay_ada.addLayout(satir_fonk)
         # Ada numaraları: soldan sağa, yukarıdan aşağıya; var olan numaralar korunur.
         satir_no = QHBoxLayout()
         self.txt_ada_onek = QLineEdit()
@@ -1255,13 +1285,16 @@ class TireNipDockWidget(QDockWidget):
         self.txt_ada_onek.setMaximumWidth(48)
         self.txt_ada_onek.setToolTip("Ada numarasının öneki (ör. A → A1, A2 …). Plan bilançosundaki planlama "
                                      "birimi seçiliyse birimin sırası da öneke eklenir.")
-        self.btn_ada_numarala = QPushButton("Adaları numarala")
-        self.btn_ada_numarala.setObjectName("SecondaryButton")
+        self.btn_ada_numarala = QToolButton()
+        self.btn_ada_numarala.setIcon(_simge("numarala", renk))
+        self.btn_ada_numarala.setIconSize(QSize(24, 24))
+        self.btn_ada_numarala.setAutoRaise(True)
         self.btn_ada_numarala.setCursor(_POINTING_HAND)
         self.btn_ada_numarala.setToolTip(
             "Adalara soldan sağa, yukarıdan aşağıya sıra numarası verir (AdaNo). Var olan numaralar korunur, "
             "yalnız numarasız adalar (ör. bölünen adanın yeni parçası) sıradaki numarayı alır. Shift ile "
             "basılırsa bütün adalar baştan numaralanır. Kavşak adaları numaralanmaz.")
+        self.btn_ada_numarala.setToolTip("<b>Adaları numarala</b><br>" + self.btn_ada_numarala.toolTip())
         self.btn_ada_numarala.clicked.connect(self._on_ada_numarala)
         self.btn_ada_no_goster = QToolButton()
         self.btn_ada_no_goster.setCheckable(True)
@@ -1273,9 +1306,9 @@ class TireNipDockWidget(QDockWidget):
         satir_no.addWidget(QLabel("Ada no öneki:"))
         satir_no.addWidget(self.txt_ada_onek)
         satir_no.addStretch(1)
+        satir_no.addWidget(self.btn_ada_numarala)
         satir_no.addWidget(self.btn_ada_no_goster)
         lay_ada.addLayout(satir_no)
-        lay_ada.addWidget(self.btn_ada_numarala)
 
         # Ek-1e NİP yol genişlik sembolü: genişliğin değiştiği yollara kendiliğinden, elle ekle/kaldır.
         box_sembol = QGroupBox("Yol genişlik sembolü")
@@ -1791,9 +1824,29 @@ class TireNipDockWidget(QDockWidget):
 
         return tab
 
-    def _on_mpyy_road_draw(self):
-        if getattr(self, "_mpyy_road_tool", None) is not None:
-            self._mpyy_road_stop()
+    def _mpyy_cizim_dugmeleri(self):
+        from .maptools.mpyy_road_tool import DUZ, YAY, YUVARLAK
+        return {DUZ: self.btn_mpyy_road, YAY: self.btn_mpyy_yay, YUVARLAK: self.btn_mpyy_yuvarlak}
+
+    def _on_mpyy_yaricap(self, deger):
+        QgsSettings().setValue("pln3113_nip/yol/kose_yaricapi", float(deger))
+        tool = getattr(self, "_mpyy_road_tool", None)
+        if tool is not None:
+            tool.yaricap = float(deger)
+            tool._ciz(tool._imlec)
+            tool._durum()
+
+    def _on_mpyy_road_draw(self, kip="duz"):
+        tool = getattr(self, "_mpyy_road_tool", None)
+        if tool is not None:
+            if tool.kip == kip:
+                self._mpyy_road_stop()
+                return
+            tool.kip = kip  # çizim sürerken kip değişir
+            tool._temizle()
+            tool._durum()
+            for k, d in self._mpyy_cizim_dugmeleri().items():
+                d.setChecked(k == kip)
             return
         katmanlar, eksik = MpyyYolCizimAraci.katmanlari_bul()
         if eksik:
@@ -1801,14 +1854,16 @@ class TireNipDockWidget(QDockWidget):
                 self, "MPYY Yol",
                 "Projede bulunamayan katman: " + ", ".join(eksik)
                 + "\n\nÖnce 'NİP Veritabanı' sekmesinden Resmî MPYY 1.1.7 veritabanını oluşturup yükleyin.")
-            self.btn_mpyy_road.setChecked(False)
+            self._mpyy_cizim_dugmeleri()[kip].setChecked(False)
             return
         if not self.iface:
-            self.btn_mpyy_road.setChecked(False)
+            self._mpyy_cizim_dugmeleri()[kip].setChecked(False)
             return
         self.pnl_mpyy_profil.setVisible(True)
-        self.btn_mpyy_road.setText("■ Yol çizimini bitir")
-        self._mpyy_road_tool = MpyyYolCizimAraci(self.iface, self.pnl_mpyy_profil.profil())
+        for k, d in self._mpyy_cizim_dugmeleri().items():
+            d.setChecked(k == kip)
+        self._mpyy_road_tool = MpyyYolCizimAraci(self.iface, self.pnl_mpyy_profil.profil(), kip,
+                                                 self.spn_mpyy_yaricap.value())
         self._mpyy_road_tool.mesaj.connect(lambda text: self.iface.statusBarIface().showMessage(text))
         canvas = self.iface.mapCanvas()
         canvas.setMapTool(self._mpyy_road_tool)
@@ -1848,8 +1903,8 @@ class TireNipDockWidget(QDockWidget):
         tool = getattr(self, "_mpyy_road_tool", None)
         self._mpyy_road_tool = None
         self.pnl_mpyy_profil.setVisible(False)
-        self.btn_mpyy_road.setChecked(False)
-        self.btn_mpyy_road.setText("🛣 MPYY Yol Çiz")
+        for d in self._mpyy_cizim_dugmeleri().values():
+            d.setChecked(False)
         if self.iface and tool is not None and self.iface.mapCanvas().mapTool() is tool:
             self.iface.mapCanvas().unsetMapTool(tool)
 

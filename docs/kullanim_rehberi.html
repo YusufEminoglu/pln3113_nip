@@ -1676,7 +1676,7 @@
                 ve ada kenarları bu akstan üretilir. Yolların kapattığı her blok kendiliğinden ada olur, siz de adalara plan fonksiyonunu verirsiniz.
                 Aks değiştikçe çevresindeki platform, kavşaklar, ada kenarları ve adalar yeniden kurulur. Plan çizildikten sonra aynı sayfada
                 nüfusu hesaplanır ve paftası basılır. Sayfa yedi bölümdür:
-                <em>1. Yolları çiz ve düzenle</em> (MPYY Yol Çiz, Kavşak / Aks Taşı, yol genişlik sembolü: Ata, Göster / Gizle, Elle ekle, Elle kaldır),
+                <em>1. Yolları çiz ve düzenle</em> (simgelerle: MPYY Yol Çiz, yay ile yol çiz, köşeleri yuvarlatılmış yol, Kavşak / Aks Taşı; yol genişlik sembolü: Ata, Göster / Gizle, Elle ekle, Elle kaldır),
                 <em>2. Çizim yardımcıları</em> (dönel kavşak, kavşak adası, paralel yol, ada bölme ve birleştirme, yeşil şerit ve ölçme gibi on iki araç),
                 <em>3. Kavşak çözümü</em> (simge düğmeleriyle düğümün kavşak tipi ve kavşak aralığı eşikleri),
                 <em>4. Adalar: fonksiyon, stil ve statü</em> (seçili adalara fonksiyon ver ve ada numaralandırma, hızlı fonksiyon paleti: dört grupta 21
@@ -1697,13 +1697,28 @@
 
             <h4>1. Yolları çiz: MPYY Yol Çiz ve enkesit paneli</h4>
             <ol class="step-list">
-                <li><kbd>🛣 MPYY Yol Çiz</kbd> düğmesine basın. Sayfada enkesit paneli açılır ve çizim aracı başlar. Düğmeye yeniden basınca ya da başka bir harita aracı seçince panel kapanır.</li>
+                <li>"1. Yolları çiz ve düzenle" bölümünün ilk simgesine (<em>MPYY Yol Çiz</em>, kırık çizgi) basın. Sayfada enkesit paneli açılır ve çizim aracı başlar. Simgeye yeniden basınca ya da başka bir harita aracı seçince panel kapanır.</li>
                 <li>Panelde yol tipini (Erişme Kontrollü Karayolu, Birinci Derece Yol, İkinci Derece Yol) seçin; şerit sayısını, şerit genişliğini, refüjü, sol ve sağ kaldırımı ve kavşak köşe yarıçapını kaydırıcıyla, kesin değeri yanındaki kutuyla girin. Panelin üstünde enkesit gerçek oranlarıyla çizilir. Son girilen enkesit hatırlanır. İkinci derece yolda refüj olmaz (Ek-1e NİP): İkinci Derece Yol seçilince refüj 0'a iner ve kutusu kapanır.</li>
                 <li>Haritada yolun orta aksını sol tıkla nokta nokta çizin. Platform önizlemesi haritada aksla birlikte görünür; değerleri çizim sırasında da değiştirebilirsiniz, önizleme hemen güncellenir.</li>
                 <li><kbd>Backspace</kbd> son noktayı geri alır, <kbd>Esc</kbd> çizimi temizler. Sağ tık ya da <kbd>Enter</kbd> yolu yazar: aks, platform ve ada kenarları üç tabloya birlikte eklenir.</li>
                 <li>Var olan bir yolu kesen yeni yolda kavşak açılır. Kavşak köşeleri yuvarlanır: ada kenarı köşe yarıçapı R ile (varsayılan 8 m; 0 girilirse yuvarlanmaz), bordür onunla eş merkezli olarak R + kaldırım genişliğiyle. Köşedeki kaldırım eşit genişlikte bir halka olarak kalır. Yarıçap yolun "Kavşak köşe yarıçapı (m)" alanında saklanır. Bir kavşakta buluşan yolların en büyük yarıçapı geçerlidir: ana yola bağlanan ara sokağın köşesi ana yolun geniş yarıçapıyla yuvarlanır. Buluşan yollardan birinin yarıçapı 0 ise o kavşak yuvarlanmaz. Kaldırımı iki yanda farklı olan yolda her köşenin bordürü o köşedeki kaldırımla eş merkezli kurulur. 15°'ye kadar dar açılı kavşakların köşeleri de yuvarlanır. Önceki sürümle çizilmiş yollarda bu alan boştur ve 8 m sayılır; değiştirmek için öznitelik tablosunda alanı düzeltin, ağ kendiliğinden güncellenir.</li>
                 <li>Çıkmaz sokak için panelde "Çıkmaz uçta dönüş cebi" yarıçapını girin (0: cep yok). Değer yolun "Çıkmaz uçta dönüş cebi yarıçapı (m)" alanına yazılır. Başka bir yola değmeyen aks ucunda taşıt yolu bu yarıçapla daireye açılır, kaldırım dairenin çevresinden dolanır. Cebin yola bağlandığı boyun kavşak köşe yarıçapıyla yuvarlanır, ada kenarı tek çizgi olarak cebin çevresinden geçer. Kavşağa bağlanan uçta cep açılmaz. Sonradan bu uca yeni bir yol bağlarsanız cep kendiliğinden kalkar ve yol düz devam eder.</li>
             </ol>
+
+            <h4>Kavisli yollar: yay ve köşeleri yuvarlatılmış yol</h4>
+            <p>
+                Bölümün ikinci ve üçüncü simgeleri aynı enkesit paneliyle kavisli yol çizer; çizim sürerken simgeler arasında geçilebilir.
+            </p>
+            <ul class="bullet-list">
+                <li><em>Yay ile yol çiz</em>: başlangıcı, yayın geçeceği bir noktayı ve bitişi tıklayın. Üç noktadan geçen çember yayı aks olur ve üçüncü tıkta
+                yol yazılır. Ara nokta yayın hangi yana kıvrılacağını ve ne kadar şişeceğini belirler.</li>
+                <li><em>Köşeleri yuvarlatılmış yol</em>: aksı kırık çizgi olarak çizin; her köşe yandaki <em>R</em> kutusundaki yarıçapla (varsayılan 30 m, son
+                değer hatırlanır) teğet yaya çevrilir. Komşu parça kısaysa o köşede yarıçap kendiliğinden küçülür. Önizleme yuvarlanmış aksı gösterir.</li>
+            </ul>
+            <p>
+                İki kipte de yakalama, uçların yakındaki akslara bağlanması ve kesişimlerde kavşak açılması düz yoldaki gibidir. Aksın yarıçapı kavşak köşe
+                yarıçapından (enkesitteki R) ayrıdır: biri yolun güzergâhını, öbürü kavşaktaki bordürü yuvarlar.
+            </p>
 
             <h4>Yakalama, açı kilidi ve uçların bağlanması</h4>
             <p>
@@ -1748,7 +1763,7 @@
 
             <h4>Kavşak / Aks Taşı: var olan ağı kaydırmak</h4>
             <ol class="step-list">
-                <li><kbd>✥ Kavşak / Aks Taşı</kbd> düğmesine basın.</li>
+                <li>"1. Yolları çiz ve düzenle" bölümündeki <em>Kavşak / Aks Taşı</em> simgesine (dört yönlü ok) basın.</li>
                 <li>Bir kavşağa tıklayıp sürükleyin: o kavşaktan geçen bütün akslar o noktada birlikte kayar. Kesişimde düğüm yoksa eklenir.</li>
                 <li>Aksın kavşak dışındaki bir yerine tıklayıp sürükleyin: oraya yeni bir düğüm eklenir ve aks o noktadan bükülür.</li>
                 <li>Sürüklerken akslar önizlenir. Fareyi bırakınca yollar, kavşak köşeleri, ada kenarları ve adalar yeni şekle uyar. <kbd>Esc</kbd> taşımayı iptal eder.</li>
@@ -1902,7 +1917,7 @@
             <ol class="step-list">
                 <li>Haritada fonksiyon vereceğiniz adaları seçin (birden çok ada seçebilirsiniz).</li>
                 <li>Sayfadaki listeden plan fonksiyonunu seçin. Liste MPYY Ek-1e plan fonksiyonlarıdır; imleci bir satırın üzerinde tutunca üst grubu, alt sınıfı ve MPYY türü görünür.</li>
-                <li><kbd>Seçili adalara fonksiyon ver</kbd> düğmesine basın.</li>
+                <li>Listenin yanındaki <em>Seçili adalara fonksiyon ver</em> simgesine basın.</li>
             </ol>
             <p>
                 Fonksiyonu verilmiş bir adayı aynı yolla başka bir fonksiyona çevirebilirsiniz. Birleşik şemada fonksiyon, üst grup, alt sınıf, MPYY türü ve tür kodları
@@ -1923,7 +1938,7 @@
             </p>
             <ol class="step-list">
                 <li>İsterseniz <em>Ada no öneki</em> kutusuna bir önek yazın (ör. <code>A</code> yazılırsa numaralar A1, A2, A3 … olur). Boş bırakılırsa numaralar 1, 2, 3 … biçimindedir.</li>
-                <li><kbd>Adaları numarala</kbd> düğmesine basın. İleti çubuğu kaç adanın numaralandığını ve kaç numaranın korunduğunu yazar.</li>
+                <li>"Ada no öneki" satırındaki <em>Adaları numarala</em> simgesine (numaralı dört kare) basın. İleti çubuğu kaç adanın numaralandığını ve kaç numaranın korunduğunu yazar.</li>
                 <li>Numaraların haritadaki etiketi kutunun sağındaki göz simgesiyle gösterilir ya da gizlenir; veri silinmez, seçim projeyle saklanır.</li>
             </ol>
             <p>

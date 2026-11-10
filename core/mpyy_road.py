@@ -20,6 +20,7 @@ yarıçapıyla, bordür onunla eş merkezli (köşe yarıçapı + kaldırım) ya
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from qgis.core import (
@@ -1979,6 +1980,75 @@ def uclari_bagla(aks: QgsGeometry, akslar, birlesme: float = 0.5, uzatma: float 
     if not notlar:
         return aks, []
     return QgsGeometry.fromPolylineXY(noktalar), notlar
+
+
+# ---------------------------------------------------------------------------
+# Kavisli aks: üç noktalı yay ve köşeleri yuvarlatılmış kırık çizgi (MPYY Yol Çiz kipleri)
+# ---------------------------------------------------------------------------
+def yay_noktalari(bas: QgsPointXY, ara: QgsPointXY, son: QgsPointXY, adim: float = 2.0) -> list:
+    """Baştan aradaki noktadan geçip sona giden çember yayı; yay boyunca en çok ``adim`` metrede bir nokta.
+    Üç nokta doğrusal ya da çakışıksa düz çizgi [baş, son]."""
+    ax, ay, bx, by, cx, cy = bas.x(), bas.y(), ara.x(), ara.y(), son.x(), son.y()
+    d = 2.0 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
+    if abs(d) < 1e-9 or bas.distance(son) < 1e-6:
+        return [QgsPointXY(bas), QgsPointXY(son)]
+    ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d
+    uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d
+    r = math.hypot(ax - ux, ay - uy)
+    t0, t1, t2 = (math.atan2(y - uy, x - ux) for x, y in ((ax, ay), (bx, by), (cx, cy)))
+
+    def ileri(t):  # t0'dan saat yönünün tersine açı farkı
+        return (t - t0) % (2.0 * math.pi)
+    sapma = ileri(t2)
+    if ileri(t1) > sapma:  # ara nokta öbür yönde: saat yönünde git
+        sapma -= 2.0 * math.pi
+    adet = max(2, int(math.ceil(abs(sapma) * r / max(adim, 0.1))))
+    out = [QgsPointXY(ux + r * math.cos(t0 + sapma * i / adet), uy + r * math.sin(t0 + sapma * i / adet))
+           for i in range(adet + 1)]
+    out[0], out[-1] = QgsPointXY(bas), QgsPointXY(son)
+    return out
+
+
+def koseleri_yuvarla(noktalar: list, yaricap: float, adim: float = 2.0) -> list:
+    """Kırık çizginin her iç köşesini ``yaricap`` yarıçaplı teğet yayla yuvarlar. Komşu parçalar kısaysa yarıçap
+    o köşede küçülür (teğet noktası parçanın yarısını geçmez). Düz köşeye dokunulmaz."""
+    if yaricap <= 0 or len(noktalar) < 3:
+        return [QgsPointXY(n) for n in noktalar]
+    out = [QgsPointXY(noktalar[0])]
+    for i in range(1, len(noktalar) - 1):
+        a, b, c = noktalar[i - 1], noktalar[i], noktalar[i + 1]
+        u1x, u1y = a.x() - b.x(), a.y() - b.y()
+        u2x, u2y = c.x() - b.x(), c.y() - b.y()
+        l1, l2 = math.hypot(u1x, u1y), math.hypot(u2x, u2y)
+        if l1 < 1e-6 or l2 < 1e-6:
+            continue
+        u1x, u1y, u2x, u2y = u1x / l1, u1y / l1, u2x / l2, u2y / l2
+        aci = math.acos(max(-1.0, min(1.0, u1x * u2x + u1y * u2y)))  # köşenin iç açısı
+        if aci > math.pi - 1e-3:  # düz devam
+            out.append(QgsPointXY(b))
+            continue
+        tan_yarim = math.tan(aci / 2.0)
+        t = yaricap / tan_yarim  # köşeden teğet noktasına
+        t = min(t, 0.5 * l1 if i > 1 else l1, 0.5 * l2 if i < len(noktalar) - 2 else l2)
+        p1 = QgsPointXY(b.x() + u1x * t, b.y() + u1y * t)
+        p2 = QgsPointXY(b.x() + u2x * t, b.y() + u2y * t)
+        orta_yon = (u1x + u2x, u1y + u2y)
+        boy = math.hypot(*orta_yon)
+        r = t * tan_yarim
+        merkez_uzak = math.hypot(t, r)
+        merkez = QgsPointXY(b.x() + orta_yon[0] / boy * merkez_uzak, b.y() + orta_yon[1] / boy * merkez_uzak)
+        # Yayın ortası: merkezden köşeye doğru r uzakta.
+        mx, my = b.x() - merkez.x(), b.y() - merkez.y()
+        mb = math.hypot(mx, my)
+        ara = QgsPointXY(merkez.x() + mx / mb * r, merkez.y() + my / mb * r)
+        out += yay_noktalari(p1, ara, p2, adim)
+    out.append(QgsPointXY(noktalar[-1]))
+    # Ardışık çakışan noktalar atılır.
+    temiz = [out[0]]
+    for n in out[1:]:
+        if n.distance(temiz[-1]) > 1e-6:
+            temiz.append(n)
+    return temiz
 
 
 # ---------------------------------------------------------------------------
