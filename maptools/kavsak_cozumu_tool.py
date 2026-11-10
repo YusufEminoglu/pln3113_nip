@@ -172,9 +172,13 @@ def damla_olculeri(parent=None) -> dict | None:
 
 _DONEL_AYAR = "pln3113_nip/donel/"
 _DONEL_ALANLARI = (
-    ("dis_cap", "Dıştan dışa çap (m)", 20.0, 80.0,
-     "Tek şeritli dönel kavşak: Almanya 26-50 m, ABD 27-55 m, Fransa 30-50 m."),
-    ("dolasim", "Dolaşım yolu genişliği (m)", 4.0, 12.0, "Tek şeritli dönel kavşakta 5-7 m."),
+    ("serit", "Dolaşım yolu şerit sayısı", 1.0, 2.0,
+     "1: tek şeritli; 2: çok şeritli halka (kollar ayırıcı adanın yanında iki şeride genişler)."),
+    ("dis_cap", "Dıştan dışa çap (m)", 20.0, 100.0,
+     "Tek şeritli: Almanya 26-50 m, ABD 27-55 m, Fransa 30-50 m. Çok şeritli: İngiltere 36-100 m, ABD 46-91 m, "
+     "Almanya 40 m'den."),
+    ("dolasim", "Dolaşım yolu genişliği (m)", 4.0, 12.0,
+     "Tek şeritli dönel kavşakta 5-7 m; çok şeritlide şerit başına 3,5-4,9 m."),
     ("giris_yaricap", "Giriş / çıkış yarıçapı (m)", 5.0, 40.0, "Tek şeritli dönel kavşakta 10-30 m."),
     ("ayirici_uzunluk", "Ayırıcı ada uzunluğu (m)", 5.0, 60.0, "En az 15 m."),
     ("ayirici_genislik", "Ayırıcı ada baş genişliği (m)", 1.0, 8.0, "Yaya sığınağı için en az 2 m."),
@@ -186,7 +190,7 @@ def donel_olculeri(parent=None) -> dict | None:
     """Dönel kavşak ölçüleri penceresi; son girilen değerler hatırlanır. İptal edilirse None."""
     from qgis.core import QgsSettings
     from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QLabel, QVBoxLayout
-    from ..core.kavsak_cozumu import DONEL_VARSAYILAN
+    from ..core.kavsak_cozumu import DONEL_COK_SERITLI, DONEL_VARSAYILAN, donel_uyarilari
     ayar = QgsSettings()
     pencere = QDialog(parent)
     pencere.setWindowTitle("Dönel kavşak ölçüleri")
@@ -196,9 +200,9 @@ def donel_olculeri(parent=None) -> dict | None:
     for ad, etiket, en_az, en_cok, ipucu in _DONEL_ALANLARI:
         kutu = QDoubleSpinBox()
         kutu.setRange(en_az, en_cok)
-        kutu.setDecimals(1)
-        kutu.setSingleStep(0.5)
-        kutu.setSuffix(" m")
+        kutu.setDecimals(0 if ad == "serit" else 1)
+        kutu.setSingleStep(1.0 if ad == "serit" else 0.5)
+        kutu.setSuffix("" if ad == "serit" else " m")
         kutu.setValue(ayar.value(_DONEL_AYAR + ad, DONEL_VARSAYILAN[ad], type=float))
         kutu.setToolTip(ipucu)
         form.addRow(etiket, kutu)
@@ -214,6 +218,9 @@ def donel_olculeri(parent=None) -> dict | None:
             metin += f"; dış çap / merkez ada = {kutular['dis_cap'].value() / (2.0 * ic):.2f} (önerilen ~1,4-1,5)."
         else:
             metin += ": dolaşım yolu dış çapa göre çok geniş."
+        uyari = donel_uyarilari({ad: k.value() for ad, k in kutular.items()})
+        if uyari:
+            metin += " ⚠ " + " ".join(uyari)
         oran.setText(metin)
     for kutu in kutular.values():
         kutu.valueChanged.connect(guncelle)
@@ -232,10 +239,153 @@ def donel_olculeri(parent=None) -> dict | None:
         for ad, kutu in kutular.items():
             kutu.setValue(DONEL_VARSAYILAN[ad])
     dugmeler.button(QDialogButtonBox.StandardButton.RestoreDefaults).clicked.connect(varsayilan)
+    cok = dugmeler.addButton("Çok şeritli", QDialogButtonBox.ButtonRole.ResetRole)
+    cok.setToolTip("İki şeritli halka: 50 m dış çap, 2 x 4,5 m dolaşım yolu (Özinal ve Uz 2021).")
+
+    def cok_seritli():
+        for ad, kutu in kutular.items():
+            kutu.setValue(DONEL_COK_SERITLI.get(ad, DONEL_VARSAYILAN[ad]))
+    cok.clicked.connect(cok_seritli)
     lay.addWidget(dugmeler)
+    pencere.kutular = kutular
     if pencere.exec() != QDialog.DialogCode.Accepted:
         return None
     olculer = {ad: kutu.value() for ad, kutu in kutular.items()}
     for ad, deger in olculer.items():
         ayar.setValue(_DONEL_AYAR + ad, deger)
     return olculer
+
+
+def kavsak_araligi_penceresi(parent=None, ac=True) -> dict | None:
+    """Ana yolda kavşak aralığı eşikleri (yol tipine göre, m); 0 denetlemez. Kaydedilir; iptalde None.
+    ``ac=False`` pencereyi göstermez (test): QDialog döner."""
+    from qgis.core import QgsSettings
+    from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QLabel, QVBoxLayout
+    from ..core.kavsak_cozumu import KAVSAK_ARALIGI_AYARI, KAVSAK_ARALIGI_VARSAYILAN, kavsak_araligi_esikleri
+    from ..core.mpyy_road import YOL_TIPLERI
+    adlar = dict(YOL_TIPLERI)
+    pencere = QDialog(parent)
+    pencere.setWindowTitle("Kavşak aralığı eşikleri")
+    lay = QVBoxLayout(pencere)
+    form = QFormLayout()
+    kutular = {}
+    for tip, deger in kavsak_araligi_esikleri().items():
+        kutu = QDoubleSpinBox()
+        kutu.setRange(0.0, 1000.0)
+        kutu.setDecimals(0)
+        kutu.setSingleStep(10.0)
+        kutu.setSuffix(" m")
+        kutu.setSpecialValueText("denetlenmez")
+        kutu.setValue(deger)
+        form.addRow(adlar.get(tip, tip), kutu)
+        kutular[tip] = kutu
+    lay.addLayout(form)
+    not_ = QLabel("e-Plan ön denetimi bu yollarda ardışık kavşakları (refüj açıklıklarını) eşikten yakınsa uyarır. "
+                  "Katlı kesişme ve refüjlü yolda sağ giriş - sağ çıkış sayılmaz. Kentsel arter için resmî bir eşik "
+                  "bulunamadı; varsayılanlar Karayolları Kenarında Yapılacak ve Açılacak Tesisler Hakkında Yönetmelik "
+                  "md. 17'den benzetmedir (bölünmüş devlet yolunda 200 m, diğer il yollarında 100 m).")
+    not_.setWordWrap(True)
+    lay.addWidget(not_)
+    dugmeler = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+                                | QDialogButtonBox.StandardButton.RestoreDefaults)
+    dugmeler.accepted.connect(pencere.accept)
+    dugmeler.rejected.connect(pencere.reject)
+
+    def varsayilan():
+        for tip, kutu in kutular.items():
+            kutu.setValue(KAVSAK_ARALIGI_VARSAYILAN[tip])
+    dugmeler.button(QDialogButtonBox.StandardButton.RestoreDefaults).clicked.connect(varsayilan)
+    lay.addWidget(dugmeler)
+    pencere.kutular = kutular
+
+    def kaydet():
+        ayar = QgsSettings()
+        for tip, kutu in kutular.items():
+            ayar.setValue(KAVSAK_ARALIGI_AYARI + tip, kutu.value())
+        return {tip: kutu.value() for tip, kutu in kutular.items()}
+    pencere.kaydet = kaydet
+    if not ac:
+        return pencere
+    if pencere.exec() != QDialog.DialogCode.Accepted:
+        return None
+    return kaydet()
+
+
+ARALIK = "ARALIK"  # panel düğmesi: ana yolda kavşak aralığı eşikleri
+
+
+def cozum_simgesi(kod: str, renk: str = "#1f2937"):
+    """Kavşak çözümü düğmelerinin 48 piksellik simgeleri (tema rengiyle; ada yeşil, refüj gri)."""
+    from qgis.PyQt.QtCore import QPointF, QRectF
+    from qgis.PyQt.QtGui import QIcon, QPainter, QPen, QPixmap, QPolygonF
+    from ..core import kavsak_cozumu as kc
+    pm = QPixmap(48, 48)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    yesil, gri, kirmizi = QColor(22, 163, 74), QColor(156, 163, 175), QColor(220, 38, 38)
+
+    def cizgi(x1, y1, x2, y2, w, c=None, kesik=False):
+        k = QPen(QColor(renk) if c is None else c)
+        k.setWidthF(w)
+        k.setCapStyle(Qt.PenCapStyle.FlatCap)
+        if kesik:
+            k.setStyle(Qt.PenStyle.DashLine)
+        p.setPen(k)
+        p.drawLine(QPointF(x1, y1), QPointF(x2, y2))
+
+    def dolgu(c):
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(c)
+
+    if kod == kc.SAG_GIRIS_CIKIS:  # refüj kesintisiz, yan yol yalnız sağ şeride
+        cizgi(0, 32, 48, 32, 18)
+        cizgi(20, 0, 20, 24, 10)
+        cizgi(0, 32, 48, 32, 4, yesil)
+        dolgu(QColor(renk))
+        p.drawPolygon(QPolygonF([QPointF(30, 14), QPointF(42, 20), QPointF(30, 26)]))
+    elif kod == kc.KANALIZE:  # T kavşak, yan kolda damla adası
+        cizgi(0, 32, 48, 32, 14)
+        cizgi(24, 0, 24, 26, 16)
+        dolgu(yesil)
+        p.drawPolygon(QPolygonF([QPointF(20, 22), QPointF(28, 22), QPointF(24, 6)]))
+        p.drawEllipse(QRectF(19.5, 17.5, 9, 9))
+    elif kod == kc.DONEL:  # halka, merkez ada, ayırıcı adalar
+        cizgi(0, 24, 48, 24, 10)
+        cizgi(24, 0, 24, 48, 10)
+        dolgu(QColor(renk))
+        p.drawEllipse(QRectF(7, 7, 34, 34))
+        dolgu(yesil)
+        p.drawEllipse(QRectF(15, 15, 18, 18))
+        for x1, y1, x2, y2, x3, y3 in ((22, 1, 26, 1, 24, 6), (22, 47, 26, 47, 24, 42),
+                                         (1, 22, 1, 26, 6, 24), (47, 22, 47, 26, 42, 24)):
+            p.drawPolygon(QPolygonF([QPointF(x1, y1), QPointF(x2, y2), QPointF(x3, y3)]))
+    elif kod == kc.KATLI:  # üstteki yol kesintisiz, alttaki altından geçer
+        cizgi(24, 0, 24, 48, 12, gri)
+        cizgi(0, 24, 48, 24, 14)
+        cizgi(0, 15, 48, 15, 3, QColor(255, 255, 255))
+        cizgi(0, 33, 48, 33, 3, QColor(255, 255, 255))
+        cizgi(0, 13, 48, 13, 2)
+        cizgi(0, 35, 48, 35, 2)
+    elif kod == KALDIR:  # tam erişimli kavşağa dön
+        cizgi(0, 30, 48, 30, 14)
+        cizgi(24, 0, 24, 24, 14)
+        k = QPen(kirmizi)
+        k.setWidthF(4)
+        k.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(k)
+        p.drawLine(QPointF(32, 4), QPointF(44, 16))
+        p.drawLine(QPointF(44, 4), QPointF(32, 16))
+    elif kod == ARALIK:  # ana yolda iki kavşak arası ölçü
+        cizgi(0, 30, 48, 30, 12)
+        cizgi(10, 18, 10, 30, 8)
+        cizgi(38, 18, 38, 30, 8)
+        k = QPen(QColor(renk))
+        k.setWidthF(2)
+        p.setPen(k)
+        p.drawLine(QPointF(10, 8), QPointF(38, 8))
+        dolgu(QColor(renk))
+        p.drawPolygon(QPolygonF([QPointF(10, 8), QPointF(16, 4), QPointF(16, 12)]))
+        p.drawPolygon(QPolygonF([QPointF(38, 8), QPointF(32, 4), QPointF(32, 12)]))
+    p.end()
+    return QIcon(pm)

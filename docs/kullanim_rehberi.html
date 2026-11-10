@@ -1660,6 +1660,7 @@
                     <tr><td><strong>Plan onama sınırı</strong></td><td>Planda bir PlanSiniri (Ek-1e PLAN ONAMA SINIRI) nesnesi olmalıdır. e-Plan planın kapsamını bu sınırdan okur; DOP hesabı ve pafta da onu kullanır. Sınırın zorunlu <code>Pin</code> ve <code>PlanAdi</code> alanları da eksik öznitelik denetimine girer.</td><td>hata</td></tr>
                     <tr><td><strong>XSD dışı alan</strong></td><td>Katmanda olup MPYY 1.1.7 XSD'sinde bulunmayan, dolu alanlar. Eklentinin yol enkesiti alanları (şerit, refüj, kaldırım, köşe yarıçapı, dönüş cebi, sembol) tek uyarıda toplanır. Dışa aktarımda atılır, e-Plan'a gitmez; bilgi içindir.</td><td>uyarı</td></tr>
                     <tr><td><strong>Otoyolda hemzemin kesişme</strong></td><td>Otoyolun (erişme kontrollü karayolu) başka bir yolla aynı düzeyde buluştuğu düğümler. Erişme kontrollü yolda bağlantı katlı kavşakla olur. Düğüme <em>Katlı kesişme</em> çözümü verilince uyarı kalkar. Kanalize, dönel ya da sağ giriş – sağ çıkış çözümü verilmiş düğüm de hemzemin bağlantıdır ve ayrı açıklamayla uyarılır. Yalnız otoyolların buluştuğu düğüm de uyarılır: otoyol kavşağı bağlantı kollarıyla katlı kurulur.</td><td>uyarı</td></tr>
+                    <tr><td><strong>Kavşak aralığı</strong></td><td>Birinci ya da ikinci derece yol boyunca ardışık iki kavşak (refüj açıklığı) eşikten yakın. Katlı kesişme ve refüjlü yolda sağ giriş – sağ çıkış sayılmaz. Eşikler <em>3. Kavşak çözümü</em> bölümündeki ölçü düğmesinden değişir; 0 o yol tipini denetlemez.</td><td>uyarı</td></tr>
                 </tbody>
             </table>
             <p>
@@ -1674,13 +1675,14 @@
                 Plan Çiz sayfası planı yol aksından kurar. Yolun orta aksını (Yolorta) çizersiniz; taşıt yolu, refüj, kaldırım, kavşak köşeleri
                 ve ada kenarları bu akstan üretilir. Yolların kapattığı her blok kendiliğinden ada olur, siz de adalara plan fonksiyonunu verirsiniz.
                 Aks değiştikçe çevresindeki platform, kavşaklar, ada kenarları ve adalar yeniden kurulur. Plan çizildikten sonra aynı sayfada
-                nüfusu hesaplanır ve paftası basılır. Sayfada yedi numaralı adım, bir hızlı fonksiyon paleti, bir statü kutusu ve bir onarım bölümü vardır:
-                <em>1. Yolları çiz ve düzenle</em> (MPYY Yol Çiz, Kavşak / Aks Taşı), <em>2. Adalara fonksiyon ver</em> (ada numaralandırma dahil),
-                <em>3. Yol genişlik sembolü</em> (Ata, Göster / Gizle, Elle ekle, Elle kaldır), <em>4. Çizim yardımcıları</em> (dönel kavşak,
-                kavşak adası, paralel yol, ada bölme ve birleştirme, yeşil şerit ve ölçme gibi on iki araç), <em>5. Stil boyacısı</em>,
-                <em>Hızlı fonksiyon paleti</em> (dört grupta 21 kullanım), <em>Statü (sınır)</em> (Y, K, S müdahale sınırları ve öbür statüler),
-                <em>6. Plan bilançosu</em> (arazi kullanımı, alt-üst nüfus, Ek-2 açığı),
-                <em>7. Pafta (PDF)</em> ve <em>Onarım</em> (Yol Ağını Onar, Yolları plan sınırında kes).
+                nüfusu hesaplanır ve paftası basılır. Sayfa yedi bölümdür:
+                <em>1. Yolları çiz ve düzenle</em> (MPYY Yol Çiz, Kavşak / Aks Taşı, yol genişlik sembolü: Ata, Göster / Gizle, Elle ekle, Elle kaldır),
+                <em>2. Çizim yardımcıları</em> (dönel kavşak, kavşak adası, paralel yol, ada bölme ve birleştirme, yeşil şerit ve ölçme gibi on iki araç),
+                <em>3. Kavşak çözümü</em> (simge düğmeleriyle düğümün kavşak tipi ve kavşak aralığı eşikleri),
+                <em>4. Adalar: fonksiyon, stil ve statü</em> (seçili adalara fonksiyon ver ve ada numaralandırma, hızlı fonksiyon paleti: dört grupta 21
+                kullanım, stil boyacısı, statü: Y, K, S müdahale sınırları ve öbür statüler),
+                <em>5. Onarım</em> (Yol Ağını Onar, Yolları plan sınırında kes),
+                <em>6. Plan bilançosu</em> (arazi kullanımı, alt-üst nüfus, Ek-2 açığı) ve <em>7. Çıktı: plan paftaları (PDF)</em>.
                 Adalara arazi kullanımı fonksiyonla verilir; statü ise adaların üstüne konan bir sınırdır ve arazi kullanımı değildir
                 (bkz. <a href="#t-statu">Statü (sınır)</a>).
             </p>
@@ -1776,9 +1778,11 @@
                 bir kavşak olduğu anlamına gelmez; düğümün nasıl bir kavşak olacağı bir plan ve trafik kararıdır ve sonradan verilir.
             </p>
             <ol class="step-list">
-                <li>Plan Çiz sayfasındaki <em>Kavşak çözümü</em> kutusunda <kbd>Düğüme çözüm ata</kbd> menüsünden kavşak tipini seçin.</li>
+                <li>Plan Çiz sayfasındaki <em>3. Kavşak çözümü</em> bölümünde kavşak tipinin simge düğmesine basın: sağ giriş – sağ çıkış, kanalize,
+                dönel, katlı kesişme. İmleci düğmenin üzerinde tutunca tipin adı yazılır.</li>
                 <li>İmleci kavşağa yaklaştırın; düğüm turuncu bir halkayla işaretlenir. Düğüme tıklayın. Çözüm uygulanır ve düğümün çevresi yeniden kurulur.</li>
-                <li>Çözümü kaldırmak için menüden <em>Çözümü kaldır (tam erişimli kavşak)</em> seçip düğüme tıklayın.</li>
+                <li>Çözümü kaldırmak için kırmızı çarpılı <em>Çözümü kaldır (tam erişimli kavşak)</em> düğmesine basıp düğüme tıklayın. Etkin düğmeye
+                yeniden basmak aracı kapatır.</li>
             </ol>
             <p>
                 Çözüm, düğümde "Kavşak çözümleri" katmanındaki bir noktada saklanır. Bu katman GeoPackage'ta MPYY dışı bir tablodur ve e-Plan'a aktarılmaz.
@@ -1804,6 +1808,10 @@
                 Sağ giriş – sağ çıkış yalnız refüjlü bir ana yolun düz geçtiği düğüme verilebilir; refüjsüz yolların kavşağında açık bir uyarı verilir.
                 Hangi bağlantıda refüjün açılacağı yol kademesine, bağlantılar arasındaki uzaklığa ve izin verilen dönüşlere göre karar verilir.
                 Dönel kavşak seçilince ölçüleri bir pencerede sorulur; son girilen değerler hatırlanır. Pencere merkez ada çapını ve dış çap / merkez ada oranını gösterir.
+                Pencerenin <em>Çok şeritli</em> düğmesi iki şeritli halkanın ölçülerini yükler: 50 m dış çap, 2 × 4,5 m dolaşım yolu (merkez ada 32 m).
+                İki şeritli halkada kollar ayırıcı adanın yanında iki şeride genişler; kaldırım buna yetmiyorsa uyarı verilir. Şerit sayısıyla uyuşmayan
+                ölçüler (iki şeritte 40 m'den küçük çap ya da şerit başına 3,5–4,9 m dışında dolaşım yolu; tek şeritte 55 m'den büyük çap) pencerede ve
+                atamada uyarılır, engellenmez.
                 Seçilen çap komşu kavşağın bölgesine ulaşıyorsa çözüm kurulmaz ve açık bir hata verilir. Çizim yardımcılarındaki Dönel kavşak aracı yalnız
                 merkez adayı çizer; dolaşım halkası, kol ağızları ve ayırıcı adalarla bütün çözüm için bu menüyü kullanın.
             </p>
@@ -1816,6 +1824,7 @@
                     <tr><td>Giriş / çıkış yarıçapı</td><td>15 m</td><td>Tek şeritli: 10–30 m</td></tr>
                     <tr><td>Ayırıcı ada uzunluğu</td><td>15 m</td><td>En az 15 m</td></tr>
                     <tr><td>Ayırıcı ada baş genişliği</td><td>3 m</td><td>Yaya sığınağı için en az 2 m</td></tr>
+                    <tr><td>Dolaşım yolu şerit sayısı</td><td>1 (pencerede <em>Çok şeritli</em>: 2)</td><td>Çok şeritli dış çap: İngiltere 36–100 m, ABD 46–91 m, Almanya 40 m'den; dolaşım yolu şerit başına 3,5–4,9 m</td></tr>
                 </tbody>
             </table>
             <p>
@@ -1823,6 +1832,14 @@
                 etkisinin literatür ışığında değerlendirilmesi", <em>Politeknik Dergisi</em> 24(1): 283–297. Makale, Türkiye'deki dönel kavşakların hangi
                 kılavuza göre yapıldığının belirsiz olduğunu ve ülke koşullarına özgü bir tasarım standardı hazırlanması gerektiğini belirtir; değerleri projenin
                 tasarım aracına ve hızına göre gözden geçirin.
+            </p>
+            <p>
+                Bölümün sonundaki ölçü simgeli düğme kavşak aralığı eşiklerini açar: ana yolda ardışık kavşaklar arasındaki en az uzaklık, yol tipine
+                göre ayarlar (varsayılan birinci derece yolda 200 m, ikinci derece yolda 100 m). e-Plan ön denetimi bu yollarda eşikten yakın kavşakları
+                uyarır. Kentsel arter için resmî bir eşik bulunamadı; varsayılanlar Karayolları Kenarında Yapılacak ve Açılacak Tesisler Hakkında
+                Yönetmelik'in 17. maddesinden benzetmedir (tesis bağlantısının kavşağa uzaklığı: bölünmüş devlet yolunda en az 200 m, diğer il yollarında
+                en az 100 m). Aynı madde, bölünmüş yolda ayırıcıda açıklık bırakmadan yalnız sağdan bağlanan yolları saymaz; denetim de sağ giriş – sağ
+                çıkışı saymaz. Planınızın yol kademesine göre eşikleri gözden geçirin.
             </p>
             <p>
                 Kavşak çözümü düğümü izler. Düğümü Kavşak / Aks Taşı ya da QGIS'in düğüm aracıyla kaydırırsanız, çözüm ağ kurulmadan önce 15 m içindeki en yakın
@@ -1877,7 +1894,7 @@
                 Resmî şemanın tek parçalı tablolarında küçük parça artık atılmaz; o da ayrı satır olarak yazılır.
             </p>
 
-            <h4>2. Adalara fonksiyon ver</h4>
+            <h4>4. Adalar: seçili adalara fonksiyon ver</h4>
             <p>
                 Yollar çizildikçe ve ağ güncellendikçe kapanan her blok kendiliğinden fonksiyonu seçilmemiş ada olur ve haritada turuncu kesik çizgiyle görünür.
                 Ada ile yol platformu ortak sınırı paylaşır; arada boşluk ya da bindirme kalmaz. Adaları oluşturmak için ayrıca bir düğmeye basmanız gerekmez.
@@ -1901,7 +1918,7 @@
 
             <h4 id="t-ada-no">Ada numaralandırma</h4>
             <p>
-                "2. Adalara fonksiyon ver" kutusunun altında adalara sıra numarası verilir. Numara adanın <code>AdaNo</code> alanına yazılır; alan katmanda yoksa
+                "Seçili adalara fonksiyon ver" kutusunun altında adalara sıra numarası verilir. Numara adanın <code>AdaNo</code> alanına yazılır; alan katmanda yoksa
                 ilk numaralandırmada kendiliğinden eklenir. Plan raporundaki tablolar ve jüride adaya gönderme yapmak için bu numaralar kullanılır.
             </p>
             <ol class="step-list">
@@ -1922,7 +1939,7 @@
                 <li>Kavşak adaları ve dönel kavşak orta adaları (<code>KavsakTuru</code> dolu olanlar) numaralanmaz.</li>
             </ul>
 
-            <h4 id="t-yol-sembol">3. Yol genişlik sembolü (Ek-1e NİP)</h4>
+            <h4 id="t-yol-sembol">Yol genişlik sembolü (Ek-1e NİP)</h4>
             <p>
                 Ek-1e'ye göre NİP'te yolun genişliği aksın üzerine konan bir daireyle gösterilir. Eklenti bu sembolü gerçek ölçüde çizer: dairenin merkezi aksın üzerindedir,
                 çapı yol genişliğinin (YolGenisligi) <strong>1,40 katıdır</strong>. 12 m'lik yolda daire 16,8 m, 12,50 m'lik yolda 17,5 m çapındadır.
@@ -1976,7 +1993,7 @@
             </ul>
 
             <h4>Sembol düğmeleri</h4>
-            <p>"3. Yol genişlik sembolü" kutusunda dört simge düğmesi vardır. İmleci bir düğmenin üzerinde tutunca ne yaptığı yazılır.</p>
+            <p>"1. Yolları çiz ve düzenle" bölümündeki "Yol genişlik sembolü" kutusunda dört simge düğmesi vardır. İmleci bir düğmenin üzerinde tutunca ne yaptığı yazılır.</p>
             <table class="ref-table sym-buttons">
                 <thead>
                     <tr><th>Düğme</th><th>Ad</th><th>Ne yapar?</th></tr>
@@ -2033,9 +2050,9 @@
                 yerin korunmasını istiyorsanız <code>SembolDurumu</code> alanını 1 yapın.
             </p>
 
-            <h4 id="t-cizim-yardimcilari">4. Çizim yardımcıları</h4>
+            <h4 id="t-cizim-yardimcilari">2. Çizim yardımcıları</h4>
             <p>
-                "4. Çizim yardımcıları" kutusunda iki sırada altışar simge düğmesi vardır. Üst sıra yollar ve kavşaklar içindir, alt sıra adalar ve ölçme içindir.
+                "2. Çizim yardımcıları" kutusunda iki sırada altışar simge düğmesi vardır. Üst sıra yollar ve kavşaklar içindir, alt sıra adalar ve ölçme içindir.
                 İmleci bir düğmenin üzerinde tutunca aracın adı ve kullanımı yazılır. Bir düğmeye basınca araç açılır ve düğme basılı kalır; aynı düğmeye
                 yeniden basmak ya da <kbd>Esc</kbd> aracı kapatır. Araç açılınca ne yapacağınız QGIS durum çubuğunda yazılır, işin sonucu ileti çubuğunda görünür.
             </p>
@@ -2142,10 +2159,10 @@
                 Resmî şemada adalar <code>AcikYesilAlan</code> tablosuna yazıldığı için bu tablonun projede yüklü olması gerekir; Yeşil şerit aracının ayırdığı şeritler de aynı tabloya gider.
             </p>
 
-            <h4 id="t-stil-boyacisi">5. Stil boyacısı</h4>
+            <h4 id="t-stil-boyacisi">Stil boyacısı</h4>
             <p>
                 Stil boyacısı, ofis programlarındaki biçim boyacısı gibi çalışır: bir adanın kullanımını alıp tıkladığınız adalara aktarır, öznitelikler de güncellenir.
-                "5. Stil boyacısı" kutusundaki fırça simgeli düğmeyle açılır.
+                "4. Adalar" bölümündeki "Stil boyacısı" kutusunun fırça simgeli düğmesiyle açılır.
             </p>
             <table class="ref-table sym-buttons">
                 <thead>
@@ -2177,7 +2194,7 @@
 
             <h4 id="t-palet">Hızlı fonksiyon paleti</h4>
             <p>
-                Stil boyacısı kutusunun altındaki palet, en sık kullanılan 21 plan fonksiyonunu dört grupta simge düğmesi olarak verir:
+                "Seçili adalara fonksiyon ver" kutusunun altındaki palet, en sık kullanılan 21 plan fonksiyonunu dört grupta simge düğmesi olarak verir:
                 gelişme konut alanının beş yoğunluk kademesi, yerleşik (mevcut) konut alanının beş kademesi, NİP kademesindeki Ek-2 donatıları
                 ve çalışma alanları. Her grubun adı düğmelerin üstünde yazılıdır. Düğmenin simgesi o fonksiyonun e-Plan sembolünden çizilir;
                 taramalı dolgular da simgede görünür, böylece düğmenin rengi haritadaki adanın rengiyle aynıdır. Konut kademeleri seyrekten
@@ -2227,11 +2244,11 @@
                 kültürel tesis); ibadet yeri; açık ve yeşil alanlar (park ve yeşil alan, semt spor); teknik altyapı. Semt spor alanı, Ek-2 açıklama 9'a göre
                 açık ve yeşil alan olarak sayılır; bu yüzden düğmenin adında "Ek-2 yeşil" yazar.
             </p>
-            <p>Listede olmayan bir fonksiyon için "2. Adalara fonksiyon ver" kutusundaki listeyi ya da stil boyacısını kullanın.</p>
+            <p>Listede olmayan bir fonksiyon için "Seçili adalara fonksiyon ver" kutusundaki listeyi ya da stil boyacısını kullanın.</p>
 
             <h4 id="t-statu">Statü (sınır)</h4>
             <p>
-                Paletin altındaki "Statü (sınır)" kutusu plana statü koyar: müdahale sınırları, sit alanları, koruma kuşakları, afet alanları,
+                Stil boyacısının altındaki "Statü (sınır)" kutusu plana statü koyar: müdahale sınırları, sit alanları, koruma kuşakları, afet alanları,
                 etaplama ve kentsel dönüşüm sınırları gibi. Kutuda dört simge düğmesi vardır. İlk üçü plan notlarında kısa adlarıyla anılan üç müdahale
                 sınırıdır (Y, K, S); dördüncüsü, <em>Statü ata</em>, öbür statüleri gruplu bir menüden verir.
             </p>
@@ -2393,7 +2410,7 @@
             </table>
             <p>QGIS'in Python ortamında <code>openpyxl</code> yoksa arazi kullanım tablosu noktalı virgülle ayrılmış bir CSV dosyasına yazılır.</p>
 
-            <h4 id="t-pafta">7. Pafta (PDF)</h4>
+            <h4 id="t-pafta">7. Çıktı: plan paftaları (PDF)</h4>
             <p>
                 Bu kutu planı teslim paftasına çevirir. Pafta alanı plan onama sınırıdır (<code>PlanSiniri</code>); sınır çizilmemişse plan katmanlarının kapsamı alınır.
             </p>
@@ -2408,14 +2425,14 @@
                 tek paftada "1", birden çok paftada satır harfi ve sütun numarası (A1, A2, B1 …; A üst satırdır). Bu adlar ülke 1/5000 pafta bölümlemesi değildir.
             </p>
             <ul class="bullet-list">
-                <li><strong>Lejant</strong> yalnız paftada çizilmiş türleri gösterir; planda kullanılmayan fonksiyonlar lejantı doldurmaz. Kavşak adaları PASİF YEŞİL ALAN olsa da ayrı satırlardır: dönel kavşak orta adası, dönel kavşak ayırıcı adası, kanalize kavşak damla adası ve elle çizilen kavşak adası.</li>
+                <li><strong>Lejant</strong> yalnız paftada çizilmiş türleri gösterir; planda kullanılmayan fonksiyonlar lejantı doldurmaz. Kavşak adaları PASİF YEŞİL ALAN olsa da (birleşik ve resmî şemada) ayrı satırlardır: dönel kavşak orta adası, dönel kavşak ayırıcı adası, kanalize kavşak damla adası ve elle çizilen kavşak adası.</li>
                 <li><strong>Kuzey oku</strong> ve metre birimli <strong>ölçek çubuğu</strong> her paftadadır.</li>
                 <li><strong>Künye</strong>: plan adı (plan onama sınırının <code>PlanAdi</code> alanından, yoksa proje başlığından), "1/5000 Nazım İmar Planı", pafta adı ve pafta sayısı, ölçek, tarih ve hazırlayan.</li>
                 <li>Yatay kağıtta lejant ve künye sağdaki şeritte, dikey kağıtta alttaki şerittedir. Küçük kağıtta yazılar da orantılı küçülür.</li>
                 <li>Aynı adlı bir düzen Düzen Yöneticisi'nde varsa yenisiyle değiştirilir; paftaları yeniden üretmek eski düzenleri çoğaltmaz.</li>
             </ul>
 
-            <h4>Onarım: Yol Ağını Onar</h4>
+            <h4>5. Onarım: Yol Ağını Onar</h4>
             <p>
                 <kbd>🔧 Yol Ağını Onar</kbd> bir onarım düğmesidir, her yol çiziminden sonra basılmaz. Platformu, kavşakları ve ada kenarlarını bütün Yolorta akslarından
                 baştan kurar; adalar yeni blok şekillerine uyar ve fonksiyonları korunur. Ardından bütün aksları kesişimlerde böler; böylece eski

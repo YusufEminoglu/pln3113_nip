@@ -299,11 +299,61 @@ def test_otoyol_hemzemin(tmpdir):
     QgsProject.instance().clear()
 
 
+def test_kavsak_araligi(tmpdir):
+    """Birinci derece yolda ardışık kavşaklar eşikten (varsayılan 200 m) yakınsa uyarılır. Refüjlü yolda sağ giriş -
+    sağ çıkış (refüj açıklığı yok) ve katlı kesişme sayılmaz. Eşik pencereden değişir, 0 denetlemez."""
+    import pln3113_nip.core.mpyy_road as m
+    from qgis.core import QgsSettings
+    from pln3113_nip.core import kavsak_cozumu as kc
+    from pln3113_nip.core.eplan_denetim import eplan_on_denetim
+    from pln3113_nip.core.nip_workspace import create_nip_workspace, load_nip_layers
+    from pln3113_nip.maptools.kavsak_cozumu_tool import kavsak_araligi_penceresi
+    from pln3113_nip.maptools.mpyy_road_tool import MpyyYolCizimAraci
+    from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
+    from pln3113_nip.tests.test_kavsak_cozumu_qgis import _line, _nokta
+
+    print("Ana yolda kavşak aralığı")
+    project = QgsProject.instance()
+    project.clear()
+    gpkg = os.path.join(tmpdir, "kavsak_araligi.gpkg")
+    create_nip_workspace(gpkg, schema_type="mpyy_birlesik")
+    load_nip_layers(gpkg, project=project)
+    k, _ = MpyyYolCizimAraci.katmanlari_bul()
+    ana = m.YolProfili(yol_tipi="1DereceYol", serit_sayisi=2, serit_genisligi=3.5, refuj=2.0,
+                       sol_kaldirim=3.0, sag_kaldirim=3.0)
+    yan = m.YolProfili(serit_sayisi=1, serit_genisligi=3.5, sol_kaldirim=2.0, sag_kaldirim=2.0)
+    m.yol_ekle(_line([(0, 100), (600, 100)]), ana, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+    for x in (100, 160, 400):
+        m.yol_ekle(_line([(x, 100), (x, 250)]), yan, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+    yol_agini_guncelle()
+
+    def uyarilar():
+        return [b["aciklama"] for b in eplan_on_denetim()["bulgular"] if b["tur"] == "kavşak aralığı"]
+    QgsSettings().remove(kc.KAVSAK_ARALIGI_AYARI)
+    u = uyarilar()
+    _ok("60 m arayla iki kavşak uyarılır (240 m'lik aralık uyarılmaz), eşik ve uzaklık yazılır",
+        len(u) == 1 and "60 m arayla" in u[0] and "eşik 200 m" in u[0] and "birinci derece yol" in u[0], str(u))
+    kc.cozum_ata(kc.SAG_GIRIS_CIKIS, _nokta(160, 100))
+    _ok("refüjlü yolda sağ giriş - sağ çıkış (refüj açıklığı yok) sayılmaz", uyarilar() == [], str(uyarilar()))
+    kc.cozum_kaldir(_nokta(160, 100))
+    pencere = kavsak_araligi_penceresi(ac=False)
+    pencere.kutular["1DereceYol"].setValue(50.0)
+    pencere.kaydet()
+    _ok("eşik pencereden 50 m yapılınca uyarı kalkar", uyarilar() == [] and kc.kavsak_araligi_esikleri()["1DereceYol"] == 50.0,
+        str(uyarilar()))
+    pencere.kutular["1DereceYol"].setValue(300.0)
+    pencere.kaydet()
+    _ok("eşik 300 m: iki aralık da uyarılır", len(uyarilar()) == 2, str(uyarilar()))
+    QgsSettings().remove(kc.KAVSAK_ARALIGI_AYARI)
+    project.clear()
+
+
 def run_all(tmpdir):
     test_birlesik(tmpdir)
     test_krs(tmpdir)
     test_resmi(tmpdir)
     test_otoyol_hemzemin(tmpdir)
+    test_kavsak_araligi(tmpdir)
     passed = sum(_RESULTS)
     print(f"\n{passed}/{len(_RESULTS)} passed")
     return passed == len(_RESULTS)

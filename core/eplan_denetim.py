@@ -14,6 +14,8 @@
 6. XSD dışı alanlar: dışa aktarımda atılan, e-Plan'a gitmeyen alanlar (bilgi amaçlı uyarı).
 7. Otoyolda hemzemin kesişme: otoyolun başka bir yolla buluştuğu ve katlı kesişme çözümü
    olmayan düğümler (uyarı; projede yüklü yol ağından okunur).
+8. Kavşak aralığı: birinci ve ikinci derece yolda ardışık kavşaklar (refüj açıklıkları) ayarlanan
+   eşikten yakın (uyarı).
 
 Sonuç: {"hazir": bool, "bulgular": [...], "ozet": {tur: sayı}}; "hata" yoksa plan hazırdır.
 """
@@ -193,9 +195,32 @@ def eplan_on_denetim(project=None, gpkg: str | None = None) -> dict:
     # 7: XSD dışı alanlar
     _ek_alanlar(katmanlar, birlesik, tipler, ekle)
 
-    # 8: otoyolda hemzemin kesişme
+    # 8: otoyolda hemzemin kesişme; 9: ana yolda kavşak aralığı
     _otoyol_hemzemin(project, ekle)
+    _kavsak_araligi(project, ekle)
     return _sonuc(bulgular)
+
+
+def _kavsak_araligi(project, ekle) -> None:
+    """Ana yolda ardışık kavşaklar ya da refüj açıklıkları eşikten yakınsa uyarı (eşikler panelden)."""
+    from . import kavsak_cozumu as kc
+    from .mpyy_road import YOL_TIPLERI, _alt
+    from ..maptools.mpyy_road_tool import MpyyYolCizimAraci
+    katmanlar, eksik = MpyyYolCizimAraci.katmanlari_bul()
+    if eksik:
+        return
+    yolorta = katmanlar["Yolorta"]
+    akslar = kc._ag_akslari(yolorta)
+    if not akslar:
+        return
+    cozumler = kc.cozumleri_oku(kc.cozum_katmani(project, yolorta=_alt(yolorta)))
+    adlar = dict(YOL_TIPLERI)
+    for n1, n2, uzaklik, tip, esik in kc.kavsak_araliklari(akslar, cozumler):
+        ekle(UYARI, "kavşak aralığı", "Yolorta", None,
+             f"{_kucuk(adlar.get(tip, tip))} üzerinde ({n1.x():.1f}, {n1.y():.1f}) ve ({n2.x():.1f}, {n2.y():.1f}) "
+             f"kavşakları {uzaklik:.0f} m arayla; eşik {esik:.0f} m. Kavşaklardan birini kaldırmayı, sağ giriş - sağ "
+             "çıkışa çevirmeyi (refüj sürekli) ya da bağlantıyı toplayıcı bir yola taşımayı düşünün. Eşik Plan Çiz > "
+             "Kavşak çözümü > Aralık eşikleri'nden değişir.")
 
 
 def _otoyol_hemzemin(project, ekle) -> None:

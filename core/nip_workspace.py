@@ -323,6 +323,10 @@ def apply_sld_to_layer(layer: QgsVectorLayer, tname: str) -> bool:
             from .sld_font_markers import ttf_isaretlerini_uygula
             ttf_isaretlerini_uygula(layer.renderer(), text)
             studio_katalogu(layer, tname)
+            if tname == "AcikYesilAlan" and isinstance(layer.renderer(), QgsRuleBasedRenderer):
+                # Kavşak adaları (PasifYesilAlan, KavsakTuru dolu) lejantta ayrı satır; birleşik şemayla aynı.
+                from .nip_birlesik import kavsak_adasi_kurallari
+                kavsak_adasi_kurallari(layer.renderer().rootRule())
             # Merkez sembolleri ve taramalar 1:5000 zemin metresine (katalog düzeltmesinden sonra).
             # Sembol büyüklüğü NİP'te 7 mm: MPYY Studio'nun mürekkep ölçüleriyle; yoksa yazı tipi boyutu.
             from .sld_font_markers import _hedefler, harita_birimine, olcumle_boyutla, sembol_boyutunu_ayarla

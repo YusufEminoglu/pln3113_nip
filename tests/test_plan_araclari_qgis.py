@@ -427,9 +427,10 @@ def test_panel_bilanco():
             str(dock._ek2_girdiler["revizyon"]["nufus"].value()))
         from pln3113_nip.maptools.plan_araclari_tool import PALET
         palet = [k for k in dock._plan_dugmeleri if k.startswith("palet:")]
-        _ok("Plan Çiz'de 12 çizim yardımcısı, stil boyacısı ve 21 palet düğmesi (5 gelişme, 5 yerleşik konut, "
-            "8 Ek-2 donatı, 3 çalışma)", len(PALET) == 21 and len(palet) == 21
-            and len(dock._plan_dugmeleri) == 13 + 21, str(len(dock._plan_dugmeleri)))
+        kavsak = [k for k in dock._plan_dugmeleri if k.startswith("kavsak:")]
+        _ok("Plan Çiz'de 12 çizim yardımcısı, stil boyacısı, 21 palet düğmesi (5 gelişme, 5 yerleşik konut, "
+            "8 Ek-2 donatı, 3 çalışma) ve 5 kavşak çözümü düğmesi (4 tip ve kaldır)", len(PALET) == 21 and len(palet) == 21
+            and len(kavsak) == 5 and len(dock._plan_dugmeleri) == 13 + 21 + 5, str(len(dock._plan_dugmeleri)))
         # Canlı: bir konut adasına YogunlukDeger 400 girilip kaydedilince özet kendiliğinden yenilenir.
         from pln3113_nip.core import plan_araclari as pa
         alan = pa.ada_katmanlari()[0]

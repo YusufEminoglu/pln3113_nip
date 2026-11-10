@@ -515,6 +515,104 @@ def test_iptal(tmpdir):
     QgsProject.instance().clear()
 
 
+def test_yerel_burun(tmpdir):
+    """Varsayılan kavşağın refüj açıklığı ve burunları yerel kurma penceresine bütün olarak girer: pencere
+    sınırı bir burnu ortadan kesince yarısı taşıt yolu kalıyordu. Refüjsüz düğüm bölge vermez."""
+    import pln3113_nip.core.mpyy_road as m
+    from pln3113_nip.core import kavsak_cozumu as kc
+    from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
+
+    print("Yerel kurma penceresi refüj burunlarını kapsar")
+    k = _kur(tmpdir, "burun")
+    akslar = [(g, p) for _f, g, p in kc._ag_akslari(k["Yolorta"])]
+    bolgeler = kc.tam_erisim_bolgeleri(akslar)
+    merkezler = sorted((round(b.centroid().asPoint().x() - X0), round(b.centroid().asPoint().y() - Y0)) for b in bolgeler)
+    _ok("yalnız refüjlü ana yoldaki iki T düğümü bölge verir (refüjsüz üst düğümler vermez)",
+        merkezler == [(150, 100), (250, 100)], str(merkezler))
+    # Üst yolu kısalt: pencere ana yoldaki düğüme yaklaşır; yerel kurma tam kurmayla aynı olmalı.
+    yolorta = k["Yolorta"]
+    alt = getattr(yolorta, "layer", yolorta)
+    f = next(f for f in yolorta.getFeatures() if f.geometry().boundingBox().yMinimum() - Y0 > 240
+             and f.geometry().boundingBox().width() > 50)
+    eski = {f.id(): (QgsGeometry(f.geometry()), m.yari_genislik(m.profil_alanlardan(f)))}
+    alt.startEditing()
+    alt.changeGeometry(f.id(), _line([(150, 250), (230, 240), (300, 250)]))
+    alt.commitChanges()
+    yol_agini_guncelle(eski=eski)
+    yerel = {t: _birlesim(k, t) for t in ("TasitYolu", "Refuj", "Kaldirim")}
+    yol_agini_guncelle()
+    fark = {t: round(yerel[t].symDifference(_birlesim(k, t)).area(), 2) for t in yerel}
+    _ok("yerel kurma tam kurmayla aynı (taşıt yolu, refüj, kaldırım)", all(v < 0.05 for v in fark.values()), str(fark))
+    QgsProject.instance().clear()
+
+
+def test_donel_cok_seritli(tmpdir):
+    """Çok şeritli dönel kavşak: iki şeritli halka (50 m dış çap, 2 x 4,5 m dolaşım), kollar ayırıcı adanın yanında
+    iki şeride genişler; şerit sayısıyla uyuşmayan ölçüler uyarılır (Özinal ve Uz 2021)."""
+    import math
+    from pln3113_nip.core import kavsak_cozumu as kc
+    from pln3113_nip.core.nip_birlesik import birlesik_katman
+    from pln3113_nip.core.plan_araclari import DONEL_KAVSAK
+
+    print("Çok şeritli dönel kavşak")
+    k = _otoyol_izgarasi(tmpdir, "donel_cok")
+    alan = birlesik_katman("alan", QgsProject.instance())
+    bolge = QgsGeometry.fromPointXY(_nokta(200, 220)).buffer(45.0, 32)
+
+    def tasit():
+        return _birlesim(k, "TasitYolu").intersection(bolge).area()
+    s = kc.cozum_ata(kc.DONEL, _nokta(200, 220), dict(kc.DONEL_COK_SERITLI, serit=1.0))
+    tek = tasit()
+    s = kc.cozum_ata(kc.DONEL, _nokta(200, 220), dict(kc.DONEL_COK_SERITLI))
+    cift = tasit()
+    orta = [f.geometry() for f in alan.getFeatures() if f["KavsakTuru"] == DONEL_KAVSAK]
+    _ok("iki şeritli halka: merkez ada 32 m çap (50 - 2 x 9), dolaşım yolu merkezden 20,5 m'de taşıt yolu",
+        len(orta) == 1 and abs(orta[0].area() - math.pi * 16 ** 2) < 8 and _turler(k, 220.5, 220.0) == ["TasitYolu"],
+        f"{[round(g.area()) for g in orta]} {_turler(k, 220.5, 220.0)}")
+    _ok("kollar ayırıcı adanın yanında iki şeride genişler (aynı halkada tek şeritliden fazla taşıt yolu), uyarı yok",
+        cift > tek + 20.0 and not [u for u in s["uyari"] if "şerit" in u], f"tek {tek:.0f} m², çift {cift:.0f} m² {s['uyari']}")
+    u = kc.donel_uyarilari({"serit": 2.0, "dis_cap": 34.0, "dolasim": 6.0})
+    _ok("iki şeritte küçük çap ve dar dolaşım yolu uyarılır; tek şeritte 60 m çap uyarılır",
+        len(u) == 2 and "40 m" in u[0] and "7.0-9.8" in u[1]
+        and len(kc.donel_uyarilari({"serit": 1.0, "dis_cap": 60.0})) == 1 and not kc.donel_uyarilari({}), str(u))
+    kc.cozum_kaldir(_nokta(200, 220))
+    QgsProject.instance().clear()
+
+
+def test_ada_kenari_cozumden_sonra(tmpdir):
+    """Kavşak çözümünden sonra platformun dış sınırı ada kenarıyla (cephe çizgisi) örtülü kalır: dönel kavşak ve
+    katlı kesişme bölgeyi yeniden yazarken ızgaralı kesişim çizgiyi koleksiyon döndürüyor, ada kenarı hiç
+    yazılmıyordu. Platform parçaları arasındaki çatlaklar yolun içinde ada kenarı çizmez."""
+    from qgis.core import QgsFeatureRequest
+    from pln3113_nip.core import kavsak_cozumu as kc
+
+    print("Kavşak çözümünden sonra ada kenarı")
+    k = _otoyol_izgarasi(tmpdir, "ada_kenari")
+
+    def ortusme(x, y, r=35.0):
+        b = QgsGeometry.fromPointXY(_nokta(x, y)).buffer(r, 32)
+        kenar = QgsGeometry.unaryUnion([f.geometry() for f in k["AdaKenari"].getFeatures(
+            QgsFeatureRequest().setFilterRect(b.boundingBox()))])
+        platform = QgsGeometry.unaryUnion([f.geometry() for f in k["DigerYolNesneleri"].getFeatures(
+            QgsFeatureRequest().setFilterRect(b.boundingBox()))])
+        dis = platform.intersection(b).removeInteriorRings()  # kavşak adalarının çevresinde ada kenarı yoktur
+        sinir = QgsGeometry(dis.constGet().boundary()).intersection(b.buffer(-1.0, 16))
+        ortulu = sinir.intersection(kenar.buffer(0.3, 4)).length()
+        yolda = kenar.intersection(b.buffer(-1.0, 16)).difference(QgsGeometry(dis.constGet().boundary()).buffer(0.3, 4)).length()
+        return ortulu / max(sinir.length(), 1e-9), yolda
+    sonuc = {}
+    for ad, tip, x, y in (("dönel", kc.DONEL, 200, 220), ("katlı", kc.KATLI, 200, 100), ("kanalize", kc.KANALIZE, 50, 220)):
+        once = ortusme(x, y)
+        kc.cozum_ata(tip, _nokta(x, y))
+        sonra = ortusme(x, y)
+        kc.cozum_kaldir(_nokta(x, y))
+        geri = ortusme(x, y)
+        sonuc[ad] = [round(once[0], 3), round(sonra[0], 3), round(geri[0], 3), round(sonra[1], 1)]
+    _ok("dönel kavşak, katlı kesişme ve kanalize kavşakta (ve kaldırınca) platform sınırının en az %98'i ada kenarı; "
+        "yolun içinde ada kenarı yok", all(min(v[:3]) >= 0.98 and v[3] < 0.5 for v in sonuc.values()), str(sonuc))
+    QgsProject.instance().clear()
+
+
 def run_all(tmpdir):
     test_sag_giris_cikis(tmpdir)
     test_harita_araci(tmpdir)
@@ -522,9 +620,12 @@ def run_all(tmpdir):
     test_kanalize(tmpdir)
     test_katli(tmpdir)
     test_donel(tmpdir)
+    test_donel_cok_seritli(tmpdir)
+    test_ada_kenari_cozumden_sonra(tmpdir)
     test_cozum_dugumu_izler(tmpdir)
     test_geri_alma(tmpdir)
     test_iptal(tmpdir)
+    test_yerel_burun(tmpdir)
     QgsProject.instance().clear()
     passed = sum(_RESULTS)
     print("-" * 60)

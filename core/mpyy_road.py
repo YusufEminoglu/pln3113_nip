@@ -434,6 +434,14 @@ def _polygonal(geometry) -> QgsGeometry | None:
 def _line_parts(geometry) -> list[QgsGeometry]:
     if geometry is None or geometry.isEmpty():
         return []
+    if geometry.isMultipart() and QgsWkbTypes.flatType(geometry.wkbType()) != QgsWkbTypes.Type.MultiLineString:
+        # Izgaralı kesişim çizgiyi GeometryCollection olarak döndürebilir; mergeLines() yalnız MultiLineString
+        # birleştirir, koleksiyonda boş döner (dönel kavşak ve katlı kesişmede ada kenarı hiç yazılmıyordu).
+        cizgiler = [QgsGeometry(p) for p in geometry.asGeometryCollection()
+                    if p.type() == QgsWkbTypes.GeometryType.LineGeometry]
+        if not cizgiler:
+            return []
+        geometry = QgsGeometry.collectGeometry(cizgiler)
     merged = geometry.mergeLines() if geometry.isMultipart() else geometry
     out = []
     for part in merged.asGeometryCollection():
@@ -2168,12 +2176,14 @@ def yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski: dict, adalar=None, ada
     pencere = _yerel_pencere(akslar, degisen)
     if pencere is None:
         return sayac
-    if cozumler:
-        # Pencereye değen kavşak çözümlerinin yeniden yazdığı bölgeler (dönel kavşak, katlı kesişme) ve adaları
-        # da pencereye girer: bölge pencereden taşarsa dışında kalan kavşak adaları oyulmaz, adalar uymazdı.
-        from .kavsak_cozumu import cozum_bolgesi
-        ak = [(g, p) for _f, g, p in akslar]
-        bolgeler = [b for b in (cozum_bolgesi(c, ak) for c in cozumler) if b is not None]
+    # Pencereye değen kavşak çözümlerinin yeniden yazdığı bölgeler (dönel kavşak, katlı kesişme) ve adaları
+    # da pencereye girer: bölge pencereden taşarsa dışında kalan kavşak adaları oyulmaz, adalar uymazdı.
+    # Varsayılan kavşağın refüj açıklığı ve burunları da: sınır burnu ortadan kesince yarısı taşıt yolu kalıyordu.
+    from .kavsak_cozumu import cozum_bolgesi, tam_erisim_bolgeleri
+    ak = [(g, p) for _f, g, p in akslar]
+    bolgeler = [b for b in (cozum_bolgesi(c, ak) for c in cozumler or []) if b is not None]
+    bolgeler += tam_erisim_bolgeleri(ak)
+    if bolgeler:
         alinan = set()
         for _tur in range(5):  # zincir: genişleyen pencere başka bir çözümün bölgesine değebilir
             ek = [i for i, b in enumerate(bolgeler) if i not in alinan and b.intersects(pencere)]

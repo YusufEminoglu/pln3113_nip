@@ -37,8 +37,13 @@ TIPLER = {
 # Tek şeritli kentsel dönel kavşak varsayılanları (Özinal ve Uz 2021, Politeknik Dergisi 24(1): 283-297;
 # derlenen kılavuzlar): dıştan dışa çap 26-50 m (Almanya), 27-55 m (ABD), 30-50 m (Fransa); dolaşım yolu
 # 5-7 m; giriş yolu yarıçapı 10-30 m; ayırıcı ada en az 15 m; dış çap / merkez ada ~1,4-1,5.
-DONEL_VARSAYILAN = {"dis_cap": 36.0, "dolasim": 6.0, "giris_yaricap": 15.0, "ayirici_uzunluk": 15.0,
+DONEL_VARSAYILAN = {"serit": 1.0, "dis_cap": 36.0, "dolasim": 6.0, "giris_yaricap": 15.0, "ayirici_uzunluk": 15.0,
                     "ayirici_bas": 1.0, "ayirici_genislik": 3.0, "gecis": 15.0}
+# Çok şeritli (iki şeritli halka) dönel kavşak: Özinal ve Uz (2021) Çizelge 1'de dıştan dışa çap İngiltere 36-100 m,
+# ABD 46-91 m, Almanya 40 m'den başlar; dolaşım yolu şerit başına 3,5-4,9 m. Varsayılan 50 m çap, 2 x 4,5 m dolaşım.
+# Kollar ayırıcı adanın yanında halkanın şerit sayısı kadar şeride genişler.
+DONEL_COK_SERITLI = {"serit": 2.0, "dis_cap": 50.0, "dolasim": 9.0}
+DONEL_SERIT_GENISLIGI = (3.5, 4.9)  # m, şerit başına dolaşım yolu
 # Katlı kesişmede üstten geçen yol: yol sınıfı yüksek olan (eşitse geniş olan).
 YOL_SINIFI = {"ErismeKontrolluKarayoluOtoyol": 3, "1DereceYol": 2, "2DereceYol": 1}
 DAMLA_ADASI = "Damla adası"
@@ -320,6 +325,17 @@ def cozum_bolgesi(cozum: Cozum, akslar) -> QgsGeometry | None:
     return QgsGeometry.unaryUnion(parcalar)
 
 
+def tam_erisim_bolgeleri(akslar) -> list:
+    """Varsayılan kavşağın (_tam_erisim) refüj açıklığını ve burunlarını yazdığı bölgeler: refüjlü kolu olan
+    her düğümün etki dairesi. Yerel kurma penceresi bunları bütün olarak kapsar."""
+    out = []
+    for n in dugumler(akslar):
+        kl = kollar(n, akslar)
+        if len(kl) >= 3 and any(not p.tek_yon and p.refuj > 0 for _g, p, _a in kl):
+            out.append(QgsGeometry.fromPointXY(n).buffer(etki_yaricapi(n, akslar) + 1.0, 32))
+    return out
+
+
 def _pencerede(nokta, akslar, pencere) -> bool:
     r = etki_yaricapi(nokta, akslar)
     return QgsGeometry.fromPointXY(nokta).buffer(r, 8).intersects(pencere)
@@ -447,10 +463,11 @@ def damla_adalari(nokta: QgsPointXY, akslar, olculer: dict | None = None, halka:
         ada = QgsGeometry.unaryUnion([QgsGeometry.fromPointXY(bas).buffer(o["bas_yaricap"], 16),
                                       QgsGeometry.fromPointXY(son).buffer(o["son_yaricap"], 8)]).convexHull()
         out.append((ada, p))
-        # Damlanın iki yanında birer şerit kaldırımdan alınır: kalan kaldırım genişliği.
+        # Damlanın (ayırıcı adanın) iki yanında birer (çok şeritli dönelde halkanın şerit sayısı kadar) şerit
+        # kaldırımdan alınır: kalan kaldırım genişliği.
         yan = max(abs((QgsPointXY(v).x() - nokta.x()) * lx + (QgsPointXY(v).y() - nokta.y()) * ly)
                   for v in ada.asPolygon()[0])
-        kalan = p.tasit_genisligi / 2.0 + min(p.sol_kaldirim, p.sag_kaldirim) - (yan + p.serit_genisligi)
+        kalan = p.tasit_genisligi / 2.0 + min(p.sol_kaldirim, p.sag_kaldirim) - (yan + o.get("serit", 1) * p.serit_genisligi)
         if kalan < 1.5:
             uyari.append(f"Damla adasının yanında kaldırım {max(kalan, 0.0):.1f} m'ye iniyor; yan yol "
                          f"{p.toplam_genislik:.1f} m. Yolu genişletmeyi ya da damlayı küçültmeyi düşünün.")
@@ -475,6 +492,8 @@ def _damla_genislet(diger, cozum: Cozum, akslar) -> str | None:
     alt = _alt(diger)
     tip_index = alt.fields().indexOf(NESNE_TIP_ALANI)
     w = 3.5
+    # Dönel kavşakta kol, ayırıcı adanın yanında halkanın şerit sayısı kadar şeride genişler; damlada bir şerit.
+    serit = max(1, int(round(float(cozum.olculer.get("serit", 1))))) if cozum.tip == DONEL else 1
     for ada in adalar:
         # Adanın oturduğu yan kol: yönü düğümden ada merkezine en yakın kol.
         merkez = ada.centroid().asPoint()
@@ -489,7 +508,7 @@ def _damla_genislet(diger, cozum: Cozum, akslar) -> str | None:
                  for v in ada.convexHull().asPolygon()[0])
         dus = QgsGeometry.fromPolylineXY([_yon(a, uc, cozum.nokta), _yon(a, uc + max(gecis, 0.1), cozum.nokta)])
         normal = platform_uret(dus, p)[TASIT_YOLU]
-        bolge = QgsGeometry.unaryUnion([ada.buffer(w, 16)] + ([normal] if normal is not None else [])).convexHull()
+        bolge = QgsGeometry.unaryUnion([ada.buffer(serit * w, 16)] + ([normal] if normal is not None else [])).convexHull()
         feats = _features_near(diger, bolge.boundingBox(), [NESNE_TIP_ALANI])
         alinan = []
         for f in feats:
@@ -562,6 +581,27 @@ def _katli(diger, ada_kenari, nokta: QgsPointXY, akslar) -> str | None:
         yeni[t] = _polygonal(QgsGeometry.unaryUnion(parcalar)) if parcalar else None
 
     return _bolgeyi_yaz(diger, ada_kenari, daire, genis, yeni, "Katlı kesişme")
+
+
+def donel_uyarilari(olculer: dict) -> list:
+    """Dönel kavşak ölçülerinin şerit sayısıyla uyumu (Özinal ve Uz 2021): çok şeritli halkada dış çap en az ~40 m
+    ve dolaşım yolu şerit başına 3,5-4,9 m; tek şeritlide 5-7 m dolaşım, dış çap 40-55 m'yi geçerse çok şeritli
+    düşünülmeli. Engellemez, uyarır."""
+    o = dict(DONEL_VARSAYILAN, **olculer)
+    serit = max(1, int(round(float(o.get("serit", 1)))))
+    cap, dolasim = float(o["dis_cap"]), float(o["dolasim"])
+    out = []
+    if serit >= 2:
+        if cap < 40.0:
+            out.append(f"{cap:.0f} m dış çap iki şeritli dönel kavşak için küçük; kılavuzlar 40 m'den (Almanya), "
+                       "46 m'den (ABD) başlar.")
+        en_az, en_cok = (serit * DONEL_SERIT_GENISLIGI[0], serit * DONEL_SERIT_GENISLIGI[1])
+        if not en_az <= dolasim <= en_cok:
+            out.append(f"{serit} şeritli halkada dolaşım yolu {en_az:.1f}-{en_cok:.1f} m olmalı (şerit başına "
+                       f"3,5-4,9 m); girilen {dolasim:.1f} m.")
+    elif cap > 55.0:
+        out.append(f"{cap:.0f} m dış çap tek şeritli dönel kavşak için büyük (en çok 50-55 m); iki şeritli halka düşünün.")
+    return out
 
 
 def donel_yaricapi(nokta: QgsPointXY, akslar, olculer: dict) -> tuple:
@@ -673,8 +713,11 @@ def _bolgeyi_yaz(diger, ada_kenari, daire, genis, yeni: dict, ad: str) -> str | 
             if fi >= 0:
                 ek.setAttribute(fi, None)
             akatman.addFeature(ek)
+    # Parçalar arasındaki sıfır kalınlıklı çatlaklar sınır sayılıp yolun içinde ada kenarı çizmesin (1 cm kapanış).
+    from .mpyy_road import _catlaksiz
     platform = QgsGeometry.unaryUnion([f.geometry().intersection(genis) for f in
-                                       _features_near(diger, genis.boundingBox(), [])]).removeInteriorRings()
+                                       _features_near(diger, genis.boundingBox(), [])])
+    platform = (_catlaksiz(_polygonal(platform)) or platform).removeInteriorRings()
     cizgi = QgsGeometry.unaryUnion([QgsGeometry(p.constGet().boundary()) for p in
                                     (platform.asGeometryCollection() if platform.isMultipart() else [platform])])
     ozellik = {"AdaKenariCizgiTip": ADA_KENARI_TIPI, "CizgiKalinligi": ADA_KENARI_KALINLIK}
@@ -765,6 +808,57 @@ def otoyol_hemzemin(akslar, cozumler) -> list:
 
 
 # ---------------------------------------------------------------------------
+# Denetim: ana yolda ardışık kavşakların aralığı
+# ---------------------------------------------------------------------------
+# Kentsel arterde ardışık kavşak ve refüj açıklığı aralığı için resmî bir Türkiye eşiği bulunamadı. Varsayılanlar
+# Karayolları Kenarında Yapılacak ve Açılacak Tesisler Hakkında Yönetmelik md. 17'deki tesis bağlantısı - kavşak
+# uzaklıklarından benzetmedir: bölünmüş devlet yolunda en az 200 m, diğer il yollarında en az 100 m. Aynı madde,
+# bölünmüş yolda ayırıcıda açıklık bırakmadan yalnız sağdan bağlanan yolları sayıma katmaz. Eşikler ayarlanabilir.
+KAVSAK_ARALIGI_VARSAYILAN = {"1DereceYol": 200.0, "2DereceYol": 100.0}
+KAVSAK_ARALIGI_AYARI = "pln3113_nip/kavsak_araligi/"
+
+
+def kavsak_araligi_esikleri() -> dict:
+    """Yol tipi -> en az kavşak aralığı (m); 0 olan tip denetlenmez. Ayarlardan, yoksa varsayılan."""
+    from qgis.core import QgsSettings
+    ayar = QgsSettings()
+    return {t: ayar.value(KAVSAK_ARALIGI_AYARI + t, v, type=float) for t, v in KAVSAK_ARALIGI_VARSAYILAN.items()}
+
+
+def kavsak_araliklari(akslar, cozumler, esikler: dict | None = None) -> list:
+    """Ana yol boyunca ardışık bağlantı noktaları eşikten yakın mı.
+
+    akslar: [(fid, geometri, profil)]. Yollar düz devam ettikleri yerde (aynı enkesit) tek aksa birleşir; her
+    birleşik aks boyunca kavşak düğümleri sıralanır. Katlı kesişme (bağlantı yok) ve refüjlü yolda sağ giriş -
+    sağ çıkış (refüj açıklığı yok) sayılmaz. Dönüş: [(düğüm 1, düğüm 2, aks boyunca uzaklık, yol tipi, eşik)]."""
+    from .mpyy_road import seritlere_birlestir
+    esikler = kavsak_araligi_esikleri() if esikler is None else esikler
+    ak = [(g, p) for _f, g, p in akslar]
+    noktalar = dugumler(ak)
+    out, gorulen = [], set()
+    for _fid, g, p in seritlere_birlestir(akslar):
+        esik = float(esikler.get(p.yol_tipi, 0.0) or 0.0)
+        if esik <= 0:
+            continue
+        refujlu = not p.tek_yon and p.refuj > 0
+        sirali = []
+        for n in noktalar:
+            if g.distance(QgsGeometry.fromPointXY(n)) > DUGUM_TOLERANSI:
+                continue
+            cozum = next((c for c in cozumler or [] if c.nokta.sqrDist(n) <= 0.25), None)
+            if cozum is not None and (cozum.tip == KATLI or (cozum.tip == SAG_GIRIS_CIKIS and refujlu)):
+                continue
+            sirali.append((g.lineLocatePoint(QgsGeometry.fromPointXY(n)), n))
+        sirali.sort(key=lambda t: t[0])
+        for (m1, n1), (m2, n2) in zip(sirali, sirali[1:]):
+            anahtar = tuple(sorted(((round(n1.x(), 2), round(n1.y(), 2)), (round(n2.x(), 2), round(n2.y(), 2)))))
+            if m2 - m1 < esik and anahtar not in gorulen:
+                gorulen.add(anahtar)
+                out.append((n1, n2, m2 - m1, p.yol_tipi, esik))
+    return out
+
+
+# ---------------------------------------------------------------------------
 # Atama (Plan Çiz aracı ve testler)
 # ---------------------------------------------------------------------------
 def _ag_akslari(yolorta) -> list:
@@ -832,6 +926,8 @@ def _cozum_ata(tip: str, nokta: QgsPointXY, olculer: dict | None, project) -> di
     with tek_islem(project, ek=[katman]):
         _damlalari_sil(dugum, katman, project)  # önceki çözümün adaları
         olculer, uyarilar = _adalari_kur(tip, dugum, akslar, olculer, project)
+        if tip == DONEL:
+            uyarilar = donel_uyarilari(olculer) + uyarilar
         # Bölgenin o anki yarıçapı saklanır: düğümün kolları sonradan değişse de yerel kurma bölgenin tamamını kapsar.
         bolge = cozum_bolgesi(Cozum(dugum, tip, olculer), akslar)
         if bolge is not None:
@@ -865,7 +961,8 @@ def _adalari_kur(tip: str, dugum: QgsPointXY, akslar, olculer: dict, project) ->
             raise ValueError("Dolaşım yolu dış çapa göre çok geniş: merkez ada kalmıyor.")
         orta = QgsGeometry.fromPointXY(dugum).buffer(r_ic, 64)
         damla = {"bas_uzaklik": o["ayirici_bas"], "bas_yaricap": o["ayirici_genislik"] / 2.0,
-                 "uzunluk": o["ayirici_uzunluk"], "son_yaricap": 0.5, "son_kaydirma": 0.0, "gecis": o["gecis"]}
+                 "uzunluk": o["ayirici_uzunluk"], "son_yaricap": 0.5, "son_kaydirma": 0.0, "gecis": o["gecis"],
+                 "serit": max(1, int(round(float(o.get("serit", 1)))))}
         adalar, uyarilar = damla_adalari(dugum, akslar, damla, halka=o["dis_cap"] / 2.0)
         _cakisan_kavsak_adalarini_sil([orta] + [a for a, _p in adalar], project)
         kavsak_adasi_ekle(orta, DONEL_KAVSAK, project, oy=False)

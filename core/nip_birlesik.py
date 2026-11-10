@@ -704,7 +704,10 @@ def tam_renderer(sinif: str) -> QgsRuleBasedRenderer:
         else:
             for c in cocuklar:
                 ust.appendChild(c.clone())
+        kavsak_etiketleri = {e for _t, e in KAVSAK_ADASI_TURLERI}
         for c in ust.children():
+            if c.label() in kavsak_etiketleri:
+                continue  # kavşak adası satırı (SLD yüklenirken eklendi)
             # Alt kural, katalogdaki Türkçe fonksiyon adıyla (SLD başlığı ya da kod eşleşmesi).
             baslik = "" if (c.label() or "").strip().isdigit() else c.label()
             c.setLabel(alt_kural_etiketi(ft["name"], baslik, c.filterExpression()))
@@ -745,14 +748,24 @@ KAVSAK_ADASI_TURLERI = (("Dönel kavşak orta adası", "DÖNEL KAVŞAK ORTA ADAS
 _KAVSAK_TURU = "coalesce(try(attribute(@feature, 'KavsakTuru')), '')"
 
 
+def _etiket_anahtari(etiket) -> str:
+    """Kural etiketini karşılaştırma için sadeleştirir: birleşik şemada "PASİF YEŞİL ALAN",
+    resmî şemanın SLD'sinde "PASIF_YESIL_ALAN"."""
+    t = str(etiket or "").strip().upper().replace("_", " ")
+    return t.translate(str.maketrans("İŞĞÜÖÇ", "ISGUOC"))
+
+
 def kavsak_adasi_kurallari(ust) -> int:
     """PASİF YEŞİL ALAN alt kuralını kavşak adası olmayan nesnelere daraltır; her kavşak adası türüne
     aynı sembolle ayrı bir kural (lejant satırı) ekler. Damla ve ayırıcı adası 1.11.0'dan önce aynı
     türle ("Damla adası") yazılmıştı; o adalar damla satırında görünür. Eklenen kural sayısı."""
     from .plan_araclari import PASIF_YESIL
     eklenen = 0
+    etiketler = {e for _t, e in KAVSAK_ADASI_TURLERI}
+    if any(c.label() in etiketler for c in ust.children()):
+        return 0  # zaten bölünmüş (SLD yüklenirken)
     for i, c in enumerate(list(ust.children())):
-        if (c.label() or "").strip().upper() != PASIF_YESIL or not c.filterExpression():
+        if _etiket_anahtari(c.label()) != _etiket_anahtari(PASIF_YESIL) or not c.filterExpression():
             continue
         temel = c.filterExpression()
         bilinen = ", ".join(f"'{t}'" for t, _e in KAVSAK_ADASI_TURLERI)

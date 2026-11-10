@@ -1215,9 +1215,8 @@ class TireNipDockWidget(QDockWidget):
         self.chk_mpyy_canli.setChecked(True)
         self.chk_mpyy_canli.toggled.connect(self._on_mpyy_canli)
         lay_ciz.addWidget(self.chk_mpyy_canli)
-        layout.addWidget(box_ciz)
 
-        box_ada = QGroupBox("2. Adalara fonksiyon ver")
+        box_ada = QGroupBox("Seçili adalara fonksiyon ver")
         lay_ada = QVBoxLayout(box_ada)
         lay_ada.setSpacing(6)
         lbl_ada = QLabel(
@@ -1277,10 +1276,9 @@ class TireNipDockWidget(QDockWidget):
         satir_no.addWidget(self.btn_ada_no_goster)
         lay_ada.addLayout(satir_no)
         lay_ada.addWidget(self.btn_ada_numarala)
-        layout.addWidget(box_ada)
 
         # Ek-1e NİP yol genişlik sembolü: genişliğin değiştiği yollara kendiliğinden, elle ekle/kaldır.
-        box_sembol = QGroupBox("3. Yol genişlik sembolü")
+        box_sembol = QGroupBox("Yol genişlik sembolü")
         box_sembol.setToolTip(
             "Ek-1e NİP: aksın üzerinde, çapı yol genişliğinin 1,40 katı olan daire; içinde yol beyaz "
             "görünür, genişliğin tam kısmı sol ortada, küsurat sağ üstte altı çizili yazılır (12,50 m: 12 ve 50; 12 m: 12 ve 00).")
@@ -1316,12 +1314,11 @@ class TireNipDockWidget(QDockWidget):
         self.btn_sembol_goster.setChecked(gorunur_mu(QgsProject.instance()))
         self.btn_sembol_goster.setIcon(sembol_simgesi("goster" if self.btn_sembol_goster.isChecked() else "gizle",
                                                       renk))
-        layout.addWidget(box_sembol)
 
         # Hafif çizim yardımcıları: iki sıra, altışar simge düğmesi (planX CAD araçlarından uyarlandı).
         from .maptools.plan_araclari_tool import ARACLAR, SIRA_1, SIRA_2, arac_simgesi
         self._plan_dugmeleri = {}
-        box_arac = QGroupBox("4. Çizim yardımcıları")
+        box_arac = QGroupBox("2. Çizim yardımcıları")
         box_arac.setToolTip("Dönel kavşak ve kavşak adası PASİF YEŞİL ALAN olur, kavşak bilgisi KavsakTuru "
                             "niteliğinde durur. Sağ tık ya da Enter: çizimi bitir; Esc: aracı kapat.")
         lay_arac = QVBoxLayout(box_arac)
@@ -1357,9 +1354,8 @@ class TireNipDockWidget(QDockWidget):
         olcu_satiri.addWidget(self.spn_plan_olcu, 1)
         lay_arac.addLayout(olcu_satiri)
         self._plan_olcu_goster(None)
-        layout.addWidget(box_arac)
 
-        box_boya = QGroupBox("5. Stil boyacısı")
+        box_boya = QGroupBox("Stil boyacısı")
         lay_boya = QHBoxLayout(box_boya)
         lay_boya.setSpacing(6)
         lay_boya.addWidget(arac_dugmesi("boyaci"))
@@ -1367,7 +1363,6 @@ class TireNipDockWidget(QDockWidget):
         lbl_boya.setWordWrap(True)
         lbl_boya.setStyleSheet(text_css("subtle", "8.5pt"))
         lay_boya.addWidget(lbl_boya, 1)
-        layout.addWidget(box_boya)
         # Hızlı fonksiyon paleti: renge tıklayınca fırça o kullanımla boyar (kaynak ada gerekmez).
         from .maptools.plan_araclari_tool import PALET_GRUPLARI, palet_simgesi
         box_palet = QGroupBox("Hızlı fonksiyon paleti")
@@ -1398,7 +1393,6 @@ class TireNipDockWidget(QDockWidget):
             satir_palet.addLayout(izgara_palet)
             satir_palet.addStretch(1)
             lay_palet.addLayout(satir_palet)
-        layout.addWidget(box_palet)
 
         # Statüler: arazi kullanımı değil, adaların üstünde sınır. DOP'a, Ek-2'ye, bilançoya girmez.
         from .core.statu import MUDAHALE
@@ -1453,35 +1447,42 @@ class TireNipDockWidget(QDockWidget):
         self.btn_statu_ata.setMenu(self.mnu_statu)
         lay_statu.addWidget(self.btn_statu_ata)
         lay_statu.addStretch(1)
-        layout.addWidget(box_statu)
 
         # Kavşak çözümü: ağ her düğümü tam erişimli kavşak kurar; düğümün gerçek tipi sonradan verilir.
         from .core.kavsak_cozumu import TIPLER
         from .maptools.kavsak_cozumu_tool import KALDIR
-        box_kc = QGroupBox("Kavşak çözümü")
+        box_kc = QGroupBox("3. Kavşak çözümü")
         box_kc.setToolTip(
             "Ağ kurulurken her kesişim tam erişimli hemzemin kavşaktır: refüj açıklıkta tam genişlikte kesilir, "
             "uçları burunlu biter. Bir düğümün gerçek kavşak tipini burada seçip düğüme tıklayın. Çözüm düğümde "
             "saklanır ve ağ her yeniden kurulduğunda yeniden uygulanır; e-Plan'a aktarılmaz.")
         lay_kc = QHBoxLayout(box_kc)
-        lay_kc.setSpacing(2)
-        self.btn_kavsak_cozumu = QToolButton()
-        self.btn_kavsak_cozumu.setText("Düğüme çözüm ata")
-        self.btn_kavsak_cozumu.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-        self.btn_kavsak_cozumu.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self.btn_kavsak_cozumu.setCursor(_POINTING_HAND)
-        self.mnu_kavsak_cozumu = QMenu(self.btn_kavsak_cozumu)
-        for kod, ad in TIPLER.items():
-            eylem = self.mnu_kavsak_cozumu.addAction(ad)
-            eylem.setData(kod)
-        self.mnu_kavsak_cozumu.addSeparator()
-        eylem = self.mnu_kavsak_cozumu.addAction("Çözümü kaldır (tam erişimli kavşak)")
-        eylem.setData(KALDIR)
-        self.mnu_kavsak_cozumu.triggered.connect(self._on_kavsak_cozumu_menu)
-        self.btn_kavsak_cozumu.setMenu(self.mnu_kavsak_cozumu)
-        lay_kc.addWidget(self.btn_kavsak_cozumu)
+        lay_kc.setSpacing(0)
+        from .maptools.kavsak_cozumu_tool import ARALIK, cozum_simgesi
+        kc_ogeleri = list(TIPLER.items()) + [(KALDIR, "Çözümü kaldır (tam erişimli kavşak): düğüm varsayılan kavşağa döner.")]
+        for kod, ad in kc_ogeleri:
+            d = QToolButton()
+            d.setIcon(cozum_simgesi(kod, renk))
+            d.setIconSize(QSize(24, 24))
+            d.setToolTip(f"<b>{ad}</b><br>Seçip kavşak düğümüne tıklayın; imleç düğüme yaklaşınca düğüm işaretlenir.")
+            d.setCheckable(True)
+            d.setAutoRaise(True)
+            d.setCursor(_POINTING_HAND)
+            d.clicked.connect(lambda _c=False, k=kod: self._kavsak_cozumu_baslat(k))
+            self._plan_dugmeleri[f"kavsak:{kod}"] = d
+            lay_kc.addWidget(d)
+        lay_kc.addSpacing(8)
+        self.btn_kavsak_araligi = QToolButton()
+        self.btn_kavsak_araligi.setIcon(cozum_simgesi(ARALIK, renk))
+        self.btn_kavsak_araligi.setIconSize(QSize(24, 24))
+        self.btn_kavsak_araligi.setToolTip(
+            "<b>Kavşak aralığı eşikleri</b><br>Ana yolda ardışık kavşaklar arasındaki en az uzaklık (yol tipine göre). "
+            "e-Plan ön denetimi eşikten yakın kavşakları uyarır.")
+        self.btn_kavsak_araligi.setAutoRaise(True)
+        self.btn_kavsak_araligi.setCursor(_POINTING_HAND)
+        self.btn_kavsak_araligi.clicked.connect(self._on_kavsak_araligi)
+        lay_kc.addWidget(self.btn_kavsak_araligi)
         lay_kc.addStretch(1)
-        layout.addWidget(box_kc)
 
         # Plan bilançosu: konut adalarının brüt yapı alanı x yoğunluk kademesi = alt-üst nüfus, Ek-2 açığı.
         box_bil = QGroupBox("6. Plan bilançosu")
@@ -1528,10 +1529,9 @@ class TireNipDockWidget(QDockWidget):
         self.btn_bilanco_rapor.clicked.connect(self._on_bilanco_rapor)
         lay_bil.addWidget(self.btn_bilanco)
         lay_bil.addWidget(self.btn_bilanco_rapor)
-        layout.addWidget(box_bil)
 
         # 1/5000 pafta: plan sınırını kaplayan paftalar, her biri PDF ve QGIS düzeni.
-        box_pafta = QGroupBox("7. Pafta (PDF)")
+        box_pafta = QGroupBox("7. Çıktı: plan paftaları (PDF)")
         box_pafta.setToolTip("Plan onama sınırını (yoksa planın kapsamını) 1/5000'de kaplayan paftalar: harita, "
                              "lejant (yalnız çizilen türler), kuzey oku, ölçek çubuğu ve künye. Her pafta PDF olarak "
                              "yazılır ve Düzen Yöneticisi'ne eklenir, orada elle düzenlenebilir.")
@@ -1552,9 +1552,8 @@ class TireNipDockWidget(QDockWidget):
         lay_pafta.addWidget(self.cmb_pafta_kagit, 1)
         lay_pafta_dis.addLayout(lay_pafta)
         lay_pafta_dis.addWidget(self.btn_pafta)
-        layout.addWidget(box_pafta)
 
-        box_onar = QGroupBox("Onarım")
+        box_onar = QGroupBox("5. Onarım")
         lay_onar = QVBoxLayout(box_onar)
         lay_onar.setSpacing(6)
         self.btn_mpyy_agi_kur = QPushButton("🔧 Yol Ağını Onar")
@@ -1593,7 +1592,19 @@ class TireNipDockWidget(QDockWidget):
         self._yol_izleyici.hata.connect(
             lambda m: self.iface.messageBar().pushWarning("Yol ağı", m) if self.iface else None)
         self._yol_izleyici.etkin(True)
-        layout.addWidget(box_onar)
+        # Bölüm sırası: 1 yollar, 2 çizim yardımcıları, 3 kavşak çözümü, 4 adalar (fonksiyon, palet, stil boyacısı,
+        # statü), 5 onarım, 6 plan bilançosu, 7 çıktı. Genişlik sembolü yolların bölümünde.
+        lay_ciz.addWidget(box_sembol)
+        box_adalar = QGroupBox("4. Adalar: fonksiyon, stil ve statü")
+        lay_adalar = QVBoxLayout(box_adalar)
+        lay_adalar.setSpacing(6)
+        lay_adalar.setContentsMargins(2, 6, 2, 4)  # iç içe kutular dar panelde (258 px) sığsın
+        for alt in (box_ada, box_palet, box_boya, box_statu):
+            m = alt.layout().contentsMargins()
+            alt.layout().setContentsMargins(4, m.top(), 4, m.bottom())
+            lay_adalar.addWidget(alt)
+        for kutu in (box_ciz, box_arac, box_kc, box_adalar, box_onar, box_bil, box_pafta):
+            layout.addWidget(kutu)
         layout.addStretch(1)
         return tab
 
@@ -1924,19 +1935,37 @@ class TireNipDockWidget(QDockWidget):
         if eylem is not None and eylem.data():
             self._statu_baslat(eylem.data())
 
-    def _on_kavsak_cozumu_menu(self, eylem):
-        if eylem is None or not eylem.data() or not self.iface:
+    def _on_kavsak_araligi(self):
+        from .maptools.kavsak_cozumu_tool import kavsak_araligi_penceresi
+        if kavsak_araligi_penceresi(self) is not None and self.iface:
+            self.iface.messageBar().pushInfo("Kavşak aralığı", "Eşikler kaydedildi; e-Plan ön denetimi bunları kullanır.")
+
+    def _kavsak_cozumu_baslat(self, kod: str):
+        """Kavşak çözümü düğmesi: ölçü penceresi (kanalize, dönel), sonra düğüme tıklama aracı. Etkin
+        düğmeye yeniden basmak aracı kapatır."""
+        anahtar = f"kavsak:{kod}"
+        dugme = self._plan_dugmeleri.get(anahtar)
+        if not self.iface:
+            if dugme is not None:
+                dugme.setChecked(False)
             return
         from .core.kavsak_cozumu import DONEL, KANALIZE
         from .maptools.kavsak_cozumu_tool import KavsakCozumuAraci, damla_olculeri, donel_olculeri
+        canvas = self.iface.mapCanvas()
+        mevcut = getattr(self, "_plan_araci", None)
+        if isinstance(mevcut, KavsakCozumuAraci) and canvas.mapTool() is mevcut and mevcut.tip == kod:
+            canvas.unsetMapTool(mevcut)
+            return
         olculer = None
-        if eylem.data() in (KANALIZE, DONEL):
-            olculer = damla_olculeri(self) if eylem.data() == KANALIZE else donel_olculeri(self)
+        if kod in (KANALIZE, DONEL):
+            olculer = damla_olculeri(self) if kod == KANALIZE else donel_olculeri(self)
             if olculer is None:
+                if dugme is not None:
+                    dugme.setChecked(False)
                 return
-        for d in self._plan_dugmeleri.values():
-            d.setChecked(False)
-        self._plan_araci = KavsakCozumuAraci(self.iface, eylem.data(), olculer)
+        for k, d in self._plan_dugmeleri.items():
+            d.setChecked(k == anahtar)
+        self._plan_araci = KavsakCozumuAraci(self.iface, kod, olculer)
         self._plan_araci.mesaj.connect(self._sembol_mesaji)
         self._plan_araci.deactivated.connect(self._plan_araci_kapandi)
         self.iface.mapCanvas().setMapTool(self._plan_araci)

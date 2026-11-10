@@ -201,6 +201,18 @@ def test_kavsak_adasi_lejanti(tmpdir):
         str([y for y in yazilar if y and ("ADA" in y or "YEŞİL" in y)]))
     QgsProject.instance().clear()
 
+    # Resmî şema: AcikYesilAlan katmanının e-Plan SLD stilinde de aynı satırlar.
+    from pln3113_nip.core.nip_workspace import create_nip_workspace, find_mpyy_layer, load_nip_layers
+    gpkg = os.path.join(tmpdir, "resmi_lejant.gpkg")
+    create_nip_workspace(gpkg)
+    load_nip_layers(gpkg, project=QgsProject.instance())
+    yesil = find_mpyy_layer("AcikYesilAlan")
+    etiketler = [r.label() for r in yesil.renderer().rootRule().children()]
+    i = etiketler.index("PASIF_YESIL_ALAN") if "PASIF_YESIL_ALAN" in etiketler else -1
+    _ok("resmî şemada da kavşak adaları pasif yeşil alanın hemen ardından ayrı satırlar",
+        i >= 0 and etiketler[i + 1:i + 5] == [e for _t, e in KAVSAK_ADASI_TURLERI], str(etiketler[max(i, 0):i + 5]))
+    QgsProject.instance().clear()
+
 
 def run_all(tmpdir):
     test_pafta(tmpdir)

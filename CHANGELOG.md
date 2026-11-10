@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Eklendi
+- Çok şeritli dönel kavşak: ölçü penceresinde dolaşım yolu şerit sayısı ve "Çok şeritli" düğmesi (50 m dış çap, 2 × 4,5 m dolaşım yolu; Özinal ve Uz 2021: çok şeritli dış çap İngiltere 36–100 m, ABD 46–91 m, Almanya 40 m'den; dolaşım yolu şerit başına 3,5–4,9 m). İki şeritli halkada kollar ayırıcı adanın yanında iki şeride genişler. Şerit sayısıyla uyuşmayan çap ya da dolaşım yolu pencerede ve atamada uyarılır.
+- e-Plan ön denetiminde kavşak aralığı: birinci ve ikinci derece yolda ardışık kavşaklar (refüj açıklıkları) eşikten yakınsa uyarı. Katlı kesişme ve refüjlü yolda sağ giriş – sağ çıkış sayılmaz. Eşikler Plan Çiz'den ayarlanır; varsayılanlar (200 m, 100 m) Karayolları Kenarında Yapılacak ve Açılacak Tesisler Hakkında Yönetmelik md. 17'den benzetmedir, kentsel arter için resmî bir eşik bulunamadı.
+- Kavşak adalarının ayrı lejant satırları resmî şemada da (AcikYesilAlan katmanı).
+
+### Değişti
+- Plan Çiz sayfası yeniden düzenlendi: 1 yolları çiz ve düzenle (yol genişlik sembolü bu bölümde), 2 çizim yardımcıları, 3 kavşak çözümü, 4 adalar (seçili adalara fonksiyon ver, hızlı fonksiyon paleti, stil boyacısı, statü), 5 onarım, 6 plan bilançosu, 7 çıktı (plan paftaları).
+- Kavşak çözümü menü yerine simge düğmeleriyle seçilir: sağ giriş – sağ çıkış, kanalize, dönel, katlı kesişme, çözümü kaldır ve kavşak aralığı eşikleri. Etkin düğmeye yeniden basmak aracı kapatır.
+
+### Düzeltildi
+- Dönel kavşak ve katlı kesişme atanınca düğümün çevresindeki ada kenarları (Çizgiler katmanındaki cephe çizgileri) siliniyor, yerine yenisi yazılmıyordu; çözüm kaldırılınca geri geliyordu. Izgaralı kesişim çizgiyi geometri koleksiyonu olarak döndürüyor, çizgi parçalayıcı koleksiyonu tanımıyordu. Platform parçaları arasındaki çatlaklar da artık yolun içinde ada kenarı çizmez.
+- Yerel kurma penceresinin sınırı bir refüj burnunu ortadan kestiğinde burnun yarısı taşıt yolu kalıyordu. Refüjlü varsayılan kavşakların açıklık ve burun bölgesi artık pencereye bütün olarak girer.
+- Kanalize ve dönel kavşakta kaldırım darlığı uyarısı halkanın şerit sayısını hesaba katar.
+
 ## [1.11.0] - 2026-11-10
 
 ### Eklendi

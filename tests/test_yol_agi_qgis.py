@@ -1143,6 +1143,12 @@ def test_izgarali_bindirme_hatasi():
     _ok("geçersiz engelle fark null kalmaz: kaldırımın engel dışı kısmı döner",
         not onarilan.isNull() and 16.0 < onarilan.area() < 20.0,
         f"ham null {ham.isNull()}, sonuç {onarilan.area():.2f} m²")
+    # Izgaralı kesişim çizgiyi GeometryCollection olarak döndürebiliyor; _line_parts onu da çizgilere ayırır
+    # (önceden mergeLines() boş döndürüyor, dönel kavşak ve katlı kesişmede ada kenarı hiç yazılmıyordu).
+    koleksiyon = QgsGeometry.fromWkt("GeometryCollection (LineString (0 0, 1 0), LineString (1 0, 2 0), "
+                                     "LineString (5 5, 5 6), Point (9 9))")
+    parcalar = sorted(round(p.length(), 3) for p in m._line_parts(koleksiyon))
+    _ok("çizgi koleksiyonu parçalara ayrılır, uç uca olanlar birleşir, nokta atılır", parcalar == [1.0, 2.0], str(parcalar))
     bos = m.hassas_fark(QgsGeometry.fromWkt("Polygon ((0 0, 1 0, 1 1, 0 1, 0 0))"),
                         QgsGeometry.fromWkt("Polygon ((0 0, 2 0, 2 2, 0 2, 0 0))"))
     _ok("meşru boş fark boş kalır (null değil)", not bos.isNull() and bos.isEmpty(), bos.asWkt())
