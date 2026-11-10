@@ -1543,35 +1543,53 @@ def _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, pe
     platform = _union([f.geometry() for f in (_features_near(diger, kutu, []) if kutu is not None
                                               else diger.getFeatures()) if f.hasGeometry()])
     if platform is not None:
-        # Ada hiçbir zaman yol platformuyla çakışmaz: bloğa bağlanmayan kullanım poligonlarının yanında,
-        # pencerede platforma değen her ada (ör. kaldırılan katlı kesişmenin köşesinde kalan) kesilir.
-        motor = QgsGeometry.createGeometryEngine(platform.constGet())
-        motor.prepareGeometry()
-        adaylar = list(dict.fromkeys(kesilecek))
+        # Ada hiçbir zaman yol platformuyla ya da bir kavşak adasıyla (merkez ada, ayırıcı/damla ada) çakışmaz:
+        # bloğa bağlanmayan kullanım poligonlarının yanında, pencerede bunlara taşan her ada kesilir; tamamen
+        # altlarında kalan ada (ör. kavşak bölgesinde kalmış küçük parça) silinir ve bildirilir.
         kapsam = kutu if kutu is not None else platform.boundingBox()
+        kavsak_adalari = {}
+        for no, katman in enumerate(katmanlar):
+            if katman.fields().indexOf(KAVSAK_ALANI) < 0:
+                continue
+            istek = (QgsFeatureRequest().setFilterRect(kapsam).setFilterExpression(f'"{KAVSAK_ALANI}" IS NOT NULL')
+                     .setSubsetOfAttributes([]))
+            for f in katman.getFeatures(istek):
+                if f.hasGeometry():
+                    kavsak_adalari[(no, f.id())] = f.geometry()
+        engel = _union([platform] + list(kavsak_adalari.values()))
+        motor = QgsGeometry.createGeometryEngine(engel.constGet())
+        motor.prepareGeometry()
+        adaylar = [a for a in dict.fromkeys(kesilecek) if a not in kavsak_adalari]
         for no, katman in enumerate(katmanlar):
             istek = QgsFeatureRequest().setFilterRect(kapsam).setNoAttributes()
             if ada_suzgeci:
                 istek = (QgsFeatureRequest().setFilterRect(kapsam).setFilterExpression(ada_suzgeci)
                          .setSubsetOfAttributes([]))
             for f in katman.getFeatures(istek):
-                if not f.hasGeometry() or (no, f.id()) in adaylar:
+                if not f.hasGeometry() or (no, f.id()) in adaylar or (no, f.id()) in kavsak_adalari:
                     continue
-                # Kenardan değmek çakışma değildir: 5 cm içeri alınmış ada platforma değiyorsa taşmıştır.
+                # Kenardan değmek çakışma değildir: 5 cm içeri alınmış ada engele değiyorsa taşmıştır.
                 ic = f.geometry().buffer(-0.05, 2)
                 if not ic.isEmpty() and motor.intersects(ic.constGet()):
                     adaylar.append((no, f.id()))
+        yutulan = []
         for no, fid in adaylar:
             katman = katmanlar[no]
             g = _geometrisi(katman, fid).geometry()
-            if g is None or not g.intersects(platform) or g.intersection(platform, _HASSAS).area() < 0.5:
+            if g is None or not g.intersects(engel) or g.intersection(engel, _HASSAS).area() < 0.5:
                 continue
-            kalan = _polygonal(g.difference(platform, _HASSAS))
-            if kalan is not None:
-                parcalar = [p for p in kalan.asGeometryCollection() if p.area() >= 0.5] or [kalan]
+            kalan = _polygonal(g.difference(engel, _HASSAS))
+            parcalar = [p for p in kalan.asGeometryCollection() if p.area() >= 0.5] if kalan is not None else []
+            if parcalar:
                 _parcalara_yaz(katman, fid, parcalar, sayac)
                 sayac["kesilen"] += 1
-
+            else:
+                _alt(katman).deleteFeature(fid)
+                yutulan.append(round(g.area()))
+        if yutulan:
+            sayac["yutulan_ada"] = len(yutulan)
+            sayac["hata"].append(f"{len(yutulan)} ada tamamen yol platformunun ya da bir kavşak adasının altında kaldı "
+                                 f"ve silindi ({', '.join(f'{a} m²' for a in yutulan[:5])}); Ctrl+Z ile geri alınabilir.")
 
 KAVSAK_ALANI = "KavsakTuru"
 
@@ -2095,6 +2113,19 @@ def yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski: dict, adalar=None, ada
     pencere = _yerel_pencere(akslar, degisen)
     if pencere is None:
         return sayac
+    if cozumler:
+        # Pencereye değen kavşak çözümlerinin yeniden yazdığı bölgeler (dönel kavşak, katlı kesişme) ve adaları
+        # da pencereye girer: bölge pencereden taşarsa dışında kalan kavşak adaları oyulmaz, adalar uymazdı.
+        from .kavsak_cozumu import cozum_bolgesi
+        ak = [(g, p) for _f, g, p in akslar]
+        bolgeler = [b for b in (cozum_bolgesi(c, ak) for c in cozumler) if b is not None]
+        alinan = set()
+        for _tur in range(5):  # zincir: genişleyen pencere başka bir çözümün bölgesine değebilir
+            ek = [i for i, b in enumerate(bolgeler) if i not in alinan and b.intersects(pencere)]
+            if not ek:
+                break
+            alinan.update(ek)
+            pencere = _polygonal(QgsGeometry.unaryUnion([pencere] + [bolgeler[i] for i in ek])) or pencere
     ag = None
     for _fid, geom, p in akslar:
         b = geom.boundingBox()

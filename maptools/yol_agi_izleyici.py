@@ -108,11 +108,14 @@ def yol_agini_guncelle(project=None, eski: dict | None = None) -> dict:
     kes = project.readBoolEntry(*SINIRDA_KES_OZELLIGI, False)[0]
     from ..core.kavsak_cozumu import _ag_akslari, cozum_katmani, cozumleri_dugumlere_tasi, cozumleri_oku
     cozum_katmani_ = cozum_katmani(project, yolorta=getattr(yolorta, "layer", yolorta))
-    tasinan = 0
+    tasinan, bildirim = 0, []
     if cozum_katmani_ is not None and cozum_katmani_.featureCount():
         # Düğümü taşınan kavşak çözümü yeni düğüme gider (Kavşak / Aks Taşı, düğüm aracı).
-        tasinan = cozumleri_dugumlere_tasi(cozum_katmani_, [(g, p) for _f, g, p in _ag_akslari(yolorta)], project)
+        tasinan = cozumleri_dugumlere_tasi(cozum_katmani_, [(g, p) for _f, g, p in _ag_akslari(yolorta)], project,
+                                           bildirim=bildirim)
     cozumler = cozumleri_oku(cozum_katmani_)
+    if tasinan:
+        eski = None  # taşınan çözümün yeni adaları yerel pencerenin dışında kalabilir: bütün ağ kurulur
     if eski:
         sonuc = yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski, adalar, suzgec, sinir, ada_hedefi=hedef,
                                     sinirda_kes=kes, cozumler=cozumler)
@@ -124,6 +127,8 @@ def yol_agini_guncelle(project=None, eski: dict | None = None) -> dict:
     with izleme_disi():
         sonuc["bolunen_aks"] = dugumlerde_bol(yolorta, list(eski) if eski else None)["bolunen"]
     sonuc["tasinan_cozum"] = tasinan
+    if tasinan and bildirim:
+        sonuc["hata"] = bildirim + sonuc["hata"]
     return sonuc
 
 

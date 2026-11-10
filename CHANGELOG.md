@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Eklendi
+- Dönel kavşak çözümü (Kavşak çözümü menüsü). Düğümün çevresi dolaşım halkası ve kollardan yeniden kurulur. Merkez ada ve her kolda bir ayırıcı ada PASİF YEŞİL ALAN olarak yazılır ve platformdan oyulur. Kol ağızları giriş yarıçapıyla yuvarlanır, bordür onunla eş merkezlidir. Kaldırım halkanın çevresinden dolanır, ada kenarı platformun yeni dış çizgisini izler. Ayırıcı adanın iki yanında birer şerit kalacak şekilde kol genişletilir. Kolun refüjü ayırıcı adanın ucunda biter.
+- Ölçüler bir pencerede değiştirilebilir ve son girilenler hatırlanır. Varsayılanlar tek şeritli kentsel dönel kavşak içindir: dıştan dışa çap 36 m, dolaşım yolu 6 m (merkez ada 24 m), giriş/çıkış yarıçapı 15 m, ayırıcı ada 15 m. Aralıklar Özinal ve Uz (2021, Politeknik Dergisi 24(1)) derlemesindeki ülke kılavuzlarından alınmıştır. Pencere merkez ada çapını ve dış çap / merkez ada oranını gösterir; önerilen oran 1,4–1,5'tir.
+- Dönel kavşak komşu kavşağa taşmaz. Seçilen çap komşu kavşağın bölgesine ulaşıyorsa açık bir hata verir.
+
+### Düzeltildi
+- Gerçek planda dönel kavşakla birlikte koşturulan dayanıklılık testinde (4 tohum, 320 rastgele işlem) bulunanlar:
+  - Bir dönel kavşak ya da katlı kesişme, düğüm çevresini yerel kurmanın penceresinden büyük bir bölgede yeniden yazıyordu. Bu, komşu kavşağın damla adasını oyulmadan bırakıyordu. Yerel kurmanın penceresi artık değdiği çözümlerin bölgelerini ve adalarını tamamen kapsar.
+  - Bir çözümün yeni adası, aynı kavşağa daha önce elle çizilmiş kavşak adasının (ör. çizim yardımcısının dönel kavşak orta adası) üstüne yazılıyordu. Çakışan eski kavşak adası artık kaldırılır.
+  - Kavşak bölgesinde kalan küçük bir ada parçası tamamen platformun altında kalınca silinmiyordu. Artık silinir ve ileti çubuğunda bildirilir (Ctrl+Z ile geri alınır). Adalar kavşak adalarıyla da çakışmaz.
+  - Düğümü kalmayan bir çözüm (ör. yol silindi) her yeniden kurmada uyarı veriyordu ve kalıntı bırakabiliyordu. Artık adalarıyla birlikte kaldırılır ve bildirilir. Çözüm taşındığında ya da kaldırıldığında ağın tamamı kurulur.
+  - Çözüm, atandığı andaki bölge yarıçapını saklar; düğümün kolları sonradan değişse de yerel kurma bölgenin tamamını kapsar.
+- Bilinen kalıntı: L köşesinde (iki yol uç uca dönerek birleşir), çevresindeki rastgele düzenlemelerden sonra yerel kurma tam kurmadan birkaç on m² farklı kaldırım bırakabiliyor. 320 işlemde bir kez görüldü; Yol Ağını Onar ile düzelir.
+
+### Değişti
+- Kanalize ve dönel kavşakta adanın yanında yolun dar kaldığı uyarısı yalnız çözüm atanırken verilir; artık her yeniden kurmada yinelenmez. Kol başına yinelenen aynı uyarı tek gösterilir.
+
 ## [1.9.0] - 2026-11-10
 
 ### Eklendi

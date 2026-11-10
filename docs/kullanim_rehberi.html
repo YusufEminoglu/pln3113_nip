@@ -1788,6 +1788,7 @@
                 <tbody>
                     <tr><td>Tam erişimli kavşak (varsayılan)</td><td>Bütün dönüşlere ve karşıya geçişe izin verilir. Ana yolun refüjü yan yolun genişliğinde açılır, uçları burunlu biter.</td><td>Hiyerarşisi yakın yolların kesişimi, ışıklı kavşaklar.</td></tr>
                     <tr><td>Kanalize kavşak (yan yolda damla adası)</td><td>Her yan kola bir damla adası kurulur (PASİF YEŞİL ALAN, KavsakTuru "Damla adası"). Damlanın iki yanında birer şerit kalacak şekilde yan yolun taşıt yolu kaldırımdan genişletilir ve damlanın ucundan sonra normal genişliğe döner. Ana yolun refüjü tam erişimdeki gibi açılır.</td><td>Yan yoldan gelen trafiğin yönlendirilmesi, bekleme yeri ve yaya sığınağı gereken bağlantılar.</td></tr>
+                    <tr><td>Dönel kavşak (merkez ada, dolaşım yolu, ayırıcı adalar)</td><td>Düğümün çevresi dolaşım halkası ve kollardan yeniden kurulur. Merkez ada ve her kolda bir ayırıcı ada PASİF YEŞİL ALAN olur; kol ağızları giriş yarıçapıyla yuvarlanır, kaldırım halkanın çevresinden dolanır.</td><td>Hiyerarşisi yakın yolların kesiştiği, sinyalizasyonsuz çözüm istenen kavşaklar; kent girişleri ve yön değiştirme noktaları.</td></tr>
                     <tr><td>Katlı kesişme (alt/üst geçit, bağlantı yok)</td><td>Düğümde kavşak kurulmaz. Üstten geçen yolun platformu ve refüjü kesintisizdir, alttaki yol onun altında kalır. Üstteki yol, yol sınıfı yüksek olandır; sınıflar eşitse geniş olan. Köşeler yuvarlanmaz, ada kenarları keskin köşeyle kapanır. Yalnız iki yolun birbirini düz kestiği dört kollu düğüme verilir.</td><td>Otoyolun (erişme kontrollü karayolu) başka bir yolla kesiştiği yer; hemzemin kavşağın istenmediği arter geçişleri.</td></tr>
                     <tr><td>Sağ giriş – sağ çıkış (refüj sürekli)</td><td>Ana yolun refüjü düğümde kesilmeden geçer. Yan yol yalnız kendi tarafındaki taşıt yoluna bağlanır; sola dönüş ve karşıya geçiş yoktur. Dört kollu kavşakta iki yan kol da kendi tarafına bağlanır.</td><td>Birinci derece yola sık aralıkla bağlanan ikinci derece yollar; refüj açıklıklarının seyreltilmesi istenen arterler.</td></tr>
                 </tbody>
@@ -1795,7 +1796,26 @@
             <p>
                 Sağ giriş – sağ çıkış yalnız refüjlü bir ana yolun düz geçtiği düğüme verilebilir; refüjsüz yolların kavşağında açık bir uyarı verilir.
                 Hangi bağlantıda refüjün açılacağı yol kademesine, bağlantılar arasındaki uzaklığa ve izin verilen dönüşlere göre karar verilir.
-                Dönel kavşak çözümü bu yapının üstüne eklenecek.
+                Dönel kavşak seçilince ölçüleri bir pencerede sorulur; son girilen değerler hatırlanır. Pencere merkez ada çapını ve dış çap / merkez ada oranını gösterir.
+                Seçilen çap komşu kavşağın bölgesine ulaşıyorsa çözüm kurulmaz ve açık bir hata verilir. Çizim yardımcılarındaki Dönel kavşak aracı yalnız
+                merkez adayı çizer; dolaşım halkası, kol ağızları ve ayırıcı adalarla bütün çözüm için bu menüyü kullanın.
+            </p>
+            <table class="ref-table">
+                <thead><tr><th>Dönel kavşak ölçüsü</th><th>Varsayılan</th><th>Kılavuzlardaki aralık</th></tr></thead>
+                <tbody>
+                    <tr><td>Dıştan dışa çap</td><td>36 m</td><td>Tek şeritli: Almanya 26–50 m, ABD 27–55 m, Fransa 30–50 m</td></tr>
+                    <tr><td>Dolaşım yolu genişliği</td><td>6 m</td><td>Tek şeritli: 5–7 m</td></tr>
+                    <tr><td>Merkez ada çapı</td><td>24 m (dış çap − 2 × dolaşım yolu)</td><td>Dış çap / merkez ada ≈ 1,4–1,5</td></tr>
+                    <tr><td>Giriş / çıkış yarıçapı</td><td>15 m</td><td>Tek şeritli: 10–30 m</td></tr>
+                    <tr><td>Ayırıcı ada uzunluğu</td><td>15 m</td><td>En az 15 m</td></tr>
+                    <tr><td>Ayırıcı ada baş genişliği</td><td>3 m</td><td>Yaya sığınağı için en az 2 m</td></tr>
+                </tbody>
+            </table>
+            <p>
+                Aralıklar Özinal ve Uz'un (2021) derlemesindeki ülke kılavuzlarından alınmıştır: "Dönel kavşak geometrik elemanlarının kavşak güvenliği üzerine
+                etkisinin literatür ışığında değerlendirilmesi", <em>Politeknik Dergisi</em> 24(1): 283–297. Makale, Türkiye'deki dönel kavşakların hangi
+                kılavuza göre yapıldığının belirsiz olduğunu ve ülke koşullarına özgü bir tasarım standardı hazırlanması gerektiğini belirtir; değerleri projenin
+                tasarım aracına ve hızına göre gözden geçirin.
             </p>
             <p>
                 Kavşak çözümü düğümü izler. Düğümü Kavşak / Aks Taşı ya da QGIS'in düğüm aracıyla kaydırırsanız, çözüm ağ kurulmadan önce 15 m içindeki en yakın

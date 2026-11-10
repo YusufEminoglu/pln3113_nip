@@ -352,12 +352,75 @@ def test_cozum_dugumu_izler(tmpdir):
     QgsProject.instance().clear()
 
 
+def test_donel(tmpdir):
+    """Dönel kavşak: merkez ada, dolaşım yolu, her kolda ayırıcı ada; çakışma yok; kaldırılınca geri döner."""
+    import math
+    from qgis.core import QgsSettings
+    from qgis.PyQt.QtCore import QTimer
+    from qgis.PyQt.QtWidgets import QApplication
+    from pln3113_nip.core import kavsak_cozumu as kc
+    from pln3113_nip.core.nip_birlesik import birlesik_katman
+    from pln3113_nip.core.plan_araclari import DONEL_KAVSAK
+    from pln3113_nip.maptools.kavsak_cozumu_tool import donel_olculeri
+    from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
+
+    print("Dönel kavşak")
+    k = _otoyol_izgarasi(tmpdir, "donel")
+    alan = birlesik_katman("alan", QgsProject.instance())
+
+    def adalar():
+        return [f.geometry() for f in alan.getFeatures() if not f["mpyy_tur"]]
+
+    def kavsak_adalari(tur):
+        return [f.geometry() for f in alan.getFeatures() if f["KavsakTuru"] == tur]
+
+    def cakisma():
+        a = adalar() + kavsak_adalari(DONEL_KAVSAK) + kavsak_adalari(kc.DAMLA_ADASI)
+        platform = _birlesim(k, "TasitYolu").combine(_birlesim(k, "Kaldirim")).combine(_birlesim(k, "Refuj"))
+        ada_ada = sum(a[i].intersection(a[j]).area() for i in range(len(a)) for j in range(i + 1, len(a)))
+        return ada_ada, sum(g.intersection(platform).area() for g in a)
+    once = (_turler(k, 212.0, 232.0), len(adalar()))  # 45°'de merkezden 17 m: köşedeki adada
+    s = kc.cozum_ata(kc.DONEL, _nokta(202, 221))
+    orta, ayirici = kavsak_adalari(DONEL_KAVSAK), kavsak_adalari(kc.DAMLA_ADASI)
+    _ok("merkez ada (24 m çap) ve dört kolda ayırıcı ada, PASİF YEŞİL ALAN; uyarılar tekil",
+        len(orta) == 1 and abs(orta[0].area() - math.pi * 12 ** 2) < 5 and len(ayirici) == 4
+        and len(s["uyari"]) == len(set(s["uyari"])), f"{len(orta)} {[round(g.area()) for g in orta]} {len(ayirici)}")
+    _ok("dolaşım yolu taşıt yolu, merkez ada platformdan oyulmuş; halka köşedeki adadan yer alır",
+        _turler(k, 215.0, 220.0) == ["TasitYolu"] and _turler(k, 200.5, 220.5) == [] and once[0] == []
+        and _turler(k, 212.0, 232.0) == ["TasitYolu"], f"{_turler(k, 215.0, 220.0)} {once[0]} {_turler(k, 212.0, 232.0)}")
+    ada_ada, ada_yol = cakisma()
+    _ok("adalar, merkez ada ve ayırıcı adalar çakışmaz; platformla çakışmaz", ada_ada < 0.05 and ada_yol < 0.05,
+        f"{ada_ada:.3f} {ada_yol:.3f}")
+    yol_agini_guncelle()
+    ada_ada, ada_yol = cakisma()
+    _ok("ağ baştan kurulunca dönel kavşak korunur", _turler(k, 215.0, 220.0) == ["TasitYolu"]
+        and _turler(k, 200.5, 220.5) == [] and ada_ada < 0.05 and ada_yol < 0.05, f"{ada_ada:.3f} {ada_yol:.3f}")
+    try:
+        kc.cozum_ata(kc.DONEL, _nokta(200, 100), {"dis_cap": 200.0})
+        hata = ""
+    except ValueError as exc:
+        hata = str(exc)
+    _ok("komşu kavşağa taşan çapta açık hata (bölge komşuya taşmaz)", "Komşu kavşak çok yakın" in hata, hata)
+    _ok("çözüm kaldırılınca merkez ada ve ayırıcı adalar silinir, köşe geri gelir",
+        kc.cozum_kaldir(_nokta(200, 220)) and not kavsak_adalari(DONEL_KAVSAK) and not kavsak_adalari(kc.DAMLA_ADASI)
+        and _turler(k, 212.0, 232.0) == [] and cakisma()[0] < 0.05 and cakisma()[1] < 0.05
+        and len(adalar()) == once[1], f"{_turler(k, 212.0, 232.0)} {len(adalar())}/{once[1]}")
+    QgsSettings().setValue("pln3113_nip/donel/dis_cap", 40.0)
+    QTimer.singleShot(300, lambda: QApplication.activeModalWidget() and QApplication.activeModalWidget().accept())
+    olculer = donel_olculeri()
+    _ok("dönel kavşak ölçü penceresi: varsayılanlar ve son girilen çap", olculer is not None
+        and olculer["dis_cap"] == 40.0 and olculer["dolasim"] == kc.DONEL_VARSAYILAN["dolasim"], str(olculer))
+    QgsSettings().remove("pln3113_nip/donel")
+    QgsProject.instance().clear()
+
+
 def run_all(tmpdir):
     test_sag_giris_cikis(tmpdir)
     test_harita_araci(tmpdir)
     test_yol_ciz(tmpdir)
     test_kanalize(tmpdir)
     test_katli(tmpdir)
+    test_donel(tmpdir)
     test_cozum_dugumu_izler(tmpdir)
     QgsProject.instance().clear()
     passed = sum(_RESULTS)

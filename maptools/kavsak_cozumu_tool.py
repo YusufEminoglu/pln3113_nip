@@ -160,3 +160,74 @@ def damla_olculeri(parent=None) -> dict | None:
     for ad, deger in olculer.items():
         ayar.setValue(_AYAR + ad, deger)
     return olculer
+
+
+_DONEL_AYAR = "pln3113_nip/donel/"
+_DONEL_ALANLARI = (
+    ("dis_cap", "Dıştan dışa çap (m)", 20.0, 80.0,
+     "Tek şeritli dönel kavşak: Almanya 26-50 m, ABD 27-55 m, Fransa 30-50 m."),
+    ("dolasim", "Dolaşım yolu genişliği (m)", 4.0, 12.0, "Tek şeritli dönel kavşakta 5-7 m."),
+    ("giris_yaricap", "Giriş / çıkış yarıçapı (m)", 5.0, 40.0, "Tek şeritli dönel kavşakta 10-30 m."),
+    ("ayirici_uzunluk", "Ayırıcı ada uzunluğu (m)", 5.0, 60.0, "En az 15 m."),
+    ("ayirici_genislik", "Ayırıcı ada baş genişliği (m)", 1.0, 8.0, "Yaya sığınağı için en az 2 m."),
+    ("ayirici_bas", "Ayırıcı adanın dolaşım yoluna uzaklığı (m)", 0.0, 5.0, "Ada başı dolaşım yolunun dış kenarından."),
+)
+
+
+def donel_olculeri(parent=None) -> dict | None:
+    """Dönel kavşak ölçüleri penceresi; son girilen değerler hatırlanır. İptal edilirse None."""
+    from qgis.core import QgsSettings
+    from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QLabel, QVBoxLayout
+    from ..core.kavsak_cozumu import DONEL_VARSAYILAN
+    ayar = QgsSettings()
+    pencere = QDialog(parent)
+    pencere.setWindowTitle("Dönel kavşak ölçüleri")
+    lay = QVBoxLayout(pencere)
+    form = QFormLayout()
+    kutular = {}
+    for ad, etiket, en_az, en_cok, ipucu in _DONEL_ALANLARI:
+        kutu = QDoubleSpinBox()
+        kutu.setRange(en_az, en_cok)
+        kutu.setDecimals(1)
+        kutu.setSingleStep(0.5)
+        kutu.setSuffix(" m")
+        kutu.setValue(ayar.value(_DONEL_AYAR + ad, DONEL_VARSAYILAN[ad], type=float))
+        kutu.setToolTip(ipucu)
+        form.addRow(etiket, kutu)
+        kutular[ad] = kutu
+    lay.addLayout(form)
+    oran = QLabel()
+    oran.setWordWrap(True)
+
+    def guncelle(*_):
+        ic = kutular["dis_cap"].value() / 2.0 - kutular["dolasim"].value()
+        metin = f"Merkez ada çapı {2.0 * ic:.1f} m"
+        if ic > 0:
+            metin += f"; dış çap / merkez ada = {kutular['dis_cap'].value() / (2.0 * ic):.2f} (önerilen ~1,4-1,5)."
+        else:
+            metin += ": dolaşım yolu dış çapa göre çok geniş."
+        oran.setText(metin)
+    for kutu in kutular.values():
+        kutu.valueChanged.connect(guncelle)
+    guncelle()
+    lay.addWidget(oran)
+    not_ = QLabel("Varsayılanlar tek şeritli kentsel dönel kavşak içindir (Özinal ve Uz 2021, Politeknik Dergisi; "
+                  "derlenen ülke kılavuzları). Merkez ada ve ayırıcı adalar PASİF YEŞİL ALAN olarak yazılır.")
+    not_.setWordWrap(True)
+    lay.addWidget(not_)
+    dugmeler = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+                                | QDialogButtonBox.StandardButton.RestoreDefaults)
+    dugmeler.accepted.connect(pencere.accept)
+    dugmeler.rejected.connect(pencere.reject)
+
+    def varsayilan():
+        for ad, kutu in kutular.items():
+            kutu.setValue(DONEL_VARSAYILAN[ad])
+    dugmeler.button(QDialogButtonBox.StandardButton.RestoreDefaults).clicked.connect(varsayilan)
+    lay.addWidget(dugmeler)
+    if pencere.exec() != QDialog.DialogCode.Accepted:
+        return None
+    olculer = {ad: kutu.value() for ad, kutu in kutular.items()}
+    for ad, deger in olculer.items():
+        ayar.setValue(_DONEL_AYAR + ad, deger)
+    return olculer

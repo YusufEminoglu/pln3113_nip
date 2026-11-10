@@ -27,11 +27,18 @@ KATMAN_ADI = "Kavşak çözümleri"
 SAG_GIRIS_CIKIS = "SAG_GIRIS_CIKIS"
 KANALIZE = "KANALIZE"
 KATLI = "KATLI"
+DONEL = "DONEL"
 TIPLER = {
     SAG_GIRIS_CIKIS: "Sağ giriş – sağ çıkış (refüj sürekli)",
     KANALIZE: "Kanalize kavşak (yan yolda damla adası)",
+    DONEL: "Dönel kavşak (merkez ada, dolaşım yolu, ayırıcı adalar)",
     KATLI: "Katlı kesişme (alt/üst geçit, bağlantı yok)",
 }
+# Tek şeritli kentsel dönel kavşak varsayılanları (Özinal ve Uz 2021, Politeknik Dergisi 24(1): 283-297;
+# derlenen kılavuzlar): dıştan dışa çap 26-50 m (Almanya), 27-55 m (ABD), 30-50 m (Fransa); dolaşım yolu
+# 5-7 m; giriş yolu yarıçapı 10-30 m; ayırıcı ada en az 15 m; dış çap / merkez ada ~1,4-1,5.
+DONEL_VARSAYILAN = {"dis_cap": 36.0, "dolasim": 6.0, "giris_yaricap": 15.0, "ayirici_uzunluk": 15.0,
+                    "ayirici_bas": 1.0, "ayirici_genislik": 3.0, "gecis": 15.0}
 # Katlı kesişmede üstten geçen yol: yol sınıfı yüksek olan (eşitse geniş olan).
 YOL_SINIFI = {"ErismeKontrolluKarayoluOtoyol": 3, "1DereceYol": 2, "2DereceYol": 1}
 DAMLA_ADASI = "Damla adası"
@@ -261,8 +268,10 @@ def uygula(diger, cozumler, akslar, pencere: QgsGeometry | None = None, ada_kena
     atanmis = []
     for cozum in cozumler or []:
         atanmis.append(cozum.nokta)
-        if pencere is not None and not _pencerede(cozum.nokta, akslar, pencere):
-            continue
+        if pencere is not None:
+            bolge = cozum_bolgesi(cozum, akslar)
+            if bolge is None or not bolge.intersects(pencere):
+                continue
         if cozum.tip == SAG_GIRIS_CIKIS:
             uyari = _sag_giris_cikis(diger, cozum.nokta, akslar)
         elif cozum.tip == KANALIZE:
@@ -270,6 +279,10 @@ def uygula(diger, cozumler, akslar, pencere: QgsGeometry | None = None, ada_kena
             uyari = _damla_genislet(diger, cozum, akslar)
         elif cozum.tip == KATLI:
             uyari = _katli(diger, ada_kenari, cozum.nokta, akslar)
+        elif cozum.tip == DONEL:
+            uyari = _donel(diger, ada_kenari, cozum, akslar)
+            if not uyari:
+                uyari = _damla_genislet(diger, cozum, akslar)
         else:
             uyari = f"Bilinmeyen kavşak çözümü: {cozum.tip}"
         if uyari:
@@ -283,6 +296,27 @@ def uygula(diger, cozumler, akslar, pencere: QgsGeometry | None = None, ada_kena
             continue
         _tam_erisim(diger, dugum, akslar)
     return sonuc
+
+
+def cozum_bolgesi(cozum: Cozum, akslar) -> QgsGeometry | None:
+    """Çözümün platformu değiştirdiği bölge ve adaları (yerel kurma penceresi bunları kapsamalı)."""
+    r = etki_yaricapi(cozum.nokta, akslar)
+    if cozum.tip == DONEL:
+        r = max(r, donel_yaricapi(cozum.nokta, akslar, cozum.olculer)[0])
+    elif cozum.tip == KATLI:
+        r += 2.0
+    try:
+        r = max(r, float(cozum.olculer.get("bolge_r", 0.0)))  # atandığı andaki bölge
+    except (TypeError, ValueError):
+        pass
+    if r <= 0:
+        return None
+    parcalar = [QgsGeometry.fromPointXY(cozum.nokta).buffer(r + 1.0, 32)]
+    for wkt in list(cozum.olculer.get("adalar", [])) + ([cozum.olculer["orta"]] if cozum.olculer.get("orta") else []):
+        g = QgsGeometry.fromWkt(wkt)
+        if g is not None and not g.isEmpty():
+            parcalar.append(g.buffer(3.0, 8))
+    return QgsGeometry.unaryUnion(parcalar)
 
 
 def _pencerede(nokta, akslar, pencere) -> bool:
@@ -369,7 +403,7 @@ def _tam_erisim(diger, nokta: QgsPointXY, akslar) -> None:
             tasita_kat(artik)
 
 
-def damla_adalari(nokta: QgsPointXY, akslar, olculer: dict | None = None) -> tuple:
+def damla_adalari(nokta: QgsPointXY, akslar, olculer: dict | None = None, halka: float | None = None) -> tuple:
     """Kanalize kavşakta her yan kola bir damla adası. Dönüş: ([(geometri, yan kol profili)], [uyarı]).
 
     Damla yan yol ekseni üzerindedir: başı (geniş ucu) ana yolun taşıt yolu kenarından
@@ -378,20 +412,28 @@ def damla_adalari(nokta: QgsPointXY, akslar, olculer: dict | None = None) -> tup
     Ada iki dairenin dışbükey zarfıdır."""
     o = dict(DAMLA_VARSAYILAN, **(olculer or {}))
     kl = kollar(nokta, akslar)
-    cift = ana_yol(kl, refujlu=False)
-    if len(kl) < 3 or cift is None:
-        return [], ["Kanalize kavşak için düğümden düz geçen bir ana yol ve en az bir yan kol gerekir."]
-    _ga, pa_, aa = kl[cift[0]]
-    yari_ana = (pa_.tasit_genisligi / 2.0) if pa_.tek_yon else (pa_.refuj / 2.0 + pa_.serit_sayisi * pa_.serit_genisligi)
+    if halka is not None:  # dönel kavşak: her kolda ayırıcı ada, başı dolaşım yolunun dış kenarından ölçülür
+        cift, aa, yari_ana = (), 0.0, 0.0
+        if len(kl) < 3:
+            return [], ["Dönel kavşak için en az üç kolun buluştuğu bir düğüm gerekir."]
+    else:
+        cift = ana_yol(kl, refujlu=False)
+        if len(kl) < 3 or cift is None:
+            return [], ["Kanalize kavşak için düğümden düz geçen bir ana yol ve en az bir yan kol gerekir."]
+        _ga, pa_, aa = kl[cift[0]]
+        yari_ana = (pa_.tasit_genisligi / 2.0) if pa_.tek_yon else (pa_.refuj / 2.0 + pa_.serit_sayisi * pa_.serit_genisligi)
     out, uyari = [], []
     for k, (g, p, a) in enumerate(kl):
         if k in cift:
             continue
-        sin_t = abs(math.sin(math.radians(_fark(a, aa))))
-        if sin_t < 0.26:  # 15°'den dar bağlantıda damla kurulmaz
-            uyari.append("Yan kol ana yola çok dar açıyla bağlanıyor; damla adası kurulmadı.")
-            continue
-        s0 = yari_ana / sin_t
+        if halka is not None:
+            s0 = halka
+        else:
+            sin_t = abs(math.sin(math.radians(_fark(a, aa))))
+            if sin_t < 0.26:  # 15°'den dar bağlantıda damla kurulmaz
+                uyari.append("Yan kol ana yola çok dar açıyla bağlanıyor; damla adası kurulmadı.")
+                continue
+            s0 = yari_ana / sin_t
         ux, uy = math.cos(math.radians(a)), math.sin(math.radians(a))
         lx, ly = uy, -ux  # ana yola bakan sürücünün solu
         s_bas = s0 + o["bas_uzaklik"] + o["bas_yaricap"]
@@ -431,7 +473,6 @@ def _damla_genislet(diger, cozum: Cozum, akslar) -> str | None:
     gecis = float(cozum.olculer.get("gecis", DAMLA_VARSAYILAN["gecis"]))
     alt = _alt(diger)
     tip_index = alt.fields().indexOf(NESNE_TIP_ALANI)
-    dar = False
     w = 3.5
     for ada in adalar:
         # Adanın oturduğu yan kol: yönü düğümden ada merkezine en yakın kol.
@@ -449,9 +490,6 @@ def _damla_genislet(diger, cozum: Cozum, akslar) -> str | None:
         normal = platform_uret(dus, p)[TASIT_YOLU]
         bolge = QgsGeometry.unaryUnion([ada.buffer(w, 16)] + ([normal] if normal is not None else [])).convexHull()
         feats = _features_near(diger, bolge.boundingBox(), [NESNE_TIP_ALANI])
-        platform = QgsGeometry.unaryUnion([f.geometry() for f in feats])
-        if bolge.difference(platform, _HASSAS).area() > 0.5:
-            dar = True
         alinan = []
         for f in feats:
             if f.attribute(tip_index) != KALDIRIM or not f.geometry().intersects(bolge):
@@ -469,9 +507,6 @@ def _damla_genislet(diger, cozum: Cozum, akslar) -> str | None:
             tasitlar = [f for f in _features_near(diger, bolge.boundingBox(), [NESNE_TIP_ALANI])
                         if f.attribute(tip_index) == TASIT_YOLU]
             _merge_into(alt, tasitlar, _polygonal(QgsGeometry.unaryUnion(alinan)), (TASIT_YOLU,), tip_index)
-    if dar:
-        return (f"({cozum.nokta.x():.1f}, {cozum.nokta.y():.1f}) yan yol damla adası için dar: adanın iki yanında "
-                f"{w:.2f} m'lik şerit platforma sığmıyor, kaldırım yetmedi. Yan yolu genişletin ya da damlayı küçültün.")
     return None
 
 
@@ -495,10 +530,7 @@ def _katli(diger, ada_kenari, nokta: QgsPointXY, akslar) -> str | None:
     """Katlı kesişme: düğümde kavşak yoktur. Üstten geçen yolun platformu kesintisiz, alttaki yol onun
     altında kalır; köşeler yuvarlanmaz, ada kenarları keskin köşeyle kapanır. Düğümün çevresi (bir
     daire) iki yolun düz bantlarından yeniden yazılır."""
-    from qgis.core import QgsFeature
-    from .mpyy_road import (ADA_KENARI_KALINLIK, ADA_KENARI_TIPI, KALDIRIM, NESNE_TIP_ALANI, REFUJ, TASIT_YOLU,
-                            _alt, _features_near, _HASSAS, _kenar_dikislerini_kapat, _line_parts, _merge_into,
-                            _new_feature, _polygonal, _single_like, platform_uret)
+    from .mpyy_road import KALDIRIM, REFUJ, TASIT_YOLU, _HASSAS, _polygonal, platform_uret
     kl = kollar(nokta, akslar)
     ciftler = katli_ciftler(kl)
     if ciftler is None:
@@ -528,7 +560,81 @@ def _katli(diger, ada_kenari, nokta: QgsPointXY, akslar) -> str | None:
         parcalar = [g for g in (ust[t], alttaki) if g is not None]
         yeni[t] = _polygonal(QgsGeometry.unaryUnion(parcalar)) if parcalar else None
 
-    # 1. Platform: dairenin içi silinir, iki yolun bantlarıyla yeniden yazılır.
+    return _bolgeyi_yaz(diger, ada_kenari, daire, genis, yeni, "Katlı kesişme")
+
+
+def donel_yaricapi(nokta: QgsPointXY, akslar, olculer: dict) -> tuple:
+    """Dönel kavşağın yeniden kurulduğu bölgenin yarıçapı ve sınırı aşıp aşmadığı: (yarıçap, uyarı).
+    Bölge halka + kaldırım + iki giriş yarıçapı kadardır; komşu kavşağın bölgesine taşmaz."""
+    o = dict(DONEL_VARSAYILAN, **olculer)
+    kl = kollar(nokta, akslar)
+    if len(kl) < 3:
+        return 0.0, "Dönel kavşak için en az üç kolun buluştuğu bir düğüm gerekir."
+    kaldirim = max(max(p.sol_kaldirim, p.sag_kaldirim) for _g, p, _a in kl)
+    istenen = o["dis_cap"] / 2.0 + kaldirim + 2.0 * o["giris_yaricap"] + 5.0
+    sinir = istenen
+    for n in dugumler(akslar):
+        if n.sqrDist(nokta) <= DUGUM_TOLERANSI ** 2:
+            continue
+        sinir = min(sinir, math.sqrt(n.sqrDist(nokta)) - etki_yaricapi(n, akslar))
+    en_az = o["dis_cap"] / 2.0 + kaldirim + 3.0
+    if sinir < en_az:
+        return 0.0, (f"Komşu kavşak çok yakın: {o['dis_cap']:.0f} m çaplı dönel kavşak ona taşar. Dış çapı "
+                     "küçültün ya da komşu kavşağı uzaklaştırın.")
+    return sinir, None
+
+
+def _donel(diger, ada_kenari, cozum: Cozum, akslar) -> str | None:
+    """Dönel kavşak: düğümün çevresi kolların bantları ve dolaşım halkasından yeniden yazılır. Kol ağızları
+    giriş yarıçapıyla yuvarlanır, bordür onunla eş merkezli; merkez ada ve ayırıcı adalar kavşak adası
+    olarak (PASİF YEŞİL ALAN) platformdan oyulur."""
+    from .mpyy_road import (KALDIRIM, REFUJ, TASIT_YOLU, _closing, _HASSAS, _polygonal, platform_uret)
+    nokta = cozum.nokta
+    o = dict(DONEL_VARSAYILAN, **cozum.olculer)
+    r, uyari = donel_yaricapi(nokta, akslar, o)
+    if uyari:
+        return f"({nokta.x():.1f}, {nokta.y():.1f}) {uyari}"
+    kl = kollar(nokta, akslar)
+    merkez = QgsGeometry.fromPointXY(nokta)
+    daire = merkez.buffer(r, 64)
+    genis = merkez.buffer(r + 15.0, 16)
+    r_dis = o["dis_cap"] / 2.0
+    kaldirim = max(max(p.sol_kaldirim, p.sag_kaldirim) for _g, p, _a in kl)
+    rg = o["giris_yaricap"]
+    tasit, refuj, kald = [], [], []
+    for g, p, _a in kl:
+        hat = g.intersection(genis)
+        for parca in (hat.asGeometryCollection() if hat.isMultipart() else [hat]):
+            if parca.isEmpty() or parca.distance(merkez) > DUGUM_TOLERANSI:
+                continue
+            yeni = platform_uret(parca, p)
+            tasit += [yeni[TASIT_YOLU]] if yeni[TASIT_YOLU] is not None else []
+            refuj += [yeni[REFUJ]] if yeni[REFUJ] is not None else []
+            kald += [yeni[KALDIRIM]] if yeni[KALDIRIM] is not None else []
+    halka_dis = merkez.buffer(r_dis, 64)
+    platform0 = QgsGeometry.unaryUnion(tasit + refuj + kald + [merkez.buffer(r_dis + kaldirim, 64)])
+    platform = _polygonal(_closing(platform0, rg).intersection(daire, _HASSAS))
+    yol_ici0 = QgsGeometry.unaryUnion(tasit + refuj + [halka_dis])
+    yol_ici = _polygonal(_closing(yol_ici0, rg + kaldirim).intersection(platform, _HASSAS)) if platform else None
+    if platform is None or yol_ici is None:
+        return f"({nokta.x():.1f}, {nokta.y():.1f}) dönel kavşak platformu kurulamadı."
+    # Refüj ayırıcı adanın ucunda biter; ada ile halka arasını ayırıcı ada alır.
+    refuj_kes = merkez.buffer(r_dis + o["ayirici_bas"] + o["ayirici_uzunluk"], 64)
+    refuj_g = _polygonal(QgsGeometry.unaryUnion(refuj).difference(refuj_kes, _HASSAS)) if refuj else None
+    if refuj_g is not None:
+        refuj_g = _polygonal(refuj_g.intersection(yol_ici, _HASSAS))
+    yeni = {TASIT_YOLU: _polygonal(yol_ici.difference(refuj_g, _HASSAS)) if refuj_g is not None else yol_ici,
+            REFUJ: refuj_g, KALDIRIM: _polygonal(platform.difference(yol_ici, _HASSAS))}
+    return _bolgeyi_yaz(diger, ada_kenari, daire, genis, yeni, "Dönel kavşak")
+
+
+def _bolgeyi_yaz(diger, ada_kenari, daire, genis, yeni: dict, ad: str) -> str | None:
+    """Dairenin içindeki platformu yeni parçalarla değiştirir; ada kenarını platformun yeni dış çizgisiyle
+    yeniler ve dairenin sınırında dikiş yerlerini birleştirir."""
+    from qgis.core import QgsFeature
+    from .mpyy_road import (ADA_KENARI_KALINLIK, ADA_KENARI_TIPI, NESNE_TIP_ALANI, _alt, _features_near, _HASSAS,
+                            _kenar_dikislerini_kapat, _line_parts, _merge_into, _new_feature, _polygonal,
+                            _single_like)
     katman = _alt(diger)
     tip_index = katman.fields().indexOf(NESNE_TIP_ALANI)
     for f in _features_near(diger, daire.boundingBox(), [NESNE_TIP_ALANI]):
@@ -546,36 +652,35 @@ def _katli(diger, ada_kenari, nokta: QgsPointXY, akslar) -> str | None:
         feats = [f for f in _features_near(diger, g.boundingBox(), [NESNE_TIP_ALANI]) if f.attribute(tip_index) == t]
         if not _merge_into(katman, feats, g, (t,), tip_index):
             if not diger.addFeature(_new_feature(diger, g, {NESNE_TIP_ALANI: t})):
-                return "Katlı kesişme platformu yazılamadı."
-
-    # 2. Ada kenarı: dairenin içi platformun yeni dış çizgisiyle değişir, uçlar dairenin sınırında birleşir.
-    if ada_kenari is not None:
-        akatman = _alt(ada_kenari)
-        fi = akatman.fields().indexOf("fid")
-        for f in _features_near(ada_kenari, daire.boundingBox(), []):
-            g = f.geometry()
-            if not g.intersects(daire):
-                continue
-            parcalar = _line_parts(g.difference(daire, _HASSAS))
-            if not parcalar:
-                akatman.deleteFeature(f.id())
-                continue
-            akatman.changeGeometry(f.id(), _single_like(akatman, parcalar[0]))
-            for parca in parcalar[1:]:
-                ek = QgsFeature(akatman.getFeature(f.id()))
-                ek.setGeometry(_single_like(akatman, parca))
-                if fi >= 0:
-                    ek.setAttribute(fi, None)
-                akatman.addFeature(ek)
-        platform = QgsGeometry.unaryUnion([f.geometry().intersection(genis) for f in
-                                           _features_near(diger, genis.boundingBox(), [])]).removeInteriorRings()
-        cizgi = QgsGeometry.unaryUnion([QgsGeometry(p.constGet().boundary()) for p in
-                                        (platform.asGeometryCollection() if platform.isMultipart() else [platform])])
-        ozellik = {"AdaKenariCizgiTip": ADA_KENARI_TIPI, "CizgiKalinligi": ADA_KENARI_KALINLIK}
-        for parca in _line_parts(cizgi.intersection(daire, _HASSAS)):
-            if not ada_kenari.addFeature(_new_feature(ada_kenari, parca, ozellik)):
-                return "Katlı kesişmenin ada kenarı yazılamadı."
-        _kenar_dikislerini_kapat(ada_kenari, daire)
+                return f"{ad} platformu yazılamadı."
+    if ada_kenari is None:
+        return None
+    akatman = _alt(ada_kenari)
+    fi = akatman.fields().indexOf("fid")
+    for f in _features_near(ada_kenari, daire.boundingBox(), []):
+        g = f.geometry()
+        if not g.intersects(daire):
+            continue
+        parcalar = _line_parts(g.difference(daire, _HASSAS))
+        if not parcalar:
+            akatman.deleteFeature(f.id())
+            continue
+        akatman.changeGeometry(f.id(), _single_like(akatman, parcalar[0]))
+        for parca in parcalar[1:]:
+            ek = QgsFeature(akatman.getFeature(f.id()))
+            ek.setGeometry(_single_like(akatman, parca))
+            if fi >= 0:
+                ek.setAttribute(fi, None)
+            akatman.addFeature(ek)
+    platform = QgsGeometry.unaryUnion([f.geometry().intersection(genis) for f in
+                                       _features_near(diger, genis.boundingBox(), [])]).removeInteriorRings()
+    cizgi = QgsGeometry.unaryUnion([QgsGeometry(p.constGet().boundary()) for p in
+                                    (platform.asGeometryCollection() if platform.isMultipart() else [platform])])
+    ozellik = {"AdaKenariCizgiTip": ADA_KENARI_TIPI, "CizgiKalinligi": ADA_KENARI_KALINLIK}
+    for parca in _line_parts(cizgi.intersection(daire, _HASSAS)):
+        if not ada_kenari.addFeature(_new_feature(ada_kenari, parca, ozellik)):
+            return f"{ad} ada kenarı yazılamadı."
+    _kenar_dikislerini_kapat(ada_kenari, daire)
     return None
 
 
@@ -687,21 +792,81 @@ def cozum_ata(tip: str, nokta: QgsPointXY, olculer: dict | None = None, project=
     if katman is None:
         raise ValueError("Kavşak çözümü yalnız GeoPackage çalışma alanında saklanabilir.")
     olculer = dict(olculer or {})
-    uyarilar = []
+    if tip == DONEL:
+        _r, uyari = donel_yaricapi(dugum, akslar, olculer)
+        if uyari:
+            raise ValueError(uyari)
     _damlalari_sil(dugum, katman, project)  # önceki çözümün adaları
+    olculer, uyarilar = _adalari_kur(tip, dugum, akslar, olculer, project)
+    # Bölgenin o anki yarıçapı saklanır: düğümün kolları sonradan değişse de yerel kurma bölgenin tamamını kapsar.
+    bolge = cozum_bolgesi(Cozum(dugum, tip, olculer), akslar)
+    if bolge is not None:
+        b = bolge.boundingBox()
+        olculer["bolge_r"] = round(max(b.width(), b.height()) / 2.0, 2)
+    _yaz(katman, dugum, tip, olculer)
+    sonuc = _yeniden_kur(yolorta, dugum)
+    uyarilar += [h for h in sonuc.get("hata", []) if "kavşak" in h.lower() or "refüj" in h.lower() or "damla" in h.lower()]
+    return {"nokta": dugum, "uyari": list(dict.fromkeys(uyarilar))}  # aynı uyarı kol başına yinelenmesin
+
+
+def _adalari_kur(tip: str, dugum: QgsPointXY, akslar, olculer: dict, project) -> tuple:
+    """Çözümün kavşak adalarını (kanalize: damla; dönel: merkez ada ve ayırıcı adalar) PASİF YEŞİL ALAN
+    olarak yazar; geometrileri ölçülerde saklanır. Dönüş: (ölçüler, uyarılar)."""
+    from .plan_araclari import DONEL_KAVSAK, kavsak_adasi_ekle
+    olculer = dict(olculer)
     if tip == KANALIZE:
-        from .plan_araclari import kavsak_adasi_ekle
         adalar, uyarilar = damla_adalari(dugum, akslar, olculer)
         if not adalar:
             raise ValueError(" ".join(uyarilar) or "Damla adası kurulamadı.")
+        _cakisan_kavsak_adalarini_sil([a for a, _p in adalar], project)
         for ada, _p in adalar:
             kavsak_adasi_ekle(ada, DAMLA_ADASI, project, oy=False)
         olculer = dict(DAMLA_VARSAYILAN, **olculer)
         olculer["adalar"] = [ada.asWkt(2) for ada, _p in adalar]
-    _yaz(katman, dugum, tip, olculer)
-    sonuc = _yeniden_kur(yolorta, dugum)
-    uyarilar += [h for h in sonuc.get("hata", []) if "kavşak" in h.lower() or "refüj" in h.lower() or "damla" in h.lower()]
-    return {"nokta": dugum, "uyari": uyarilar}
+        return olculer, uyarilar
+    if tip == DONEL:
+        o = dict(DONEL_VARSAYILAN, **olculer)
+        r_ic = o["dis_cap"] / 2.0 - o["dolasim"]
+        if r_ic < 2.0:
+            raise ValueError("Dolaşım yolu dış çapa göre çok geniş: merkez ada kalmıyor.")
+        orta = QgsGeometry.fromPointXY(dugum).buffer(r_ic, 64)
+        damla = {"bas_uzaklik": o["ayirici_bas"], "bas_yaricap": o["ayirici_genislik"] / 2.0,
+                 "uzunluk": o["ayirici_uzunluk"], "son_yaricap": 0.5, "son_kaydirma": 0.0, "gecis": o["gecis"]}
+        adalar, uyarilar = damla_adalari(dugum, akslar, damla, halka=o["dis_cap"] / 2.0)
+        _cakisan_kavsak_adalarini_sil([orta] + [a for a, _p in adalar], project)
+        kavsak_adasi_ekle(orta, DONEL_KAVSAK, project, oy=False)
+        for ada, _p in adalar:
+            kavsak_adasi_ekle(ada, DAMLA_ADASI, project, oy=False)
+        o["adalar"] = [ada.asWkt(2) for ada, _p in adalar]
+        o["orta"] = orta.asWkt(2)
+        o["gecis"] = damla["gecis"]
+        return o, uyarilar
+    return olculer, []
+
+
+def _cakisan_kavsak_adalarini_sil(yeni_adalar, project) -> int:
+    """Çözümün yeni adalarıyla çakışan eski kavşak adalarını (ör. aynı kavşağa çizim yardımcısıyla elle çizilmiş
+    dönel kavşak orta adası) siler; aynı kavşağın adası iki kez yazılmaz."""
+    from .mpyy_road import KAVSAK_ALANI
+    from .plan_araclari import ada_katmanlari
+    from ..maptools.mpyy_road_tool import _duzenle
+    silinen = 0
+    for katman in ada_katmanlari(project):
+        if katman.fields().indexOf(KAVSAK_ALANI) < 0:
+            continue
+        fidler = set()
+        for yeni in yeni_adalar:
+            istek = QgsFeatureRequest().setFilterRect(yeni.boundingBox()).setFilterExpression(
+                f'"{KAVSAK_ALANI}" IS NOT NULL').setSubsetOfAttributes([])
+            for f in katman.getFeatures(istek):
+                g = f.geometry()
+                if (f.hasGeometry() and g.intersects(yeni)
+                        and g.intersection(yeni).area() > 0.1 * min(g.area(), yeni.area())):
+                    fidler.add(f.id())
+        if fidler:
+            _duzenle(katman, "Eski kavşak adalarını sil", lambda k=katman, ids=sorted(fidler): k.deleteFeatures(ids))
+            silinen += len(fidler)
+    return silinen
 
 
 def cozum_kaldir(nokta: QgsPointXY, project=None) -> bool:
@@ -729,10 +894,12 @@ def _damlalari_sil(dugum: QgsPointXY, katman, project) -> int:
     from .mpyy_road import KAVSAK_ALANI
     from .plan_araclari import ada_katmanlari
     from ..maptools.mpyy_road_tool import _duzenle
+    from .plan_araclari import DONEL_KAVSAK
     eskiler = []
     for c in cozumleri_oku(katman):
         if c.nokta.sqrDist(dugum) <= 0.25:
-            eskiler += [g for g in (QgsGeometry.fromWkt(w) for w in c.olculer.get("adalar", [])) if not g.isEmpty()]
+            wkt = list(c.olculer.get("adalar", [])) + ([c.olculer["orta"]] if c.olculer.get("orta") else [])
+            eskiler += [g for g in (QgsGeometry.fromWkt(w) for w in wkt) if not g.isEmpty()]
     if not eskiler:
         return 0
     silinen = 0
@@ -744,7 +911,7 @@ def _damlalari_sil(dugum: QgsPointXY, katman, project) -> int:
             istek = QgsFeatureRequest().setFilterRect(eski.boundingBox()).setSubsetOfAttributes(
                 [KAVSAK_ALANI], ada_katmani.fields())
             for f in ada_katmani.getFeatures(istek):
-                if f[KAVSAK_ALANI] == DAMLA_ADASI and f.hasGeometry() and f.geometry().intersects(eski)                         and f.geometry().intersection(eski).area() > 0.5 * eski.area():
+                if f[KAVSAK_ALANI] in (DAMLA_ADASI, DONEL_KAVSAK) and f.hasGeometry()                         and f.geometry().intersects(eski) and f.geometry().intersection(eski).area() > 0.5 * eski.area():
                     fidler.append(f.id())
         if fidler:
             _duzenle(ada_katmani, "Damla adalarını sil", lambda k=ada_katmani, ids=fidler: k.deleteFeatures(ids))
@@ -796,10 +963,11 @@ def _sil(katman, nokta: QgsPointXY) -> bool:
     return True
 
 
-def cozumleri_dugumlere_tasi(katman, akslar, project=None, en_cok: float = 15.0) -> int:
+def cozumleri_dugumlere_tasi(katman, akslar, project=None, en_cok: float = 15.0, bildirim=None) -> int:
     """Düğümü taşınan (Kavşak / Aks Taşı, düğüm aracı) çözüm, en_cok metre içindeki en yakın çözümsüz
-    düğüme taşınır; kanalize kavşağın damla adaları yeni düğüme göre yeniden kurulur. Yakında düğüm
-    yoksa çözüm yerinde kalır (uygulanırken uyarılır). Dönüş: taşınan çözüm sayısı."""
+    düğüme taşınır; kanalize ve dönel kavşağın adaları yeni düğüme göre yeniden kurulur. Düğümü kalmayan
+    (ör. yol silindi) ve yakında düğüm bulunmayan çözüm adalarıyla birlikte kaldırılır; ``bildirim`` listesine
+    yazılır. Dönüş: taşınan ya da kaldırılan çözüm sayısı (ağın tamamı yeniden kurulmalı)."""
     cozumler = cozumleri_oku(katman)
     if not cozumler:
         return 0
@@ -813,17 +981,23 @@ def cozumleri_dugumlere_tasi(katman, akslar, project=None, en_cok: float = 15.0)
         adaylar = [(n.sqrDist(c.nokta), n) for n in noktalar
                    if (round(n.x(), 2), round(n.y(), 2)) not in dolu and n.sqrDist(c.nokta) <= en_cok ** 2]
         if not adaylar:
+            # Düğüm yok oldu: çözüm anlamını yitirdi; adalarıyla kaldırılır, kalıntı ve yinelenen uyarı kalmaz.
+            _damlalari_sil(c.nokta, katman, project or QgsProject.instance())
+            _duzenleyerek(katman, lambda fid=c.fid: katman.deleteFeature(fid))
+            tasinan += 1
+            if bildirim is not None:
+                bildirim.append(f"{TIPLER.get(c.tip, c.tip)} çözümünün düğümü kalmadı ({c.nokta.x():.1f}, "
+                                f"{c.nokta.y():.1f}); çözüm kaldırıldı.")
             continue
         yeni = min(adaylar, key=lambda a: a[0])[1]
         dolu.add((round(yeni.x(), 2), round(yeni.y(), 2)))
-        olculer = dict(c.olculer)
-        if c.tip == KANALIZE:
+        olculer = {k: v for k, v in c.olculer.items() if k not in ("adalar", "orta")}
+        if c.tip in (KANALIZE, DONEL):
             _damlalari_sil(c.nokta, katman, project or QgsProject.instance())
-            adalar, _u = damla_adalari(yeni, akslar, olculer)
-            from .plan_araclari import kavsak_adasi_ekle
-            for ada, _p in adalar:
-                kavsak_adasi_ekle(ada, DAMLA_ADASI, project, oy=False)
-            olculer["adalar"] = [ada.asWkt(2) for ada, _p in adalar]
+            try:
+                olculer, _u = _adalari_kur(c.tip, yeni, akslar, olculer, project or QgsProject.instance())
+            except ValueError:
+                continue
         alanlar = katman.fields()
 
         def islem(fid=c.fid, n=yeni, o=olculer):
