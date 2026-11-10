@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.10.0] - 2026-11-10
 
 ### Eklendi
 - Dönel kavşak çözümü (Kavşak çözümü menüsü). Düğümün çevresi dolaşım halkası ve kollardan yeniden kurulur. Merkez ada ve her kolda bir ayırıcı ada PASİF YEŞİL ALAN olarak yazılır ve platformdan oyulur. Kol ağızları giriş yarıçapıyla yuvarlanır, bordür onunla eş merkezlidir. Kaldırım halkanın çevresinden dolanır, ada kenarı platformun yeni dış çizgisini izler. Ayırıcı adanın iki yanında birer şerit kalacak şekilde kol genişletilir. Kolun refüjü ayırıcı adanın ucunda biter.
