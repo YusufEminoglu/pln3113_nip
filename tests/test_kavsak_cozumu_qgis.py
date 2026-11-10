@@ -624,11 +624,53 @@ def test_ada_kenari_cozumden_sonra(tmpdir):
     QgsProject.instance().clear()
 
 
+def test_damla_aksa_hizali(tmpdir):
+    """Damla adası yan yolun aksına hizalıdır: düz kolda eksene göre simetrik; düğümden hemen sonra kırılan kolda da
+    aksın üzerinde kalır (önceden düğümden ilk noktaya giden doğruya oturuyor, eğik görünüyordu)."""
+    import pln3113_nip.core.mpyy_road as m
+    from pln3113_nip.core import kavsak_cozumu as kc
+    from pln3113_nip.core.nip_birlesik import birlesik_katman
+    from pln3113_nip.core.nip_workspace import create_nip_workspace, load_nip_layers
+    from pln3113_nip.maptools.mpyy_road_tool import MpyyYolCizimAraci
+    from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
+
+    print("Damla adası aksa hizalı")
+    project = QgsProject.instance()
+    project.clear()
+    gpkg = os.path.join(tmpdir, "damla_hiza.gpkg")
+    create_nip_workspace(gpkg, schema_type="mpyy_birlesik")
+    load_nip_layers(gpkg, project=project)
+    k, _ = MpyyYolCizimAraci.katmanlari_bul()
+    ana = m.YolProfili(yol_tipi="1DereceYol", serit_sayisi=2, serit_genisligi=3.5, refuj=2.0, sol_kaldirim=3.0, sag_kaldirim=3.0)
+    yan = m.YolProfili(serit_sayisi=1, serit_genisligi=3.5, sol_kaldirim=3.0, sag_kaldirim=3.0)
+    m.yol_ekle(_line([(0, 100), (500, 100)]), ana, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+    m.yol_ekle(_line([(150, 100), (150, 250)]), yan, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+    # Kırık kol: düğümden 3 m sonra 12° döner.
+    m.yol_ekle(_line([(350, 100), (350, 103), (381.2, 250)]), yan, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+    yol_agini_guncelle()
+    alan = birlesik_katman("alan", project)
+    kc.cozum_ata(kc.KANALIZE, _nokta(150, 100))
+    kc.cozum_ata(kc.KANALIZE, _nokta(350, 100))
+    damlalar = [f.geometry() for f in alan.getFeatures() if f["KavsakTuru"] == kc.DAMLA_ADASI]
+    duz = next(g for g in damlalar if g.centroid().asPoint().x() < X0 + 250)
+    kirik = next(g for g in damlalar if g.centroid().asPoint().x() > X0 + 250)
+    b = duz.boundingBox()
+    simetri = abs((b.xMinimum() + b.xMaximum()) / 2.0 - (X0 + 150))
+    aks = _line([(350, 103), (381.2, 250)])
+    uc_uzaklik = max(aks.distance(QgsGeometry.fromPointXY(QgsPointXY(v))) for v in kirik.convexHull().vertices())
+    _ok("düz kolda damla eksene göre simetrik (kaydırma varsayılanı 0)", simetri < 0.05 and
+        kc.DAMLA_VARSAYILAN["son_kaydirma"] == 0.0, f"{simetri:.3f} m")
+    _ok("kırık kolda damla aksın üzerinde kalır (hiçbir noktası aksa baş yarıçapından uzak değil)",
+        uc_uzaklik <= kc.DAMLA_VARSAYILAN["bas_yaricap"] + 0.05, f"{uc_uzaklik:.2f} m")
+    project.clear()
+
+
 def run_all(tmpdir):
     test_sag_giris_cikis(tmpdir)
     test_harita_araci(tmpdir)
     test_yol_ciz(tmpdir)
     test_kanalize(tmpdir)
+    test_damla_aksa_hizali(tmpdir)
     test_katli(tmpdir)
     test_donel(tmpdir)
     test_donel_cok_seritli(tmpdir)

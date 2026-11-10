@@ -119,7 +119,8 @@ _DAMLA_ALANLARI = (
     ("uzunluk", "Damla uzunluğu (m)", 8.0, 60.0, "Yaklaşık 25 m."),
     ("son_yaricap", "Damla sonu yarıçapı (m)", 0.25, 2.0, "R = 0,75 m."),
     ("son_kaydirma", "Damla sonunun eksenden kaydırılması (m)", 0.0, 3.0,
-     "Yan yol ekseninden 1 m sola (ana yola giden sürücünün soluna)."),
+     "0: damla aksa hizalı. KGM el kitabı kopyalarında damla sonu yan yol ekseninden 1 m sola (ana yola giden "
+     "sürücünün soluna) kaydırılır; damla o zaman eksene göre hafif eğik durur."),
     ("gecis", "Genişlemenin normal yola dönüş boyu (m)", 1.0, 60.0,
      "Damlanın ucundan sonra yol bu boyda normal genişliğine döner."),
 )
@@ -132,6 +133,10 @@ def damla_olculeri(parent=None) -> dict | None:
     from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QLabel, QVBoxLayout
     from ..core.kavsak_cozumu import DAMLA_VARSAYILAN
     ayar = QgsSettings()
+    if ayar.value(_AYAR + "surum", 0, type=int) < 2:
+        # 1.12'den önce kaydırma varsayılanı 1 m'ydi ve pencere onu hatırlıyordu: damla eğik kalırdı.
+        ayar.remove(_AYAR + "son_kaydirma")
+        ayar.setValue(_AYAR + "surum", 2)
     pencere = QDialog(parent)
     pencere.setWindowTitle("Kanalize kavşak: damla adası ölçüleri")
     lay = QVBoxLayout(pencere)

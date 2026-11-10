@@ -1190,7 +1190,7 @@ class TireNipDockWidget(QDockWidget):
         def ciz_dugmesi(kod, ipucu, tiklaninca):
             d = QToolButton()
             d.setIcon(cizim_simgesi(kod, renk))
-            d.setIconSize(QSize(26, 26))
+            d.setIconSize(QSize(22, 22))
             d.setToolTip(ipucu)
             d.setCheckable(True)
             d.setAutoRaise(True)
@@ -1216,10 +1216,11 @@ class TireNipDockWidget(QDockWidget):
         self.spn_mpyy_yaricap.setPrefix("R ")
         self.spn_mpyy_yaricap.setSuffix(" m")
         self.spn_mpyy_yaricap.setToolTip("Köşeleri yuvarlatılmış yolda köşe yarıçapı (aks üzerinde).")
+        self.spn_mpyy_yaricap.setMaximumWidth(74)  # dar panelde (258 px) satır sığsın
         self.spn_mpyy_yaricap.setValue(QgsSettings().value("pln3113_nip/yol/kose_yaricapi", 30.0, type=float))
         self.spn_mpyy_yaricap.valueChanged.connect(self._on_mpyy_yaricap)
         satir_ciz.addWidget(self.spn_mpyy_yaricap)
-        satir_ciz.addSpacing(8)
+        satir_ciz.addSpacing(4)
         self.btn_mpyy_tasi = ciz_dugmesi(
             "tasi", "<b>Kavşak / Aks Taşı</b><br>Bir kavşağa tıklayıp sürükleyince oradan geçen bütün akslar birlikte "
                     "kayar; aksın başka bir yerine tıklayıp sürükleyince oraya düğüm eklenir ve aks bükülür. Bırakınca "

@@ -50,9 +50,9 @@ DAMLA_ADASI = "Damla adası"
 AYIRICI_ADA = "Ayırıcı ada"  # dönel kavşağın kollarındaki ada (1.11.0'dan önce "Damla adası" yazılıyordu)
 # Damla adası varsayılanları: KGM Karayolu Tasarım El Kitabı (eşdüzey kavşak, damla tasarımı) kopyalarında
 # geçen değerler: damla başı R = 1,5 m ve ana yol kenarından 2-4 m geride, baş genişliği 1,5-5 m,
-# damla yaklaşık 25 m, sonu yan yol ekseninden 1 m sola kaydırılmış ve R = 0,75 m.
+# damla yaklaşık 25 m, sonu R = 0,75 m. Kopyalar sonu yan yol ekseninden 1 m sola kaydırır; varsayılan 0 (aksa hizalı).
 DAMLA_VARSAYILAN = {"bas_uzaklik": 3.0, "bas_yaricap": 1.5, "uzunluk": 25.0, "son_yaricap": 0.75,
-                    "son_kaydirma": 1.0, "gecis": 15.0}  # gecis: genişlemenin normal yola döndüğü boy (m)
+                    "son_kaydirma": 0.0, "gecis": 15.0}  # gecis: genişlemenin normal yola döndüğü boy (m)
 DUGUM_TOLERANSI = 0.05  # m: aks ucunun düğüme oturduğu sayılan uzaklık
 KARSI_ACI = 150.0  # derece: ana yolun iki kolu arasındaki açı en az bu kadar (düz geçiş)
 
@@ -420,10 +420,29 @@ def _tam_erisim(diger, nokta: QgsPointXY, akslar) -> None:
             tasita_kat(artik)
 
 
+def _kol_boyunca(nokta: QgsPointXY, g: QgsGeometry, aci: float, uzaklik: float) -> tuple:
+    """Kolun aksı üzerinde düğümden ``uzaklik`` metre ötedeki nokta ve oradaki dışa doğru birim yön (ux, uy).
+    Aks düğümden geçiyorsa ``aci`` (kolun düğümdeki yönü) hangi yana gidileceğini seçer."""
+    m0 = g.lineLocatePoint(QgsGeometry.fromPointXY(nokta))
+    ileri = g.interpolate(min(g.length(), m0 + 1.0)).asPoint()
+    isaret = 1.0 if _fark(_aci(nokta, QgsPointXY(ileri)), aci) < 90.0 or m0 <= 1e-6 else -1.0
+    if m0 >= g.length() - 1e-6:
+        isaret = -1.0
+    m = max(0.0, min(g.length(), m0 + isaret * uzaklik))
+    p = QgsPointXY(g.interpolate(m).asPoint())
+    q = QgsPointXY(g.interpolate(max(0.0, min(g.length(), m + isaret * 0.5))).asPoint())
+    r = QgsPointXY(g.interpolate(max(0.0, min(g.length(), m - isaret * 0.5))).asPoint())
+    dx, dy = q.x() - r.x(), q.y() - r.y()
+    boy = math.hypot(dx, dy)
+    if boy < 1e-9:
+        return p, math.cos(math.radians(aci)), math.sin(math.radians(aci))
+    return p, dx / boy, dy / boy
+
+
 def damla_adalari(nokta: QgsPointXY, akslar, olculer: dict | None = None, halka: float | None = None) -> tuple:
     """Kanalize kavşakta her yan kola bir damla adası. Dönüş: ([(geometri, yan kol profili)], [uyarı]).
 
-    Damla yan yol ekseni üzerindedir: başı (geniş ucu) ana yolun taşıt yolu kenarından
+    Damla yan yolun aksı boyuncadır (aks kırılsa da izler): başı (geniş ucu) ana yolun taşıt yolu kenarından
     ``bas_uzaklik`` geride, ``bas_yaricap`` yarıçaplı; sonu baştan ``uzunluk`` ötede, ``son_yaricap``
     yarıçaplı ve ana yola doğru bakan sürücünün soluna ``son_kaydirma`` kadar kaydırılmış.
     Ada iki dairenin dışbükey zarfıdır."""
@@ -458,8 +477,10 @@ def damla_adalari(nokta: QgsPointXY, akslar, olculer: dict | None = None, halka:
         if s_son + o["son_yaricap"] > g.length() - 1.0:
             uyari.append(f"Yan kol {g.length():.0f} m; {o['uzunluk']:.0f} m'lik damla adasına yetmiyor.")
             continue
-        bas = QgsPointXY(nokta.x() + ux * s_bas, nokta.y() + uy * s_bas)
-        son = QgsPointXY(nokta.x() + ux * s_son + lx * o["son_kaydirma"], nokta.y() + uy * s_son + ly * o["son_kaydirma"])
+        # Baş ve son aksın üzerinde; son, oradaki aks yönüne göre sürücünün soluna kaydırılır (varsayılan 0).
+        bas, _bx, _by = _kol_boyunca(nokta, g, a, s_bas)
+        son_aks, sx, sy = _kol_boyunca(nokta, g, a, s_son)
+        son = QgsPointXY(son_aks.x() + sy * o["son_kaydirma"], son_aks.y() - sx * o["son_kaydirma"])
         ada = QgsGeometry.unaryUnion([QgsGeometry.fromPointXY(bas).buffer(o["bas_yaricap"], 16),
                                       QgsGeometry.fromPointXY(son).buffer(o["son_yaricap"], 8)]).convexHull()
         out.append((ada, p))
