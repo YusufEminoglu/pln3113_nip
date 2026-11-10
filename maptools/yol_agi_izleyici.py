@@ -132,6 +132,136 @@ def yol_agini_guncelle(project=None, eski: dict | None = None) -> dict:
     return sonuc
 
 
+class tek_islem:
+    """Birden çok katmana yazan işlem (Yol Ağını Onar, kavşak çözümü atama ve kaldırma) bir bütündür:
+    hata ya da iptal olursa bütün katmanlar işlemden önceki haline döner.
+
+    Düzenlemede olmayan katmanlar işlem boyunca düzenlemeye açılır, sonda birlikte kaydedilir.
+    Düzenlemedeki katmanlarda adımlar tek geri alma etiketiyle kalır (Ctrl+Z). Yol katmanı
+    düzenlemedeyse çözüm katmanı da düzenlemede bırakılır; yol kaydedilince kaydedilir.
+    ``ek``: listede olmayan başka katmanlar (ör. yeni açılan çözüm katmanı).
+    """
+
+    def __init__(self, project=None, ek=()):
+        self.project = project or QgsProject.instance()
+        self.ek = list(ek)
+
+    def _katman_listesi(self):
+        from ..core.kavsak_cozumu import cozum_katmani
+        from ..core.mpyy_road import _alt
+        k = _katmanlar(self.project)
+        adaylar = list(self.ek)
+        self.yol = self.cozum = None
+        if k is not None:
+            yolorta, diger, ada_kenari, adalar = k[:4]
+            self.yol = _alt(yolorta)
+            self.cozum = cozum_katmani(self.project, yolorta=self.yol)
+            adaylar += [yolorta, diger, ada_kenari, self.cozum] + (list(adalar) if isinstance(adalar, list) else [adalar])
+        out = []
+        for a in adaylar:
+            if a is None:
+                continue
+            a = _alt(a)
+            if all(a is not b for b in out):
+                out.append(a)
+        return out
+
+    def __enter__(self):
+        from ..core.kavsak_cozumu import _oturuma_bagla
+        from ..core.mpyy_road import geri_alma_etiketi
+        katmanlar = self._katman_listesi()
+        yol_duzenlemede = self.yol is not None and self.yol.isEditable()
+        self.acilan, self.izler = [], []
+        for katman in katmanlar:
+            if katman.isEditable():
+                self.izler.append((katman, katman.undoStack().index()))
+                continue
+            if not katman.startEditing():
+                for a in self.acilan:
+                    a.rollBack()
+                raise ValueError(f"{katman.name()} düzenlemeye açılamadı.")
+            if yol_duzenlemede and katman is self.cozum:
+                _oturuma_bagla(katman, self.yol)
+                self.izler.append((katman, katman.undoStack().index()))
+            else:
+                self.acilan.append(katman)
+        self.etiket = geri_alma_etiketi()
+        self.etiket.__enter__()
+        return self
+
+    def __exit__(self, tur, *_):
+        from ..core.mpyy_road import _kaydedildi
+        try:
+            if tur is None:
+                hatalar = []
+                for katman in self.acilan:
+                    if katman.isEditable():
+                        _kaydedildi(katman)
+                        if not katman.commitChanges():
+                            hatalar.append(f"{katman.name()}: " + "; ".join(katman.commitErrors()))
+                if hatalar:
+                    raise ValueError("Kaydedilemedi: " + " | ".join(hatalar))
+                return False
+            with izleme_disi():
+                for katman in self.acilan:
+                    if katman.isEditable():
+                        katman.rollBack()
+                for katman, i in self.izler:
+                    yigin = katman.undoStack()
+                    while yigin.index() > i and yigin.canUndo():
+                        yigin.undo()
+            return False
+        finally:
+            self.etiket.__exit__(None, None, None)
+
+
+class IlerlemePenceresi:
+    """Uzun yol işleminde iptal düğmeli ilerleme penceresi. İşlem ``gecikme_ms``'den kısa sürerse
+    görünmez. İptal edilince motor IslemIptal atar; değişiklikleri tek_islem / ağ yazımı geri alır.
+    İç içe kullanılırsa dıştaki pencere sürer."""
+
+    def __init__(self, baslik: str, parent=None, gecikme_ms: int = 700):
+        self.baslik, self.parent, self.gecikme_ms = baslik, parent, gecikme_ms
+        self.pencere = None
+
+    def __enter__(self):
+        from qgis.PyQt.QtCore import Qt
+        from qgis.PyQt.QtWidgets import QProgressDialog
+        from ..core import mpyy_road
+        if mpyy_road._ILERLEME[0] is not None:
+            return self
+        d = QProgressDialog(self.baslik, "İptal", 0, 100, self.parent)
+        d.setWindowTitle(self.baslik)
+        d.setWindowModality(Qt.WindowModality.WindowModal)
+        d.setMinimumDuration(self.gecikme_ms)
+        d.setAutoClose(False)
+        d.setAutoReset(False)
+        d.setValue(0)
+        self.pencere = d
+        mpyy_road._ILERLEME[0] = self.bildir
+        return self
+
+    def bildir(self, oran: float, metin: str = "") -> bool:
+        from qgis.PyQt.QtWidgets import QApplication
+        d = self.pencere
+        if d is None:
+            return True
+        if metin:
+            d.setLabelText(metin)
+        d.setValue(int(round(oran * 100)))
+        QApplication.processEvents()
+        return not d.wasCanceled()
+
+    def __exit__(self, *_):
+        from ..core import mpyy_road
+        if self.pencere is not None:
+            mpyy_road._ILERLEME[0] = None
+            self.pencere.close()
+            self.pencere.deleteLater()
+            self.pencere = None
+        return False
+
+
 def _adres(komut) -> int:
     from qgis.PyQt import sip
     return sip.unwrapinstance(komut) if komut is not None else 0

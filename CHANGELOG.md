@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Eklendi
+- Yol Ağını Onar ve kavşak çözümü atama/kaldırma uzun sürerse iptal düğmeli bir ilerleme penceresi açılır (kısa işlemde görünmez). İptal edilince ağ, adalar ve çözüm kayıtları işlemden önceki haline döner; katmanlar düzenlemede değilse kaydedilmez, düzenlemedeyse geri alma yığını değişmez.
+
+### Değişti
+- Kavşak çözümü atama ve kaldırma tek Ctrl+Z ile geri alınır: çözüm kaydı, kavşak adaları ve platform birlikte; Ctrl+Y birlikte yineler. Yol katmanı düzenlemedeyken çözüm tablosu da düzenlemede kalır ve yol katmanıyla birlikte kaydedilir ya da bırakılır. Önceden çözüm kaydı hemen kaydediliyor, Ctrl+Z yalnız platformu geri alıyordu.
+- Atama ya da kaldırma sırasında bir hata olursa yarım iş kalmaz: bütün katmanlar işlemden önceki haline döner.
+
+### Düzeltildi
+- L köşesi (iki yol aynı düğümde uç uca birleşir) bazı kurmalarda sarılmıyor, dış köşede kaldırım çentiği kalıyordu. İki nedeni vardı:
+  - Platformda parçalar arasında kalan sıfır kalınlıklı bir yarık, dış köşe çentiğini üçgen olmaktan çıkarıyordu. Uzaktaki bir aks değişince tam kurma bile köşeyi farklı kurabiliyordu. Çentik artık küçük bir açılışla yarıktan arındırılır.
+  - 1 µm ızgaralı geometri farkı, çatlak taşıyan platformda GEOS hatası verip sessizce boş sonuç döndürüyordu; köşenin kapanış dolgusu kayboluyordu. Bu daha çok yerel kurmanın kırpılmış platformunda görülüyordu. Izgaralı fark ve kesişim artık hata olursa kayan noktada yeniden hesaplanır.
+- Bir aksın enkesiti değişip yol zincirden ayrılınca, komşu yolun bütün kaldırımı tam kurmada kayboluyordu. Kaldırımdan çıkarılan engel (var olan platform ile taşıt yolunun birleşimi) geçersiz olunca geometri farkı sessizce boş dönüyordu. Fark ve kesişim GEOS hatasında girdiler onarılarak yeniden hesaplanır.
+- Bu düzeltmelerle 1.10.0'da bilinen kalıntı olarak yazılan yerel ve tam kurma farkı giderildi. Gerçek planın kopyasında her işlemden sonra yerel kurma tam kurmayla karşılaştırıldı (5 tohum, 400 rastgele işlem).
+
 ## [1.10.0] - 2026-11-10
 
 ### Eklendi

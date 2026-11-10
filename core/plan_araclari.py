@@ -225,7 +225,7 @@ def kavsak_adasi_ekle(geom: QgsGeometry, tur: str, project=None, oy: bool = True
 def _platformdan_oy(diger, adalar) -> float:
     """Yol platformu parçalarından kavşak adalarını çıkarır. Dönüş: çıkarılan alan (m²)."""
     from ..maptools.mpyy_road_tool import _duzenle
-    from .mpyy_road import _HASSAS, _alt, _features_near, _polygonal, _single_like
+    from .mpyy_road import hassas_fark, hassas_kesisim, _alt, _features_near, _polygonal, _single_like
     oyulan = [0.0]
     alt = _alt(diger)
 
@@ -235,10 +235,10 @@ def _platformdan_oy(diger, adalar) -> float:
                 g = f.geometry()
                 if not g.intersects(ada):
                     continue
-                ortak = g.intersection(ada, _HASSAS).area()
+                ortak = hassas_kesisim(g, ada).area()
                 if ortak < 0.01:
                     continue
-                kalan = _polygonal(g.difference(ada, _HASSAS))
+                kalan = _polygonal(hassas_fark(g, ada))
                 if kalan is None:
                     alt.deleteFeature(f.id())
                 else:
@@ -423,7 +423,7 @@ def yesil_serit(katman, fid, genislik: float, project=None) -> dict:
 
     from ..maptools.mpyy_road_tool import _duzenle
     from .compat import CAP_FLAT, JOIN_MITER
-    from .mpyy_road import _HASSAS, _alt, _polygonal, _yazilabilir
+    from .mpyy_road import hassas_fark, _alt, _polygonal, _yazilabilir
     if genislik <= 0:
         raise ValueError("Şerit genişliği 0'dan büyük olmalı.")
     alt = _alt(katman)
@@ -431,7 +431,7 @@ def yesil_serit(katman, fid, genislik: float, project=None) -> dict:
     ic = _polygonal(g.buffer(-genislik, 8, CAP_FLAT, JOIN_MITER, 3.0))
     if ic is None or ic.area() < 1.0:
         raise ValueError("Şerit adanın tamamını kaplıyor; daha dar bir şerit verin.")
-    serit = _polygonal(g.difference(ic, _HASSAS))
+    serit = _polygonal(hassas_fark(g, ic))
     satir = fonksiyon_satiri(PASIF_YESIL)
     project = project or QgsProject.instance()
     hedef = _yesil_hedef(project)

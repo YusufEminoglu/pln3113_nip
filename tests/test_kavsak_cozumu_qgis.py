@@ -414,6 +414,107 @@ def test_donel(tmpdir):
     QgsProject.instance().clear()
 
 
+def test_geri_alma(tmpdir):
+    """Katmanlar düzenlemedeyken kavşak çözümü atama ve kaldırma tek Ctrl+Z ile platform, adalar ve
+    çözüm kaydıyla birlikte geri alınır; yinelenir. Yol katmanı kaydedilince çözüm de kaydedilir."""
+    from qgis.PyQt.QtCore import QEventLoop, QTimer
+    from pln3113_nip.core import kavsak_cozumu as kc
+    from pln3113_nip.core.nip_birlesik import birlesik_katman
+    from pln3113_nip.maptools.yol_agi_izleyici import YolAgiIzleyici
+
+    def bekle(ms=600):
+        dongu = QEventLoop()
+        QTimer.singleShot(ms, dongu.quit)
+        dongu.exec()
+
+    print("Kavşak çözümü: tek adımda geri alma")
+    k = _kur(tmpdir, "geri_alma")
+    project = QgsProject.instance()
+    alan, cizgi = birlesik_katman("alan", project), birlesik_katman("cizgi", project)
+
+    def durum():
+        cozum = kc.cozum_katmani(project)
+        return (_birlesim(k, "TasitYolu"), sorted(round(f.geometry().area(), 1) for f in alan.getFeatures()
+                                                    if alan.fields().indexOf("KavsakTuru") >= 0
+                                                    and f["KavsakTuru"] == kc.DAMLA_ADASI),
+                [c.tip for c in kc.cozumleri_oku(cozum)])
+
+    def ayni(a, b):
+        return a[0].symDifference(b[0]).area() < 0.01 and a[1:] == b[1:]
+
+    izleyici = YolAgiIzleyici(gecikme_ms=100)
+    gelen = []
+    izleyici.guncellendi.connect(gelen.append)
+    izleyici.etkin(True)
+    alan.startEditing()
+    cizgi.startEditing()
+    once = durum()
+    kc.cozum_ata(kc.KANALIZE, _nokta(150, 100))
+    bekle()
+    sonra = durum()
+    cozum = kc.cozum_katmani(project)
+    _ok("yol katmanı düzenlemedeyken çözüm kaydı da düzenlemede kalır (kaydedilmez)",
+        cozum.isEditable() and sonra[2] == [kc.KANALIZE] and len(sonra[1]) == 1, f"{cozum.isEditable()} {sonra[1:]}")
+    alan.undoStack().undo()  # tek Ctrl+Z (Alanlar katmanında)
+    bekle()
+    geri = durum()
+    _ok("tek Ctrl+Z: damla adası, platform ve çözüm kaydı birlikte geri gelir, ağ yeniden kurulmaz",
+        ayni(geri, once) and not gelen and not alan.undoStack().canUndo(),
+        f"fark {geri[0].symDifference(once[0]).area():.3f} {geri[1:]} kurma {len(gelen)}")
+    alan.undoStack().redo()  # tek Ctrl+Y
+    bekle()
+    ileri = durum()
+    _ok("tek Ctrl+Y: çözüm, damla ve platform birlikte yinelenir", ayni(ileri, sonra) and not gelen,
+        f"{ileri[1:]} kurma {len(gelen)}")
+    kc.cozum_kaldir(_nokta(150, 100))
+    bekle()
+    _ok("kaldırınca çözüm ve damla gider", durum()[1:] == ([], []), str(durum()[1:]))
+    cozum.undoStack().undo()  # çözüm katmanında Ctrl+Z da hepsini geri alır
+    bekle()
+    _ok("kaldırma tek Ctrl+Z ile (çözüm katmanından) geri alınır", ayni(durum(), sonra) and not gelen,
+        f"{durum()[1:]} kurma {len(gelen)}")
+    alan.commitChanges()
+    cizgi.commitChanges()
+    _ok("yol katmanı kaydedilince çözüm katmanı da kaydedilir",
+        not cozum.isEditable() and [c.tip for c in kc.cozumleri_oku(cozum)] == [kc.KANALIZE], str(cozum.isEditable()))
+    izleyici.etkin(False)
+    QgsProject.instance().clear()
+
+
+def test_iptal(tmpdir):
+    """Atama sırasında (ağ kurulurken) iptal: önceki çözüm, adaları, yeni çözüm kaydı ve platform
+    işlemden önceki halinde kalır; katmanlar kaydedilmiş, düzenlemede değil."""
+    import pln3113_nip.core.mpyy_road as m
+    from pln3113_nip.core import kavsak_cozumu as kc
+    from pln3113_nip.core.nip_birlesik import birlesik_katman
+
+    print("Kavşak çözümü: iptal")
+    k = _kur(tmpdir, "iptal")
+    project = QgsProject.instance()
+    alan = birlesik_katman("alan", project)
+    kc.cozum_ata(kc.KANALIZE, _nokta(150, 100))
+
+    def durum():
+        return (_birlesim(k, "TasitYolu"), sorted(round(f.geometry().area(), 1) for f in alan.getFeatures()
+                                                    if f["KavsakTuru"] == kc.DAMLA_ADASI),
+                [c.tip for c in kc.cozumleri_oku(kc.cozum_katmani(project))])
+    once = durum()
+    m._ILERLEME[0] = lambda oran, metin: oran < 0.5  # ağ kurulurken iptal
+    hata = None
+    try:
+        kc.cozum_ata(kc.DONEL, _nokta(150, 100))
+    except m.IslemIptal as exc:
+        hata = exc
+    finally:
+        m._ILERLEME[0] = None
+    sonra = durum()
+    kapali = not alan.isEditable() and not kc.cozum_katmani(project).isEditable()
+    _ok("dönel kavşağa çevirirken iptal: kanalize çözüm, damlası ve platform olduğu gibi kalır",
+        hata is not None and sonra[0].symDifference(once[0]).area() < 0.01 and sonra[1:] == once[1:] and kapali,
+        f"{hata!r} {sonra[1:]} / {once[1:]} kapalı {kapali}")
+    QgsProject.instance().clear()
+
+
 def run_all(tmpdir):
     test_sag_giris_cikis(tmpdir)
     test_harita_araci(tmpdir)
@@ -422,6 +523,8 @@ def run_all(tmpdir):
     test_katli(tmpdir)
     test_donel(tmpdir)
     test_cozum_dugumu_izler(tmpdir)
+    test_geri_alma(tmpdir)
+    test_iptal(tmpdir)
     QgsProject.instance().clear()
     passed = sum(_RESULTS)
     print("-" * 60)

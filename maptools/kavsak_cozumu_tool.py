@@ -82,22 +82,30 @@ class KavsakCozumuAraci(QgsMapTool):
         if e.button() != Qt.MouseButton.LeftButton:
             return
         from ..core import kavsak_cozumu as kc
+        from ..core.mpyy_road import IslemIptal
+        from .yol_agi_izleyici import IlerlemePenceresi
+        pencere = IlerlemePenceresi("Kavşak çözümü", self.iface.mainWindow())
         try:
             yolorta, dugum = self._dugum(e.mapPoint())
             if dugum is None:
                 raise ValueError("Yakında bir kavşak düğümü yok (en az üç yol kolunun buluştuğu nokta).")
             if self.tip == KALDIR:
-                if kc.cozum_kaldir(dugum):
+                with pencere:
+                    kaldirildi = kc.cozum_kaldir(dugum)
+                if kaldirildi:
                     self.iface.messageBar().pushSuccess("Kavşak çözümü", "Çözüm kaldırıldı; düğüm tam erişimli kavşak.")
                 else:
                     self.iface.messageBar().pushInfo("Kavşak çözümü", "Bu düğümde atanmış çözüm yok.")
             else:
-                s = kc.cozum_ata(self.tip, dugum, self.olculer)
+                with pencere:
+                    s = kc.cozum_ata(self.tip, dugum, self.olculer)
                 metin = f"{kc.TIPLER[self.tip]} uygulandı."
                 if s["uyari"]:
                     self.iface.messageBar().pushWarning("Kavşak çözümü", metin + " " + " ".join(s["uyari"]))
                 else:
                     self.iface.messageBar().pushSuccess("Kavşak çözümü", metin)
+        except IslemIptal as exc:
+            self.iface.messageBar().pushInfo("Kavşak çözümü", str(exc))
         except Exception as exc:  # öğrenciye ileti çubuğunda
             self.iface.messageBar().pushWarning("Kavşak çözümü", str(exc))
         self.canvas.refresh()

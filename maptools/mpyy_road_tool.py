@@ -582,11 +582,13 @@ def _secili_adalar(project) -> list:
 
 def _duzenle(katman, ad, islem):
     """Katman düzenlemede değilse açar, işlemi tek geri alma adımıyla yapar ve kaydeder;
-    düzenlemedeyse kaydetmez (Ctrl+Z ile geri alınabilir)."""
+    düzenlemedeyse kaydetmez (Ctrl+Z ile geri alınabilir). Süren bir yol işleminin içindeyse
+    (ör. kavşak çözümünün adaları) adım o işlemin geri alma etiketini taşır."""
+    from ..core.mpyy_road import _kaydedildi, komut_ac
     acildi = not katman.isEditable()
     if acildi and not katman.startEditing():
         raise ValueError(f"{katman.name()} düzenlemeye açılamadı.")
-    katman.beginEditCommand(ad)
+    komut_ac(katman, ad)
     try:
         islem()
     except Exception:
@@ -595,6 +597,8 @@ def _duzenle(katman, ad, islem):
             katman.rollBack()
         raise
     katman.endEditCommand()
+    if acildi:
+        _kaydedildi(katman)
     if acildi and not katman.commitChanges():
         hata = "; ".join(katman.commitErrors())
         katman.rollBack()

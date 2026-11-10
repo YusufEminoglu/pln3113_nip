@@ -2266,9 +2266,16 @@ class TireNipDockWidget(QDockWidget):
             self.iface.statusBarIface().showMessage(text, 5000)
 
     def _on_mpyy_agi_kur(self):
-        from .maptools.yol_agi_izleyici import yol_agini_guncelle
+        from .core.mpyy_road import IslemIptal
+        from .maptools.yol_agi_izleyici import IlerlemePenceresi, tek_islem, yol_agini_guncelle
         try:
-            sonuc = yol_agini_guncelle()
+            # Büyük ağda birkaç saniye sürer: ilerleme ve iptal; iptalde ağ olduğu gibi kalır.
+            with IlerlemePenceresi("Yol ağı kuruluyor", self.iface.mainWindow() if self.iface else self), tek_islem():
+                sonuc = yol_agini_guncelle()
+        except IslemIptal as exc:
+            if self.iface:
+                self.iface.messageBar().pushInfo("Yol ağı", str(exc))
+            return
         except Exception as exc:  # öğrenciye açık mesaj
             QMessageBox.warning(self, "Yol ağı", str(exc))
             return

@@ -78,11 +78,11 @@ def alt():
 
 def op_dugum_tasi():
     f = rnd.choice(yollar())
-    print(f"   taşı fid {f.id()} {f['fonksiyon']}")
     pl = f.geometry().asPolyline() if not f.geometry().isMultipart() else f.geometry().asMultiPolyline()[0]
     eski = eski_of(f)
     orta = f.geometry().interpolate(f.geometry().length() * rnd.uniform(0.3, 0.7)).asPoint()
     yeni = QgsPointXY(orta.x() + rnd.uniform(-15, 15), orta.y() + rnd.uniform(-15, 15))
+    print(f"   taşı fid {f.id()} {f['fonksiyon']} -> {yeni.x():.3f} {yeni.y():.3f}")
     g = QgsGeometry.fromPolylineXY([QgsPointXY(pl[0]), yeni, QgsPointXY(pl[-1])])
     a = alt()
     a.startEditing()
@@ -98,6 +98,7 @@ def op_enkesit():
     alan_adi = rnd.choice(["SagKaldirimGenisligi", "SolKaldirimGenisligi", "KoseYaricapi", "DonusCebi"])
     deger = {"KoseYaricapi": rnd.choice([0.0, 4.0, 12.0]), "DonusCebi": rnd.choice([0.0, 9.0])}.get(
         alan_adi, rnd.choice([1.0, 3.0, 5.0]))
+    print(f"   enkesit fid {f.id()} {alan_adi} = {deger}")
     a.startEditing()
     a.changeAttributeValue(f.id(), a.fields().indexOf(alan_adi), deger)
     a.commitChanges()

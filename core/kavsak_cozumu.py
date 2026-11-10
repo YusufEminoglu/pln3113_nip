@@ -331,7 +331,7 @@ def _yon(aci: float, uzunluk: float, nokta: QgsPointXY) -> QgsPointXY:
 
 def _tam_erisim(diger, nokta: QgsPointXY, akslar) -> None:
     """Varsayılan kavşak: refüj açıklığı tam genişlikte, uçları yarım daire burunlu."""
-    from .mpyy_road import (KALDIRIM, NESNE_TIP_ALANI, REFUJ, TASIT_YOLU, _alt, _features_near, _HASSAS,
+    from .mpyy_road import (KALDIRIM, NESNE_TIP_ALANI, REFUJ, TASIT_YOLU, _alt, _features_near, hassas_fark, hassas_kesisim,
                             _merge_into, _polygonal, _single_like, platform_uret)
     kl = kollar(nokta, akslar)
     if len(kl) < 3:
@@ -354,7 +354,7 @@ def _tam_erisim(diger, nokta: QgsPointXY, akslar) -> None:
         for f in refuj_nesneleri():
             if not f.geometry().intersects(parca):
                 continue
-            kalan = _polygonal(f.geometry().difference(parca, _HASSAS))
+            kalan = _polygonal(hassas_fark(f.geometry(), parca))
             if kalan is None:
                 alt.deleteFeature(f.id())
             else:
@@ -371,7 +371,7 @@ def _tam_erisim(diger, nokta: QgsPointXY, akslar) -> None:
         hat = QgsGeometry.fromPolylineXY([_yon(a, 1.0, nokta), _yon(a + 180.0, uzun, nokta)])
         yeni = platform_uret(hat, p)
         bant = QgsGeometry.unaryUnion([x for x in (yeni[TASIT_YOLU], yeni[REFUJ]) if x is not None])
-        oyuk = [_polygonal(f.geometry().intersection(bant, _HASSAS)) for f in refuj_nesneleri()]
+        oyuk = [_polygonal(hassas_kesisim(f.geometry(), bant)) for f in refuj_nesneleri()]
         oyuk = [o for o in oyuk if o is not None and o.area() > 0.001]
         if oyuk:
             tasita_kat(_polygonal(QgsGeometry.unaryUnion(oyuk)))
@@ -379,7 +379,7 @@ def _tam_erisim(diger, nokta: QgsPointXY, akslar) -> None:
     # 2. Refüj burnu: açıklıktaki düz uç yarım daireye yuvarlanır (açılış, yarıçap refüjün yarısı).
     yerel = QgsGeometry.fromPointXY(nokta).buffer(r + 3.0 * genis, 32)
     for f in refuj_nesneleri():
-        g = _polygonal(f.geometry().intersection(yerel, _HASSAS))  # uzun refüjün yalnız düğüm çevresi
+        g = _polygonal(hassas_kesisim(f.geometry(), yerel))  # uzun refüjün yalnız düğüm çevresi
         if g is None:
             continue
         # Burun yarıçapı her refüj parçasının kendi genişliğinin yarısı. Şeridin genişliği alan ve çevreden:
@@ -393,12 +393,12 @@ def _tam_erisim(diger, nokta: QgsPointXY, akslar) -> None:
             acilis = parca.buffer(-w, 16).buffer(w, 16)
             if acilis is None:
                 continue
-            artiklar.append(parca.difference(acilis, _HASSAS))
-        artik = _polygonal(QgsGeometry.unaryUnion(artiklar).intersection(daire, _HASSAS)) if artiklar else None
+            artiklar.append(hassas_fark(parca, acilis))
+        artik = _polygonal(hassas_kesisim(QgsGeometry.unaryUnion(artiklar), daire)) if artiklar else None
         if artik is None or artik.area() < 0.01:
             continue
         # Kurmanın kestiği daire kenarındaki uçlar burun değildir: dairenin içinde kalan artıklar alınır.
-        artik = _polygonal(artik.intersection(QgsGeometry.fromPointXY(nokta).buffer(r - 2.0 * genis, 32), _HASSAS))
+        artik = _polygonal(hassas_kesisim(artik, QgsGeometry.fromPointXY(nokta).buffer(r - 2.0 * genis, 32)))
         if artik is not None and artik.area() > 0.01:
             tasita_kat(artik)
 
@@ -459,7 +459,7 @@ def damla_adalari(nokta: QgsPointXY, akslar, olculer: dict | None = None, halka:
 def _damla_genislet(diger, cozum: Cozum, akslar) -> str | None:
     """Damla adasının iki yanında birer şerit kalsın diye yan yolun taşıt yolu genişler; genişleme
     kaldırımdan alınır. Ada platformdan sonra oyulur (kavşak adaları gibi)."""
-    from .mpyy_road import (KALDIRIM, NESNE_TIP_ALANI, TASIT_YOLU, _alt, _features_near, _HASSAS, _merge_into,
+    from .mpyy_road import (KALDIRIM, NESNE_TIP_ALANI, TASIT_YOLU, _alt, _features_near, hassas_fark, hassas_kesisim, _merge_into,
                             _polygonal, _single_like)
     adalar = []
     for wkt in cozum.olculer.get("adalar", []):
@@ -494,10 +494,10 @@ def _damla_genislet(diger, cozum: Cozum, akslar) -> str | None:
         for f in feats:
             if f.attribute(tip_index) != KALDIRIM or not f.geometry().intersects(bolge):
                 continue
-            parca = _polygonal(f.geometry().intersection(bolge, _HASSAS))
+            parca = _polygonal(hassas_kesisim(f.geometry(), bolge))
             if parca is None or parca.area() < 0.001:
                 continue
-            kalan = _polygonal(f.geometry().difference(bolge, _HASSAS))
+            kalan = _polygonal(hassas_fark(f.geometry(), bolge))
             if kalan is None:
                 alt.deleteFeature(f.id())
             else:
@@ -530,7 +530,7 @@ def _katli(diger, ada_kenari, nokta: QgsPointXY, akslar) -> str | None:
     """Katlı kesişme: düğümde kavşak yoktur. Üstten geçen yolun platformu kesintisiz, alttaki yol onun
     altında kalır; köşeler yuvarlanmaz, ada kenarları keskin köşeyle kapanır. Düğümün çevresi (bir
     daire) iki yolun düz bantlarından yeniden yazılır."""
-    from .mpyy_road import KALDIRIM, REFUJ, TASIT_YOLU, _HASSAS, _polygonal, platform_uret
+    from .mpyy_road import KALDIRIM, REFUJ, TASIT_YOLU, hassas_fark, hassas_kesisim, _polygonal, platform_uret
     kl = kollar(nokta, akslar)
     ciftler = katli_ciftler(kl)
     if ciftler is None:
@@ -548,7 +548,7 @@ def _katli(diger, ada_kenari, nokta: QgsPointXY, akslar) -> str | None:
         if hat is None:
             return None
         yeni_ = platform_uret(hat, kl[i][1])
-        return {t: _polygonal(yeni_[t].intersection(daire, _HASSAS)) if yeni_[t] is not None else None
+        return {t: _polygonal(hassas_kesisim(yeni_[t], daire)) if yeni_[t] is not None else None
                 for t in (TASIT_YOLU, REFUJ, KALDIRIM)}
     ust, alttaki_yol = bant(ciftler[0]), bant(ciftler[1])
     if ust is None or alttaki_yol is None:
@@ -556,7 +556,7 @@ def _katli(diger, ada_kenari, nokta: QgsPointXY, akslar) -> str | None:
     ayak = QgsGeometry.unaryUnion([g for g in ust.values() if g is not None])
     yeni = {}
     for t in (TASIT_YOLU, REFUJ, KALDIRIM):
-        alttaki = _polygonal(alttaki_yol[t].difference(ayak, _HASSAS)) if alttaki_yol[t] is not None else None
+        alttaki = _polygonal(hassas_fark(alttaki_yol[t], ayak)) if alttaki_yol[t] is not None else None
         parcalar = [g for g in (ust[t], alttaki) if g is not None]
         yeni[t] = _polygonal(QgsGeometry.unaryUnion(parcalar)) if parcalar else None
 
@@ -588,7 +588,7 @@ def _donel(diger, ada_kenari, cozum: Cozum, akslar) -> str | None:
     """Dönel kavşak: düğümün çevresi kolların bantları ve dolaşım halkasından yeniden yazılır. Kol ağızları
     giriş yarıçapıyla yuvarlanır, bordür onunla eş merkezli; merkez ada ve ayırıcı adalar kavşak adası
     olarak (PASİF YEŞİL ALAN) platformdan oyulur."""
-    from .mpyy_road import (KALDIRIM, REFUJ, TASIT_YOLU, _closing, _HASSAS, _polygonal, platform_uret)
+    from .mpyy_road import (KALDIRIM, REFUJ, TASIT_YOLU, _closing, hassas_fark, hassas_kesisim, _polygonal, platform_uret)
     nokta = cozum.nokta
     o = dict(DONEL_VARSAYILAN, **cozum.olculer)
     r, uyari = donel_yaricapi(nokta, akslar, o)
@@ -613,18 +613,18 @@ def _donel(diger, ada_kenari, cozum: Cozum, akslar) -> str | None:
             kald += [yeni[KALDIRIM]] if yeni[KALDIRIM] is not None else []
     halka_dis = merkez.buffer(r_dis, 64)
     platform0 = QgsGeometry.unaryUnion(tasit + refuj + kald + [merkez.buffer(r_dis + kaldirim, 64)])
-    platform = _polygonal(_closing(platform0, rg).intersection(daire, _HASSAS))
+    platform = _polygonal(hassas_kesisim(_closing(platform0, rg), daire))
     yol_ici0 = QgsGeometry.unaryUnion(tasit + refuj + [halka_dis])
-    yol_ici = _polygonal(_closing(yol_ici0, rg + kaldirim).intersection(platform, _HASSAS)) if platform else None
+    yol_ici = _polygonal(hassas_kesisim(_closing(yol_ici0, rg + kaldirim), platform)) if platform else None
     if platform is None or yol_ici is None:
         return f"({nokta.x():.1f}, {nokta.y():.1f}) dönel kavşak platformu kurulamadı."
     # Refüj ayırıcı adanın ucunda biter; ada ile halka arasını ayırıcı ada alır.
     refuj_kes = merkez.buffer(r_dis + o["ayirici_bas"] + o["ayirici_uzunluk"], 64)
-    refuj_g = _polygonal(QgsGeometry.unaryUnion(refuj).difference(refuj_kes, _HASSAS)) if refuj else None
+    refuj_g = _polygonal(hassas_fark(QgsGeometry.unaryUnion(refuj), refuj_kes)) if refuj else None
     if refuj_g is not None:
-        refuj_g = _polygonal(refuj_g.intersection(yol_ici, _HASSAS))
-    yeni = {TASIT_YOLU: _polygonal(yol_ici.difference(refuj_g, _HASSAS)) if refuj_g is not None else yol_ici,
-            REFUJ: refuj_g, KALDIRIM: _polygonal(platform.difference(yol_ici, _HASSAS))}
+        refuj_g = _polygonal(hassas_kesisim(refuj_g, yol_ici))
+    yeni = {TASIT_YOLU: _polygonal(hassas_fark(yol_ici, refuj_g)) if refuj_g is not None else yol_ici,
+            REFUJ: refuj_g, KALDIRIM: _polygonal(hassas_fark(platform, yol_ici))}
     return _bolgeyi_yaz(diger, ada_kenari, daire, genis, yeni, "Dönel kavşak")
 
 
@@ -632,7 +632,7 @@ def _bolgeyi_yaz(diger, ada_kenari, daire, genis, yeni: dict, ad: str) -> str | 
     """Dairenin içindeki platformu yeni parçalarla değiştirir; ada kenarını platformun yeni dış çizgisiyle
     yeniler ve dairenin sınırında dikiş yerlerini birleştirir."""
     from qgis.core import QgsFeature
-    from .mpyy_road import (ADA_KENARI_KALINLIK, ADA_KENARI_TIPI, NESNE_TIP_ALANI, _alt, _features_near, _HASSAS,
+    from .mpyy_road import (ADA_KENARI_KALINLIK, ADA_KENARI_TIPI, NESNE_TIP_ALANI, _alt, _features_near, hassas_fark, hassas_kesisim,
                             _kenar_dikislerini_kapat, _line_parts, _merge_into, _new_feature, _polygonal,
                             _single_like)
     katman = _alt(diger)
@@ -641,7 +641,7 @@ def _bolgeyi_yaz(diger, ada_kenari, daire, genis, yeni: dict, ad: str) -> str | 
         g = f.geometry()
         if not g.intersects(daire):
             continue
-        kalan = _polygonal(g.difference(daire, _HASSAS))
+        kalan = _polygonal(hassas_fark(g, daire))
         if kalan is None:
             katman.deleteFeature(f.id())
         else:
@@ -661,7 +661,7 @@ def _bolgeyi_yaz(diger, ada_kenari, daire, genis, yeni: dict, ad: str) -> str | 
         g = f.geometry()
         if not g.intersects(daire):
             continue
-        parcalar = _line_parts(g.difference(daire, _HASSAS))
+        parcalar = _line_parts(hassas_fark(g, daire))
         if not parcalar:
             akatman.deleteFeature(f.id())
             continue
@@ -677,7 +677,7 @@ def _bolgeyi_yaz(diger, ada_kenari, daire, genis, yeni: dict, ad: str) -> str | 
     cizgi = QgsGeometry.unaryUnion([QgsGeometry(p.constGet().boundary()) for p in
                                     (platform.asGeometryCollection() if platform.isMultipart() else [platform])])
     ozellik = {"AdaKenariCizgiTip": ADA_KENARI_TIPI, "CizgiKalinligi": ADA_KENARI_KALINLIK}
-    for parca in _line_parts(cizgi.intersection(daire, _HASSAS)):
+    for parca in _line_parts(hassas_kesisim(cizgi, daire)):
         if not ada_kenari.addFeature(_new_feature(ada_kenari, parca, ozellik)):
             return f"{ad} ada kenarı yazılamadı."
     _kenar_dikislerini_kapat(ada_kenari, daire)
@@ -687,7 +687,7 @@ def _bolgeyi_yaz(diger, ada_kenari, daire, genis, yeni: dict, ad: str) -> str | 
 def _sag_giris_cikis(diger, nokta: QgsPointXY, akslar) -> str | None:
     """Ana yolun refüjü düğümde kesintisiz geçer; yan yollar yalnız kendi tarafındaki taşıt
     yoluna bağlanır (sola dönüş ve karşıya geçiş yok). Dönüş: uyarı ya da None."""
-    from .mpyy_road import (NESNE_TIP_ALANI, REFUJ, TASIT_YOLU, _alt, _features_near, _HASSAS, _new_feature,
+    from .mpyy_road import (NESNE_TIP_ALANI, REFUJ, TASIT_YOLU, _alt, _features_near, hassas_fark, hassas_kesisim, _new_feature,
                             _polygonal, _single_like, platform_uret)
     kl = kollar(nokta, akslar)
     if len(kl) < 3:
@@ -709,7 +709,7 @@ def _sag_giris_cikis(diger, nokta: QgsPointXY, akslar) -> str | None:
     refuj = platform_uret(hat, profil)[REFUJ]
     if refuj is None:
         return None
-    bant = _polygonal(refuj.intersection(daire, _HASSAS))
+    bant = _polygonal(hassas_kesisim(refuj, daire))
     if bant is None:
         return None
     alt = _alt(diger)
@@ -723,9 +723,9 @@ def _sag_giris_cikis(diger, nokta: QgsPointXY, akslar) -> str | None:
             if g.intersects(bant.buffer(0.01, 2)):
                 refujler.append(f)
             continue
-        if tip != TASIT_YOLU or not g.intersects(bant) or g.intersection(bant, _HASSAS).area() < 0.001:
+        if tip != TASIT_YOLU or not g.intersects(bant) or hassas_kesisim(g, bant).area() < 0.001:
             continue
-        kalan = _polygonal(g.difference(bant, _HASSAS))
+        kalan = _polygonal(hassas_fark(g, bant))
         if kalan is None:
             alt.deleteFeature(f.id())
         else:
@@ -769,7 +769,14 @@ def _yeniden_kur(yolorta, nokta: QgsPointXY) -> dict:
 
 def cozum_ata(tip: str, nokta: QgsPointXY, olculer: dict | None = None, project=None) -> dict:
     """Düğüme kavşak çözümü atar (varsa öncekinin yerine) ve düğümün çevresini yeniden kurar.
+    Çözüm kaydı, adaları ve platform tek geri alma etiketi taşır: bir Ctrl+Z hepsini geri alır.
     Dönüş: {"nokta": düğüm, "uyari": [..]}."""
+    from .mpyy_road import geri_alma_etiketi
+    with geri_alma_etiketi():
+        return _cozum_ata(tip, nokta, olculer, project)
+
+
+def _cozum_ata(tip: str, nokta: QgsPointXY, olculer: dict | None, project) -> dict:
     from ..maptools.mpyy_road_tool import MpyyYolCizimAraci
     if tip not in TIPLER:
         raise ValueError(f"Bilinmeyen kavşak çözümü: {tip}")
@@ -796,15 +803,18 @@ def cozum_ata(tip: str, nokta: QgsPointXY, olculer: dict | None = None, project=
         _r, uyari = donel_yaricapi(dugum, akslar, olculer)
         if uyari:
             raise ValueError(uyari)
-    _damlalari_sil(dugum, katman, project)  # önceki çözümün adaları
-    olculer, uyarilar = _adalari_kur(tip, dugum, akslar, olculer, project)
-    # Bölgenin o anki yarıçapı saklanır: düğümün kolları sonradan değişse de yerel kurma bölgenin tamamını kapsar.
-    bolge = cozum_bolgesi(Cozum(dugum, tip, olculer), akslar)
-    if bolge is not None:
-        b = bolge.boundingBox()
-        olculer["bolge_r"] = round(max(b.width(), b.height()) / 2.0, 2)
-    _yaz(katman, dugum, tip, olculer)
-    sonuc = _yeniden_kur(yolorta, dugum)
+    from ..maptools.yol_agi_izleyici import tek_islem
+    # Hata ya da iptal olursa (uzun kurmada) çözüm, adaları ve platform işlemden önceki haline döner.
+    with tek_islem(project, ek=[katman]):
+        _damlalari_sil(dugum, katman, project)  # önceki çözümün adaları
+        olculer, uyarilar = _adalari_kur(tip, dugum, akslar, olculer, project)
+        # Bölgenin o anki yarıçapı saklanır: düğümün kolları sonradan değişse de yerel kurma bölgenin tamamını kapsar.
+        bolge = cozum_bolgesi(Cozum(dugum, tip, olculer), akslar)
+        if bolge is not None:
+            b = bolge.boundingBox()
+            olculer["bolge_r"] = round(max(b.width(), b.height()) / 2.0, 2)
+        _yaz(katman, dugum, tip, olculer)
+        sonuc = _yeniden_kur(yolorta, dugum)
     uyarilar += [h for h in sonuc.get("hata", []) if "kavşak" in h.lower() or "refüj" in h.lower() or "damla" in h.lower()]
     return {"nokta": dugum, "uyari": list(dict.fromkeys(uyarilar))}  # aynı uyarı kol başına yinelenmesin
 
@@ -870,7 +880,14 @@ def _cakisan_kavsak_adalarini_sil(yeni_adalar, project) -> int:
 
 
 def cozum_kaldir(nokta: QgsPointXY, project=None) -> bool:
-    """Düğümdeki kavşak çözümünü kaldırır; düğüm varsayılan (tam erişimli) kavşağa döner."""
+    """Düğümdeki kavşak çözümünü kaldırır; düğüm varsayılan (tam erişimli) kavşağa döner.
+    Atama gibi tek geri alma adımıdır."""
+    from .mpyy_road import geri_alma_etiketi
+    with geri_alma_etiketi():
+        return _cozum_kaldir(nokta, project)
+
+
+def _cozum_kaldir(nokta: QgsPointXY, project) -> bool:
     from ..maptools.mpyy_road_tool import MpyyYolCizimAraci
     project = project or QgsProject.instance()
     katmanlar, eksik = MpyyYolCizimAraci.katmanlari_bul()
@@ -881,10 +898,13 @@ def cozum_kaldir(nokta: QgsPointXY, project=None) -> bool:
     dugum = dugum_bul(yolorta, nokta) or nokta
     if katman is None:
         return False
-    _damlalari_sil(dugum, katman, project)
-    if not _sil(katman, dugum):
+    if not _yakindakiler(katman, dugum):
         return False
-    _yeniden_kur(yolorta, dugum)
+    from ..maptools.yol_agi_izleyici import tek_islem
+    with tek_islem(project, ek=[katman]):
+        _damlalari_sil(dugum, katman, project)
+        _sil(katman, dugum)
+        _yeniden_kur(yolorta, dugum)
     return True
 
 
@@ -919,11 +939,53 @@ def _damlalari_sil(dugum: QgsPointXY, katman, project) -> int:
     return silinen
 
 
+def _yol_katmani(project=None):
+    """Yolorta'nın asıl (düzenlenen) katmanı ya da None."""
+    from ..maptools.mpyy_road_tool import MpyyYolCizimAraci
+    katmanlar, eksik = MpyyYolCizimAraci.katmanlari_bul()
+    if eksik:
+        return None
+    yolorta = katmanlar["Yolorta"]
+    return getattr(yolorta, "layer", yolorta)
+
+
+def _oturuma_bagla(katman, yol) -> None:
+    """Çözüm katmanı yol katmanının düzenleme oturumunu izler: yol kaydedilince kaydedilir,
+    düzenleme bırakılınca (geri alınınca) o da geri alınır."""
+    if yol is None or katman.customProperty("pln3113_yol_oturumu") == yol.id():
+        return
+    katman.setCustomProperty("pln3113_yol_oturumu", yol.id())
+
+    lid = yol.id()
+
+    def bagli():
+        try:
+            return katman.isEditable() and katman.customProperty("pln3113_yol_oturumu") == lid
+        except RuntimeError:  # katman projeden kalktı
+            return False
+
+    def kaydet():
+        if bagli():
+            katman.commitChanges()
+
+    def birak():
+        if bagli():
+            katman.rollBack()
+    yol.afterCommitChanges.connect(kaydet)
+    yol.afterRollBack.connect(birak)
+
+
 def _duzenleyerek(katman, islem) -> None:
+    """Çözüm tablosuna tek düzenleme adımı. Adım süren yol işleminin geri alma etiketini taşır:
+    bir Ctrl+Z çözümü platformla birlikte geri alır. Yol katmanı düzenlemedeyse çözüm katmanı da
+    düzenlemeye açılır ve kaydedilmez (yol kaydedilince birlikte kaydedilir); değilse kaydedilir."""
+    from .mpyy_road import _kaydedildi, komut_ac
     acildi = not katman.isEditable()
+    yol = _yol_katmani()
+    birlikte = acildi and yol is not None and yol.isEditable()
     if acildi and not katman.startEditing():
         raise ValueError(f"{katman.name()} düzenlemeye açılamadı.")
-    katman.beginEditCommand("Kavşak çözümü")
+    komut_ac(katman, "Kavşak çözümü")
     try:
         islem()
     except Exception:
@@ -932,8 +994,12 @@ def _duzenleyerek(katman, islem) -> None:
             katman.rollBack()
         raise
     katman.endEditCommand()
-    if acildi and not katman.commitChanges():
-        raise ValueError(f"{katman.name()} kaydedilemedi: " + "; ".join(katman.commitErrors()))
+    if birlikte:
+        _oturuma_bagla(katman, yol)
+    elif acildi:
+        _kaydedildi(katman)
+        if not katman.commitChanges():
+            raise ValueError(f"{katman.name()} kaydedilemedi: " + "; ".join(katman.commitErrors()))
 
 
 def _yakindakiler(katman, nokta: QgsPointXY) -> list:

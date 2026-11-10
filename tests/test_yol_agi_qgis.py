@@ -542,6 +542,9 @@ def _iface():
 
         def messageBar(self):
             return bar
+
+        def mainWindow(self):  # noqa: N802
+            return None
     return _Iface()
 
 
@@ -977,6 +980,189 @@ def test_kavsak_sinifi(tmpdir):
     QgsApplication.processEvents()
 
 
+# Gerçek plandaki L köşesinin platformu (10 Kasım, dayanıklılık testi tohum 31, 77. işlem), (500000,
+# 4200000) çevresine ötelenmiş. Kaldırım ve taşıt yolu birleşiminde çentiğin kenarından yolun içine giden
+# 40 m'lik sıfır kalınlıklı bir yarık (diken) var; tam duyarlıkta kalmalı, yuvarlanınca GEOS onu temizler.
+_L_KOSESI_PLATFORM = (
+    "Polygon ((500000.84556200000224635 4199993.57001399993896484, "
+    "500000.82343300001230091 4199996.56993199978023767, "
+    "500000.79761700000381097 4200000.06983700022101402, "
+    "499997.31267199997091666 4200000.39412700012326241, "
+    "500001.10462910472415388 4200041.14392891526222229, "
+    "499997.31267000001389533 4200000.39412400033324957, "
+    "499994.32557400001678616 4200000.67208999954164028, "
+    "500002.4988710000179708 4200088.50540500041097403, "
+    "500005.51183299999684095 4200088.50540500041097403, "
+    "500005.51183500001206994 4200088.50540500041097403, "
+    "500012.54207399999722838 4200088.50540500041097403, "
+    "500012.54207500000484288 4200088.50540500041097403, "
+    "500015.55503599997609854 4200088.50540500041097403, "
+    "500007.93547302600927651 4200006.62266500014811754, "
+    "500089.38544099999126047 4200007.22347099985927343, "
+    "500089.38544099999126047 4200004.2233899999409914, "
+    "500089.38544099999126047 4199997.22319899965077639, "
+    "500089.38544099999126047 4199994.22311799973249435, "
+    "500000.84556200000224635 4199993.57001399993896484),(500004.64107599999988452 4200003.59828300029039383, "
+    "500004.64107800141209736 4200003.59828301519155502, "
+    "500010.03601059503853321 4200061.57429007906466722, "
+    "500004.28256100002909079 4199999.74554700031876564, "
+    "500004.64107599999988452 4200003.59828300029039383))")
+_L_KOSESI_KUTU = (
+    "Polygon ((500000.77179999998770654 4200003.5697419997304678, "
+    "500004.64107599999988452 4200003.59828300029039383, "
+    "500004.28256100002909079 4199999.74554700031876564, "
+    "500000.79761700000381097 4200000.06983700022101402, "
+    "500000.77179999998770654 4200003.5697419997304678))")
+
+
+def test_ilerleme_ve_iptal(tmpdir):
+    """Yol Ağını Onar: ilerleme bildirilir; iptal edilince ağ, adalar ve aks işlemden önceki halinde kalır
+    (katmanlar düzenlemede değilken de, düzenlemedeyken de)."""
+    import pln3113_nip.core.mpyy_road as m
+    from pln3113_nip.maptools.yol_agi_izleyici import IlerlemePenceresi, tek_islem, yol_agini_guncelle
+
+    print("Uzun işlemde ilerleme ve iptal")
+    alan, cizgi, _ = _izgara(tmpdir, "iptal", 4)
+
+    def durum():
+        t, kenar, adalar = _anlik(alan, cizgi)
+        return QgsGeometry.unaryUnion(list(t.values())), round(sum(g.length() for g in kenar), 2),             sorted(round(g.area(), 1) for g in adalar.values()), cizgi.featureCount() + alan.featureCount()
+
+    def ayni(a, b):
+        return a[0].symDifference(b[0]).area() < 0.01 and a[1:] == b[1:]
+
+    oranlar = []
+
+    def say(oran, metin):
+        oranlar.append((oran, metin))
+        return True
+    m._ILERLEME[0] = say
+    try:
+        with tek_islem():
+            yol_agini_guncelle()
+    finally:
+        m._ILERLEME[0] = None
+    sirali = all(a[0] <= b[0] for a, b in zip(oranlar, oranlar[1:]))
+    _ok("tam kurma ilerlemeyi sırayla bildirir: yol yol, sonra çözümler ve adalar",
+        len(oranlar) > 10 and sirali and oranlar[-1][0] >= 0.9 and any("Yollar kuruluyor" in t for _o, t in oranlar),
+        f"{len(oranlar)} sıralı {sirali} son {oranlar[-1] if oranlar else None}")
+
+    once = durum()
+    for duzenlemede in (False, True):
+        if duzenlemede:
+            alan.startEditing()
+            cizgi.startEditing()
+            yiginlar = (alan.undoStack().index(), cizgi.undoStack().index())
+        cagri = [0]
+
+        def iptal(oran, metin):
+            cagri[0] += 1
+            return cagri[0] < 8  # yolların ortasında iptal
+        m._ILERLEME[0] = iptal
+        hata = None
+        try:
+            with tek_islem():
+                yol_agini_guncelle()
+        except m.IslemIptal as exc:
+            hata = exc
+        finally:
+            m._ILERLEME[0] = None
+        sonra = durum()
+        if duzenlemede:
+            temiz = (alan.undoStack().index(), cizgi.undoStack().index()) == yiginlar
+        else:
+            temiz = not alan.isEditable() and not cizgi.isEditable()
+        _ok(f"iptal ({'düzenlemede' if duzenlemede else 'düzenlemede değil'}): ağ, ada kenarları ve adalar "
+            "olduğu gibi kalır" + (", geri alma yığını değişmez" if duzenlemede else ", katmanlar kapalı kalır"),
+            hata is not None and ayni(sonra, once) and temiz,
+            f"{hata!r} fark {sonra[0].symDifference(once[0]).area():.3f} {sonra[1:] == once[1:]} temiz {temiz}")
+    alan.rollBack()
+    cizgi.rollBack()
+
+    # Pencere: kısa işlemde görünmez; İptal'e basılınca bildirim False döner, bağ kalkar.
+    with IlerlemePenceresi("Yol ağı kuruluyor") as p:
+        bagli = m._ILERLEME[0] == p.bildir
+        devam = p.bildir(0.5, "Yollar kuruluyor (1/2)")
+        p.pencere.cancel()
+        dur = p.bildir(0.6, "")
+    _ok("ilerleme penceresi bağlanır, İptal'de işlemi durdurur, kapanınca bağı kaldırır",
+        bagli and devam and not dur and m._ILERLEME[0] is None, f"{bagli} {devam} {dur}")
+    QgsProject.instance().clear()
+
+
+# Yerel kurmanın geçici katmanında bir L köşesinin platformu (10 Kasım, tohum 31, her işlemde karşılaştırma,
+# 71. işlem), (500000, 4200000) çevresine ötelenmiş. Parçalar arasında sıfır kalınlıklı çatlak var: 1 µm ızgaralı
+# GEOS farkı hata verip null döndürüyor, köşenin kapanış dolgusu kayboluyordu.
+_CATLAKLI_PLATFORM = (
+    "MultiPolygon (((500092.03831799997715279 4199988.14015599992126226, "
+    "500000.22008499997900799 4199988.71032899990677834, "
+    "500000.23871399997733533 4199991.71027099993079901, "
+    "500092.03831799997715279 4199991.14021299965679646, "
+    "500092.03831799997715279 4199988.14015599992126226)),((500000.23871399997733533 4199991.71027099993079901, "
+    "500000.28218199999537319 4199998.71013600006699562, "
+    "500000.29304900002898648 4200000.46010200027376413, "
+    "499996.86800600000424311 4200001.18057200033217669, "
+    "499993.93225399998482317 4200001.79811799991875887, "
+    "500013.41432799998437986 4200094.41392599977552891, "
+    "500016.47998200001893565 4200094.41392599977552891, "
+    "500023.63317699998151511 4200094.41392599977552891, "
+    "500005.70320908795110881 4200009.17667441815137863, "
+    "500006.33345899998676032 4200012.17281800042837858, "
+    "500092.03831799997715279 4200011.64060899987816811, "
+    "500092.03831799997715279 4200008.64055099990218878, "
+    "500092.03831799997715279 4200008.64054999966174364, "
+    "500092.03831799997715279 4200001.64041600003838539, "
+    "500092.03831799997715279 4199998.14034899976104498, "
+    "500092.03831799997715279 4199991.14021399989724159, "
+    "500000.23871399997733533 4199991.71027099993079901)),((500009.39511400001356378 4200012.1538060000166297, "
+    "500006.33345899998676032 4200012.17281800042837858, "
+    "500023.63317699998151511 4200094.41392599977552891, "
+    "500026.6988310000160709 4200094.41392599977552891, "
+    "500009.39511400001356378 4200012.1538060000166297)))")
+
+
+def test_izgarali_bindirme_hatasi():
+    """Izgaralı fark GEOS hatası verince (null) kayan noktada yeniden hesaplanır: L köşesinin kapanış
+    dolgusu (iç köşe yayı ve dış köşe) yerel kurmada da tam kurmadaki gibi bulunur."""
+    import pln3113_nip.core.mpyy_road as m
+
+    print("Izgaralı bindirme hatasında kayan noktaya dönüş")
+    platform = QgsGeometry.fromWkt(_CATLAKLI_PLATFORM)
+    bolge = QgsGeometry.fromPointXY(QgsPointXY(500002.6, 4200005.0)).buffer(70.0, 64)
+    kapanis = m._closing(platform, 8.0).intersection(bolge, m._HASSAS)
+    ham = kapanis.difference(platform, m._HASSAS)
+    dolgu = [round(p.area(), 2) for p in m._pieces(m.hassas_fark(kapanis, platform), kil=0.02)]
+    _ok("çatlaklı platformda kapanış dolgusu bulunur (iç köşe 21,7 m², dış köşe 8,5 m²)", dolgu == [21.73, 8.48],
+        f"{dolgu}; ızgaralı fark null: {ham.isNull()}")
+    # Geçersiz engel (kendini kesen poligon): ızgaralı da ızgarasız da fark null döner; girdi onarılarak hesaplanır.
+    # Gerçek planda bir aksın enkesiti değişince komşu yolun bütün kaldırımı böyle düşüyordu (tohum 7, 53. işlem).
+    kaldirim = QgsGeometry.fromWkt("Polygon ((0 0, 10 0, 10 2, 0 2, 0 0))")
+    papyon = QgsGeometry.fromWkt("Polygon ((4 -1, 6 3, 6 -1, 4 3, 4 -1))")
+    ham = kaldirim.difference(papyon)
+    onarilan = m.hassas_fark(kaldirim, papyon)
+    _ok("geçersiz engelle fark null kalmaz: kaldırımın engel dışı kısmı döner",
+        not onarilan.isNull() and 16.0 < onarilan.area() < 20.0,
+        f"ham null {ham.isNull()}, sonuç {onarilan.area():.2f} m²")
+    bos = m.hassas_fark(QgsGeometry.fromWkt("Polygon ((0 0, 1 0, 1 1, 0 1, 0 0))"),
+                        QgsGeometry.fromWkt("Polygon ((0 0, 2 0, 2 2, 0 2, 0 0))"))
+    _ok("meşru boş fark boş kalır (null değil)", not bos.isNull() and bos.isEmpty(), bos.asWkt())
+
+
+def test_l_kosesi_diken():
+    """L köşesinde (iki yol aynı düğümde düz uçla biter) dış çentik, platformda sıfır kalınlıklı bir
+    diken olsa da paralelkenara tamamlanır. Önceden diken çentiği üçgen olmaktan çıkarıyordu: uzaktaki
+    bir aks değişince tam kurma köşeyi sarmıyor, yerel kurmayla ~30 m² fark kalıyordu."""
+    import pln3113_nip.core.mpyy_road as m
+
+    print("L köşesi: dikenli dış çentik")
+    kavsak = QgsGeometry.fromWkt(_L_KOSESI_KUTU)
+    bolge = kavsak.centroid().buffer(63.73, 64)
+    bolge_siniri = QgsGeometry(bolge.constGet().boundary()).buffer(0.05, 2)
+    platform = QgsGeometry.fromWkt(_L_KOSESI_PLATFORM)
+    centik = [round(c.area(), 2) for c in m._centikler(platform, kavsak, bolge, bolge_siniri, 64.0)]
+    _ok("dikenli platformda dış çentik paralelkenara tamamlanır (42 m²)", centik == [42.04], str(centik))
+
+
 def test_donus_cebi(tmpdir):
     """Çıkmaz sokak sonunda dönüş cebi: yalnız boş uçta, Yol Çiz'de ve ağ yeniden kurulunca aynı."""
     import pln3113_nip.core.mpyy_road as m
@@ -1201,6 +1387,9 @@ def run_all(tmpdir):
     test_sembol_birimleri()
     test_kose_yaricapi(tmpdir)
     test_kavsak_sinifi(tmpdir)
+    test_l_kosesi_diken()
+    test_izgarali_bindirme_hatasi()
+    test_ilerleme_ve_iptal(tmpdir)
     test_donus_cebi(tmpdir)
     test_asimetrik_kaldirim(tmpdir)
     test_resmi_cep_ve_geri_al(tmpdir)
