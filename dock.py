@@ -1781,6 +1781,30 @@ class TireNipDockWidget(QDockWidget):
         lay_mpyy.addWidget(self.btn_mpyy_adalar)
         layout.addWidget(box_mpyy)
 
+        # Var olan (meri) planın birleşik veritabanına aktarımı (core/meri_aktar.py, sihirbaz penceresi).
+        box_meri = QGroupBox("Meri planı aktarma")
+        box_meri.setToolTip("Meri planın adalarını, yol akslarını, plan sınırını ve statülerini Plan Çiz'de "
+                            "düzenlenebilir birleşik plana aktarır")
+        lay_meri = QVBoxLayout(box_meri)
+        lay_meri.setSpacing(6)
+        lbl_meri = QLabel(
+            "Var olan (meri) planı birleşik veritabanına aktarır: fonksiyonu yazılı imar adaları, niteliksiz "
+            "yol aksları ve plan onama sınırı. Yol genişlikleri adalar arası boşluktan tahmin edilir, platform "
+            "ve bloklar Plan Çiz'in yol motoruyla kurulur, bloklar meri fonksiyonlarını alır.")
+        lbl_meri.setWordWrap(True)
+        lbl_meri.setStyleSheet(text_css("subtle", "8.5pt"))
+        lay_meri.addWidget(lbl_meri)
+        self.btn_meri_aktar = QPushButton("📥 Meri planı aktar…")
+        self.btn_meri_aktar.setToolTip(
+            "Sihirbaz: kaynak katmanlar, fonksiyon eşleme tablosu (JSON kaydet/yükle), seçenekler (standart yol "
+            "genişlikleri, 1. derece eşiği, yoğunluk kademeleri), aktarım ve rapor. Aynı iş Processing'de "
+            "'Meri planı birleşik veritabanına aktar' algoritmasıdır.")
+        self.btn_meri_aktar.setObjectName("SecondaryButton")
+        self.btn_meri_aktar.setCursor(_POINTING_HAND)
+        self.btn_meri_aktar.clicked.connect(self._on_meri_aktar)
+        lay_meri.addWidget(self.btn_meri_aktar)
+        layout.addWidget(box_meri)
+
         # 1. Bölüm: Yol Platformu & Bordür Üretici
         # MPYY dışı çizgi katmanları için eski üç aşama. MPYY katmanlarında aynı işi MPYY Yol Çiz,
         # Yolorta'dan Platform ve Ada Kenarlarından Adaları Oluştur yapar; bu yüzden kapalı başlar.
@@ -1996,6 +2020,11 @@ class TireNipDockWidget(QDockWidget):
             with contextlib.suppress(TypeError, RuntimeError):
                 self.iface.mapCanvas().mapToolSet.disconnect(self._on_mpyy_tool_changed)
             self._mpyy_road_stop()
+
+    def _on_meri_aktar(self):
+        from .maptools.meri_aktar_penceresi import meri_aktar_penceresi_ac
+        # Modsuz pencere: başvuru tutulur, yoksa çöp toplayıcı kapatır.
+        self._meri_penceresi = meri_aktar_penceresi_ac(self.iface, self.iface.mainWindow() if self.iface else self)
 
     def _on_mpyy_adalar(self):
         from .maptools.mpyy_road_tool import adalari_uret

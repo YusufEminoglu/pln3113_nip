@@ -2588,6 +2588,42 @@
                 artık plan sınırı gibi çizilir.
             </div>
 
+            <h4 id="t-meri-aktar">Var olan (meri) planı birleşik veritabanına aktarmak</h4>
+            <p>
+                Revizyon ya da ilk kez çizilen bir plan Plan Çiz'le kolayca kurulur. Elinizde başka bir kaynaktan gelen bir meri plan varsa
+                (imar adası poligonları ve fonksiyonu yazı olarak, elle çizilmiş niteliksiz yol aksları, plan onama sınırı), onu Yollar sayfasındaki
+                <kbd>📥 Meri planı aktar…</kbd> sihirbazıyla birleşik veritabanına aktarın; aynı iş Processing'de <em>Meri planı aktar</em> algoritmasıdır.
+                Sonuçta yollar genişlik ve tipiyle Yolorta'dadır, platform, kavşaklar ve ada kenarı eklentinin motoruyla kurulmuştur ve plan Plan Çiz'le
+                düzenlenebilir.
+            </p>
+            <ol class="step-list">
+                <li><strong>Kaynak</strong>: ada katmanını ve fonksiyon alanını seçin. Fonksiyonun başka bir yazımını taşıyan bir alan varsa (ör. yoğunluk kademesi
+                yazılı olan) yedek alan olarak verin. Yol aksı, plan onama sınırı ve varsa statü katmanlarını seçin. Katmanlar metre birimli bir KRS'de olmalıdır.</li>
+                <li><strong>Eşleme</strong>: her kaynak metin, ada sayısı ve alanıyla listelenir; eklenti en uygun MPYY fonksiyonunu önerir (ör. "İlkokul Alanı" →
+                EĞİTİM ALANI, "Yerleşik (Meskun) Konut Alanı" → MEVCUT KONUT ALANI, "Önlemli Alan" → statü). Her satırda kip (ada, statü, ada + statü, atla,
+                fonksiyonsuz) ve hedef değiştirilebilir. Tabloyu JSON olarak kaydedin; aynı stüdyoda herkes aynı tabloyu yükleyebilir. Yoğunluk kademesi
+                yazılmamış konut adalarına seçeneklerdeki varsayılan kademe verilir ve raporda ayrıca listelenir.</li>
+                <li><strong>Seçenekler</strong>: standart yol genişlikleri, birinci derece yol eşiği (varsayılan 20 m), en küçük parça, hedef (yeni GeoPackage ya da
+                yüklü boş plan).</li>
+                <li><strong>Çalıştır</strong>: ilerleme penceresi açılır; iptal ederseniz yarım veritabanı kalmaz. Sonunda rapor görünür ve kaydedilebilir.</li>
+            </ol>
+            <p>Araç sırasıyla şunları yapar:</p>
+            <ul class="bullet-list">
+                <li>Birebir kopya adaları ayıklar. Çakışmada küçük (daha özgül) alanı üstte sayar ve büyükten oyar. Statüleri adalardan ayırır.</li>
+                <li>Yol aksı uçlarını yakındaki aksa bağlar, kısa taşmaları kırpar, aksları kesişimlerde böler.</li>
+                <li>Yol genişliğini aks boyunca iki yandaki ada kenarları arasındaki boşluktan ölçer, standart genişliğe yuvarlar. İki yanında ada bulunmayan
+                aksa varsayılan genişlik verilir ve raporda sayılır. Yol tipini genişlikten verir; otoyolu siz atarsınız.</li>
+                <li>Platformu, kavşakları ve ada kenarını kurar. Meri fonksiyonunu bloklara aktarır: bloğun %90'ı tek kullanımdaysa blok o fonksiyonu alır, değilse
+                meri sınırlarından bölünür.</li>
+                <li>Raporda eşlemeyi, eşleşmeyen metinleri, varsayılan yoğunluk alan konut adalarını, meri ile yeni plan arasındaki kullanım alanı farkını ve
+                plan denetimi ile e-Plan ön denetimi özetini verir.</li>
+            </ul>
+            <p>
+                Aktarımdan sonra Plan Çiz &gt; <kbd>🔎 Planı denetle</kbd> ile bulguları tek tek gezin: varsayılan genişliği yanlış çıkan yollar Enkesit aktar ile,
+                eşleşmeyen ya da yanlış eşlenen adalar fonksiyon ver ve stil boyacısı ile düzeltilir. Büyük bir planın tamamı (binlerce ada) birkaç dakika sürer;
+                stüdyo çalışma alanı gibi birkaç yüz hektarlık bir alanı aktarmak daha hızlıdır.
+            </p>
+
             <h4>Yollar sayfası ne zaman gerekir?</h4>
             <p>
                 Plan Çiz sayfasıyla çizilen bir planda Yollar sayfasına gerek kalmaz; bu sayfa toplu ve eski işler içindir. <kbd>🧱 Yolorta'dan Platform</kbd>,

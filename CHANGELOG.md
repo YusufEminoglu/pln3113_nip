@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.13.0] - 2026-11-12
 
 ### Eklendi
 - Ada hafızası: bir yol ya da kavşak çözümü adayı tamamen örtüp silerse ada nitelikleriyle (fonksiyon, plan nitelikleri, AdaNo) plan dosyasındaki `pln_ada_hafizasi` tablosuna yazılır. Yol taşınınca ya da silinince, çözüm kaldırılınca aynı yerde (kesişim/birleşim ≥ 0,9) açılan blok fonksiyonsuz ada olmaz, eski adası geri gelir; resmî şemada kendi fonksiyon tablosuna. AdaNo başka adada kullanılıyorsa boş kalır. Tablo e-Plan aktarımına girmez.
@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Çizim yardımcılarının üçüncü sırası: dik yol (noktadan aksa ya da aksın üzerinden verilen uzunlukta), adayı N eşit alanlı parçaya bölme (uzun eksene dik), plan sınırını içe ya da dışa öteleme (geçici "Ötelenmiş sınır" çizgisi). "Yolu uzat" artık uzat/kırp: kavşağı geçen uç kırpılır. Mesafe aracı son parçanın uzunluğunu ve yön açısını da yazar. Yol Çiz'de Shift açı adımı seçilebilir (15°, 30°, 45°, 90°).
 - Donatı erişimi (6. bölüm): konut adalarından eğitim, sağlık, açık-yeşil, ibadet ve sosyal-kültürel donatılara yol ağı üzerinden yürüme erişimi; otoyol yürünmez. Mesafeler MPYY md. 12'den (ilkokul, ASM, çocuk bahçesi 500 m; ortaokul 1.000 m; lise 2.500 m; semt camisi 400 m, küçük cami 250 m); sosyal-kültürel 1.000 m mevzuatta olmayan bir öneridir. Sonuç: erişen nüfus ve alan payı, 2SFCA sunum endeksi (Luo ve Wang 2003; 1 = Ek-2 standardı), erişim alanı ve erişemeyen adalar katmanları.
 - Planlama birimleri (6. bölüm): birim katmanı plan dosyasında e-Plan'a gitmeyen ayrı tablo; seçili adalardan birim (adalar ve aralarındaki yollar, seçilmeyen adalara taşmaz), numaralama, birim bilançosu Excel'i (alan, kullanım, alt-üst nüfus, Ek-2 açığı; birim dışı satırıyla toplam plana eşit).
+- Meri planı aktarma (Yol Araçları sayfası, "Meri planı aktar…" ve Processing'de "Meri planı aktar"): var olan bir planı (imar adası poligonları ve serbest metin fonksiyonu, niteliksiz yol aksları, plan onama sınırı, isteğe bağlı statü katmanları) birleşik veritabanına aktarır. Fonksiyonlar otomatik eşlenir ve düzenlenebilir bir tabloda gösterilir (JSON olarak kaydedilir, yedek alandan yoğunluk kademesi okunur). Kopya adalar ayıklanır, çakışmada küçük alan üstte sayılır, Önlemli Alan ve OSB statü olarak yazılır. Yol aksları uçlarından bağlanır, kesişimlerde bölünür; genişlik iki yandaki ada kenarları arasındaki boşluktan ölçülüp standart genişliğe yuvarlanır, yol tipi genişlikten verilir. Platform, kavşaklar ve ada kenarı eklentinin motoruyla kurulur; meri fonksiyonları bloklara aktarılır, birden çok kullanımlı blok meri sınırlarından bölünür. Rapor: eşleme, eşleşmeyenler, varsayılan yoğunluk alan konut adaları, alan farkı, plan denetimi ve e-Plan ön denetimi özeti. İptal edilirse yarım veritabanı kalmaz.
 - Plan sürümleri (7. bölüm): "Sürüm kaydet" planın şimdiki halini (kaydedilmemiş düzenlemeler dahil) tarih-saatli ayrı GeoPackage'a yazar; "Sürümle karşılaştır" kullanım geçişlerini, eklenen ve kalkan adaları, ada numarası eşleşmesini katman ve Excel olarak verir.
 
 ### Değişti
@@ -26,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Canlı yol ağı izleyicisi açıkken plan katmanları kaldırılınca (projeden bir planı çıkarmak) QGIS çöküyordu: katman silinirken sinyal bağlantısı kendi yuvasının içinden çözülüyordu. İzlenen plan kaldırılınca izleyici projede kalan plana geçer.
 - Eklenti kaldırılınca canlı izleyici kapanmıyor, yol motorunda ölü kanca kalıyordu.
 - Eğik çıkmaz yolda daire dönüş cebinin çevresinde ada kenarı parça parça kalıyor, platformun dışında kenar parçaları ve yerel ≠ tam kurma farkı oluyordu.
+- 3B (Z değerli) geometriler Z'siz plan tablolarına yazılırken sağlayıcı tarafından reddediliyordu (ör. CAD'den dışa aktarılmış adalar); Z ve M artık yazarken atılır.
 - Düzenleme kipinde Yol Çiz'den sonra tek Ctrl+Z zinciri yarıda kalabiliyordu (son düzenleme tarihi etiketsiz adım olarak yazılıyordu).
 
 ## [1.12.0] - 2026-11-10

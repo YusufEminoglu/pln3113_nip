@@ -1925,7 +1925,14 @@ def _yazilabilir(katman, geometri):
     """Katmanın geometri tipine uygun: çok parçalı tipe çevrilir; tek parçalı tablo (resmî
     şemanın kimi XSD tipleri) tek parçalı geometri alır, birden çok parça varsa en büyüğü."""
     geometri = QgsGeometry(geometri)
-    if QgsWkbTypes.isMultiType(_alt(katman).wkbType()):
+    tip = _alt(katman).wkbType()
+    # Z/M'li kaynak (ör. 3B dışa aktarılmış CAD poligonu) Z/M'siz tabloya yazılamaz: sağlayıcı nesneyi reddeder.
+    if geometri.constGet() is not None:
+        if geometri.constGet().is3D() and not QgsWkbTypes.hasZ(tip):
+            geometri.get().dropZValue()
+        if geometri.constGet().isMeasure() and not QgsWkbTypes.hasM(tip):
+            geometri.get().dropMValue()
+    if QgsWkbTypes.isMultiType(tip):
         geometri.convertToMultiType()
     elif geometri.isMultipart():
         parcalar = geometri.asGeometryCollection()
