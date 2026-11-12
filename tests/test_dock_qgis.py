@@ -920,6 +920,90 @@ def check_dashboard_escapes_layer_text(_rig_factory):
     return f"{len(html_text)} characters, field value present only escaped; estimate has no verdict"
 
 
+def check_plan_ciz_v113(rig_factory):
+    """v1.13 Plan Çiz bağlantıları: plan açılınca proje KRS'si plan KRS'si; çizim yardımcılarının üçüncü
+    sırası ve "Parça sayısı" ölçüsü; açı adımı; plan denetimi ve e-Plan ön denetimi listede açılır; donatı
+    erişimi penceresi hesaplar; seçili adalardan planlama birimi; sürüm kaydet ve karşılaştır; eklenti
+    kaldırılınca yol motorunda kanca, projede izleyici sinyali kalmaz."""
+    from qgis.core import QgsCoordinateReferenceSystem, QgsProject
+
+    rig = rig_factory()
+    tmpdir = tempfile.mkdtemp(prefix="nip-dock-v113-")
+    problems = []
+    try:
+        project = QgsProject.instance()
+        project.clear()
+        project.setCrs(QgsCoordinateReferenceSystem("EPSG:4326"))
+        mpyy_road = importlib.import_module(f"{PACKAGE}.core.mpyy_road")
+        izgara = importlib.import_module(f"{PACKAGE}.tests.test_yol_agi_qgis")._izgara
+        alan, _cizgi, _ = izgara(tmpdir, "dock_v113", 3)
+        pump(0.6)
+        if project.crs().authid() != alan.crs().authid():
+            problems.append(f"plan açılınca proje KRS'si {project.crs().authid()}, plan {alan.crs().authid()}")
+        dock = rig.dock
+        for kod in ("dik_yol", "esit_bol", "sinir_otele"):
+            if kod not in dock._plan_dugmeleri:
+                problems.append(f"Plan Çiz'de '{kod}' düğmesi yok")
+        dock._plan_olcu_goster("esit_bol")
+        if dock.spn_plan_olcu.decimals() != 0 or dock.spn_plan_olcu.suffix():
+            problems.append("eşit bölmenin ölçüsü tam sayı ve birimsiz değil")
+        dock._plan_olcu_goster("dik_yol")
+        if dock.spn_plan_olcu.suffix() != " m":
+            problems.append("dik yol ölçüsü metre değil")
+        aci = importlib.import_module(f"{PACKAGE}.maptools.mpyy_road_tool")
+        dock.cmb_aci_adimi.setCurrentIndex(dock.cmb_aci_adimi.findData(15))
+        if aci.aci_adimi() != 15:
+            problems.append(f"açı adımı kutusu ayarı yazmadı: {aci.aci_adimi()}")
+        dock.cmb_aci_adimi.setCurrentIndex(dock.cmb_aci_adimi.findData(45))
+
+        dock.btn_plan_denetle.click()
+        pump(0.2)
+        pencere = getattr(dock, "_denetim_penceresi", None)
+        if pencere is None or not pencere.isVisible() or pencere.windowTitle() != "Plan denetimi":
+            problems.append("Planı denetle penceresi açılmadı")
+        dock.btn_eplan_denetim.click()
+        pump(0.2)
+        pencere = getattr(dock, "_denetim_penceresi", None)
+        if pencere is None or pencere.windowTitle() != "e-Plan ön denetimi" or pencere.tablo.rowCount() == 0:
+            problems.append("e-Plan ön denetimi listede açılmadı (fonksiyonsuz adalar bulgu olmalı)")
+        if any("e-Plan" in t for _k, t in rig.boxes.shown):
+            problems.append("e-Plan ön denetimi hâlâ mesaj kutusunda")
+
+        erisim = dock._on_erisim()
+        sonuc = erisim.hesapla()
+        if not erisim.durum.text():
+            problems.append("erişim penceresi durum yazmadı")
+        if sonuc is not None and erisim.tablo.rowCount() != len(sonuc.kategoriler):
+            problems.append("erişim tablosu kategori sayısıyla uyuşmuyor")
+
+        adalar = [f.id() for f in alan.getFeatures() if not f["mpyy_tur"]][:2]
+        alan.selectByIds(adalar)
+        fid = dock._on_birim_secili(adi="Merkez", turu="Mahalle")
+        birim = dock.cmb_bil_bolge.currentLayer()
+        if fid is None or birim is None or birim.featureCount() != 1:
+            problems.append(f"seçili adalardan birim eklenmedi ({fid}, {birim})")
+
+        yol = dock._on_surum_kaydet()
+        if not yol or not os.path.exists(yol):
+            problems.append("sürüm kaydedilmedi")
+        else:
+            fark = dock._on_surum_karsilastir(surum=yol)
+            if not fark or fark["ozet"]["eklenen"] or fark["ozet"]["kalkan"]:
+                problems.append(f"kaydedilen sürümle fark sıfır değil: {fark and fark['ozet']}")
+
+        izleyici = dock._yol_izleyici
+        rig.plugin.unload()
+        rig.plugin.dock = None
+        if mpyy_road.KOMUT_KANCALARI:
+            problems.append(f"eklenti kaldırılınca yol motorunda {len(mpyy_road.KOMUT_KANCALARI)} kanca kaldı")
+        if izleyici._acik or izleyici._katman is not None:
+            problems.append("eklenti kaldırılınca canlı izleyici açık kaldı")
+    finally:
+        rig.close()
+        QgsProject.instance().clear()
+    fail_if(problems)
+
+
 CHECKS = (
     check_contrast_three_themes,
     check_width_1366x728,
@@ -928,6 +1012,7 @@ CHECKS = (
     check_names_and_network_note,
     check_nip_run_estimate_and_boundary_crs,
     check_dashboard_escapes_layer_text,
+    check_plan_ciz_v113,
 )
 
 

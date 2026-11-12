@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Eklendi
+- Ada hafızası: bir yol ya da kavşak çözümü adayı tamamen örtüp silerse ada nitelikleriyle (fonksiyon, plan nitelikleri, AdaNo) plan dosyasındaki `pln_ada_hafizasi` tablosuna yazılır. Yol taşınınca ya da silinince, çözüm kaldırılınca aynı yerde (kesişim/birleşim ≥ 0,9) açılan blok fonksiyonsuz ada olmaz, eski adası geri gelir; resmî şemada kendi fonksiyon tablosuna. AdaNo başka adada kullanılıyorsa boş kalır. Tablo e-Plan aktarımına girmez.
+- Çekiç (T) biçimli dönüş cebi: Yol Çiz panelinde daire ya da çekiç seçilir. Kollar aksa diktir; kol yarı uzunluğu varsayılan 9 m, kol genişliği en az 6,1 m (IFC 2021 D103.4). Yolorta'ya `DonusCebiTipi` ve `DonusCebiKolGenisligi` alanları eklendi; alanı olmayan eski planlarda cep daire kalır.
+- Planı denetle (5. bölüm) ve e-Plan ön denetimi bulguları tıklanabilir bir listede açılır: satıra tıklayınca nesne seçilir ve harita ona yaklaşır; seviye süzgeci, yeniden denetle, panoya kopyala. Yeni denetimler: yakalanmamış yol ucu, örtüşen aks, cephesiz ada, ince ada, kullanım ile yol kademesi (sanayi ve ticaret yalnız ikinci derece yola, eğitim ve konut otoyola cephe), fonksiyonsuz ve numarasız ada. Eşikler `pln3113_nip/denetim/` ayarlarında.
+- Çizim yardımcılarının üçüncü sırası: dik yol (noktadan aksa ya da aksın üzerinden verilen uzunlukta), adayı N eşit alanlı parçaya bölme (uzun eksene dik), plan sınırını içe ya da dışa öteleme (geçici "Ötelenmiş sınır" çizgisi). "Yolu uzat" artık uzat/kırp: kavşağı geçen uç kırpılır. Mesafe aracı son parçanın uzunluğunu ve yön açısını da yazar. Yol Çiz'de Shift açı adımı seçilebilir (15°, 30°, 45°, 90°).
+- Donatı erişimi (6. bölüm): konut adalarından eğitim, sağlık, açık-yeşil, ibadet ve sosyal-kültürel donatılara yol ağı üzerinden yürüme erişimi; otoyol yürünmez. Mesafeler MPYY md. 12'den (ilkokul, ASM, çocuk bahçesi 500 m; ortaokul 1.000 m; lise 2.500 m; semt camisi 400 m, küçük cami 250 m); sosyal-kültürel 1.000 m mevzuatta olmayan bir öneridir. Sonuç: erişen nüfus ve alan payı, 2SFCA sunum endeksi (Luo ve Wang 2003; 1 = Ek-2 standardı), erişim alanı ve erişemeyen adalar katmanları.
+- Planlama birimleri (6. bölüm): birim katmanı plan dosyasında e-Plan'a gitmeyen ayrı tablo; seçili adalardan birim (adalar ve aralarındaki yollar, seçilmeyen adalara taşmaz), numaralama, birim bilançosu Excel'i (alan, kullanım, alt-üst nüfus, Ek-2 açığı; birim dışı satırıyla toplam plana eşit).
+- Plan sürümleri (7. bölüm): "Sürüm kaydet" planın şimdiki halini (kaydedilmemiş düzenlemeler dahil) tarih-saatli ayrı GeoPackage'a yazar; "Sürümle karşılaştır" kullanım geçişlerini, eklenen ve kalkan adaları, ada numarası eşleşmesini katman ve Excel olarak verir.
+
+### Değişti
+- Plan bilançosunda ada (ve yol) artık en çok örtüştüğü planlama birimine sayılır (önceden iç noktasının düştüğü birime); birim bilançosuyla aynı kural. Planlama birimiyle hesaplanan bilançonun sonuçları bu yüzden biraz değişebilir.
+- e-Plan ön denetiminde üst üste binen ya da bir bölümü ortak Yolorta aksları hatadır; önceden hazır görünen bir plan bu yüzden hazır değil çıkabilir.
+- Plan açılınca proje KRS'si planın metrik KRS'si olur; Plan Çiz araçlarının yakalama toleransları tuval birimiyle ölçülür.
+- Plan bilançosu yol aksının yalnız genişlik ve tip alanlarını okur (Kontrol alanı hesaplanmaz); büyük planda daha hızlı.
+
+### Düzeltildi
+- Canlı yol ağı izleyicisi açıkken plan katmanları kaldırılınca (projeden bir planı çıkarmak) QGIS çöküyordu: katman silinirken sinyal bağlantısı kendi yuvasının içinden çözülüyordu. İzlenen plan kaldırılınca izleyici projede kalan plana geçer.
+- Eklenti kaldırılınca canlı izleyici kapanmıyor, yol motorunda ölü kanca kalıyordu.
+- Eğik çıkmaz yolda daire dönüş cebinin çevresinde ada kenarı parça parça kalıyor, platformun dışında kenar parçaları ve yerel ≠ tam kurma farkı oluyordu.
+- Düzenleme kipinde Yol Çiz'den sonra tek Ctrl+Z zinciri yarıda kalabiliyordu (son düzenleme tarihi etiketsiz adım olarak yazılıyordu).
+
 ## [1.12.0] - 2026-11-10
 
 ### Eklendi

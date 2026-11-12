@@ -164,6 +164,43 @@ def test_yerel_tam(tmpdir):
         _karsilastir(senaryo, yerel, _anlik(alan, cizgi))
 
 
+def test_izleyici_iki_plan(tmpdir):
+    """Projede iki plan varken izlenen planın katmanları kaldırılınca izleyici kalan plana geçer;
+    kapatılınca proje sinyallerinden çözülür."""
+    from qgis.PyQt.QtCore import QEventLoop, QTimer
+    from pln3113_nip.core.nip_workspace import create_nip_workspace, load_nip_layers
+    from pln3113_nip.maptools.yol_agi_izleyici import YolAgiIzleyici
+
+    print("İki planlı projede canlı izleyici")
+    project = QgsProject.instance()
+    _izgara(tmpdir, "iki_plan_a", 2)
+    ikinci = os.path.join(tmpdir, "iki_plan_b.gpkg")
+    create_nip_workspace(ikinci, schema_type="mpyy_birlesik")
+    load_nip_layers(ikinci, project=project)
+    izleyici = YolAgiIzleyici(gecikme_ms=100)
+    izleyici.etkin(True)
+
+    def dosya(k):
+        return os.path.normcase(k.source().split("|")[0]) if k is not None else None
+    ilk = dosya(izleyici._katman)
+    # Kaldırılan planda bekleyen aks değişikliği (zamanlayıcı dolmadan plan kaldırıldı) öbür planda kurma yaptırmaz.
+    gelen = []
+    izleyici.guncellendi.connect(gelen.append)
+    izleyici._degisen = {1: None}
+    izleyici._zamanlayici.start()
+    project.removeMapLayers([k.id() for k in project.mapLayers().values() if dosya(k) == ilk])
+    dongu = QEventLoop()
+    QTimer.singleShot(300, dongu.quit)
+    dongu.exec()
+    sonra = dosya(izleyici._katman)
+    _ok("izlenen plan kaldırılınca izleyici öbür plana bağlanır", ilk is not None and sonra is not None and sonra != ilk,
+        f"{ilk} -> {sonra}")
+    _ok("kaldırılan planın bekleyen değişikliği öbür planda ağ kurdurmaz", not gelen and not izleyici._degisen,
+        f"{len(gelen)} kurma, bekleyen {izleyici._degisen}")
+    izleyici.etkin(False)
+    _ok("kapatılan izleyici katmandan ve projeden çözülür", izleyici._katman is None)
+
+
 def test_izleyici(tmpdir):
     from qgis.PyQt.QtCore import QEventLoop, QTimer
     from pln3113_nip.maptools.yol_agi_izleyici import YolAgiIzleyici
@@ -1453,6 +1490,236 @@ def test_ada_birlesmesi_paylasilan_blok(tmpdir):
         f"çakışma {cakisma:.1f} m², konut {sol.geometry().area():.0f} -> {konut:.0f}, eğitim {ust is not None}")
 
 
+def _cekic_plani(tmpdir, ad, alansiz=False):
+    """Birleşik plan; ``alansiz``: v1.13'ten önceki plan gibi dönüş cebi biçimi alanları silinir."""
+    from pln3113_nip.core import nip_birlesik as nb
+    from pln3113_nip.core.nip_workspace import create_nip_workspace, load_nip_layers
+    from pln3113_nip.maptools.mpyy_road_tool import MpyyYolCizimAraci
+    project = QgsProject.instance()
+    project.clear()
+    QgsApplication.processEvents()
+    gpkg = os.path.join(tmpdir, f"{ad}.gpkg")
+    create_nip_workspace(gpkg, schema_type="mpyy_birlesik")
+    load_nip_layers(gpkg, project=project)
+    cizgi = nb.birlesik_katman("cizgi", project)
+    if alansiz:
+        silinecek = [cizgi.fields().indexOf(a) for a in ("DonusCebiTipi", "DonusCebiKolGenisligi")]
+        cizgi.dataProvider().deleteAttributes([i for i in silinecek if i >= 0])
+        cizgi.updateFields()
+    k, _ = MpyyYolCizimAraci.katmanlari_bul()
+    return k, cizgi
+
+
+def _cep_olcumu(k, uc):
+    """Çıkmaz uç çevresi (40 m'lik kutu): taşıt yolu, bütün platform, kutuya değen ada kenarları."""
+    kutu = QgsGeometry.fromPointXY(uc).buffer(20, 64)  # daire: kesim kenarları kısa kalır, ölçülen kenarlara karışmaz
+    tasit = QgsGeometry.unaryUnion([f.geometry() for f in k["DigerYolNesneleri"].getFeatures()
+                                    if f["DigerYolNesneTip"] == "TasitYolu"]).intersection(kutu)
+    platform = QgsGeometry.unaryUnion([f.geometry() for f in k["DigerYolNesneleri"].getFeatures()])
+    kenar = [f.geometry() for f in k["AdaKenari"].getFeatures() if f.geometry().intersects(kutu)]
+    return tasit, platform, kenar
+
+
+def _kenar_acilari(g, aks_aci, en_az=5.0):
+    """Poligon kenarlarından en_az metreden uzun olanların (uzunluk, aksa göre açı 0-90°)."""
+    out = []
+    g = g.simplify(0.001)  # birleşimin düz kenarda bıraktığı ara düğümler
+    for parca in (g.asGeometryCollection() if g.isMultipart() else [g]):
+        for halka in parca.asPolygon():
+            for a, b in zip(halka, halka[1:]):
+                if a.distance(b) >= en_az:
+                    aci = abs(math.degrees(math.atan2(b.y() - a.y(), b.x() - a.x())) - aks_aci) % 180.0
+                    out.append((round(a.distance(b), 2), round(min(aci, 180.0 - aci), 4)))
+    return out
+
+
+def test_daire_cebi_egik(tmpdir):
+    """Eğik (60°) çıkmaz yolda daire dönüş cebi: ada kenarı cebin çevresini tek çizgide izler, platform dışında
+    kenar parçası kalmaz; Yol Çiz = tam kurma = yerel kurma (ada kenarı uzunluğu)."""
+    import pln3113_nip.core.mpyy_road as m
+    from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
+
+    print("Eğik çıkmaz yolda daire dönüş cebi")
+    k, cizgi = _cekic_plani(tmpdir, "daire_egik")
+    ana = m.YolProfili(serit_sayisi=1, serit_genisligi=3.5, sol_kaldirim=2.0, sag_kaldirim=2.0)
+    sokak = m.YolProfili(serit_sayisi=1, serit_genisligi=3.0, sol_kaldirim=2.0, sag_kaldirim=2.0, donus_cebi=9.0)
+    m.yol_ekle(_line([(-500, 100), (1500, 100)]), ana, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+    a = math.radians(60.0)
+    uc_xy = (150 + 150 * math.cos(a), 100 + 150 * math.sin(a))
+    m.yol_ekle(_line([(150, 100), uc_xy]), sokak, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+    uc = QgsPointXY(X0 + uc_xy[0], Y0 + uc_xy[1])
+
+    def olc():
+        _t, platform, kenar = _cep_olcumu(k, uc)
+        sinir = QgsGeometry(platform.constGet().boundary())
+        disarida = sum(g.difference(sinir.buffer(0.05, 4)).length() for g in kenar)
+        yakin = [g for g in kenar if g.distance(QgsGeometry.fromPointXY(uc)) < 15]
+        return disarida, len(yakin), sum(g.length() for g in kenar)
+    cizim = olc()
+    yol_agini_guncelle()
+    tam = olc()
+    sokak_f = next(f for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta" and f["DonusCebi"])
+    yol_agini_guncelle(eski={sokak_f.id(): (QgsGeometry(sokak_f.geometry()), m.yari_genislik(sokak))})
+    yerel = olc()
+    _ok("daire cebi (60°): platform sınırı dışında ada kenarı yok, cebin çevresinde tek kenar (Yol Çiz, tam, yerel)",
+        all(x[0] < 0.05 and x[1] == 1 for x in (cizim, tam, yerel)), f"{cizim} {tam} {yerel}")
+    _ok("daire cebi (60°): Yol Çiz = tam = yerel kurma (ada kenarı uzunluğu ± 0,05 m)",
+        abs(cizim[2] - tam[2]) < 0.05 and abs(yerel[2] - tam[2]) < 0.05, f"{cizim[2]:.3f} {tam[2]:.3f} {yerel[2]:.3f}")
+
+
+def test_cekic_cebi(tmpdir):
+    """Çıkmaz uçta çekiç (T) biçimli dönüş cebi: kollar aksa dik, kol genişliği >= 6,1 m, platform tek
+    parça, ada kenarı cebi izler, Yol Çiz = tam kurma = yerel kurma; alanı olmayan eski planda daire."""
+    import pln3113_nip.core.mpyy_road as m
+    from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
+
+    print("Çıkmaz uçta çekiç (T) biçimli dönüş cebi")
+    k, cizgi = _cekic_plani(tmpdir, "cekic")
+    ana = m.YolProfili(serit_sayisi=1, serit_genisligi=3.5, sol_kaldirim=2.0, sag_kaldirim=2.0)
+    sokak = m.YolProfili(serit_sayisi=1, serit_genisligi=3.0, sol_kaldirim=2.0, sag_kaldirim=2.0,
+                         donus_cebi=m.CEKIC_KOL_YARI_UZUNLUGU, donus_cebi_tipi=m.CEKIC)
+    m.yol_ekle(_line([(-500, 100), (1500, 100)]), ana, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+    # Eğik sokak (aks 60°): kolların aksa dikliği koordinat eksenlerinden bağımsız ölçülür.
+    a = math.radians(60.0)
+    ux, uy = math.cos(a), math.sin(a)
+    uc_xy = (150 + 150 * ux, 100 + 150 * uy)
+    s = m.yol_ekle(_line([(150, 100), uc_xy]), sokak, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+    uc = QgsPointXY(X0 + uc_xy[0], Y0 + uc_xy[1])
+    L, W = m.cekic_olculeri(sokak)
+    tasit, platform, kenar = _cep_olcumu(k, uc)
+
+    def p(boy, en):  # uçtan aks boyunca ``boy`` (ileri +) ve aksa dik ``en`` (sol +) uzaktaki nokta
+        return QgsPointXY(uc.x() + ux * boy - uy * en, uc.y() + uy * boy + ux * en)
+
+    def nokta(boy, en):
+        return QgsGeometry.fromPointXY(p(boy, en))
+    acilar = _kenar_acilari(tasit, 60.0)
+    on_kenar = max(acilar, default=(0, 0))
+    # Kol genişliği: kol ucunun 0,3 m içinde aks yönündeki kesitin taşıt yolundaki uzunluğu (iki kolda).
+    kesitler = [round(QgsGeometry.fromPolylineXY([p(2, en), p(-14, en)]).intersection(tasit).length(), 3)
+                for en in (L - 0.3, -(L - 0.3))]
+    _ok("çekiç: 1 cep; ön kenar 2 x 9 m ve aksa dik (± 0,5°); cebin bütün düz kenarları aksa dik ya da paralel",
+        s.get("donus_cebi") == 1 and abs(on_kenar[0] - 2 * L) < 0.05 and abs(on_kenar[1] - 90.0) <= 0.5
+        and all(min(abs(x - 90.0), x) <= 0.5 for _u, x in acilar), f"L {L} W {W} kenarlar {acilar}")
+    _ok(f"kol genişliği >= 6,1 m (6,0 m taşıt yolunda 6,1'e çıkar); iki kolda da {W:g} m",
+        W == m.CEKIC_EN_AZ_KOL and all(abs(x - W) < 0.02 for x in kesitler), f"{kesitler}")
+    ic = [tasit.contains(nokta(-0.3, L - 0.3)), tasit.contains(nokta(-W + 0.3, -(L - 0.3)))]
+    dis = [not tasit.contains(nokta(0.5, 0)), not tasit.contains(nokta(-W - 3.0, L - 0.3))]
+    parcalar = platform.asGeometryCollection() if platform.isMultipart() else [platform]
+    # Bileşenlerin birleşiminde kalan sıfır alanlı kıl boşluklar delik sayılmaz.
+    delikler = [QgsGeometry.fromPolygonXY([h]).area() for h in parcalar[0].asPolygon()[1:]] if parcalar else []
+    _ok("kol uçları taşıt yolu, kolların önü ve arkası değil; platform tek parça, deliksiz",
+        all(ic) and all(dis) and len(parcalar) == 1 and all(a < 0.01 for a in delikler),
+        f"{ic} {dis} parça {len(parcalar)} delik {max(delikler, default=0):.4f}")
+    # Köşe yuvarlama cebi izler: kol ile gövde arasındaki içbükey köşeler yuvarlanır (platform 1 m: kolun gövdeden
+    # taşan 6 m'sinin yarısı eksi kaldırım; taşıt yolu onunla eş merkezli 3 m), kolun dış yarısı tam genişlikte.
+    kb = sokak.sol_kaldirim
+    platform_kose = [platform.contains(nokta(-W - kb - 0.1, en * (3.0 + kb + 0.1))) for en in (1, -1)]
+    tasit_kose = [tasit.contains(nokta(-W - 0.2, en * 3.2)) for en in (1, -1)]
+    _ok("kol ile gövde arasındaki köşeler yuvarlanır: platformda ve taşıt yolunda eş merkezli dolgu (iki yanda)",
+        all(platform_kose) and all(tasit_kose), f"platform {platform_kose} taşıt {tasit_kose}")
+    # Ada kenarı cebi izler: cebin çevresindeki platform sınırının tamamı ada kenarı, ön kenar kaldırım kadar önde.
+    dis_halka = QgsGeometry.fromPolylineXY(parcalar[0].asPolygon()[0])
+    sinir = dis_halka.intersection(QgsGeometry.fromPointXY(uc).buffer(16, 32))
+    acik = sinir.difference(QgsGeometry.unaryUnion(kenar).buffer(0.05, 4)).length()
+    yakin = [g for g in kenar if g.distance(QgsGeometry.fromPointXY(uc)) < 15]
+    _ok("ada kenarı cebin çevresini tek çizgide izler (platform sınırında açık yok), kaldırım 2 m",
+        acik < 0.1 and len(yakin) == 1 and yakin[0].distance(nokta(2.0, 0)) < 0.02
+        and yakin[0].distance(nokta(-1.0, L + 2.0)) < 0.02, f"açık {acik:.3f} m, {len(yakin)} kenar")
+    yazilan = [(f["DonusCebi"], f["DonusCebiTipi"]) for f in cizgi.getFeatures()
+               if f["mpyy_tur"] == "Yolorta" and f["DonusCebi"]]
+
+    def anlik():
+        tur = {}
+        for f in k["DigerYolNesneleri"].getFeatures():
+            tur.setdefault(f["DigerYolNesneTip"], []).append(f.geometry())
+        kenar_ = [f.geometry() for f in k["AdaKenari"].getFeatures()]
+        return {t: QgsGeometry.unaryUnion(v) for t, v in tur.items()}, sum(g.length() for g in kenar_)
+
+    def fark(x, y):
+        return max(x[0][t].symDifference(y[0][t]).area() for t in x[0]) if set(x[0]) == set(y[0]) else 1e9
+    cizim = anlik()
+    s_tam = yol_agini_guncelle()
+    tam = anlik()
+    sokak_f = next(f for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta" and f["DonusCebi"])
+    s_yerel = yol_agini_guncelle(eski={sokak_f.id(): (QgsGeometry(sokak_f.geometry()),
+                                                     m.yari_genislik(m.profil_alanlardan(sokak_f)))})
+    yerel = anlik()
+    _ok("DonusCebiTipi = Cekic yazılır; Yol Çiz, tam kurma ve yerel kurma aynı cebi verir",
+        yazilan == [(m.CEKIC_KOL_YARI_UZUNLUGU, m.CEKIC)] and fark(cizim, tam) < 0.05 and fark(tam, yerel) < 0.05
+        and abs(cizim[1] - tam[1]) < 0.5 and abs(tam[1] - yerel[1]) < 0.05 and s_yerel.get("yerel")
+        and not s_tam["hata"], f"{yazilan} {fark(cizim, tam):.3f} {fark(tam, yerel):.3f} yerel {s_yerel.get('yerel')} "
+        f"kenar {cizim[1]:.2f}/{tam[1]:.2f}/{yerel[1]:.2f} {s_tam['hata']}")
+
+    # Elle kol genişliği 8 m: alana yazılır, ağ kurulunca da 8 m.
+    s2 = m.YolProfili(**{**sokak.__dict__, "donus_cebi_kol": 8.0})
+    m.yol_ekle(_line([(800, 100), (800, 220)]), s2, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+    yol_agini_guncelle()
+    uc2 = QgsPointXY(X0 + 800, Y0 + 220)
+    tasit2 = _cep_olcumu(k, uc2)[0]
+    kesit = QgsGeometry.fromPolylineXY([QgsPointXY(uc2.x() + L - 0.3, uc2.y() + 2),
+                                        QgsPointXY(uc2.x() + L - 0.3, uc2.y() - 14)]).intersection(tasit2).length()
+    kol = [f["DonusCebiKolGenisligi"] for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta"
+           and f["DonusCebi"] and f.geometry().boundingBox().xMinimum() - X0 > 790]
+    _ok("elle verilen 8 m kol genişliği alana yazılır, ağ yeniden kurulunca kol 8 m",
+        kol == [8.0] and abs(kesit - 8.0) < 0.02, f"{kol} {kesit:.3f}")
+
+    # Eski plan (alan yok): çekiç seçilse de cep daire; alanlı plandaki daire cebiyle aynı.
+    daire = m.YolProfili(**{**sokak.__dict__, "donus_cebi_tipi": m.DAIRE})
+    k2, cizgi2 = _cekic_plani(tmpdir, "cekic_eski", alansiz=True)
+    m.yol_ekle(_line([(-500, 100), (1500, 100)]), ana, k2["Yolorta"], k2["DigerYolNesneleri"], k2["AdaKenari"])
+    m.yol_ekle(_line([(150, 100), (150, 250)]), sokak, k2["Yolorta"], k2["DigerYolNesneleri"], k2["AdaKenari"])
+    uc3 = QgsPointXY(X0 + 150, Y0 + 250)
+    eski_cizim = _cep_olcumu(k2, uc3)[0]
+    yol_agini_guncelle()
+    eski_tam = _cep_olcumu(k2, uc3)[0]
+    alanlar_yok = "DonusCebiTipi" not in cizgi2.fields().names()
+    k3, _c3 = _cekic_plani(tmpdir, "cekic_daire")
+    m.yol_ekle(_line([(-500, 100), (1500, 100)]), ana, k3["Yolorta"], k3["DigerYolNesneleri"], k3["AdaKenari"])
+    m.yol_ekle(_line([(150, 100), (150, 250)]), daire, k3["Yolorta"], k3["DigerYolNesneleri"], k3["AdaKenari"])
+    yol_agini_guncelle()
+    yeni_daire = _cep_olcumu(k3, uc3)[0]
+    yuvarlak = eski_tam.contains(QgsGeometry.fromPointXY(QgsPointXY(uc3.x() + 6.3, uc3.y() + 6.3)))
+    _ok("alanı olmayan eski planda cep daire (Yol Çiz ve tam kurma), alanlı plandaki daireyle aynı",
+        alanlar_yok and yuvarlak and eski_cizim.symDifference(eski_tam).area() < 0.05
+        and eski_tam.symDifference(yeni_daire).area() < 0.05,
+        f"alan yok {alanlar_yok} {eski_cizim.symDifference(eski_tam).area():.3f} "
+        f"{eski_tam.symDifference(yeni_daire).area():.3f}")
+    QgsProject.instance().clear()
+    QgsApplication.processEvents()
+
+
+def test_cep_paneli():
+    from qgis.core import QgsSettings
+    import pln3113_nip.core.mpyy_road as m
+    from pln3113_nip.maptools.mpyy_road_panel import YolProfilPaneli, kayitli_profil
+
+    print("Yol Çiz paneli: dönüş cebi biçimi")
+    panel = YolProfilPaneli(m.YolProfili())
+    gelen = []
+    panel.profilDegisti.connect(gelen.append)
+    panel.cmb_cep_tipi.setCurrentIndex(panel.cmb_cep_tipi.findData(m.CEKIC))
+    p = panel.profil()
+    deger = QgsSettings().value("pln3113_nip/mpyy_yol/donus_cebi_tipi")
+    _ok("Çekiç seçilince cep 9,0 m kol yarı uzunluğuyla açılır, kol genişliği etkin, ayara yazılır",
+        p.donus_cebi_tipi == m.CEKIC and p.donus_cebi == 9.0 and panel.cep_kol.isEnabled() and bool(gelen)
+        and deger == m.CEKIC and panel.lbl_cep.text().startswith("Çekiç"), f"{p} {deger}")
+    panel.cep_kol.setValue(7.5)
+    yeni = YolProfilPaneli()
+    k = kayitli_profil()
+    _ok("biçim ve kol genişliği QgsSettings ile hatırlanır (yeni panel Çekiç, 7,5 m açılır)",
+        k.donus_cebi_tipi == m.CEKIC and k.donus_cebi_kol == 7.5 and yeni.profil().donus_cebi_tipi == m.CEKIC
+        and yeni.profil().donus_cebi_kol == 7.5, str(k))
+    yeni.cep_kol.setValue(6.0)
+    yeni.cmb_cep_tipi.setCurrentIndex(yeni.cmb_cep_tipi.findData(m.DAIRE))
+    _ok("Otomatik kol genişliği profilde 0; Daire seçilince kol genişliği devre dışı",
+        yeni.profil().donus_cebi_kol == 0.0 and not yeni.cep_kol.isEnabled()
+        and kayitli_profil().donus_cebi_tipi == m.DAIRE)
+    yeni.cep.ayarla(0.0)
+    panel.deleteLater()
+    yeni.deleteLater()
+
+
 def run_all(tmpdir):
     test_kaydirici()
     test_sembol_birimleri()
@@ -1463,6 +1730,9 @@ def run_all(tmpdir):
     test_izgarali_bindirme_hatasi()
     test_ilerleme_ve_iptal(tmpdir)
     test_donus_cebi(tmpdir)
+    test_daire_cebi_egik(tmpdir)
+    test_cekic_cebi(tmpdir)
+    test_cep_paneli()
     test_asimetrik_kaldirim(tmpdir)
     test_resmi_cep_ve_geri_al(tmpdir)
     test_resmi_sema(tmpdir)
@@ -1473,6 +1743,7 @@ def run_all(tmpdir):
     test_elle_cizilen_aks(tmpdir)
     test_yerel_tam(tmpdir)
     test_izleyici(tmpdir)
+    test_izleyici_iki_plan(tmpdir)
     test_tek_adimda_geri_al(tmpdir)
     test_refujlu_ag(tmpdir)
     test_buyuk_ag(tmpdir)

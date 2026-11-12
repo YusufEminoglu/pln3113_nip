@@ -102,7 +102,9 @@ YOLORTA_EK_ALANLAR = (
     ("SolKaldirimGenisligi", "double", "Sol kaldırım (m)"),
     ("SagKaldirimGenisligi", "double", "Sağ kaldırım (m)"),
     ("KoseYaricapi", "double", "Kavşak köşe yarıçapı (m)"),
-    ("DonusCebi", "double", "Çıkmaz uçta dönüş cebi yarıçapı (m, boşsa yok)"),
+    ("DonusCebi", "double", "Çıkmaz uçta dönüş cebi: daire yarıçapı ya da çekiç kol yarı uzunluğu (m, boşsa yok)"),
+    ("DonusCebiTipi", "string", "Dönüş cebi biçimi (Daire / Cekic; boşsa daire)"),
+    ("DonusCebiKolGenisligi", "double", "Çekiç kol genişliği (m, boşsa taşıt yolu; en az 6,1)"),
     # Yol genişlik sembolü (Ek-1e NİP): aks üzerindeki yeri (0 baş, 1 son) ve durumu.
     ("SembolKonumu", "double", "Genişlik sembolü yeri (0-1, boşsa yok)"),
     ("SembolDurumu", "int", "Genişlik sembolü (boş: otomatik, 1: elle eklendi, -1: elle kaldırıldı)"),
@@ -126,7 +128,7 @@ def yolorta_alanlarini_tamamla(layer) -> list:
     eksik = [(ad, tip) for ad, tip, _ in YOLORTA_EK_ALANLAR if fields.indexFromName(ad) < 0]
     if not eksik:
         return []
-    tur = {"int": QVariant.Int, "double": QVariant.Double}
+    tur = {"int": QVariant.Int, "double": QVariant.Double, "string": QVariant.String}
     with contextlib.suppress(Exception):  # salt okunur dosya: alan eklenemez, varsayılan kullanılır
         if layer.dataProvider().addAttributes([QgsField(ad, tur[tip]) for ad, tip in eksik]):
             layer.updateFields()
@@ -152,6 +154,10 @@ def enkesit_duzenleyici(ad: str) -> QgsEditorWidgetSetup:
         cfg = {"Min": 0.0, "Max": 50.0, "Step": 0.5, "Precision": 1, "Style": "SpinBox"}
     elif ad == "DonusCebi":
         cfg = {"Min": 0.0, "Max": 30.0, "Step": 0.5, "Precision": 1, "Style": "SpinBox"}
+    elif ad == "DonusCebiTipi":
+        return QgsEditorWidgetSetup("ValueMap", {"map": [{"Daire": "Daire"}, {"Çekiç (T)": "Cekic"}]})
+    elif ad == "DonusCebiKolGenisligi":
+        cfg = {"Min": 6.1, "Max": 30.0, "Step": 0.1, "Precision": 1, "Style": "SpinBox"}
     else:
         cfg = {"Min": 0.0, "Max": 30.0, "Step": 0.25, "Precision": 2, "Style": "SpinBox"}
     cfg["AllowNull"] = True
@@ -970,10 +976,29 @@ def load_nip_layers(path: str, project: QgsProject | None = None, schema_type: s
         schema_type = detect_nip_schema(path)
     if str(schema_type).lower() == SCHEMA_BIRLESIK:
         from .nip_birlesik import load_birlesik_layers
-        return load_birlesik_layers(path, project=project)
-    if str(schema_type).lower() in ("yerel_nip", "yerel", "mpyynipdb", "1", "klasik"):
-        return load_yerel_nip_layers(path, project=project, **kwargs)
-    return load_mpyy_117_layers(path, project=project, **kwargs)
+        katmanlar = load_birlesik_layers(path, project=project)
+    elif str(schema_type).lower() in ("yerel_nip", "yerel", "mpyynipdb", "1", "klasik"):
+        katmanlar = load_yerel_nip_layers(path, project=project, **kwargs)
+    else:
+        katmanlar = load_mpyy_117_layers(path, project=project, **kwargs)
+    proje_krs_ayarla(katmanlar, project)
+    return katmanlar
+
+
+def proje_krs_ayarla(katmanlar, project: QgsProject | None = None) -> bool:
+    """Plan açılınca projenin (tuvalin) KRS'si planın metrik KRS'si olur: Plan Çiz araçlarının yakalama ve
+    tıklama toleransları piksel x tuval birimidir; tuval derece cinsindeyse tolerans anlamsızlaşır.
+    Dönüş: KRS değişti mi."""
+    project = project or QgsProject.instance()
+    katman = next((k for k in (katmanlar.values() if isinstance(katmanlar, dict) else katmanlar or [])
+                   if isinstance(k, QgsVectorLayer) and k.crs().isValid()), None)
+    if katman is None:
+        return False
+    krs = katman.crs()
+    if krs.isGeographic() or project.crs() == krs:
+        return False
+    project.setCrs(krs)
+    return True
 
 
 def find_mpyy_layer(tname: str, project: QgsProject | None = None):

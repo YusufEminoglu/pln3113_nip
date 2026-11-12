@@ -657,7 +657,9 @@ def test_damla_aksa_hizali(tmpdir):
     b = duz.boundingBox()
     simetri = abs((b.xMinimum() + b.xMaximum()) / 2.0 - (X0 + 150))
     aks = _line([(350, 103), (381.2, 250)])
-    uc_uzaklik = max(aks.distance(QgsGeometry.fromPointXY(QgsPointXY(v))) for v in kirik.convexHull().vertices())
+    # Gövde değişkende tutulur: geçici geometrinin köşe yineleyicisi, geometri toplanınca boşa çıkmış belleği okur (çökme).
+    govde = kirik.convexHull()
+    uc_uzaklik = max(aks.distance(QgsGeometry.fromPointXY(QgsPointXY(v))) for v in govde.vertices())
     _ok("düz kolda damla eksene göre simetrik (kaydırma varsayılanı 0)", simetri < 0.05 and
         kc.DAMLA_VARSAYILAN["son_kaydirma"] == 0.0, f"{simetri:.3f} m")
     _ok("kırık kolda damla aksın üzerinde kalır (hiçbir noktası aksa baş yarıçapından uzak değil)",

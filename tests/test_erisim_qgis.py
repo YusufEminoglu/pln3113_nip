@@ -1,0 +1,352 @@
+# -*- coding: utf-8 -*-
+"""QGIS değer testleri: donatı erişim denetimi (core/erisim.py).
+
+El hesabı planı (birleşik şema, koordinatlar X0, Y0'a göre, adalar 100 x 100 m):
+- S1: y = 0, x 0..1200 (ikinci derece); x = 600'de güneye çıkmaz yol (T kavşak, düğümlenmeli).
+- S2: y = 500, x 0..250 (ikinci derece); S1'e yalnız x = 250'deki otoyolla bağlı.
+- K1 konut x 0..100, y 10..110 (200 kişi/ha); K2 konut x 700..800 (300 kişi/ha);
+  K3 konut x 50..150, y 510..610 (100 kişi/ha, yalnız S2'ye cephe: otoyol yürünmediği için bağlantısız).
+- P park x 300..400; E eğitim alanı x 1100..1200 (ikisi de y 10..110).
+Konut kapısı iç noktadan (ada ortası) aksa 60 m; donatı cephesi aksa 10 m (cephe payı içinde, 0 m).
+- K1 -> P = 250 + 60 = 310 m, K2 -> P = 350 + 60 = 410 m, K2 -> E = 410 m, K1 -> E = 1050 + 60 = 1110 m.
+- Brüt yapı alanı: konut 30.000 m² + yerel donatı 20.000 m² (yol platformu yok) -> çarpan 5/3;
+  nüfus K1 333,3, K2 500, K3 166,7, toplam 1.000 (Ek-2 1. grup: yeşil 10, eğitim 6,5 m²/kişi).
+- Park 800 m: K1 ve K2 erişir; R = 10.000 / 833,3 = 12 m²/kişi, endeks 1,2; ortalama 1,0; nüfus payı 5/6.
+- Eğitim 500 m: yalnız K2; R = 10.000 / 500 = 20, endeks 20 / 6,5; ortalama 0,5 x 20 / 6,5; nüfus payı 0,5.
+- Otoyol yürünebilseydi K3 -> P = 60 + 150 + 390 + 20 = 620 m (< 800) olurdu: otoyolda y = 110'a
+  inilir, parkın sol üst köşesi (300, 110) otoyola 50 m, cephe payını (30 m) aşan 20 m yürünür.
+
+Ayrıca: KRS metrik değilse anlamlı hata; resmî şemada ve ağ kurulmuş ızgarada duman testi (< 2 s).
+
+Çalıştırma (monorepo kökünden, offscreen):
+    python-qgis-ltr.bat -m pln3113_nip.tests.test_erisim_qgis
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+PLUGIN_DIR = Path(__file__).resolve().parent.parent
+if str(PLUGIN_DIR.parent) not in sys.path:
+    sys.path.insert(0, str(PLUGIN_DIR.parent))
+
+from qgis.core import QgsApplication, QgsGeometry, QgsPointXY, QgsProject, QgsVectorLayerUtils  # noqa: E402
+
+_RESULTS = []
+X0, Y0 = 500000.0, 4200000.0
+ORTA = "GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) ORTA (121-250 KİŞİ/HA)"
+PARK = "PARK VE YEŞİL ALAN"
+EGITIM = "EĞİTİM ALANI"
+OTOYOL_FONK = "ERİŞME KONTROLLÜ KARAYOLU (OTOYOL)"
+
+
+def _ok(name, condition, detail=""):
+    tag = "PASS" if condition else "FAIL"
+    print(f"  [{tag}] {name}" + (f" - {detail}" if detail else ""))
+    _RESULTS.append(bool(condition))
+    return bool(condition)
+
+
+def _cizgi(pts):
+    return QgsGeometry.fromPolylineXY([QgsPointXY(X0 + x, Y0 + y) for x, y in pts])
+
+
+def _kare(x1, y1, x2, y2):
+    return QgsGeometry.fromPolygonXY([[QgsPointXY(X0 + x, Y0 + y) for x, y in
+                                       ((x1, y1), (x2, y1), (x2, y2), (x1, y2), (x1, y1))]])
+
+
+def _yakin(a, b, tol):
+    return a is not None and b is not None and abs(a - b) <= tol
+
+
+def _el_plani(tmpdir, ad, crs="EPSG:5253"):
+    """Birleşik şemada el hesabı planı. Dönüş: (alan, cizgi, {ad: fid})."""
+    from pln3113_nip.core import nip_birlesik as nb
+    from pln3113_nip.core.nip_workspace import create_nip_workspace, load_nip_layers
+    from pln3113_nip.maptools.mpyy_road_tool import adalara_fonksiyon_ver
+
+    project = QgsProject.instance()
+    project.clear()
+    QgsApplication.processEvents()
+    gpkg = os.path.join(tmpdir, f"{ad}.gpkg")
+    create_nip_workspace(gpkg, crs=crs, schema_type="mpyy_birlesik")
+    load_nip_layers(gpkg, project=project)
+    alan, cizgi = nb.birlesik_katman("alan", project), nb.birlesik_katman("cizgi", project)
+    ca = cizgi.fields()
+    cizgi.startEditing()
+    for pts, fonk, tip in (([(0, 0), (1200, 0)], "İKİNCİ DERECE YOL", "2DereceYol"),
+                           ([(600, 0), (600, -200)], "İKİNCİ DERECE YOL", "2DereceYol"),
+                           ([(0, 500), (250, 500)], "İKİNCİ DERECE YOL", "2DereceYol"),
+                           ([(250, 0), (250, 500)], OTOYOL_FONK, "ErismeKontrolluKarayoluOtoyol")):
+        cizgi.addFeature(QgsVectorLayerUtils.createFeature(
+            cizgi, _cizgi(pts), {ca.indexOf("fonksiyon"): fonk, ca.indexOf("YolTip"): tip}))
+    cizgi.commitChanges()
+    kutular = (("K1", (0, 10, 100, 110)), ("K2", (700, 10, 800, 110)), ("K3", (50, 510, 150, 610)),
+               ("P", (300, 10, 400, 110)), ("E", (1100, 10, 1200, 110)))
+    alan.startEditing()
+    for _ad, kutu in kutular:
+        alan.addFeature(QgsVectorLayerUtils.createFeature(alan, _kare(*kutu), {}))
+    alan.commitChanges()
+    eslesme = {}
+    for f in alan.getFeatures():
+        merkez = f.geometry().centroid().asPoint()
+        for ad_, kutu in kutular:
+            if (abs(merkez.x() - X0 - (kutu[0] + kutu[2]) / 2) < 1
+                    and abs(merkez.y() - Y0 - (kutu[1] + kutu[3]) / 2) < 1):
+                eslesme[ad_] = f.id()
+    for ad_, yog in (("K1", 200.0), ("K2", 300.0), ("K3", 100.0)):
+        adalara_fonksiyon_ver(ORTA, project, hedefler=[(alan, [eslesme[ad_]])], ek_nitelik={"YogunlukDeger": yog})
+    adalara_fonksiyon_ver(PARK, project, hedefler=[(alan, [eslesme["P"]])])
+    adalara_fonksiyon_ver(EGITIM, project, hedefler=[(alan, [eslesme["E"]])])
+    return alan, cizgi, eslesme
+
+
+def test_el_hesabi(tmpdir):
+    from pln3113_nip.core import erisim as er
+
+    print("El hesabı planı (birleşik şema): ağ mesafesi, kapsama payı, 2SFCA")
+    alan, cizgi, fid = _el_plani(tmpdir, "el")
+    s = er.erisim_hesapla(mesafeler={"acik_yesil": 800.0, "egitim": 500.0}, nufus="ust")
+    ada = {a.anahtar[1]: a for a in s.adalar}
+    k1, k2, k3 = ada[fid["K1"]], ada[fid["K2"]], ada[fid["K3"]]
+    park, egitim = s.kategori("acik_yesil"), s.kategori("egitim")
+
+    _ok("üç konut adası, nüfus brüt yapı alanından (çarpan 5/3): 333,3 / 500 / 166,7, toplam 1.000",
+        len(s.adalar) == 3 and _yakin(k1.nufus, 1000 / 3, 0.5) and _yakin(k2.nufus, 500, 0.5)
+        and _yakin(k3.nufus, 500 / 3, 0.5) and _yakin(s.toplam_nufus, 1000, 1.0),
+        f"{k1.nufus:.1f} {k2.nufus:.1f} {k3.nufus:.1f}")
+    _ok("konut kapısı: iç noktadan aksa 60 m", _yakin(k1.kapi_m, 60, 1) and _yakin(k3.kapi_m, 60, 1),
+        f"{k1.kapi_m:.2f} {k3.kapi_m:.2f}")
+    _ok("ağ mesafesi ±1 m: K1->park 310, K2->park 410, K2->eğitim 410",
+        _yakin(k1.mesafe["acik_yesil"], 310, 1) and _yakin(k2.mesafe["acik_yesil"], 410, 1)
+        and _yakin(k2.mesafe["egitim"], 410, 1),
+        f"{k1.mesafe['acik_yesil']} {k2.mesafe['acik_yesil']} {k2.mesafe['egitim']}")
+    _ok("erişim mesafesi dışındaki donatı: K1->eğitim (1.110 m > 500 m) erişilemez, mesafe yok",
+        not k1.erisir["egitim"] and k1.mesafe["egitim"] is None)
+    _ok("otoyol yürünmez: K3 (yalnız otoyolla bağlı) parka 800 m içinde erişemez",
+        not k3.erisir["acik_yesil"] and k3.mesafe["acik_yesil"] is None and fid["K3"] in
+        [a[1] for a in park.erisilemeyen])
+    _ok("kapsama payı: park nüfus 5/6, alan 2/3; eğitim nüfus 1/2, alan 1/3",
+        _yakin(park.nufus_payi, 5 / 6, 1e-3) and _yakin(park.alan_payi, 2 / 3, 1e-3)
+        and _yakin(egitim.nufus_payi, 0.5, 1e-3) and _yakin(egitim.alan_payi, 1 / 3, 1e-3),
+        f"{park.nufus_payi:.4f} {park.alan_payi:.4f} {egitim.nufus_payi:.4f} {egitim.alan_payi:.4f}")
+    _ok("2SFCA park: standart 10 m²/kişi, K1 = K2 = 1,2, K3 = 0, nüfus ağırlıklı ortalama 1,0",
+        park.standart_m2_kisi == 10.0 and _yakin(k1.endeks["acik_yesil"], 1.2, 2e-3)
+        and _yakin(k2.endeks["acik_yesil"], 1.2, 2e-3) and k3.endeks["acik_yesil"] == 0.0
+        and _yakin(park.endeks_ortalama, 1.0, 2e-3),
+        f"{k1.endeks['acik_yesil']:.4f} {park.endeks_ortalama:.4f}")
+    _ok("2SFCA eğitim: K2 = 20 / 6,5, ortalama yarısı; en düşük 0, en yüksek K2",
+        _yakin(k2.endeks["egitim"], 20 / 6.5, 5e-3) and _yakin(egitim.endeks_ortalama, 10 / 6.5, 5e-3)
+        and egitim.endeks_en_dusuk == 0.0 and _yakin(egitim.endeks_en_yuksek, 20 / 6.5, 5e-3),
+        f"{k2.endeks['egitim']:.4f} {egitim.endeks_ortalama:.4f}")
+    _ok("donatısız kategoriler: tesis 0, pay 0, uyarı var",
+        s.kategori("saglik").tesis_sayisi == 0 and s.kategori("saglik").nufus_payi == 0.0
+        and any("Sağlık" in u for u in s.uyarilar))
+
+    s2 = er.erisim_hesapla(mesafeler={"acik_yesil": 800.0, "egitim": 2000.0})
+    k1b = next(a for a in s2.adalar if a.anahtar[1] == fid["K1"])
+    k3b = next(a for a in s2.adalar if a.anahtar[1] == fid["K3"])
+    _ok("uzun mesafede K1->eğitim 1.110 m ±1; bağlantısız K3 yine erişemez",
+        _yakin(k1b.mesafe["egitim"], 1110, 1) and not k3b.erisir["egitim"], f"{k1b.mesafe['egitim']}")
+    alt = er.erisim_hesapla(mesafeler={"acik_yesil": 800.0}, nufus="orta")
+    _ok("nüfus kipi: YogunlukDeger girildiği için alt = üst, 'orta' aynı toplamı verir",
+        _yakin(alt.toplam_nufus, s.toplam_nufus, 0.01))
+    try:
+        er.erisim_hesapla(nufus="hepsi")
+        _ok("geçersiz nüfus kipi reddedilir", False)
+    except ValueError:
+        _ok("geçersiz nüfus kipi reddedilir", True)
+
+    katmanlar = er.erisim_katmanlari(s, s.krs)
+    erisim_alani, erisemeyen = katmanlar
+    ozellik = {f["kategori"]: f for f in erisim_alani.getFeatures()}
+    p_kutu = alan.getFeature(fid["P"]).geometry()
+    _ok("erişim alanı katmanı: park ve eğitim için birer poligon, park alanı K1'in kapısını ve parkı örter",
+        set(ozellik) == {"acik_yesil", "egitim"} and ozellik["acik_yesil"].geometry().intersects(p_kutu)
+        and ozellik["acik_yesil"].geometry().contains(QgsGeometry.fromPointXY(QgsPointXY(X0 + 50, Y0)))
+        and not ozellik["acik_yesil"].geometry().contains(QgsGeometry.fromPointXY(QgsPointXY(X0 + 100, Y0 + 500))),
+        str(sorted(ozellik)))
+    eksik = sorted(f["eksik_sayisi"] for f in erisemeyen.getFeatures())
+    _ok("erişemeyen adalar katmanı: donatısız üç kategori herkeste eksik; K2 +0, K1 +eğitim, K3 +park +eğitim; stilli",
+        erisemeyen.featureCount() == 3 and eksik == [3, 4, 5]
+        and erisemeyen.renderer() is not None and erisim_alani.renderer() is not None, str(eksik))
+    satirlar = er.rapor_satirlari(s)
+    _ok("rapor satırları: beş kategori, başlık sayısı kadar sütun, park satırı 83,3 %",
+        len(satirlar) == 5 and all(len(r) == len(er.RAPOR_BASLIKLARI) for r in satirlar)
+        and next(r for r in satirlar if r[0].startswith("Açık"))[4] == 83.3, str(satirlar[2]))
+    _ok("küçük plan < 2 s", s.sure_s < 2.0, f"{s.sure_s:.3f} s, {s.dugum} düğüm {s.kenar} kenar")
+
+    # Otoyol yürünebilir (ikinci derece) olsaydı K3 parka 620 m'de erişirdi: dışlamanın etkisi.
+    cizgi.startEditing()
+    for f in cizgi.getFeatures():
+        if f["YolTip"] == "ErismeKontrolluKarayoluOtoyol":
+            cizgi.changeAttributeValue(f.id(), cizgi.fields().indexOf("YolTip"), "2DereceYol")
+            cizgi.changeAttributeValue(f.id(), cizgi.fields().indexOf("fonksiyon"), "İKİNCİ DERECE YOL")
+    cizgi.commitChanges()
+    s3 = er.erisim_hesapla(mesafeler={"acik_yesil": 800.0})
+    k3c = next(a for a in s3.adalar if a.anahtar[1] == fid["K3"])
+    _ok("karşı sınama: aynı aks ikinci derece yol olunca K3 -> park 620 m ±1, erişir",
+        _yakin(k3c.mesafe["acik_yesil"], 620, 1) and k3c.erisir["acik_yesil"], f"{k3c.mesafe['acik_yesil']}")
+
+
+def test_ayarlar():
+    from qgis.core import QgsSettings
+    from pln3113_nip.core import erisim as er
+
+    print("Erişim mesafeleri: varsayılanlar, kaynaklar ve QgsSettings")
+    v = er.varsayilan_mesafeler()
+    _ok("varsayılanlar MPYY md. 12: ilkokul/ASM/çocuk bahçesi 500, ortaokul 1.000, lise 2.500, cami 400/250",
+        v["egitim"] == 500 and v["saglik"] == 500 and v["acik_yesil"] == 500 and v["egitim_ortaokul"] == 1000
+        and v["egitim_lise"] == 2500 and v["ibadet"] == 400 and v["ibadet_kucuk"] == 250)
+    _ok("her mesafenin kaynağı yazılı; mevzuatta olmayan (sosyal-kültürel) 'öneri' işaretli",
+        all(k and len(k) > 20 for _d, k, _o in er.MESAFELER.values())
+        and er.MESAFELER["sosyal_kulturel"][2] and "ÖNERİ" in er.MESAFELER["sosyal_kulturel"][1]
+        and not any(o for a, (_d, _k, o) in er.MESAFELER.items() if a != "sosyal_kulturel"))
+    _ok("alt türe göre mesafe anahtarı", er.tesis_mesafe_anahtari("EGITIM", "Ortaokul") == "egitim_ortaokul"
+        and er.tesis_mesafe_anahtari("EGITIM", "Gündüzlü lise") == "egitim_lise"
+        and er.tesis_mesafe_anahtari("EGITIM", "Alt türü belirtilmemiş") == "egitim"
+        and er.tesis_mesafe_anahtari("IBADET", "Küçük ibadet yeri") == "ibadet_kucuk")
+    ayar = QgsSettings()
+    eski = ayar.value(f"{er.AYAR_KOKU}/saglik", None)
+    try:
+        er.mesafeleri_yaz({"saglik": 750.0})
+        okunan = er.mesafeleri_oku()
+        ayar.setValue(f"{er.AYAR_KOKU}/saglik", "bozuk")
+        bozuk = er.mesafeleri_oku()
+        _ok("QgsSettings pln3113_nip/erisim/saglik okunur; geçersiz değer varsayılana döner",
+            okunan["saglik"] == 750.0 and bozuk["saglik"] == 500.0)
+    finally:
+        if eski is None:
+            ayar.remove(f"{er.AYAR_KOKU}/saglik")
+        else:
+            ayar.setValue(f"{er.AYAR_KOKU}/saglik", eski)
+
+
+def test_metrik_degil(tmpdir):
+    from pln3113_nip.core import erisim as er
+
+    print("KRS metrik değil: anlamlı hata")
+    project = QgsProject.instance()
+    project.clear()
+    from pln3113_nip.core import nip_birlesik as nb
+    from pln3113_nip.core.nip_workspace import create_nip_workspace, load_nip_layers
+    gpkg = os.path.join(tmpdir, "cografi.gpkg")
+    create_nip_workspace(gpkg, crs="EPSG:4326", schema_type="mpyy_birlesik")
+    load_nip_layers(gpkg, project=project)
+    cizgi = nb.birlesik_katman("cizgi", project)
+    cizgi.startEditing()
+    cizgi.addFeature(QgsVectorLayerUtils.createFeature(
+        cizgi, QgsGeometry.fromPolylineXY([QgsPointXY(29.0, 41.0), QgsPointXY(29.01, 41.0)]),
+        {cizgi.fields().indexOf("fonksiyon"): "İKİNCİ DERECE YOL"}))
+    cizgi.commitChanges()
+    try:
+        er.erisim_hesapla()
+        _ok("coğrafi KRS'de ErisimHatasi", False, "hata yok")
+    except er.ErisimHatasi as e:
+        _ok("coğrafi KRS'de ErisimHatasi, iletide KRS ve 'metre'", "EPSG:4326" in str(e) and "metre" in str(e), str(e))
+    project.clear()
+    try:
+        er.erisim_hesapla()
+        _ok("planı olmayan projede ErisimHatasi", False)
+    except er.ErisimHatasi as e:
+        _ok("planı olmayan projede ErisimHatasi", "ada katmanı" in str(e), str(e))
+
+
+def test_izgara_birlesik(tmpdir):
+    from pln3113_nip.core import erisim as er
+    from pln3113_nip.maptools.mpyy_road_tool import adalara_fonksiyon_ver
+    from pln3113_nip.tests.test_yol_agi_qgis import _izgara
+
+    print("Duman (birleşik, ağ kurulmuş 5 x 5 ızgara): komşu adalar, süre")
+    alan, _cizgi, _ = _izgara(tmpdir, "erisim_izgara", 5)
+    adalar = sorted((f for f in alan.getFeatures() if not f["mpyy_tur"]), key=lambda f: f.id())
+    adalara_fonksiyon_ver(ORTA, hedefler=[(alan, [f.id() for f in adalar[:-1]])])
+    adalara_fonksiyon_ver(PARK, hedefler=[(alan, [adalar[-1].id()])])
+    s = er.erisim_hesapla()
+    park = s.kategori("acik_yesil")
+    _ok("15 konut adası; park erişimi bir kısmına; endeks pozitif; erişim hesabı < 2 s (bilanço hariç)",
+        len(s.adalar) == 15 and 0 < park.nufus_payi <= 1 and park.endeks_ortalama > 0
+        and s.sure_s - s.bilanco_s < 2.0,
+        f"pay {park.nufus_payi:.2f} endeks {park.endeks_ortalama:.2f} erişim {s.sure_s - s.bilanco_s:.3f} s, "
+        f"bilanço {s.bilanco_s:.3f} s")
+
+
+def test_resmi(tmpdir):
+    from pln3113_nip.core import erisim as er
+    from pln3113_nip.core.nip_workspace import create_nip_workspace, find_mpyy_layer, load_nip_layers
+    from pln3113_nip.maptools.mpyy_road_tool import adalara_fonksiyon_ver, imar_adalari_katmani
+    from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
+
+    print("Duman (resmî şema): 3 x 3 ızgara, konut, park, eğitim")
+    project = QgsProject.instance()
+    project.clear()
+    QgsApplication.processEvents()
+    gpkg = os.path.join(tmpdir, "resmi_erisim.gpkg")
+    create_nip_workspace(gpkg)
+    load_nip_layers(gpkg, project=project)
+    yo = find_mpyy_layer("Yolorta", project)
+    alanlar = yo.fields()
+    yo.startEditing()
+    for i in range(3):
+        c = 50 + i * 150
+        for pts in ([(-50, c), (400, c)], [(c, -50), (c, 400)]):
+            yo.addFeature(QgsVectorLayerUtils.createFeature(yo, _cizgi(pts), {alanlar.indexOf("YolTip"): "2DereceYol"}))
+    yo.commitChanges()
+    yol_agini_guncelle()
+    ara = imar_adalari_katmani(project, olustur=False)
+    adalar = sorted(ara.getFeatures(), key=lambda f: f.geometry().centroid().asPoint().x() * 1e-3
+                    + f.geometry().centroid().asPoint().y())
+    k = [f.id() for f in adalar]
+    adalara_fonksiyon_ver(ORTA, project, hedefler=[(ara, [k[0], k[1]])], ek_nitelik={"YogunlukDeger": 200.0})
+    adalara_fonksiyon_ver(PARK, project, hedefler=[(ara, [k[2]])])
+    adalara_fonksiyon_ver(EGITIM, project, hedefler=[(ara, [k[3]])])
+    s = er.erisim_hesapla()
+    park, egitim = s.kategori("acik_yesil"), s.kategori("egitim")
+    _ok("resmî şema: iki konut adası (GelismeKonut tablosu), park ve eğitim birer tesis, ikisi de 500 m içinde",
+        len(s.adalar) == 2 and park.tesis_sayisi == 1 and egitim.tesis_sayisi == 1
+        and park.nufus_payi == 1.0 and egitim.nufus_payi == 1.0 and s.toplam_nufus > 0,
+        f"{len(s.adalar)} {park.tesis_sayisi} {egitim.tesis_sayisi} {park.nufus_payi} {egitim.nufus_payi}")
+    katmanlar = er.erisim_katmanlari(s, s.krs, kategori="acik_yesil")
+    _ok("resmî şema: katmanlar oluşur (tek kategori süzgeci)", katmanlar[0].featureCount() == 1
+        and katmanlar[1].featureCount() == 0)
+    project.clear()
+
+
+def run_all(tmpdir):
+    test_el_hesabi(tmpdir)
+    test_ayarlar()
+    test_metrik_degil(tmpdir)
+    test_izgara_birlesik(tmpdir)
+    test_resmi(tmpdir)
+    passed = sum(_RESULTS)
+    print("-" * 60)
+    print(f"  {passed}/{len(_RESULTS)} passed")
+    return passed == len(_RESULTS)
+
+
+def main():
+    app = QgsApplication.instance()
+    owns = app is None
+    profile = tempfile.TemporaryDirectory(prefix="pln3113_nip-erisim-")
+    if owns:
+        app = QgsApplication([], True, profile.name, "external")
+        app.initQgis()
+    tmpdir = tempfile.mkdtemp(prefix="nip-erisim-")
+    try:
+        return run_all(tmpdir)
+    finally:
+        QgsProject.instance().clear()
+        shutil.rmtree(tmpdir, ignore_errors=True)
+        if owns:
+            app.exitQgis()
+        profile.cleanup()
+
+
+if __name__ == "__main__":
+    sys.exit(0 if main() else 1)

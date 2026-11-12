@@ -57,7 +57,7 @@ def ag_durumu(project=None) -> str | None:
 
 
 ENKESIT_ALANLARI = {"YolGenisligi", "SolSeritSayisi", "SagSeritSayisi", "SeritGenisligi", "RefujGenisligi", "KoseYaricapi", "DonusCebi",
-                    "SolKaldirimGenisligi", "SagKaldirimGenisligi"}
+                    "DonusCebiTipi", "DonusCebiKolGenisligi", "SolKaldirimGenisligi", "SagKaldirimGenisligi"}
 
 
 def _katmanlar(project=None):
@@ -313,10 +313,12 @@ class AgGeriAlma(QObject):
         katman.willBeDeleted.connect(self._katman_gidiyor)
 
     def _katman_gidiyor(self):
+        # Silinen katmanın sinyalleri burada çözülmez: willBeDeleted yuvasının kendi bağlantısını yayın sürerken
+        # çözmek PyQt'de yuvanın vekilini siler ve QGIS çöker. Katman yok olunca Qt bağlantıları kendisi kaldırır.
         katman = self.sender()
         for lid, (k, _y, _i) in list(self._yiginlar.items()):
             if k is katman:
-                self._birak(lid)
+                self._yiginlar.pop(lid)
 
     def _birak(self, lid) -> None:
         katman, yigin, _ = self._yiginlar.pop(lid)
@@ -437,15 +439,23 @@ class YolAgiIzleyici(QObject):
         proje = QgsProject.instance()
         if acik:
             proje.layersAdded.connect(self._yeniden_bagla)
+            # İzlenen Yolorta kaldırılınca (ör. iki plandan biri kapatıldı) projede kalan plana geçilir.
+            proje.layersRemoved.connect(self._kaldirildi)
             self.geri_alma.ac()
             self._yeniden_bagla()
         else:
+            self._zamanlayici.stop()
             self.geri_alma.kapat()
-            try:
-                proje.layersAdded.disconnect(self._yeniden_bagla)
-            except (TypeError, RuntimeError):
-                pass
+            for sinyal, yuva in ((proje.layersAdded, self._yeniden_bagla), (proje.layersRemoved, self._kaldirildi)):
+                try:
+                    sinyal.disconnect(yuva)
+                except (TypeError, RuntimeError):
+                    pass
             self._coz()
+
+    def _kaldirildi(self, *_):
+        if self._acik and self._katman is None:
+            QTimer.singleShot(0, self._yeniden_bagla)
 
     def _yeniden_bagla(self, *_):
         k = _katmanlar()
@@ -463,17 +473,30 @@ class YolAgiIzleyici(QObject):
         katman.featureAdded.connect(self._eklendi)
         katman.afterCommitChanges.connect(self._yollari_say)
         katman.afterRollBack.connect(self._yollari_say)
-        katman.willBeDeleted.connect(self._coz)
+        katman.willBeDeleted.connect(self._siliniyor)
         self._yollari_say()
+
+    def _siliniyor(self, *_):
+        """İzlenen katman siliniyor: bağlantılar çözülmez (bkz. AgGeriAlma._katman_gidiyor), yalnız bırakılır."""
+        self._katman = None
+        self._unut()
+
+    def _unut(self) -> None:
+        """İzlenen katmanın bekleyen değişiklikleri: katman bırakılınca başka plana taşınmasın."""
+        self._zamanlayici.stop()
+        self._degisen = {}
+        self._ilk = None
+        self._onbellek = {}
 
     def _coz(self, *_):
         katman, self._katman = self._katman, None
         if katman is None:
             return
+        self._unut()
         for sinyal, yuva in ((katman.geometryChanged, self._geometri), (katman.attributeValueChanged, self._nitelik),
                              (katman.featureDeleted, self._silindi), (katman.featureAdded, self._eklendi),
                              (katman.afterCommitChanges, self._yollari_say), (katman.afterRollBack, self._yollari_say),
-                             (katman.willBeDeleted, self._coz)):
+                             (katman.willBeDeleted, self._siliniyor)):
             try:
                 sinyal.disconnect(yuva)
             except (TypeError, RuntimeError):

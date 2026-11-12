@@ -10,8 +10,9 @@ Stil boyacısı: bir adanın plan kullanımını (fonksiyon, tür kodları ve pl
 yükseklik, yoğunluk ...) başka adalara aktarır. Adanın kendine ait bilgileri (ad, çizim bilgisi,
 kavşak bilgisi) aktarılmaz.
 
-Yol araçları: paralel yol, yolu uzatma, enkesit aktarma, yol silme. Ada araçları: bölme,
-birleştirme, yeşil şerit. Ölçme ve bilgi.
+Yol araçları: paralel yol, dik yol, uzat / kırp, enkesit aktarma, yol silme. Ada araçları: bölme,
+N eşit parçaya bölme, birleştirme, yeşil şerit. Plan sınırını öteleme (geçici çizgi katmanına).
+Ölçme (son parça ve yön açısı) ve bilgi.
 """
 from __future__ import annotations
 
@@ -332,21 +333,173 @@ def aks_uzat(aks: QgsGeometry, akslar, nokta: QgsPointXY, en_cok: float = 500.0)
     return QgsGeometry.fromPolylineXY(pl), yeni_uc.distance(uc)
 
 
+def _cizgi_noktalari(g: QgsGeometry) -> list:
+    if g is None or g.isEmpty():
+        return []
+    pl = g.asMultiPolyline()[0] if g.isMultipart() else g.asPolyline()
+    return [QgsPointXY(p) for p in pl]
+
+
+def _kesisim_noktalari(g: QgsGeometry, akslar) -> list:
+    out = []
+    for a in akslar:
+        if a is None or a.isEmpty():
+            continue
+        k = g.intersection(a)
+        if not k.isEmpty():
+            out += [QgsPointXY(v.x(), v.y()) for v in k.vertices()]
+    return out
+
+
+def _alt_cizgi(g: QgsGeometry, d0: float, d1: float) -> QgsGeometry:
+    """Çizginin baştan ``d0`` ile ``d1`` metre arasındaki kısmı."""
+    pl = _cizgi_noktalari(g)
+    out = [QgsPointXY(g.interpolate(d0).asPoint())]
+    yol = 0.0
+    for a, b in zip(pl, pl[1:]):
+        yol += a.distance(b)
+        if d0 < yol < d1:
+            out.append(QgsPointXY(b))
+    out.append(QgsPointXY(g.interpolate(d1).asPoint()))
+    return QgsGeometry.fromPolylineXY(out)
+
+
+def dik_aks(aks: QgsGeometry, nokta: QgsPointXY, uzunluk: float = 0.0, yan_nokta: QgsPointXY | None = None,
+            tol: float = 0.01) -> QgsGeometry:
+    """Aksa dik yeni aks; başı aks üzerindeki ayak noktasıdır.
+
+    ``nokta`` aksa ``tol``'den uzaksa: ayak noktasından ``nokta``'ya (noktadan aksa inen dik).
+    Aks üzerindeyse: ayak noktasından ``yan_nokta``nın bulunduğu yana ``uzunluk`` metre. Ayak aks
+    parçasının ucuna düşüyorsa (dik inilemiyorsa) ValueError."""
+    import math
+    sq, ayak, sonraki, _sol = aks.closestSegmentWithContext(nokta)
+    if sq < 0 or sonraki < 1:
+        raise ValueError("Yol aksı seçilmedi.")
+    ayak = QgsPointXY(ayak)
+    a, b = QgsPointXY(aks.vertexAt(sonraki - 1)), QgsPointXY(aks.vertexAt(sonraki))
+    boy = a.distance(b)
+    if boy < 1e-9:
+        raise ValueError("Aks parçası belirsiz.")
+    ux, uy = (b.x() - a.x()) / boy, (b.y() - a.y()) / boy
+    nx, ny = -uy, ux
+    uzak = math.sqrt(sq)
+    if uzak > tol:
+        if min(ayak.distance(a), ayak.distance(b)) < 1e-6:
+            raise ValueError("Noktadan bu aks parçasına dik inilemiyor (ayak parçanın dışına düşüyor).")
+        return QgsGeometry.fromPolylineXY([ayak, QgsPointXY(nokta)])
+    if uzunluk <= 0:
+        raise ValueError("Aks üzerinden başlayan dik yol için uzunluk verin.")
+    if yan_nokta is None:
+        raise ValueError("Dik yolun gideceği yana tıklayın.")
+    if (yan_nokta.x() - ayak.x()) * nx + (yan_nokta.y() - ayak.y()) * ny < 0:
+        nx, ny = -nx, -ny
+    return QgsGeometry.fromPolylineXY([ayak, QgsPointXY(ayak.x() + nx * uzunluk, ayak.y() + ny * uzunluk)])
+
+
+def kesisme_acisi(a: QgsGeometry, b: QgsGeometry, nokta: QgsPointXY) -> float:
+    """İki çizginin ``nokta``ya en yakın parçaları arasındaki açı (0-90°)."""
+    import math
+
+    def yon(g):
+        _sq, _p, s, _l = g.closestSegmentWithContext(nokta)
+        p1, p2 = g.vertexAt(s - 1), g.vertexAt(s)
+        return math.atan2(p2.y() - p1.y(), p2.x() - p1.x())
+    d = abs(math.degrees(yon(a) - yon(b))) % 180.0
+    return min(d, 180.0 - d)
+
+
+def aks_kirp(aks: QgsGeometry, akslar, nokta: QgsPointXY):
+    """Tıklanan uç, kestiği son aksta kırpılır. Dönüş: (yeni geometri, kırpılan m).
+    Uç bir aksı geçmiyorsa ValueError."""
+    pl = _cizgi_noktalari(aks)
+    if len(pl) < 2:
+        raise ValueError("Aks belirsiz.")
+    g = QgsGeometry.fromPolylineXY(pl)
+    toplam = g.length()
+    bas = pl[0].distance(nokta) <= pl[-1].distance(nokta)
+    kesimler = sorted(g.lineLocatePoint(QgsGeometry.fromPointXY(p)) for p in _kesisim_noktalari(g, akslar))
+    kesimler = [c for c in kesimler if 1e-3 < c < toplam - 1e-3]
+    if not kesimler:
+        raise ValueError("Bu uç başka bir aksı geçmiyor.")
+    yeni = _alt_cizgi(g, kesimler[0], toplam) if bas else _alt_cizgi(g, 0.0, kesimler[-1])
+    return yeni, toplam - yeni.length()
+
+
+def tasma(aks: QgsGeometry, akslar, nokta: QgsPointXY):
+    """Tıklanan ucun son kesişimden sonraki fazlalığı (m); uç bir aksı geçmiyorsa None."""
+    pl = _cizgi_noktalari(aks)
+    if len(pl) < 2:
+        return None
+    g = QgsGeometry.fromPolylineXY(pl)
+    toplam = g.length()
+    kesimler = [c for c in sorted(g.lineLocatePoint(QgsGeometry.fromPointXY(p)) for p in _kesisim_noktalari(g, akslar))
+                if 1e-3 < c < toplam - 1e-3]
+    if not kesimler:
+        return None
+    return kesimler[0] if pl[0].distance(nokta) <= pl[-1].distance(nokta) else toplam - kesimler[-1]
+
+
+def tasan_parca_mi(aks: QgsGeometry, akslar, nokta: QgsPointXY, kirp_siniri: float) -> bool:
+    """Düğümlerde bölünmüş ağda kavşağı geçen kısa taşma parçası mı: tıklanan uç boşta, öbür uç
+    bir düğümde ve o düğümde parçayı aynı doğrultuda sürdüren (±10°) bir aks var; boyu sınırdan kısa."""
+    import math
+    pl = _cizgi_noktalari(aks)
+    if len(pl) < 2 or aks.length() > kirp_siniri:
+        return False
+    bas = pl[0].distance(nokta) <= pl[-1].distance(nokta)
+    uc, kok, kok_komsu = (pl[0], pl[-1], pl[-2]) if bas else (pl[-1], pl[0], pl[1])
+    uc_g = QgsGeometry.fromPointXY(uc)
+    if any(a.distance(uc_g) <= 0.05 for a in akslar):
+        return False
+    yon = math.atan2(kok.y() - kok_komsu.y(), kok.x() - kok_komsu.x())  # parçanın içinden köke
+    yon = math.atan2(-math.sin(yon), -math.cos(yon))  # kökten uca
+    for a in akslar:
+        apl = _cizgi_noktalari(a)
+        if len(apl) < 2:
+            continue
+        for u, k in ((apl[0], apl[1]), (apl[-1], apl[-2])):
+            if u.distance(kok) > 0.05:
+                continue
+            # Sürdüren aks köke gelir: doğrultusu (komşu → kök) parçanın (kök → uç) doğrultusuyla aynı.
+            ay = math.atan2(u.y() - k.y(), u.x() - k.x())
+            fark = abs((math.degrees(ay - yon) + 180.0) % 360.0 - 180.0)
+            if fark <= 10.0:
+                return True
+    return False
+
+
+def aks_uzat_kirp(aks: QgsGeometry, akslar, nokta: QgsPointXY, kirp_siniri: float = 20.0, en_cok: float = 500.0):
+    """Uzat/kırp tek işlem. Tıklanan uç bir aksı geçmiş ve son kesişimden sonraki fazlalık
+    ``kirp_siniri``ndan kısaysa kırpılır; düğümlerde bölünmüş ağda kavşağı geçen kısa taşma parçası
+    bütünüyle kalkar; öbür durumlarda uç, doğrultusunda ilk kestiği aksa uzar (``aks_uzat``).
+
+    Dönüş: (yeni geometri ya da parça silinecekse None, "kirpildi" | "silindi" | "uzatildi", m)."""
+    pl = _cizgi_noktalari(aks)
+    if len(pl) < 2:
+        raise ValueError("Aks belirsiz.")
+    uc = pl[0] if pl[0].distance(nokta) <= pl[-1].distance(nokta) else pl[-1]
+    degiyor = any(a.distance(QgsGeometry.fromPointXY(uc)) <= 0.05 for a in akslar if a is not None and not a.isEmpty())
+    fazla = tasma(aks, akslar, nokta)
+    if fazla is not None and not degiyor and fazla <= kirp_siniri:
+        yeni, m = aks_kirp(aks, akslar, nokta)
+        return yeni, "kirpildi", m
+    if fazla is None and tasan_parca_mi(aks, akslar, nokta, kirp_siniri):
+        return None, "silindi", aks.length()
+    yeni, m = aks_uzat(aks, akslar, nokta, en_cok)
+    return yeni, "uzatildi", m
+
+
 def yol_ekle_parcala(aks: QgsGeometry, profil) -> dict:
-    """Yeni Yolorta'yı platformuyla yazar ve kesişimlerde böler (MPYY Yol Çiz ile aynı)."""
+    """Yeni Yolorta'yı platformuyla yazar, kesişimlerde böler ve yeni yolun değdiği aksların çevresini
+    yerel olarak yeniden kurar: MPYY Yol Çiz'in yazma yolunun aynısı (``MpyyYolCizimAraci._yaz``).
+    Tek Ctrl+Z için çağıran ``geri_alma_etiketi`` içinde çağırır."""
+    from types import SimpleNamespace
+
     from ..maptools.mpyy_road_tool import MpyyYolCizimAraci
-    from ..maptools.yol_agi_izleyici import izleme_disi
-    from .mpyy_road import dugumlerde_bol, yol_ekle
     katmanlar, eksik = MpyyYolCizimAraci.katmanlari_bul()
     if eksik:
         raise ValueError("Projede bulunamayan katman: " + ", ".join(eksik))
-    sayac = yol_ekle(aks, profil, katmanlar["Yolorta"], katmanlar["DigerYolNesneleri"], katmanlar["AdaKenari"])
-    kutu = aks.boundingBox()
-    kutu.grow(1.0)
-    yakin = [f.id() for f in katmanlar["Yolorta"].getFeatures(QgsFeatureRequest().setFilterRect(kutu).setNoAttributes())]
-    with izleme_disi():
-        dugumlerde_bol(katmanlar["Yolorta"], yakin)
-    return sayac
+    return MpyyYolCizimAraci._yaz(SimpleNamespace(katmanlar=katmanlar, profil=profil), aks, {})
 
 
 def enkesit_al(yolorta, f) -> dict:
@@ -393,6 +546,88 @@ def ada_bol(katman, fid, cizgi: QgsGeometry) -> int:
     parcalar = [p.intersection(g) for p in parcalar]
     _duzenle(alt, "Ada böl", lambda: _parcalara_yaz(katman, fid, parcalar))
     return len(parcalar)
+
+
+def uzun_eksen(geom: QgsGeometry) -> tuple:
+    """Adanın en küçük döndürülmüş sınırlayıcı dikdörtgeninin uzun kenarı doğrultusunda birim vektör.
+    (Kırık çok köşeli kenarlarda en uzun tek kenardan daha kararlıdır.)"""
+    sonuc = geom.orientedMinimumBoundingBox()
+    kutu = sonuc[0] if isinstance(sonuc, tuple) else sonuc
+    halka = kutu.asPolygon()[0] if not kutu.isMultipart() else kutu.asMultiPolygon()[0][0]
+    if len(halka) < 4:
+        return 1.0, 0.0
+    a, b = max(((halka[i], halka[i + 1]) for i in range(len(halka) - 1)), key=lambda e: e[0].distance(e[1]))
+    boy = a.distance(b)
+    return ((b.x() - a.x()) / boy, (b.y() - a.y()) / boy) if boy > 0 else (1.0, 0.0)
+
+
+def esit_parcalar(geom: QgsGeometry, n: int, dogrultu: tuple | None = None, tolerans: float = 1e-5) -> list:
+    """Adayı ``n`` eşit alanlı şeride böler. Kesimler ``dogrultu`` (birim vektör; verilmezse adanın
+    uzun ekseni) doğrultusuna diktir: şeritler uzun kenar boyunca sıralanır. Her kesim ikiye bölme
+    aramasıyla bulunur (alan farkı toplamın ``tolerans`` katından küçük). Dönüş: n poligon."""
+    from .mpyy_road import hassas_kesisim, _polygonal
+    n = int(n)
+    if n < 2:
+        raise ValueError("En az iki parçaya bölünür.")
+    g = _polygonal(QgsGeometry(geom).makeValid())
+    if g is None or g.area() < 1.0:
+        raise ValueError("Ada alanı belirsiz.")
+    ux, uy = dogrultu if dogrultu is not None else uzun_eksen(g)
+    boy = (ux * ux + uy * uy) ** 0.5
+    if boy == 0:
+        raise ValueError("Doğrultu belirsiz.")
+    ux, uy = ux / boy, uy / boy
+    vx, vy = -uy, ux
+    koseler = [QgsPointXY(v.x(), v.y()) for v in g.vertices()]
+    us = [p.x() * ux + p.y() * uy for p in koseler]
+    vs = [p.x() * vx + p.y() * vy for p in koseler]
+    umin, umax, vmin, vmax = min(us) - 1.0, max(us) + 1.0, min(vs) - 1.0, max(vs) + 1.0
+    toplam = g.area()
+
+    def nk(u, v):
+        return QgsPointXY(u * ux + v * vx, u * uy + v * vy)
+
+    def serit(u0, u1):
+        kutu = QgsGeometry.fromPolygonXY([[nk(u0, vmin), nk(u1, vmin), nk(u1, vmax), nk(u0, vmax), nk(u0, vmin)]])
+        k = hassas_kesisim(g, kutu)
+        return _polygonal(k) if k is not None and not k.isEmpty() else None
+
+    def oncesi(u):
+        s = serit(umin, u)
+        return s.area() if s is not None else 0.0
+
+    kesimler = [umin]
+    for k in range(1, n):
+        hedef = toplam * k / n
+        alt, ust = kesimler[-1], umax
+        orta = (alt + ust) / 2
+        for _i in range(100):
+            orta = (alt + ust) / 2
+            a = oncesi(orta)
+            if abs(a - hedef) <= toplam * tolerans:
+                break
+            if a < hedef:
+                alt = orta
+            else:
+                ust = orta
+        kesimler.append(orta)
+    kesimler.append(umax)
+    parcalar = [serit(u0, u1) for u0, u1 in zip(kesimler, kesimler[1:])]
+    if any(p is None or p.area() < 1e-6 for p in parcalar):
+        raise ValueError("Ada bu doğrultuda eşit parçalara bölünemedi.")
+    return parcalar
+
+
+def ada_esit_bol(katman, fid, n: int, dogrultu: tuple | None = None) -> list:
+    """Adayı ``n`` eşit alanlı şeride böler; parçalar aynı niteliklerle ayrı ada olur (``ada_bol`` gibi:
+    AdaNo en büyük parçada kalır, öbürleri sonraki numaralandırmada numara alır). Tek geri alma adımı.
+    Dönüş: parça alanları (m²)."""
+    from ..maptools.mpyy_road_tool import _duzenle
+    from .mpyy_road import _alt, _parcalara_yaz
+    alt = _alt(katman)
+    parcalar = esit_parcalar(QgsGeometry(alt.getFeature(fid).geometry()), n, dogrultu)
+    _duzenle(alt, f"Adayı {int(n)} eşit parçaya böl", lambda: _parcalara_yaz(katman, fid, parcalar))
+    return [p.area() for p in parcalar]
 
 
 def ada_birlestir(katman, fidler: list) -> QgsGeometry:
@@ -533,3 +768,141 @@ def statu_ekle(fonksiyon: str, geom: QgsGeometry, project=None) -> dict:
     _duzenle(_alt(hedef), f"Statü: {fonksiyon}", ekle)
     _alt(hedef).triggerRepaint()
     return {"katman": _alt(hedef), "alan_m2": round(geom.area(), 1)}
+
+
+# ---------------------------------------------------------------------------
+# Plan sınırını öteleme: sonuç geçici bir çizgi katmanına; plan sınırı değişmez
+# ---------------------------------------------------------------------------
+OTELENMIS_SINIR = "Ötelenmiş sınır"
+OTELENMIS_OZELLIGI = "pln3113_nip/otelenmis_sinir"
+
+
+def plan_siniri(project=None, crs=None):
+    """Plan onama sınırlarının (PlanSiniri; birleşik şemada alan katmanında ``mpyy_tur``, resmî şemada
+    kendi tablosu) birleşimi; ``crs`` verilmezse yol katmanlarının KRS'sinde. Yoksa None."""
+    from qgis.core import QgsCoordinateTransform
+    from .pafta import _sinir_nesneleri
+    project = project or QgsProject.instance()
+    if crs is None:
+        from ..maptools.mpyy_road_tool import MpyyYolCizimAraci
+        katmanlar, eksik = MpyyYolCizimAraci.katmanlari_bul()
+        crs = katmanlar["Yolorta"].crs() if not eksik else None
+    parcalar = []
+    for katman, geomlar in _sinir_nesneleri(project):
+        for g in geomlar:
+            g = QgsGeometry(g)
+            if crs is not None and katman.crs() != crs:
+                g.transform(QgsCoordinateTransform(katman.crs(), crs, project))
+            if not g.isEmpty():
+                parcalar.append(g)
+    if not parcalar:
+        return None
+    return QgsGeometry.unaryUnion(parcalar)
+
+
+def sinir_otele(sinir: QgsGeometry, mesafe: float, sapma: float = 0.005) -> list:
+    """Alanın sınırı ``mesafe`` metre içe (+) ya da dışa (−) ötelenir; kapalı çizgiler listesi.
+
+    Ötelenmiş çizginin her noktası sınıra tam ``mesafe`` uzaklıktadır: köşelerde yay kullanılır
+    (dışa ötelemede dışbükey köşeler, içe ötelemede içbükey köşeler yuvarlanır; öbür köşeler keskin
+    kalır). Yayın kirişi yaydan en çok ``sapma`` metre uzaklaşacak kadar sık bölünür."""
+    import math
+    from .mpyy_road import _polygonal
+    if sinir is None or sinir.isEmpty():
+        raise ValueError("Planda plan onama sınırı (PlanSiniri) yok.")
+    if abs(mesafe) < 1e-9:
+        raise ValueError("Öteleme mesafesi 0 olamaz.")
+    d = abs(mesafe)
+    dilim = 8 if sapma >= d else max(8, min(256, math.ceil(math.pi / (4 * math.acos(1 - sapma / d)))))
+    oteli = _polygonal(QgsGeometry(sinir).buffer(-mesafe, dilim))
+    if oteli is None or oteli.isEmpty():
+        raise ValueError(f"Sınır {d:g} m içe ötelenince kayboluyor; daha küçük bir mesafe verin.")
+    cizgiler = []
+    for p in oteli.asGeometryCollection():
+        for halka in QgsGeometry(p).asPolygon():
+            if len(halka) >= 4:
+                cizgiler.append(QgsGeometry.fromPolylineXY(halka))
+    return cizgiler
+
+
+def otelenmis_sinir_katmani(project=None, crs=None, olustur: bool = True):
+    """Ötelenmiş sınırların geçici (bellek) çizgi katmanı; projede yoksa oluşturulur. Plan
+    veritabanına yazılmaz: kılavuz, yakalama ya da statü çizimi için kullanılır."""
+    from qgis.core import QgsField, QgsVectorLayer
+    from .compat import FIELD_DOUBLE
+    project = project or QgsProject.instance()
+    for katman in project.mapLayers().values():
+        if katman.customProperty(OTELENMIS_OZELLIGI):
+            return katman
+    if not olustur:
+        return None
+    tanim = "LineString" + (f"?crs={crs.authid()}" if crs is not None and crs.authid() else "")
+    katman = QgsVectorLayer(tanim, OTELENMIS_SINIR, "memory")
+    if crs is not None and not crs.authid():
+        katman.setCrs(crs)
+    katman.dataProvider().addAttributes([QgsField("mesafe_m", FIELD_DOUBLE)])
+    katman.updateFields()
+    katman.setCustomProperty(OTELENMIS_OZELLIGI, True)
+    import contextlib
+    with contextlib.suppress(Exception):  # sembol yalnız görünüş içindir
+        from qgis.core import QgsLineSymbol
+        katman.renderer().setSymbol(QgsLineSymbol.createSimple(
+            {"color": "220,38,38", "width": "0.5", "line_style": "dash"}))
+    project.addMapLayer(katman)
+    return katman
+
+
+def otelenmis_sinir_ekle(mesafe: float, project=None, sinir: QgsGeometry | None = None, crs=None) -> dict:
+    """Plan sınırını ``mesafe`` metre ötelenmiş çizgi olarak geçici katmana yazar (tek geri alma
+    adımı; katman düzenlemedeyse Ctrl+Z ile geri alınır). Plan sınırı değişmez.
+    Dönüş: {"katman", "cizgi": sayı, "uzunluk_m"}."""
+    from qgis.core import QgsFeature
+    from ..maptools.mpyy_road_tool import _duzenle
+    project = project or QgsProject.instance()
+    if sinir is None:
+        sinir = plan_siniri(project, crs)
+    cizgiler = sinir_otele(sinir, mesafe)
+    katman = otelenmis_sinir_katmani(project, crs)
+    nesneler = []
+    for c in cizgiler:
+        f = QgsFeature(katman.fields())
+        f.setGeometry(c)
+        f.setAttribute("mesafe_m", float(mesafe))
+        nesneler.append(f)
+
+    def ekle():
+        if not katman.addFeatures(nesneler):
+            raise ValueError(f"{katman.name()} katmanına yazılamadı.")
+    _duzenle(katman, f"Plan sınırını ötele ({mesafe:g} m)", ekle)
+    katman.triggerRepaint()
+    return {"katman": katman, "cizgi": len(cizgiler), "uzunluk_m": round(sum(c.length() for c in cizgiler), 2)}
+
+
+# ---------------------------------------------------------------------------
+# Ölçme
+# ---------------------------------------------------------------------------
+def yon_acisi(a: QgsPointXY, b: QgsPointXY) -> float:
+    """a'dan b'ye yön açısı: kuzeyden saat yönünde, 0-360°."""
+    import math
+    return (math.degrees(math.atan2(b.x() - a.x(), b.y() - a.y())) + 360.0) % 360.0
+
+
+def olcum(noktalar: list) -> dict:
+    """Tıklama yolunun toplam uzunluğu, son parçanın uzunluğu ve yön açısı (iki noktadan az: 0, None)."""
+    out = {"uzunluk": 0.0, "son_parca": 0.0, "yon": None}
+    if len(noktalar) >= 2:
+        out["uzunluk"] = sum(a.distance(b) for a, b in zip(noktalar, noktalar[1:]))
+        out["son_parca"] = noktalar[-2].distance(noktalar[-1])
+        out["yon"] = yon_acisi(noktalar[-2], noktalar[-1])
+    return out
+
+
+def olcum_metni(noktalar: list) -> str:
+    """Durum çubuğu metni: "Mesafe: 120.50 m · son parça 50.00 m, yön 36.9°"."""
+    o = olcum(noktalar)
+    def m(v):
+        return f"{v:,.2f}".replace(",", " ")
+    metin = f"Mesafe: {m(o['uzunluk'])} m"
+    if o["yon"] is not None:
+        metin += f" · son parça {m(o['son_parca'])} m, yön {o['yon']:.1f}°"
+    return metin

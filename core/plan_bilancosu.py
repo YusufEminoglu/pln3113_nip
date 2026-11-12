@@ -153,13 +153,28 @@ def _olcer(katman, project):
 
 
 def _bolge_bul(bolgeler, g):
+    """Nesnenin en çok örtüştüğü planlama birimi (planlama_birimi.birim_bilancosu ile aynı kural): birimlerin
+    dışında kalan kısmı en büyük örtüşmeden büyükse birim dışıdır (None). Çizgide uzunluk, poligonda alan."""
     if not bolgeler:
         return None
-    p = g.pointOnSurface()
+    from qgis.core import QgsWkbTypes
+    cizgi = g.type() == QgsWkbTypes.GeometryType.LineGeometry
+    olcu = (lambda x: x.length()) if cizgi else (lambda x: x.area())
+    toplam = olcu(g)
+    if toplam <= 0:
+        p = g.pointOnSurface()
+        return next((anahtar for anahtar, bg in bolgeler if bg.contains(p)), None)
+    en_iyi, en_cok, kapsanan = None, 0.0, 0.0
+    orta = g.interpolate(toplam / 2.0) if cizgi else g.pointOnSurface()
     for anahtar, bg in bolgeler:
-        if bg.contains(p):
-            return anahtar
-    return None
+        if not bg.boundingBox().intersects(g.boundingBox()) or not bg.intersects(g):
+            continue
+        ortak = olcu(g.intersection(bg))
+        kapsanan += ortak
+        # Eşitlik (ör. iki birimin ortak sınırındaki aks): orta noktası birimde kalan alır, sıra keyfi olmaz.
+        if ortak > en_cok + 1e-6 or (abs(ortak - en_cok) <= 1e-6 and en_iyi is not None and bg.contains(orta)):
+            en_iyi, en_cok = anahtar, ortak
+    return en_iyi if en_cok >= toplam - kapsanan - 1e-6 else None
 
 
 def plan_bilancosu(project=None, bolge_katmani=None, ic_yol_siniflari=IC_YOL_SINIFLARI,
@@ -233,7 +248,11 @@ def plan_bilancosu(project=None, bolge_katmani=None, ic_yol_siniflari=IC_YOL_SIN
                     bg = QgsGeometry(bf.geometry())
                     bg.transform(don)
                     yol_bolgeleri.append((bf.id(), bg))
-        for f in yolorta.getFeatures():
+        # Yalnız genişlik ve tip okunur: bütün sütunlar Kontrol sanal alanını hesaplatır.
+        y_alanlar = yolorta.fields()
+        istek = QgsFeatureRequest().setSubsetOfAttributes(
+            [a for a in ("YolGenisligi", "YolTip", "mpyy_tur") if y_alanlar.indexOf(a) >= 0], y_alanlar)
+        for f in yolorta.getFeatures(istek):
             if not f.hasGeometry():
                 continue
             try:

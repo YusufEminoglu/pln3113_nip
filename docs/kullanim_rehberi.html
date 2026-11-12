@@ -873,7 +873,7 @@
       <a href="#dop" class="btn">DOP Motoru</a>
     </div>
     <div class="hero-meta">
-      <span><strong>Sürüm:</strong> 1.12</span>
+      <span><strong>Sürüm:</strong> 1.13</span>
       <span><strong>QGIS:</strong> 3.28+ / 4.x</span>
       <span><strong>Lisans:</strong> GPL-3.0-or-later</span>
       <span><strong>Geliştirici:</strong> Geophilo</span>
@@ -1321,7 +1321,7 @@
           <tbody>
             <tr><td>Ad</td><td>PLN3113 NİP ve Kentsel Analiz Stüdyosu</td></tr>
             <tr><td>Paket</td><td><code>pln3113_nip</code></td></tr>
-            <tr><td>Sürüm</td><td>1.12</td></tr>
+            <tr><td>Sürüm</td><td>1.13</td></tr>
             <tr><td>QGIS</td><td>3.28 veya daha yeni; QGIS 4 desteklenir</td></tr>
             <tr><td>Lisans</td><td>GPL-3.0-or-later</td></tr>
             <tr><td>Geliştirici</td><td>Geophilo</td></tr>
@@ -1702,7 +1702,11 @@
                 <li>Haritada yolun orta aksını sol tıkla nokta nokta çizin. Platform önizlemesi haritada aksla birlikte görünür; değerleri çizim sırasında da değiştirebilirsiniz, önizleme hemen güncellenir.</li>
                 <li><kbd>Backspace</kbd> son noktayı geri alır, <kbd>Esc</kbd> çizimi temizler. Sağ tık ya da <kbd>Enter</kbd> yolu yazar: aks, platform ve ada kenarları üç tabloya birlikte eklenir.</li>
                 <li>Var olan bir yolu kesen yeni yolda kavşak açılır. Kavşak köşeleri yuvarlanır: ada kenarı köşe yarıçapı R ile (varsayılan 8 m; 0 girilirse yuvarlanmaz), bordür onunla eş merkezli olarak R + kaldırım genişliğiyle. Köşedeki kaldırım eşit genişlikte bir halka olarak kalır. Yarıçap yolun "Kavşak köşe yarıçapı (m)" alanında saklanır. Bir kavşakta buluşan yolların en büyük yarıçapı geçerlidir: ana yola bağlanan ara sokağın köşesi ana yolun geniş yarıçapıyla yuvarlanır. Buluşan yollardan birinin yarıçapı 0 ise o kavşak yuvarlanmaz. Kaldırımı iki yanda farklı olan yolda her köşenin bordürü o köşedeki kaldırımla eş merkezli kurulur. 15°'ye kadar dar açılı kavşakların köşeleri de yuvarlanır. Önceki sürümle çizilmiş yollarda bu alan boştur ve 8 m sayılır; değiştirmek için öznitelik tablosunda alanı düzeltin, ağ kendiliğinden güncellenir.</li>
-                <li>Çıkmaz sokak için panelde "Çıkmaz uçta dönüş cebi" yarıçapını girin (0: cep yok). Değer yolun "Çıkmaz uçta dönüş cebi yarıçapı (m)" alanına yazılır. Başka bir yola değmeyen aks ucunda taşıt yolu bu yarıçapla daireye açılır, kaldırım dairenin çevresinden dolanır. Cebin yola bağlandığı boyun kavşak köşe yarıçapıyla yuvarlanır, ada kenarı tek çizgi olarak cebin çevresinden geçer. Kavşağa bağlanan uçta cep açılmaz. Sonradan bu uca yeni bir yol bağlarsanız cep kendiliğinden kalkar ve yol düz devam eder.</li>
+                <li>Çıkmaz sokak için panelde "Çıkmaz uçta dönüş cebi" yarıçapını girin (0: cep yok). Değer yolun "Çıkmaz uçta dönüş cebi yarıçapı (m)" alanına yazılır. Başka bir yola değmeyen aks ucunda taşıt yolu bu yarıçapla daireye açılır, kaldırım dairenin çevresinden dolanır. Cebin yola bağlandığı boyun kavşak köşe yarıçapıyla yuvarlanır, ada kenarı tek çizgi olarak cebin çevresinden geçer. Kavşağa bağlanan uçta cep açılmaz. Sonradan bu uca yeni bir yol bağlarsanız cep kendiliğinden kalkar ve yol düz devam eder.
+                    "Dönüş cebi biçimi" listesinden <em>Çekiç (T)</em> seçilirse uçta daire yerine aksa dik iki kol açılır: araç kollardan birine geri girip döner.
+                    Bu durumda ölçü kol yarı uzunluğudur (varsayılan 9 m); kol genişliği en az 6,1 m'dir (IFC 2021 D103.4) ya da elle verilir. 9 m binek araç içindir;
+                    itfaiye aracının çekiç dönüşü için IFC kol başına 18,3 m ister. Biçim ve kol genişliği Yolorta'nın <code>DonusCebiTipi</code> ve
+                    <code>DonusCebiKolGenisligi</code> alanlarına yazılır; bu alanları olmayan eski planlarda cep daire kalır.</li>
             </ol>
 
             <h4>Kavisli yollar: yay ve köşeleri yuvarlatılmış yol</h4>
@@ -1726,7 +1730,8 @@
                 İmleçte QGIS'in yakalama göstergesi görünür. Böylece yeni aksın ucu bordüre ya da ada kenarına değil, karşı yolun aksına oturur.
             </p>
             <p>
-                <kbd>Shift</kbd> basılıyken çizdiğiniz parça önceki parçaya göre, ilk parçada ise yakaladığınız aksa göre 45°'lik adımlarla kilitlenir.
+                <kbd>Shift</kbd> basılıyken çizdiğiniz parça önceki parçaya göre, ilk parçada ise yakaladığınız aksa göre açı adımlarıyla kilitlenir.
+                Adım, "Aks düzenlenince ağı güncelle" kutusunun altındaki <em>Shift açı adımı</em> listesinden seçilir: 15°, 30°, 45° (varsayılan) ya da 90°.
                 Dik bir T kavşağı bu yolla çizilir. İmleç bir aksın üzerindeyse kilitli doğru o aksı keser.
             </p>
             <p>
@@ -1907,6 +1912,16 @@
                 QGIS'in nesne bölme aracındaki gibi en büyük parça adanın kendi satırında kalır, her diğer parça aynı niteliklerle (fonksiyon, tür kodları, plan bilgileri)
                 ayrı bir ada satırı olur. Bu kural bloğa oturan adalarda da, elle çizilmiş ve bloğa denk gelmeyen adalarda da geçerlidir.
                 Resmî şemanın tek parçalı tablolarında küçük parça artık atılmaz; o da ayrı satır olarak yazılır.
+            </p>
+
+            <h4 id="t-ada-hafizasi">Ada hafızası: silinen ada geri gelince nitelikleri de gelir</h4>
+            <p>
+                Bir yol ya da bir kavşak çözümü (ör. dönel kavşak) bir adayı tamamen örterse ada silinir; ileti çubuğu bunu yazar. Silinmeden önce ada bütün
+                nitelikleriyle (fonksiyon, tür kodları, emsal, yoğunluk, AdaNo …) plan dosyasındaki <code>pln_ada_hafizasi</code> tablosuna kaydedilir.
+                Yolu taşır ya da silerseniz, çözümü kaldırırsanız aynı yerde açılan blok fonksiyonsuz ada olmaz: aynı yere (kesişim/birleşim en az 0,9) oturan
+                kayıt varsa ada eski nitelikleriyle geri gelir. Resmî şemada ada kendi fonksiyon tablosuna döner. AdaNo o sırada başka bir adada kullanılıyorsa
+                boş kalır, sonraki numaralandırmada yeni numara alır. Hafıza en çok 200 ada tutar; e-Plan aktarımına girmez. Ctrl+Z ile geri alma bundan
+                bağımsız olarak eskisi gibi çalışır.
             </p>
 
             <h4>4. Adalar: seçili adalara fonksiyon ver</h4>
@@ -2105,8 +2120,8 @@
                     </tr>
                     <tr>
                         <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><g stroke="#1f2937" stroke-width="6"><line x1="4" y1="24" x2="28" y2="24"/><line x1="42" y1="4" x2="42" y2="44"/></g><line x1="30" y1="24" x2="40" y2="24" stroke="#1f2937" stroke-width="3" stroke-linecap="round" stroke-dasharray="0.1 5"/></svg></td>
-                        <td><strong>Yolu uzat</strong></td>
-                        <td>Bir yolun ucuna yakın tıklayın. Yol, son parçasının doğrultusunda ilk kestiği yola kadar uzar; platform, kavşak ve adalar güncellenir. Uç doğrultusunda 500 m içinde kesilecek yol yoksa uyarı verilir. İleti çubuğu uzama miktarını yazar.</td>
+                        <td><strong>Uzat / kırp</strong></td>
+                        <td>Bir yolun ucuna yakın tıklayın. Uç başka bir aksı geçmişse ve taşan kısım ölçü satırındaki <em>kırpma sınırından</em> (varsayılan 20 m) kısaysa fazlası kırpılır; kavşağı geçip ayrı parça olarak kalan kısa taşma da silinir. Uç hiçbir aksı geçmemişse yol, son parçasının doğrultusunda ilk kestiği yola kadar uzar. Platform, kavşak ve adalar güncellenir. Uç doğrultusunda 500 m içinde kesilecek yol yoksa uyarı verilir. İleti çubuğu kırpılan ya da uzayan miktarı yazar.</td>
                     </tr>
                     <tr>
                         <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><g stroke="#1f2937" stroke-width="8"><line x1="4" y1="14" x2="30" y2="14"/><line x1="4" y1="34" x2="30" y2="34"/></g><g stroke="#1f2937" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"><polyline points="36,12 44,20 36,28"/><line x1="36" y1="36" x2="44" y2="36"/></g></svg></td>
@@ -2145,7 +2160,7 @@
                     <tr>
                         <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><g stroke="#1f2937" stroke-width="3" stroke-linecap="round"><line x1="4" y1="30" x2="44" y2="30"/><line x1="4" y1="30" x2="4" y2="22"/><line x1="14" y1="30" x2="14" y2="26"/><line x1="24" y1="30" x2="24" y2="22"/><line x1="34" y1="30" x2="34" y2="26"/><line x1="44" y1="30" x2="44" y2="22"/></g></svg></td>
                         <td><strong>Mesafe ölç</strong></td>
-                        <td>Noktalara sol tıklayın. Toplam uzunluk imleç hareket ettikçe durum çubuğunda güncellenir. Sağ tık ya da <kbd>Enter</kbd> ölçümü bitirir ve sonucu ileti çubuğuna yazar. Plana bir şey yazılmaz.</td>
+                        <td>Noktalara sol tıklayın. Toplam uzunluk, son parçanın uzunluğu ve yön açısı (kuzeyden saat yönünde, 0–360°) imleç hareket ettikçe durum çubuğunda güncellenir. Sağ tık ya da <kbd>Enter</kbd> ölçümü bitirir ve sonucu ileti çubuğuna yazar. Plana bir şey yazılmaz.</td>
                     </tr>
                     <tr>
                         <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><polygon points="6,38 14,8 40,14 42,40" fill="rgba(37,99,235,0.24)" stroke="#1f2937" stroke-width="3" stroke-linejoin="round"/></svg></td>
@@ -2156,6 +2171,30 @@
                         <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><rect x="6" y="8" width="36" height="32" rx="4" fill="none" stroke="#1f2937" stroke-width="3"/><circle cx="24" cy="15.5" r="2.5" fill="#1f2937"/><line x1="24" y1="22" x2="24" y2="34" stroke="#1f2937" stroke-width="4.5" stroke-linecap="round"/></svg></td>
                         <td><strong>Ada bilgisi</strong></td>
                         <td>Bir adaya tıklayın. Ada vurgulanır; ileti çubuğunda fonksiyonu (ya da "Fonksiyonu seçilmemiş ada"), alanı, çevresi ve dolu plan nitelikleri (emsal, yapı yüksekliği, yoğunluk, en küçük ifraz, ad, kavşak bilgisi) yazılır.</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h4 id="t-ucuncu-sira">Üçüncü sıra: dik yol, eşit bölme, sınırı öteleme</h4>
+            <table class="ref-table sym-buttons">
+                <thead>
+                    <tr><th>Düğme</th><th>Ad</th><th>Nasıl kullanılır?</th></tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><line x1="4" y1="36" x2="44" y2="36" stroke="#1f2937" stroke-width="6"/><line x1="24" y1="33" x2="24" y2="6" stroke="#1f2937" stroke-width="6"/><polyline points="24,26 31,26 31,33" fill="none" stroke="#dc2626" stroke-width="2.5"/></svg></td>
+                        <td><strong>Dik yol</strong></td>
+                        <td>Önce bir yol aksına, sonra bir noktaya tıklayın: noktadan aksa dik inen yol çizilir (ayak noktası aksın üzerindedir). İkinci tıklamayı aksın üzerine yaparsanız bir de yana tıklayın: o yana, ölçü satırındaki uzunlukta (varsayılan 50 m) dik yol çizilir. Yeni yol kaynak yolun enkesitini alır. Sağ tık yeni aks seçtirir.</td>
+                    </tr>
+                    <tr>
+                        <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><rect x="6" y="8" width="36" height="32" rx="4" fill="none" stroke="#1f2937" stroke-width="3"/><g stroke="#dc2626" stroke-width="2.5" stroke-dasharray="5 4"><line x1="18" y1="8" x2="18" y2="40"/><line x1="30" y1="8" x2="30" y2="40"/></g></svg></td>
+                        <td><strong>Eşit böl</strong></td>
+                        <td>Ölçü satırına parça sayısını girin (en az 2) ve bir adaya tıklayın. Ada, uzun eksenine dik kesimlerle eşit alanlı şeritlere bölünür (alan farkı binde birin altında). Her parça adanın bütün nitelikleriyle ayrı satırdır; AdaNo en büyük parçada kalır.</td>
+                    </tr>
+                    <tr>
+                        <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><rect x="5" y="5" width="38" height="38" rx="3" fill="none" stroke="#1f2937" stroke-width="3"/><rect x="13" y="13" width="22" height="22" rx="2" fill="none" stroke="#dc2626" stroke-width="2.5" stroke-dasharray="5 3"/></svg></td>
+                        <td><strong>Sınırı ötele</strong></td>
+                        <td>Ölçü satırına mesafeyi girin (varsayılan 10 m). Plan onama sınırının içine tıklarsanız sınır içe, dışına tıklarsanız dışa ötelenir. Sonuç geçici "Ötelenmiş sınır" katmanına kırmızı kesik çizgi olarak yazılır; plan sınırı değişmez. Çizgiyi koruma kuşağı ya da statü sınırı çizerken yakalama kılavuzu olarak kullanın. Katman bellektedir, proje kapanınca kaybolur.</td>
                     </tr>
                 </tbody>
             </table>
@@ -2390,7 +2429,7 @@
             <ol class="step-list">
                 <li>İsterseniz <em>Planlama birimi</em> listesinden mahalle ya da bölge poligon katmanını seçin. Seçilirse donatı ve yol payı yalnız aynı birimdeki konut adalarına dağıtılır; boş bırakılırsa plan geneline dağıtılır.</li>
                 <li><em>Donatı payı</em> ve <em>İç yol payı</em> kutuları varsayılan olarak işaretlidir. Birini kaldırırsanız o pay brüt yapı alanına girmez; ikisi de kapalıyken sonuç yalnız konut alanı üzerinden nüfusa eşit olur.</li>
-                <li><kbd>Hesapla</kbd> düğmesine basın. Kutunun içinde özet görünür.</li>
+                <li><kbd>Hesapla</kbd> düğmesine basın. Kutunun içinde özet görünür. Ada (ve yol) en çok örtüştüğü planlama birimine sayılır; dışarıda kalan kısmı en büyük örtüşmeden büyükse birim dışıdır.</li>
                 <li>Plan açıklama raporu tabloları için <kbd>Rapor (Excel)…</kbd> düğmesine basın ve dosya adını verin.</li>
             </ol>
             <p>Özet üç satırdır:</p>
@@ -2425,7 +2464,40 @@
             </table>
             <p>QGIS'in Python ortamında <code>openpyxl</code> yoksa arazi kullanım tablosu noktalı virgülle ayrılmış bir CSV dosyasına yazılır.</p>
 
-            <h4 id="t-pafta">7. Çıktı: plan paftaları (PDF)</h4>
+            <h4 id="t-planlama-birimi">Planlama birimleri</h4>
+            <p>
+                Mahalle ya da alt bölge gibi planlama birimlerini plan dosyasında e-Plan'a gitmeyen ayrı bir tabloda (<code>pln_planlama_birimi</code>) tutabilirsiniz.
+                Düğmeler bilanço kutusunda, birim listesinin altındadır:
+            </p>
+            <ol class="step-list">
+                <li><strong>Birim katmanı</strong>: tabloyu açar ve bilançonun birim listesinde seçer. Birimi elle çizmek için katmanı düzenlemeye açıp QGIS'in poligon ekleme aracını kullanın.</li>
+                <li><strong>Seçili adalardan birim</strong>: haritada adaları seçin ve basın; birimin adı ve türü (Mahalle, Alt bölge, Bölge) sorulur. Seçili adalar ve aralarındaki yollar tek birim olur; seçilmeyen adalara taşmaz.</li>
+                <li><strong>Birimleri numarala</strong>: soldan sağa, yukarıdan aşağıya; var olan numaralar korunur. <kbd>Shift</kbd> ile basılırsa hepsi baştan numaralanır.</li>
+                <li><strong>Birim bilançosu (Excel)</strong>: birim başına alan, kullanım dağılımı, alt ve üst nüfus ve Ek-2 açığı. "Birim dışı" satırıyla toplamlar plan toplamına eşittir.</li>
+            </ol>
+
+            <h4 id="t-erisim">Donatı erişimi</h4>
+            <p>
+                <kbd>Donatı erişimi…</kbd> konut adalarından eğitim, sağlık, açık-yeşil, ibadet ve sosyal-kültürel donatılara yol ağı üzerinden yürüme mesafesini
+                hesaplar. Yaya ağı Yolorta akslarıdır; erişme kontrollü karayolu (otoyol) yürünmez. Konut adası iç noktasından en yakın aksa yürüyerek, donatı
+                adası cephesinden ağa bağlanır.
+            </p>
+            <p>
+                Varsayılan mesafeler Mekânsal Planlar Yapım Yönetmeliği md. 12'dendir ("takriben"): çocuk bahçesi, oyun alanı, aile sağlık merkezi, anaokulu
+                ve ilkokul 500 m; ortaokul 1.000 m; lise 2.500 m; semt camisi 400 m, küçük cami 250 m. Alt türü belirtilmemiş NİP eğitim alanı ilkokul,
+                sağlık alanı aile sağlık merkezi kademesiyle denetlenir. Sosyal-kültürel tesis için mevzuatta mesafe yoktur; 1.000 m bir öneridir ve pencerede
+                turuncu yazılır. Md. 12/4'e göre brüt yoğunluğu 100 kişi/ha ve altındaki alanlarda mesafeler artırılabilir. Bütün mesafeler pencerede
+                değiştirilir ve hatırlanır; <kbd>Varsayılanlar</kbd> md. 12 değerlerine döndürür.
+            </p>
+            <p>
+                Sonuç tablosu her kategori için erişen nüfusun ve konut alanının payını, donatı adası sayısını ve alanını, erişemeyen konut adası sayısını ve
+                <strong>sunum endeksini</strong> verir. Endeks iki adımlı yüzen havza (2SFCA; Luo ve Wang 2003) yöntemidir: her donatının alanı erişim mesafesi
+                içindeki nüfusa bölünür, her konut adası erişebildiği donatıların oranlarını toplar ve sonuç Ek-2 standardına (m²/kişi) oranlanır. 1, standardın
+                karşılandığını gösterir. Nüfus olarak varsayılan üst nüfus kullanılır (Ek-2 alanı plan kapasitesine göre ayrılır); alt nüfus ya da ikisinin
+                ortalaması seçilebilir. Erişim alanları ve erişemeyen konut adaları "Donatı erişimi" grubuna katman olarak eklenir.
+            </p>
+
+            <h4 id="t-pafta">7. Çıktı ve sürümler: plan paftaları (PDF)</h4>
             <p>
                 Bu kutu planı teslim paftasına çevirir. Pafta alanı plan onama sınırıdır (<code>PlanSiniri</code>); sınır çizilmemişse plan katmanlarının kapsamı alınır.
             </p>
@@ -2447,7 +2519,18 @@
                 <li>Aynı adlı bir düzen Düzen Yöneticisi'nde varsa yenisiyle değiştirilir; paftaları yeniden üretmek eski düzenleri çoğaltmaz.</li>
             </ul>
 
-            <h4>5. Onarım: Yol Ağını Onar</h4>
+            <h4 id="t-surum">Plan sürümleri</h4>
+            <p>
+                <kbd>Sürüm kaydet</kbd> planın şimdiki halini, kaydedilmemiş düzenlemeler dahil, plan dosyasının yanına tarih-saatli ayrı bir GeoPackage olarak
+                yazar (<code>&lt;plan&gt;_surum_YYYYAAGG_SSDD.gpkg</code>). Jüri öncesi ya da büyük bir değişiklikten önce bir sürüm almak iyi bir alışkanlıktır.
+            </p>
+            <p>
+                <kbd>Sürümle karşılaştır…</kbd> kayıtlı sürümlerden birini seçtirir. Seçilen sürüm meri, şimdiki plan revizyon sayılır: kullanım geçişleri
+                (hangi kullanımdan hangisine kaç m²), eklenen ve kalkan adalar ve ada numarası eşleşmesi iki katman olarak projeye eklenir; isterseniz Excel'e de
+                yazılır. Sürüm dosyası yalnız karşılaştırma içindir, plan olarak açılmaz.
+            </p>
+
+            <h4>5. Onarım ve denetim: Yol Ağını Onar</h4>
             <p>
                 <kbd>🔧 Yol Ağını Onar</kbd> bir onarım düğmesidir, her yol çiziminden sonra basılmaz. Platformu, kavşakları ve ada kenarlarını bütün Yolorta akslarından
                 baştan kurar; adalar yeni blok şekillerine uyar ve fonksiyonları korunur. Ardından bütün aksları kesişimlerde böler; böylece eski
@@ -2470,6 +2553,25 @@
                 kesilir: aks sınırın dışına uzasa da yol sınırda biter, paftada sınırın dışına taşan platform kalmaz. Seçim ağ bir sonraki kez kurulurken uygulanır,
                 yani bir aks düzenlendiğinde canlı güncellemeyle; bütün ağa hemen uygulamak için <kbd>🔧 Yol Ağını Onar</kbd> düğmesine basın.
                 Seçim projeyle saklanır ve varsayılan olarak kapalıdır.
+            </p>
+
+            <h4 id="t-denetim">Planı denetle ve bulgu listesi</h4>
+            <p>
+                <kbd>🔎 Planı denetle</kbd> yol ağını ve adaları denetler; <kbd>✅ e-Plan'a hazır mı?</kbd> ön denetimi de aynı denetimleri içerir. Bulgular
+                bir listede açılır: seviye (hata, uyarı, not), tür, katman ve açıklama. Satıra tıklayınca nesne katmanında seçilir, harita ona yaklaşır ve
+                nesne yanıp söner. Liste seviyeye göre süzülür, <kbd>Yeniden denetle</kbd> düzelttikten sonra listeyi yeniler, <kbd>Panoya kopyala</kbd>
+                görünen satırları metin olarak kopyalar.
+            </p>
+            <ul class="bullet-list">
+                <li><strong>Yakalanmamış yol ucu</strong> (uyarı): başka bir aksa 0,1–5 m kala duran ya da onu 5 m'den az geçen uç.</li>
+                <li><strong>Örtüşen aks</strong> (hata): üst üste binen ya da bir bölümü ortak (1 m'den uzun) iki aks.</li>
+                <li><strong>Cephesiz ada</strong> (uyarı): hiçbir yol platformuna ya da ada kenarına değmeyen kullanım adası. Açık yeşil alan, orman, tarım, su yüzeyi, mera ve doğal karakter gibi kullanımlar hariç.</li>
+                <li><strong>İnce ada</strong> (uyarı): alanı 200 m²'nin altında ya da en geniş yeri 6 m'den dar ada.</li>
+                <li><strong>Kullanım ile yol kademesi</strong>: kentsel çalışma alanı yalnız ikinci derece yola cephe veriyorsa not; eğitim alanı otoyola cephe veriyorsa uyarı, birinci derece yola veriyorsa not; konut otoyola cephe veriyorsa uyarı.</li>
+                <li><strong>Fonksiyonsuz ada</strong> (uyarı) ve <strong>numarasız ada</strong> (not).</li>
+            </ul>
+            <p>
+                Kavşak adaları cephesiz, ince ya da numarasız sayılmaz. Eşikler QGIS ayarlarında <code>pln3113_nip/denetim/</code> altındadır.
             </p>
 
             <h4>Eski ağ uyarısı</h4>

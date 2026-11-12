@@ -16,8 +16,14 @@
    olmayan düğümler (uyarı; projede yüklü yol ağından okunur).
 8. Kavşak aralığı: birinci ve ikinci derece yolda ardışık kavşaklar (refüj açıklıkları) ayarlanan
    eşikten yakın (uyarı).
+9. Plan denetimi (core/plan_denetimi.py): yakalanmamış yol ucu, örtüşen aks, cephesiz ada, ince ada,
+   kullanım - yol kademesi, numarasız ada (fonksiyonsuz ada burada zaten 2. maddede bildirilir).
 
 Sonuç: {"hazir": bool, "bulgular": [...], "ozet": {tur: sayı}}; "hata" yoksa plan hazırdır.
+Seviyeler: "hata", "uyari", "not". Her bulgu: seviye, tur, katman (ad), fid (ilk nesne ya da None),
+aciklama; ayrıca fidler (nesne no listesi), geometri (katmanın KRS'sinde QgsGeometry ya da None), krs,
+katman_id ve kaynak (katmana projede ulaşmak için). Denetim penceresi (maptools/denetim_penceresi.py)
+satır seçilince bunlarla nesneyi seçer ve haritayı ona yaklaştırır.
 """
 from __future__ import annotations
 
@@ -26,6 +32,8 @@ import contextlib
 from qgis.core import (
     Qgis,
     QgsFeatureRequest,
+    QgsGeometry,
+    QgsPointXY,
     QgsProcessingContext,
     QgsProcessingFeedback,
     QgsProject,
@@ -42,8 +50,7 @@ from .nip_workspace import (
     get_nip_schema,
 )
 
-HATA = "hata"
-UYARI = "uyari"
+from .plan_denetimi import HATA, NOT, SEVIYE_SIRASI, UYARI, bulgu as _bulgu, plan_denetimi
 
 # maptools/mpyy_road_tool.py: resmî şemada fonksiyonu seçilmemiş adaların bellek katmanı
 ARA_KATMAN_OZELLIGI = "pln3113/imar_adalari"
@@ -147,14 +154,18 @@ def eplan_on_denetim(project=None, gpkg: str | None = None) -> dict:
     kodlar = sema["codelists"]
     bulgular = []
 
-    def ekle(seviye, tur, katman, fid, aciklama):
-        bulgular.append({"seviye": seviye, "tur": tur, "katman": katman, "fid": fid, "aciklama": aciklama})
+    def ekle(seviye, tur, katman, fid, aciklama, geometri=None, fidler=None, lyr=None, krs=None):
+        b = _bulgu(seviye, tur, lyr if lyr is not None else katman,
+                   fidler if fidler is not None else ([fid] if fid is not None else []), aciklama, geometri, krs)
+        b["katman"], b["fid"] = katman, fid
+        bulgular.append(b)
 
     sema_turu, yol, katmanlar = _katmanlar(project, gpkg)
     birlesik = sema_turu == SCHEMA_BIRLESIK
     if not katmanlar:
         ekle(HATA, "katman yok", "", None, "Projede ya da dosyada MPYY 1.1.7 NİP katmanı bulunamadı.")
         return _sonuc(bulgular)
+    topoloji_calisti = False
 
     # 1-3: kod listesi, zorunlu alan, fonksiyonsuz nesne, çok parçalı geometri
     if birlesik:
@@ -164,9 +175,12 @@ def eplan_on_denetim(project=None, gpkg: str | None = None) -> dict:
         ara = next((k for k in project.mapLayers().values()
                     if isinstance(k, QgsVectorLayer) and k.customProperty(ARA_KATMAN_OZELLIGI)), None)
         if ara is not None and ara.featureCount() > 0:
+            nesneler = [f for f in ara.getFeatures() if f.hasGeometry()]
             ekle(UYARI, "fonksiyonsuz ada", ara.name(), None,
                  f"Fonksiyonu seçilmemiş {ara.featureCount()} ada ara katmanda bekliyor; e-Plan'a gitmez. "
-                 "Adaları seçip 'Seçili adalara fonksiyon ver' ile tablolarına geçirin.")
+                 "Adaları seçip 'Seçili adalara fonksiyon ver' ile tablolarına geçirin.",
+                 QgsGeometry.collectGeometry([f.geometry() for f in nesneler]) if nesneler else None,
+                 [f.id() for f in nesneler], ara)
 
     # 4: KRS
     krs_uygun = _krs(katmanlar, ekle)
@@ -185,7 +199,7 @@ def eplan_on_denetim(project=None, gpkg: str | None = None) -> dict:
     elif not krs_uygun:
         ekle(UYARI, "denetim", "", None, "KRS uygun olmadığından topoloji denetimi yapılmadı.")
     elif yol:
-        _topoloji(yol, ekle)
+        topoloji_calisti = _topoloji(yol, ekle)
     else:
         ekle(UYARI, "denetim", "", None, "Katmanlar bir GeoPackage'da değil; topoloji denetimi yapılamadı.")
 
@@ -198,7 +212,47 @@ def eplan_on_denetim(project=None, gpkg: str | None = None) -> dict:
     # 8: otoyolda hemzemin kesişme; 9: ana yolda kavşak aralığı
     _otoyol_hemzemin(project, ekle)
     _kavsak_araligi(project, ekle)
+
+    # 10: plan denetimi (yol ağı ve adalar). Fonksiyonsuz adalar 2. maddede tek uyarıda bildirildi.
+    try:
+        bulgular.extend(plan_denetimi(project, katmanlar=katmanlar, sema_turu=sema_turu,
+                                      haric={"fonksiyonsuz ada"}, topoloji_ile=topoloji_calisti,
+                                      gpkg_modu=bool(gpkg)))
+    except Exception as exc:  # noqa: BLE001 - denetim hatası planı bozmaz, bulgu olur
+        ekle(UYARI, "denetim", "", None, f"Plan denetimi (yol ağı ve adalar) çalıştırılamadı: {exc}")
+    _geometrileri_tamamla(bulgular, katmanlar, birlesik)
     return _sonuc(bulgular)
+
+
+def _geometrileri_tamamla(bulgular, katmanlar, birlesik) -> None:
+    """Nesne numarası olup katmanı ya da geometrisi bilinmeyen bulgulara katmanını ve nesnenin geometrisini
+    ekler. Katman adı denetlenen katmanlardan birinin adı ya da topoloji denetiminin yazdığı tür başlığıdır
+    (birleşik şemada türün sınıfının katmanı)."""
+    from .nip_birlesik import sinif_of
+    adlar = {}
+    for anahtar, lyr in katmanlar.items():
+        adlar.setdefault(lyr.name(), lyr)
+        adlar.setdefault(caption(anahtar), lyr)
+        adlar.setdefault("nip_" + str(anahtar), lyr)
+    if birlesik:
+        for ft in get_nip_schema()["feature_types"]:
+            sinif = sinif_of(ft["name"])
+            if sinif in katmanlar:
+                adlar.setdefault(caption(ft["name"]), katmanlar[sinif])
+    for b in bulgular:
+        lyr = adlar.get(b["katman"])
+        if lyr is None:
+            continue
+        if not b.get("katman_id") or b["katman_id"] not in {k.id() for k in katmanlar.values()}:
+            if b.get("geometri") is None:
+                b["krs"] = lyr.crs()
+            b["katman_id"], b["kaynak"] = lyr.id(), lyr.source()
+        if b.get("geometri") is None and b["fidler"]:
+            geomlar = [f.geometry() for f in lyr.getFeatures(QgsFeatureRequest().setFilterFids(b["fidler"])
+                                                             .setNoAttributes()) if f.hasGeometry()]
+            if geomlar:
+                b["geometri"] = QgsGeometry.collectGeometry(geomlar) if len(geomlar) > 1 else geomlar[0]
+                b["krs"] = lyr.crs()
 
 
 def _kavsak_araligi(project, ekle) -> None:
@@ -215,12 +269,14 @@ def _kavsak_araligi(project, ekle) -> None:
         return
     cozumler = kc.cozumleri_oku(kc.cozum_katmani(project, yolorta=_alt(yolorta)))
     adlar = dict(YOL_TIPLERI)
+    krs = _alt(yolorta).crs()
     for n1, n2, uzaklik, tip, esik in kc.kavsak_araliklari(akslar, cozumler):
+        geom = QgsGeometry.fromPolylineXY([QgsPointXY(n1), QgsPointXY(n2)])
         ekle(UYARI, "kavşak aralığı", "Yolorta", None,
              f"{_kucuk(adlar.get(tip, tip))} üzerinde ({n1.x():.1f}, {n1.y():.1f}) ve ({n2.x():.1f}, {n2.y():.1f}) "
              f"kavşakları {uzaklik:.0f} m arayla; eşik {esik:.0f} m. Kavşaklardan birini kaldırmayı, sağ giriş - sağ "
              "çıkışa çevirmeyi (refüj sürekli) ya da bağlantıyı toplayıcı bir yola taşımayı düşünün. Eşik Plan Çiz > "
-             "Kavşak çözümü > Aralık eşikleri'nden değişir.")
+             "Kavşak çözümü > Aralık eşikleri'nden değişir.", geom, lyr=_alt(yolorta), krs=krs)
 
 
 def _otoyol_hemzemin(project, ekle) -> None:
@@ -239,12 +295,15 @@ def _otoyol_hemzemin(project, ekle) -> None:
         return
     cozumler = kc.cozumleri_oku(kc.cozum_katmani(project, yolorta=_alt(yolorta)))
     adlar = dict(YOL_TIPLERI)
+    krs = _alt(yolorta).crs()
     for n, tip, obur in kc.otoyol_hemzemin(akslar, cozumler):
         yer = f"({n.x():.1f}, {n.y():.1f}) düğümünde"
+        geom = QgsGeometry.fromPointXY(QgsPointXY(n)).buffer(10.0, 8)
         if not obur:
             ekle(UYARI, "otoyol hemzemin", "Yolorta", None,
                  f"{yer} otoyollar hemzemin buluşuyor. Otoyol kavşağı katlı olur (bağlantı kollarıyla); kavşak "
-                 "çözümündeki katlı kesişme yalnız düz kesişen dört kollu düğüme verilebildiği için kolları çizin.")
+                 "çözümündeki katlı kesişme yalnız düz kesişen dört kollu düğüme verilebildiği için kolları çizin.",
+                 geom, lyr=_alt(yolorta), krs=krs)
             continue
         yollar = ", ".join(_kucuk(adlar.get(t, t)) for t in obur)
         if tip is None:
@@ -253,7 +312,8 @@ def _otoyol_hemzemin(project, ekle) -> None:
             neden = f"atanan çözüm ({kc.TIPLER.get(tip, tip)}) de hemzemin bağlantıdır"
         ekle(UYARI, "otoyol hemzemin", "Yolorta", None,
              f"{yer} otoyol {yollar} ile hemzemin buluşuyor; {neden}. Erişme kontrollü karayolunda bağlantı katlı "
-             "kavşakla olur: Plan Çiz > Kavşak çözümü > Katlı kesişme verin ya da bağlantıyı bir katlı kavşağa taşıyın.")
+             "kavşakla olur: Plan Çiz > Kavşak çözümü > Katlı kesişme verin ya da bağlantıyı bir katlı kavşağa taşıyın.",
+             geom, lyr=_alt(yolorta), krs=krs)
 
 
 def _kucuk(metin: str) -> str:
@@ -283,7 +343,7 @@ def _sonuc(bulgular) -> dict:
     ozet = {}
     for b in bulgular:
         ozet[b["tur"]] = ozet.get(b["tur"], 0) + 1
-    bulgular.sort(key=lambda b: b["seviye"] != HATA)  # önce hatalar (sıralama kararlı)
+    bulgular.sort(key=lambda b: SEVIYE_SIRASI.get(b["seviye"], 9))  # hata, uyarı, not (sıralama kararlı)
     return {"hazir": not any(b["seviye"] == HATA for b in bulgular), "bulgular": bulgular, "ozet": ozet}
 
 
@@ -314,12 +374,14 @@ def _birlesik_nesneler(katmanlar, tipler, kodlar, ekle):
         adlar = {f.name().lower(): f.name() for f in lyr.fields()}
         if TUR.lower() not in adlar:
             continue
-        tursuz, bilinmeyen = [], {}
+        tursuz, bilinmeyen, tursuz_geom = [], {}, []
         for f in lyr.getFeatures(QgsFeatureRequest()):
             fid = f.id()
             tur = f[adlar[TUR.lower()]]
             if _bos(tur):
                 tursuz.append(fid)
+                if f.hasGeometry():
+                    tursuz_geom.append(f.geometry())
                 continue
             ft = tipler.get(str(tur))
             if ft is None:
@@ -338,10 +400,11 @@ def _birlesik_nesneler(katmanlar, tipler, kodlar, ekle):
         if tursuz:
             ekle(UYARI, "fonksiyonsuz ada" if sinif == "alan" else "fonksiyonsuz nesne", lyr.name(), None,
                  f"Plan fonksiyonu seçilmemiş {len(tursuz)} nesne e-Plan'a aktarılmaz "
-                 f"(nesne no: {', '.join(map(str, tursuz[:10]))}{' ...' if len(tursuz) > 10 else ''}).")
+                 f"(nesne no: {', '.join(map(str, tursuz[:10]))}{' ...' if len(tursuz) > 10 else ''}).",
+                 QgsGeometry.collectGeometry(tursuz_geom) if tursuz_geom else None, tursuz, lyr)
         for tur, fids in bilinmeyen.items():
             ekle(HATA, "bilinmeyen tür", lyr.name(), fids[0],
-                 f"'{tur}' MPYY 1.1.7 şemasında yok; {len(fids)} nesne e-Plan'a aktarılmaz.")
+                 f"'{tur}' MPYY 1.1.7 şemasında yok; {len(fids)} nesne e-Plan'a aktarılmaz.", fidler=fids, lyr=lyr)
 
 
 def _resmi_nesneler(katmanlar, tipler, kodlar, ekle):
@@ -395,8 +458,9 @@ def _krs(katmanlar, ekle) -> bool:
     return uygun
 
 
-def _topoloji(yol, ekle):
-    """NİP Denetimi algoritmasını doğrudan çalıştırır (Processing başlatılmadan) ve bulgularını okur."""
+def _topoloji(yol, ekle) -> bool:
+    """NİP Denetimi algoritmasını doğrudan çalıştırır (Processing başlatılmadan) ve bulgularını okur.
+    Bulgunun geometrisi (çakışmanın ortak alanı, geçersizliğin yeri ...) bulguya eklenir. Çalıştıysa True."""
     from ..algorithms.alg_nip_denetim import NipDenetimAlgorithm
 
     alg = NipDenetimAlgorithm()
@@ -406,11 +470,11 @@ def _topoloji(yol, ekle):
         sonuc, ok = alg.run({"INPUT": yol, "OUTPUT": "memory:"}, ctx, QgsProcessingFeedback())
     except Exception as exc:  # noqa: BLE001 - denetim hatası planı bozmaz, bulgu olur
         ekle(UYARI, "denetim", "", None, f"Topoloji denetimi çalıştırılamadı: {exc}")
-        return
+        return False
     katman = ctx.getMapLayer(sonuc.get("OUTPUT", "")) if ok else None
     if not isinstance(katman, QgsVectorLayer):
         ekle(UYARI, "denetim", "", None, "Topoloji denetimi sonuç vermedi.")
-        return
+        return False
     for f in katman.getFeatures():
         kontrol = f["kontrol"]
         seviye = _TOPOLOJI_SEVIYE.get(kontrol)
@@ -418,9 +482,11 @@ def _topoloji(yol, ekle):
             continue
         fid = None if _bos(f["nesne_fid"]) else int(f["nesne_fid"])
         aciklama = "" if _bos(f["aciklama"]) else str(f["aciklama"])
-        ekle(seviye, kontrol, "" if _bos(f["katman"]) else str(f["katman"]), fid, aciklama)
+        ekle(seviye, kontrol, "" if _bos(f["katman"]) else str(f["katman"]), fid, aciklama,
+             f.geometry() if f.hasGeometry() else None, krs=katman.crs())
     with contextlib.suppress(Exception):
         ctx.temporaryLayerStore().removeAllMapLayers()
+    return True
 
 
 def _ek_alanlar(katmanlar, birlesik, tipler, ekle):
@@ -474,15 +540,19 @@ def _geometrisiz():
 # ---------------------------------------------------------------------------
 # Rapor
 # ---------------------------------------------------------------------------
+SEVIYE_ETIKETI = {HATA: "HATA", UYARI: "Uyarı", NOT: "Not"}
+
 def rapor_metni(sonuc: dict, en_cok: int = 10) -> str:
     """İleti kutusu için kısa Türkçe özet: durum, türe göre sayılar ve ilk bulgular."""
     bulgular = sonuc.get("bulgular", [])
     hata = sum(1 for b in bulgular if b["seviye"] == HATA)
-    uyari = len(bulgular) - hata
+    notlar = sum(1 for b in bulgular if b["seviye"] == NOT)
+    uyari = len(bulgular) - hata - notlar
+    not_eki = f" {notlar} not." if notlar else ""
     if sonuc.get("hazir"):
-        satirlar = ["Plan e-Plan aktarımına hazır." + (f" {uyari} uyarıyı gözden geçirin." if uyari else "")]
+        satirlar = ["Plan e-Plan aktarımına hazır." + (f" {uyari} uyarıyı gözden geçirin." if uyari else "") + not_eki]
     else:
-        satirlar = [f"Plan e-Plan aktarımına hazır değil: {hata} hata, {uyari} uyarı."]
+        satirlar = [f"Plan e-Plan aktarımına hazır değil: {hata} hata, {uyari} uyarı." + not_eki]
     if not bulgular:
         return satirlar[0]
     satirlar.append("")
@@ -497,7 +567,7 @@ def rapor_metni(sonuc: dict, en_cok: int = 10) -> str:
     satirlar.append(f"İlk {min(en_cok, len(bulgular))} bulgu:")
     for b in bulgular[:en_cok]:
         yer = b["katman"] + (f" #{b['fid']}" if b["fid"] is not None else "")
-        etiket = "HATA" if b["seviye"] == HATA else "Uyarı"
+        etiket = SEVIYE_ETIKETI.get(b["seviye"], "Uyarı")
         satirlar.append(f"  [{etiket}] {b['tur']}" + (f" - {yer}" if yer else "") + f": {b['aciklama']}")
     if len(bulgular) > en_cok:
         satirlar.append(f"  ... ve {len(bulgular) - en_cok} bulgu daha.")

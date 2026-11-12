@@ -108,6 +108,7 @@ class NipEklentiPlugin:
             self.provider = None
 
         if self.dock:
+            self.dock.temizle()
             self.iface.removeDockWidget(self.dock)
             self.dock.deleteLater()
             self.dock = None

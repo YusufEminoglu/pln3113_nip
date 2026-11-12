@@ -9,7 +9,8 @@ sağ tık / Enter bitirir, Esc çizimi iptal eder). Çizim sırasında platform
 Yakalama projenin ayarından bağımsızdır ve yalnız Yolorta akslarına yapılır (köşe, kenar,
 kesişim): uç bordüre ya da ada kenarına değil aksa oturur, T ve X kavşak doğru açılır.
 İmleçte QGIS yakalama göstergesi görünür. Shift basılıyken parça önceki parçaya ya da
-yakalanan aksa göre 45°'lik adımlarla kilitlenir (dik T kavşak). Çizim bitince bir aksa
+yakalanan aksa göre ayarlanan açı adımıyla (15°, 30°, 45° ya da 90°; varsayılan 45°) kilitlenir
+(dik T kavşak). Çizim bitince bir aksa
 0,5 m içinde kalan uç aksa birleştirilir, 2 m kısa kalan uç aksa uzatılır.
 """
 from __future__ import annotations
@@ -41,6 +42,28 @@ GEREKLI = ("Yolorta", "DigerYolNesneleri", "AdaKenari")
 YAKALAMA_PIKSEL = 15
 UC_BIRLESME_M = 0.5
 UC_UZATMA_M = 2.0
+# Shift açı kilidinin adımı (derece); panel bu anahtara yazar.
+ACI_ADIMI_ANAHTARI = "pln3113_nip/yol/aci_adimi"
+ACI_ADIMLARI = (15, 30, 45, 90)
+ACI_ADIMI_VARSAYILAN = 45
+
+
+def aci_adimi() -> int:
+    """Açı kilidinin adımı (derece): QgsSettings'ten; geçersiz ya da yoksa 45."""
+    from qgis.core import QgsSettings
+    try:
+        deger = int(float(QgsSettings().value(ACI_ADIMI_ANAHTARI, ACI_ADIMI_VARSAYILAN)))
+    except (TypeError, ValueError):
+        return ACI_ADIMI_VARSAYILAN
+    return deger if deger in ACI_ADIMLARI else ACI_ADIMI_VARSAYILAN
+
+
+def aci_adimi_kaydet(derece: int) -> None:
+    """Açı kilidinin adımını kaydeder (15, 30, 45, 90); başka değer ValueError."""
+    from qgis.core import QgsSettings
+    if int(derece) not in ACI_ADIMLARI:
+        raise ValueError(f"Açı adımı {', '.join(map(str, ACI_ADIMLARI))} dereceden biri olmalı.")
+    QgsSettings().setValue(ACI_ADIMI_ANAHTARI, int(derece))
 
 
 def _kenar_uclari(match):
@@ -201,7 +224,8 @@ class MpyyYolCizimAraci(QgsMapTool):
 
     def _kilitle(self, nokta: QgsPointXY, match) -> QgsPointXY:
         """Son parçayı önceki parçaya (yoksa ilk noktanın aksına, o da yoksa yataya) göre
-        45°'lik adımlara kilitler; imleç bir aksın kenarındaysa kilitli doğru o aksı keser."""
+        ayarlanan açı adımına (``aci_adimi``, varsayılan 45°) kilitler; imleç bir aksın kenarındaysa
+        kilitli doğru o aksı keser."""
         son = self.noktalar[-1]
         if len(self.noktalar) >= 2:
             a = self.noktalar[-2]
@@ -212,7 +236,7 @@ class MpyyYolCizimAraci(QgsMapTool):
         if dx == 0 and dy == 0:
             return nokta
         aci = math.atan2(dy, dx)
-        adim = math.pi / 4
+        adim = math.radians(aci_adimi())
         kilit = ref + round((aci - ref) / adim) * adim
         ux, uy = math.cos(kilit), math.sin(kilit)
         if match.isValid() and match.hasEdge():

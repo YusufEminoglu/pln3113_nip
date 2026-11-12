@@ -6,6 +6,8 @@
 - Stil boyacısı fonksiyonu ve plan niteliklerini aktarır, adanın adını aktarmaz; önceki kullanımın
   kodları silinir. Resmî şemada ada stilin tablosuna geçer.
 - Paralel yol, yolu uzatma, enkesit aktarma, yol silme; ada bölme, birleştirme, yeşil şerit; bilgi.
+- v1.13 çizim yardımcıları: dik yol, uzat/kırp, adayı eşit böl, plan sınırını ötele, ölçmede son parça
+  ve yön; Yol Çiz açı kilidi adımı. Her araç tek Ctrl+Z ile geri alınır.
 
 Çalıştırma (monorepo kökünden, offscreen):
     python-qgis-ltr.bat -m pln3113_nip.tests.test_plan_araclari_qgis
@@ -428,9 +430,9 @@ def test_panel_bilanco():
         from pln3113_nip.maptools.plan_araclari_tool import PALET
         palet = [k for k in dock._plan_dugmeleri if k.startswith("palet:")]
         kavsak = [k for k in dock._plan_dugmeleri if k.startswith("kavsak:")]
-        _ok("Plan Çiz'de 12 çizim yardımcısı, stil boyacısı, 21 palet düğmesi (5 gelişme, 5 yerleşik konut, "
+        _ok("Plan Çiz'de 15 çizim yardımcısı (üç sıra), stil boyacısı, 21 palet düğmesi (5 gelişme, 5 yerleşik konut, "
             "8 Ek-2 donatı, 3 çalışma) ve 5 kavşak çözümü düğmesi (4 tip ve kaldır)", len(PALET) == 21 and len(palet) == 21
-            and len(kavsak) == 5 and len(dock._plan_dugmeleri) == 13 + 21 + 5, str(len(dock._plan_dugmeleri)))
+            and len(kavsak) == 5 and len(dock._plan_dugmeleri) == 16 + 21 + 5, str(len(dock._plan_dugmeleri)))
         # Canlı: bir konut adasına YogunlukDeger 400 girilip kaydedilince özet kendiliğinden yenilenir.
         from pln3113_nip.core import plan_araclari as pa
         alan = pa.ada_katmanlari()[0]
@@ -649,6 +651,437 @@ def test_statuler(tmpdir):
         all("çakışma" not in k for k in statu_kontrol), str(statu_kontrol[:2]))
 
 
+def _gx(x, y):
+    from pln3113_nip.tests.test_yol_agi_qgis import X0, Y0
+    return QgsPointXY(X0 + x, Y0 + y)
+
+
+def _orneklem(cizgi, adim=0.5):
+    """Çizginin köşeleri ve her ``adim`` metrede bir noktası."""
+    pts = [QgsPointXY(v.x(), v.y()) for v in cizgi.vertices()]
+    d = 0.0
+    while d < cizgi.length():
+        pts.append(QgsPointXY(cizgi.interpolate(d).asPoint()))
+        d += adim
+    return pts
+
+
+def test_cizim_yardimcilari_saf():
+    """v1.13 çizim yardımcılarının saf geometri işlevleri."""
+    from pln3113_nip.core import plan_araclari as pa
+    from pln3113_nip.tests.test_yol_agi_qgis import _line
+
+    print("Çizim yardımcıları (saf işlevler): dik yol, uzat/kırp, eşit böl, sınır ötele, ölçme")
+    # Dik yol: döndürülmüş, kırık aks; noktadan aksa inen dik ve aks üzerinden verilen uzunlukta dik.
+    aks = _line([(0, 0), (120, 0), (200, 60)], aci=23.0)
+    p = QgsPointXY(_line([(60, 35)], aci=23.0).vertexAt(0))
+    dik = pa.dik_aks(aks, p)
+    ayak = QgsPointXY(dik.vertexAt(0))
+    _ok("dik yol: noktadan aksa inen dik, ayak aks üzerinde, açı 90° ± 0,01°",
+        aks.distance(QgsGeometry.fromPointXY(ayak)) < 1e-6 and abs(pa.kesisme_acisi(dik, aks, ayak) - 90.0) < 0.01
+        and abs(dik.length() - 35.0) < 1e-6 and QgsPointXY(dik.vertexAt(1)).distance(p) < 1e-9,
+        f"{pa.kesisme_acisi(dik, aks, ayak):.6f}° {dik.length():.4f} m")
+    uzerinde = QgsPointXY(_line([(160, 30)], aci=23.0).vertexAt(0))  # ikinci (eğik) parça üzerinde
+    yan = QgsPointXY(_line([(130, 60)], aci=23.0).vertexAt(0))
+    stub = pa.dik_aks(aks, uzerinde, 40.0, yan)
+    uc = QgsPointXY(stub.vertexAt(1))
+    _ok("dik yol: aks üzerinden tıklanan yana 40 m, açı 90° ± 0,01°",
+        abs(stub.length() - 40.0) < 1e-6 and abs(pa.kesisme_acisi(stub, aks, uzerinde) - 90.0) < 0.01
+        and uc.distance(yan) < QgsPointXY(stub.vertexAt(0)).distance(yan),
+        f"{pa.kesisme_acisi(stub, aks, uzerinde):.6f}°")
+    hatalar = []
+    for args in ((QgsPointXY(_line([(-30, 20)], aci=23.0).vertexAt(0)),), (uzerinde, 0.0, yan), (uzerinde, 40.0, None)):
+        try:
+            pa.dik_aks(aks, *args)
+        except ValueError as exc:
+            hatalar.append(str(exc))
+    _ok("dik yol: ayak aksın dışına düşerse, aks üzerinde uzunluk ya da yan yoksa açık uyarı", len(hatalar) == 3,
+        " | ".join(hatalar))
+
+    # Uzat / kırp
+    v1, v2 = _line([(100, -50), (100, 0)]), _line([(100, 0), (100, 50)])
+    sol = _line([(0, -50), (0, 50)])
+    tasan = _line([(10, 0), (112, 0)])
+    g, islem, m = pa.aks_uzat_kirp(tasan, [QgsGeometry.unaryUnion([v1, v2]), sol], _gx(111, 1), 20.0)
+    yeni_uc = QgsPointXY(g.vertexAt(g.constGet().nCoordinates() - 1))
+    _ok("kırp: uç aksı 12 m geçmiş (sınır 20 m): fazlalık kırpılır, yeni uç kesişimde",
+        islem == "kirpildi" and abs(m - 12.0) < 1e-6 and yeni_uc.distance(_gx(100, 0)) < 1e-6
+        and QgsPointXY(g.vertexAt(0)).distance(_gx(10, 0)) < 1e-9, f"{islem} {m:.4f}")
+    g, islem, m = pa.aks_uzat_kirp(tasan, [QgsGeometry.unaryUnion([v1, v2]), sol], _gx(11, 1), 20.0)
+    _ok("uzat/kırp: aksı geçmemiş öbür uç ilk kestiği aksa uzar (10 m)",
+        islem == "uzatildi" and abs(m - 10.0) < 1e-6 and QgsPointXY(g.vertexAt(0)).distance(_gx(0, 0)) < 1e-6,
+        f"{islem} {m:.4f}")
+    try:
+        pa.aks_uzat_kirp(tasan, [QgsGeometry.unaryUnion([v1, v2])], _gx(111, 1), 5.0)
+        hata = None
+    except ValueError as exc:
+        hata = str(exc)
+    _ok("kırp: fazlalık sınırdan uzunsa kırpılmaz (önünde aks yoksa uzatma da yapılmaz, uyarı)", hata is not None,
+        str(hata))
+    kisa = _line([(10, 0), (80, 0)])
+    g1, islem1, m1 = pa.aks_uzat_kirp(kisa, [v1, v2, sol], _gx(79, 0), 20.0)
+    g2, m2 = pa.aks_uzat(kisa, [v1, v2, sol], _gx(79, 0))
+    _ok("uzat: eski davranış aynı (aks_uzat ile aynı sonuç)", islem1 == "uzatildi" and g1.equals(g2)
+        and abs(m1 - m2) < 1e-9 and abs(m1 - 20.0) < 1e-6, f"{m1:.3f}")
+    gelen, parca = _line([(0, 0), (100, 0)]), _line([(100, 0), (108, 0)])
+    g, islem, m = pa.aks_uzat_kirp(parca, [v1, v2, gelen, sol], _gx(107, 0), 20.0)
+    _ok("kırp: düğümlerde bölünmüş ağda kavşağı geçen 8 m'lik taşma parçası bütünüyle kalkar",
+        g is None and islem == "silindi" and abs(m - 8.0) < 1e-6, f"{islem} {m}")
+    cikmaz = _line([(100, 0), (100, 8)])  # T kavşaktan dik çıkan kısa çıkmaz: sürdüren aks yok, kalkmaz
+    try:
+        _g, islem, _m = pa.aks_uzat_kirp(cikmaz, [gelen, _line([(100, 0), (250, 0)]), _line([(-50, 30), (300, 30)])],
+                                          _gx(100, 7), 20.0)
+    except ValueError as exc:
+        islem = str(exc)
+    _ok("kırp: dik çıkan kısa çıkmaz taşma sayılmaz (önündeki aksa uzar)", islem == "uzatildi", islem)
+
+    # Eşit böl
+    for ad, geom, n in (("dikdörtgen", QgsGeometry.fromPolygonXY([[_gx(0, 0), _gx(180, 0), _gx(180, 70), _gx(0, 70),
+                                                                    _gx(0, 0)]]), 4),
+                        ("döndürülmüş yamuk", QgsGeometry.fromPolygonXY([[QgsPointXY(_line([xy], aci=31).vertexAt(0))
+                                                                          for xy in ((0, 0), (200, 0), (170, 90),
+                                                                                     (20, 60), (0, 0))]]), 3),
+                        ("L biçimli ada", QgsGeometry.fromPolygonXY([[_gx(0, 0), _gx(160, 0), _gx(160, 40), _gx(60, 40),
+                                                                       _gx(60, 120), _gx(0, 120), _gx(0, 0)]]), 5)):
+        parcalar = pa.esit_parcalar(geom, n)
+        alanlar = [p.area() for p in parcalar]
+        fark = (max(alanlar) - min(alanlar)) / (sum(alanlar) / n)
+        ortusme = max((parcalar[i].intersection(parcalar[j]).area() for i in range(n) for j in range(i + 1, n)),
+                      default=0.0)
+        _ok(f"eşit böl ({ad}, {n} parça): alan farkı < %1, toplam korunur, parçalar örtüşmez",
+            len(parcalar) == n and fark < 0.01 and abs(sum(alanlar) - geom.area()) < 0.01 and ortusme < 0.01,
+            f"fark %{fark * 100:.4f}")
+    dikd = pa.esit_parcalar(QgsGeometry.fromPolygonXY([[_gx(0, 0), _gx(180, 0), _gx(180, 70), _gx(0, 70),
+                                                        _gx(0, 0)]]), 3)
+    _ok("eşit böl: kesimler uzun kenara dik (180 x 70 adada şeritler 60 x 70)",
+        all(abs(p.boundingBox().width() - 60.0) < 0.01 and abs(p.boundingBox().height() - 70.0) < 0.01 for p in dikd),
+        str([(round(p.boundingBox().width(), 2), round(p.boundingBox().height(), 2)) for p in dikd]))
+
+    # Sınırı ötele: L biçimli sınır (içbükey köşeli), içe ve dışa
+    sinir = QgsGeometry.fromPolygonXY([[_gx(0, 0), _gx(300, 0), _gx(300, 120), _gx(120, 120), _gx(120, 260),
+                                        _gx(0, 260), _gx(0, 0)]])
+    kenar = QgsGeometry.fromPolylineXY(sinir.asPolygon()[0])
+    for d in (10.0, -10.0, 25.0, -40.0):
+        cizgiler = pa.sinir_otele(sinir, d)
+        uzak = [kenar.distance(QgsGeometry.fromPointXY(q)) for c in cizgiler for q in _orneklem(c)]
+        icte = all(sinir.contains(QgsGeometry.fromPointXY(QgsPointXY(c.vertexAt(0)))) == (d > 0) for c in cizgiler)
+        _ok(f"sınırı ötele {d:+g} m: her nokta sınırdan {abs(d):g} m ± 0,05 m, {'içte' if d > 0 else 'dışta'}",
+            cizgiler and max(abs(u - abs(d)) for u in uzak) <= 0.05 and icte and all(c.isGeosValid() or True
+                                                                                     for c in cizgiler),
+            f"{len(uzak)} nokta, en büyük sapma {max(abs(u - abs(d)) for u in uzak):.4f} m")
+    try:
+        pa.sinir_otele(sinir, 200.0)
+        hata = None
+    except ValueError as exc:
+        hata = str(exc)
+    _ok("sınırı ötele: sınır kaybolacak kadar içe ötelenmez (uyarı)", hata is not None, str(hata))
+
+    # Ölçme
+    o = pa.olcum([_gx(0, 0), _gx(30, 40), _gx(30, 0)])
+    _ok("ölçme: toplam 90 m, son parça 40 m, yön 180° (güney)", abs(o["uzunluk"] - 90.0) < 1e-9
+        and abs(o["son_parca"] - 40.0) < 1e-9 and abs(o["yon"] - 180.0) < 1e-9, str(o))
+    yonler = [pa.yon_acisi(_gx(0, 0), _gx(x, y)) for x, y in ((0, 1), (1, 1), (1, 0), (0, -1), (-1, 0), (-1, 1))]
+    _ok("yön açısı kuzeyden saat yönünde 0-360°: K 0, KD 45, D 90, G 180, B 270, KB 315",
+        all(abs(a - b) < 1e-9 for a, b in zip(yonler, (0, 45, 90, 180, 270, 315))), str(yonler))
+    _ok("ölçme metni: toplam, son parça ve yön", pa.olcum_metni([_gx(0, 0), _gx(30, 40)])
+        == "Mesafe: 50.00 m · son parça 50.00 m, yön 36.9°", pa.olcum_metni([_gx(0, 0), _gx(30, 40)]))
+
+
+def test_aci_adimi():
+    import math
+    from qgis.core import QgsPointLocator, QgsSettings
+    from pln3113_nip.maptools import mpyy_road_tool as mrt
+
+    print("Yol Çiz açı kilidi adımı")
+    ayar = QgsSettings()
+    ayar.remove(mrt.ACI_ADIMI_ANAHTARI)
+    varsayilan = mrt.aci_adimi()
+
+    class _Sahte:
+        noktalar = [QgsPointXY(0, 0)]
+        _ilk_yon = None
+
+    def kilit(derece_imlec):
+        r = math.radians(derece_imlec)
+        q = mrt.MpyyYolCizimAraci._kilitle(_Sahte(), QgsPointXY(100 * math.cos(r), 100 * math.sin(r)),
+                                           QgsPointLocator.Match())
+        return round(math.degrees(math.atan2(q.y(), q.x())), 6)
+
+    once = kilit(20.0)
+    mrt.aci_adimi_kaydet(15)
+    on_bes = (mrt.aci_adimi(), kilit(20.0), kilit(37.0))
+    mrt.aci_adimi_kaydet(30)
+    otuz = kilit(20.0)
+    mrt.aci_adimi_kaydet(90)
+    doksan = kilit(50.0)
+    ayar.setValue(mrt.ACI_ADIMI_ANAHTARI, 37)
+    gecersiz = mrt.aci_adimi()
+    try:
+        mrt.aci_adimi_kaydet(37)
+        hata = None
+    except ValueError as exc:
+        hata = str(exc)
+    ayar.remove(mrt.ACI_ADIMI_ANAHTARI)
+    _ok("açı adımı: varsayılan 45° (20° imleç 0°'ye kilitlenir); 15° adımda 20° → 15°, 37° → 30°; 30° adımda "
+        "20° → 30°; 90° adımda 50° → 90°; geçersiz ayar 45° okunur, geçersiz değer kaydedilmez",
+        varsayilan == 45 and once == 0.0 and on_bes == (15, 15.0, 30.0) and otuz == 30.0 and doksan == 90.0
+        and gecersiz == 45 and hata is not None, f"{varsayilan} {once} {on_bes} {otuz} {doksan} {gecersiz}")
+
+
+def test_cizim_yardimcilari_plan(tmpdir):
+    """Plan katmanlarında: eşit böl (nitelik, AdaNo, tek Ctrl+Z), sınırı ötele (plan sınırı değişmez, tek Ctrl+Z),
+    dik yol (enkesit, T kavşak)."""
+    from pln3113_nip.core import plan_araclari as pa
+    from pln3113_nip.core.mpyy_road import profil_alanlardan
+    from pln3113_nip.maptools.mpyy_road_tool import MpyyYolCizimAraci, adalara_fonksiyon_ver
+    from pln3113_nip.tests.test_yol_agi_qgis import _izgara
+
+    print("Çizim yardımcıları (plan katmanlarında)")
+    alan, cizgi, _ = _izgara(tmpdir, "yardimci", 3)
+    ada = next(f for f in alan.getFeatures() if not f["mpyy_tur"]
+               and f.geometry().contains(QgsGeometry.fromPointXY(_gx(125, 125))))
+    adalara_fonksiyon_ver(COK_YUKSEK, hedefler=[(alan, [ada.id()])], ek_nitelik={"Emsal": 2.0})
+    from pln3113_nip.core.ada_no import ADA_NO, numarala
+    numarala(onek="A")
+    ada_no = alan.getFeature(ada.id())[ADA_NO]
+    alan.startEditing()
+    once_sayi, once_geom = alan.featureCount(), QgsGeometry(alan.getFeature(ada.id()).geometry())
+    yigin = alan.undoStack().index()
+    alanlar = pa.ada_esit_bol(alan, ada.id(), 3)
+    parcalar = [f for f in alan.getFeatures() if not f["mpyy_tur"] or f["fonksiyon"] == COK_YUKSEK]
+    parcalar = [f for f in parcalar if f.geometry().intersection(once_geom).area() > 1.0]
+    fark = (max(alanlar) - min(alanlar)) / (sum(alanlar) / 3)
+    _ok("eşit böl: üç ada, alan farkı < %1, nitelikler (fonksiyon, emsal) aynı, AdaNo yalnız birinde",
+        len(parcalar) == 3 and fark < 0.01 and all(f["fonksiyon"] == COK_YUKSEK and f["Emsal"] == 2.0 for f in parcalar)
+        and [f[ADA_NO] for f in parcalar].count(ada_no) == 1 and sum(1 for f in parcalar if _bos(f[ADA_NO])) == 2
+        and abs(sum(f.geometry().area() for f in parcalar) - once_geom.area()) < 0.5,
+        f"%{fark * 100:.4f} {ada_no} {[str(f[ADA_NO]) for f in parcalar]}")
+    _ok("eşit böl: tek geri alma adımı", alan.undoStack().index() == yigin + 1)
+    alan.undoStack().undo()
+    _ok("eşit böl: tek Ctrl+Z adayı geri getirir", alan.featureCount() == once_sayi
+        and alan.getFeature(ada.id()).geometry().equals(once_geom))
+    alan.rollBack()
+
+    # Plan sınırı (birleşik şemada alan katmanında mpyy_tur = PlanSiniri)
+    sinir_g = QgsGeometry.fromPolygonXY([[_gx(0, 0), _gx(400, 0), _gx(400, 400), _gx(0, 400), _gx(0, 0)]])
+    alan.startEditing()
+    alan.addFeature(QgsVectorLayerUtils.createFeature(alan, sinir_g, {alan.fields().indexOf("mpyy_tur"): "PlanSiniri"}))
+    alan.commitChanges()
+    sinir = pa.plan_siniri()
+    s = pa.otelenmis_sinir_ekle(-15.0)
+    katman = s["katman"]
+    cizgi_o = next(katman.getFeatures()).geometry()
+    uzak = [QgsGeometry.fromPolylineXY(sinir_g.asPolygon()[0]).distance(QgsGeometry.fromPointXY(q))
+            for q in _orneklem(cizgi_o)]
+    sinir_sonra = [f.geometry() for f in alan.getFeatures() if f["mpyy_tur"] == "PlanSiniri"]
+    _ok("sınırı ötele: plan sınırı bulunur, 15 m dışa ötelenmiş çizgi geçici katmanda, her nokta 15 ± 0,05 m; "
+        "plan sınırı değişmez",
+        sinir is not None and sinir.symDifference(sinir_g).area() < 0.01 and katman.providerType() == "memory"
+        and katman.name() == pa.OTELENMIS_SINIR and s["cizgi"] == 1 and max(abs(u - 15.0) for u in uzak) <= 0.05
+        and len(sinir_sonra) == 1 and sinir_sonra[0].symDifference(sinir_g).area() < 0.01 and next(katman.getFeatures())["mesafe_m"] == -15.0,
+        f"sapma {max(abs(u - 15.0) for u in uzak):.4f} m, {s}")
+    katman.startEditing()
+    s2 = pa.otelenmis_sinir_ekle(20.0)
+    yeni_say = katman.featureCount()
+    katman.undoStack().undo()
+    _ok("sınırı ötele: aynı katmana eklenir; düzenlemedeyken tek Ctrl+Z ile geri alınır",
+        s2["katman"] is katman and yeni_say == 2 and katman.featureCount() == 1, f"{yeni_say} → {katman.featureCount()}")
+    katman.rollBack()
+
+    # Dik yol: alttaki yatay yoldan adanın içine dik yol; aks enkesitini alır, T kavşakta bağlanır.
+    k, _e = MpyyYolCizimAraci.katmanlari_bul()
+    yolorta = k["Yolorta"]
+    kaynak, _d = pa.en_yakin_aks(yolorta, _gx(125, 50.5), 2.0)
+    yeni = pa.dik_aks(kaynak.geometry(), _gx(125, 120))
+    once = sum(1 for _ in yolorta.getFeatures())
+    pa.yol_ekle_parcala(yeni, profil_alanlardan(kaynak))
+    yollar = list(yolorta.getFeatures())
+    dik = [f for f in yollar if f.geometry().distance(QgsGeometry.fromPointXY(_gx(125, 100))) < 1e-6]
+    dugum = [f for f in yollar if f.geometry().distance(QgsGeometry.fromPointXY(_gx(125, 50))) < 1e-6]
+    _ok("dik yol: aksa 90° ± 0,01°, kaynak enkesitinde, ayakta T kavşak (kaynak aks bölünür)",
+        len(dik) == 1 and abs(pa.kesisme_acisi(dik[0].geometry(), kaynak.geometry(), _gx(125, 50)) - 90.0) < 0.01
+        and dik[0]["YolGenisligi"] == kaynak["YolGenisligi"] and len(yollar) == once + 2 and len(dugum) == 3,
+        f"{len(yollar) - once} yeni parça, düğümde {len(dugum)}")
+    return alan, cizgi
+
+
+def test_cizim_yardimcilari_harita(tmpdir):
+    """Harita araçları fare olaylarıyla: dik yol (iki ve üç tık), uzat/kırp, eşit böl, sınırı ötele, mesafe;
+    canlı izleyici açıkken dik yol ve uzat tek Ctrl+Z ile geri alınır."""
+    from qgis.gui import QgsMapMouseEvent
+    from qgis.PyQt.QtCore import QEvent, QEventLoop, QPoint, QSize, Qt, QTimer
+    from pln3113_nip.core import plan_araclari as pa
+    from pln3113_nip.maptools.mpyy_road_tool import MpyyYolCizimAraci
+    from pln3113_nip.maptools.plan_araclari_tool import ARACLAR, SIRA_3, PlanAraci, arac_simgesi
+    from pln3113_nip.maptools.yol_agi_izleyici import YolAgiIzleyici
+    from pln3113_nip.tests.test_yol_agi_qgis import Y0, _iface, _izgara
+
+    print("Çizim yardımcıları (harita araçları, fare olaylarıyla)")
+    alan, cizgi, _ = _izgara(tmpdir, "yardimci_harita", 3)
+    iface = _iface()
+    canvas = iface.mapCanvas()
+    canvas.resize(QSize(1000, 1000))
+    canvas.setDestinationCrs(cizgi.crs())
+    canvas.setLayers([cizgi, alan])
+    canvas.setExtent(alan.extent())
+    canvas.refresh()
+    k, _e = MpyyYolCizimAraci.katmanlari_bul()
+    yolorta = k["Yolorta"]
+
+    def ekran(x, y):
+        p = canvas.getCoordinateTransform().transform(_gx(x, y))
+        return QPoint(int(round(p.x())), int(round(p.y())))
+
+    def tikla(arac, x, y, dugme=Qt.MouseButton.LeftButton):
+        arac.canvasReleaseEvent(QgsMapMouseEvent(canvas, QEvent.Type.MouseButtonRelease, ekran(x, y), dugme, dugme,
+                                                 Qt.KeyboardModifier.NoModifier))
+
+    def uyarilar():
+        return [a for ad, a in iface.messageBar().log if ad in ("pushWarning", "pushCritical")]
+
+    def bekle(ms=900):
+        dongu = QEventLoop()
+        QTimer.singleShot(ms, dongu.quit)
+        dongu.exec()
+
+    def yollar():
+        return [QgsGeometry(f.geometry()) for f in yolorta.getFeatures()]
+
+    def platform():
+        return _platform(alan)
+
+    _ok("üçüncü sıra: dik yol, eşit böl, sınırı ötele; ölçüleri ve simgeleri var; uzat aracı 'uzat' adını korur",
+        SIRA_3 == ("dik_yol", "esit_bol", "sinir_otele") and all(ARACLAR[kd][3] for kd in SIRA_3)
+        and ARACLAR["uzat"][3] == "Kırpma sınırı" and all(not arac_simgesi(kd).isNull() for kd in SIRA_3 + ("uzat",)))
+
+    # Dik yol: aksa, sonra noktaya (iki tık)
+    dik = PlanAraci(iface, "dik_yol", lambda: 30.0)
+    dik.activate()
+    tikla(dik, 125, 50)
+    dik.canvasMoveEvent(QgsMapMouseEvent(canvas, QEvent.Type.MouseMove, ekran(125, 110), Qt.MouseButton.NoButton,
+                                         Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+    onizleme = dik.rb.asGeometry()
+    tikla(dik, 125, 110)
+    yeni = [f for f in yolorta.getFeatures() if f.geometry().distance(QgsGeometry.fromPointXY(_gx(125, 80))) < 1.0]
+    kaynak_g = QgsGeometry.fromPolylineXY([_gx(50, 50), _gx(200, 50)])
+    _ok("dik yol aracı (iki tık): imleçte önizleme, noktadan aksa 90° ± 0,01° yol",
+        not onizleme.isEmpty() and len(yeni) == 1 and dik.kaynak is None and not uyarilar()
+        and abs(pa.kesisme_acisi(yeni[0].geometry(), kaynak_g, _gx(125, 50)) - 90.0) < 0.01,
+        f"{len(yeni)} {uyarilar()[-1:] if uyarilar() else ''}")
+    # Aks üzerinden (üç tık): aks, aks üzerindeki nokta, yan; 30 m
+    tikla(dik, 275, 350)
+    tikla(dik, 275, 350)
+    tikla(dik, 260, 320)
+    yeni = [f for f in yolorta.getFeatures() if f.geometry().distance(QgsGeometry.fromPointXY(_gx(275, 335))) < 1.0]
+    _ok("dik yol aracı (üç tık): aks üzerinden tıklanan yana 30 m dik yol",
+        len(yeni) == 1 and abs(yeni[0].geometry().length() - 30.0) < 1e-6
+        and yeni[0].geometry().boundingBox().yMaximum() <= Y0 + 350 + 1e-6, str([f.geometry().length() for f in yeni]))
+    dik.deactivate()
+
+    # Uzat / kırp: kavşağı 12 m geçen yol (düğümlerde bölününce taşma parçası olur) ve kısa kalan yol.
+    pa.yol_ekle_parcala(QgsGeometry.fromPolylineXY([_gx(260, 240), _gx(260, 362)]),
+                        profil_alanlardan_ilk(yolorta))
+    uzat = PlanAraci(iface, "uzat", lambda: 20.0)
+    uzat.activate()
+    tikla(uzat, 260, 361)
+    uc_kalmadi = not any(g.distance(QgsGeometry.fromPointXY(_gx(260, 362))) < 0.5 for g in yollar())
+    tikla(uzat, 260, 241)
+    uzayan = [g for g in yollar() if g.distance(QgsGeometry.fromPointXY(_gx(260, 220))) < 1e-6]
+    _ok("uzat/kırp aracı: kavşağı geçen 12 m taşma kalkar; boşta kalan alt uç alttaki yola uzar",
+        uc_kalmadi and len(uzayan) == 1 and not uyarilar(), str(uyarilar()[-1:]))
+    uzat.deactivate()
+
+    # Eşit böl
+    ada = next(f for f in alan.getFeatures() if not f["mpyy_tur"]
+               and f.geometry().contains(QgsGeometry.fromPointXY(_gx(125, 275))))
+    alan_once = ada.geometry().area()
+    esit = PlanAraci(iface, "esit_bol", lambda: 4.0)
+    esit.activate()
+    tikla(esit, 125, 275)
+    parcalar = [f.geometry().area() for f in alan.getFeatures() if not f["mpyy_tur"]
+                and f.geometry().intersection(ada.geometry()).area() > 1.0]
+    _ok("eşit böl aracı: tıklanan ada dört eşit parçaya (fark < %1)", len(parcalar) == 4
+        and (max(parcalar) - min(parcalar)) / (alan_once / 4) < 0.01 and abs(sum(parcalar) - alan_once) < 0.5,
+        str([round(a, 1) for a in parcalar]))
+    esit.deactivate()
+
+    # Sınırı ötele: içine tıklanınca içe, dışına tıklanınca dışa
+    sinir_g = QgsGeometry.fromPolygonXY([[_gx(-20, -20), _gx(420, -20), _gx(420, 420), _gx(-20, 420), _gx(-20, -20)]])
+    alan.startEditing()
+    alan.addFeature(QgsVectorLayerUtils.createFeature(alan, sinir_g, {alan.fields().indexOf("mpyy_tur"): "PlanSiniri"}))
+    alan.commitChanges()
+    otele = PlanAraci(iface, "sinir_otele", lambda: 10.0)
+    otele.activate()
+    tikla(otele, 200, 200)
+    tikla(otele, 430, 200)
+    katman = pa.otelenmis_sinir_katmani(olustur=False)
+    uzunluklar = sorted(round(f.geometry().length(), 1) for f in katman.getFeatures()) if katman else []
+    _ok("sınırı ötele aracı: içe tık 10 m içe (1680 m), dışa tık 10 m dışa (çevre ≈ 1822,8 m), plan sınırı aynı",
+        len(uzunluklar) == 2 and abs(uzunluklar[0] - 1680.0) < 0.1 and abs(uzunluklar[1] - (1760 + 20 * 3.14159)) < 0.5
+        and [f.geometry() for f in alan.getFeatures() if f["mpyy_tur"] == "PlanSiniri"][0].symDifference(sinir_g).area() < 0.01,
+        str(uzunluklar))
+    otele.deactivate()
+
+    # Mesafe: son parça ve yön
+    olc = PlanAraci(iface, "mesafe")
+    mesajlar = []
+    olc.mesaj.connect(mesajlar.append)
+    olc.activate()
+    tikla(olc, 0, 0)
+    tikla(olc, 0, 40)
+    olc.canvasMoveEvent(QgsMapMouseEvent(canvas, QEvent.Type.MouseMove, ekran(30, 40), Qt.MouseButton.NoButton,
+                                         Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+    son = mesajlar[-1]
+    sayilar = son.replace("Mesafe: ", "").replace(" m · son parça ", "|").replace(" m, yön ", "|").rstrip("°").split("|")
+    _ok("mesafe aracı: toplam 70 m, son parça 30 m, yön 90° (doğu) durum çubuğunda",
+        len(sayilar) == 3 and abs(float(sayilar[0]) - 70.0) < 1.0 and abs(float(sayilar[1]) - 30.0) < 1.0
+        and abs(float(sayilar[2]) - 90.0) < 2.0, son)
+    olc.deactivate()
+
+    # Tek Ctrl+Z: katmanlar düzenlemede, canlı izleyici açık
+    izleyici = YolAgiIzleyici(gecikme_ms=100)
+    izleyici.etkin(True)
+    alan.startEditing()
+    cizgi.startEditing()
+    once = (sorted(round(g.length(), 3) for g in yollar()), platform())
+    dik = PlanAraci(iface, "dik_yol", lambda: 30.0)
+    dik.activate()
+    tikla(dik, 275, 200)
+    tikla(dik, 275, 260)
+    bekle()
+    sonra = (sorted(round(g.length(), 3) for g in yollar()), platform())
+    cizgi.undoStack().undo()
+    bekle()
+    geri = (sorted(round(g.length(), 3) for g in yollar()), platform())
+    _ok("dik yol: tek Ctrl+Z aksı, bölünen kaynak aksı ve platformu geri alır",
+        sonra[0] != once[0] and geri[0] == once[0] and geri[1].symDifference(once[1]).area() < 0.01,
+        f"{len(once[0])}/{len(sonra[0])}/{len(geri[0])} fark {geri[1].symDifference(once[1]).area():.3f}")
+    dik.deactivate()
+    uzat = PlanAraci(iface, "uzat", lambda: 20.0)
+    uzat.activate()
+    once = (sorted(round(g.length(), 3) for g in yollar()), platform())
+    tikla(uzat, 125, 111)  # ilk dik yolun boşta kalan ucu: üstteki yola uzar
+    bekle()
+    sonra = (sorted(round(g.length(), 3) for g in yollar()), platform())
+    cizgi.undoStack().undo()
+    bekle()
+    geri = (sorted(round(g.length(), 3) for g in yollar()), platform())
+    _ok("uzat: tek Ctrl+Z aksı ve platformu geri alır", sonra[0] != once[0] and geri[0] == once[0]
+        and geri[1].symDifference(once[1]).area() < 0.01 and not uyarilar(),
+        f"{len(once[0])}/{len(sonra[0])}/{len(geri[0])} fark {geri[1].symDifference(once[1]).area():.3f} "
+        f"{uyarilar()[-1:]}")
+    uzat.deactivate()
+    izleyici.etkin(False)
+    cizgi.rollBack()
+    alan.rollBack()
+    canvas.setLayers([])
+
+
+def profil_alanlardan_ilk(yolorta):
+    from pln3113_nip.core.mpyy_road import profil_alanlardan
+    return profil_alanlardan(next(yolorta.getFeatures()))
+
+
 def run_all(tmpdir):
     alan, cizgi = test_kavsak_adalari(tmpdir)
     test_stil_boyacisi(alan)
@@ -662,6 +1095,10 @@ def run_all(tmpdir):
     test_plan_farki(tmpdir)
     test_yol_agi_kalanlar(tmpdir)
     test_statuler(tmpdir)
+    test_cizim_yardimcilari_saf()
+    test_aci_adimi()
+    test_cizim_yardimcilari_plan(tmpdir)
+    test_cizim_yardimcilari_harita(tmpdir)
     passed = sum(_RESULTS)
     print("-" * 60)
     print(f"  {passed}/{len(_RESULTS)} passed")

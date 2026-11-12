@@ -24,11 +24,21 @@ from qgis.PyQt.QtWidgets import (
     QWidget,
 )
 
-from ..core.mpyy_road import IKINCI_DERECE, YOL_TIPLERI, YolProfili
+from ..core.mpyy_road import (
+    CEKIC,
+    CEKIC_EN_AZ_KOL,
+    CEKIC_KOL_YARI_UZUNLUGU,
+    DAIRE,
+    DONUS_CEBI_TIPLERI,
+    IKINCI_DERECE,
+    YOL_TIPLERI,
+    YolProfili,
+)
 
 _AYAR = "pln3113_nip/mpyy_yol/"
 _ALANLAR = ("yol_tipi", "serit_sayisi", "serit_genisligi", "refuj", "sol_kaldirim", "sag_kaldirim",
-            "tek_yon", "kose_yaricapi", "donus_cebi")
+            "tek_yon", "kose_yaricapi", "donus_cebi", "donus_cebi_tipi", "donus_cebi_kol")
+_KOL_OTOMATIK = 6.0  # kol genişliği kutusunun "Otomatik" değeri (profilde 0: taşıt yolu, en az 6,1 m)
 
 
 def kayitli_profil() -> YolProfili:
@@ -39,6 +49,7 @@ def kayitli_profil() -> YolProfili:
         return p
     tipler = {kod for kod, _ in YOL_TIPLERI}
     tip = ayar.value(_AYAR + "yol_tipi", p.yol_tipi)
+    cep_tipi = ayar.value(_AYAR + "donus_cebi_tipi", p.donus_cebi_tipi)
     return YolProfili(
         yol_tipi=tip if tip in tipler else p.yol_tipi,
         serit_sayisi=ayar.value(_AYAR + "serit_sayisi", p.serit_sayisi, type=int),
@@ -49,6 +60,8 @@ def kayitli_profil() -> YolProfili:
         tek_yon=ayar.value(_AYAR + "tek_yon", p.tek_yon, type=bool),
         kose_yaricapi=ayar.value(_AYAR + "kose_yaricapi", p.kose_yaricapi, type=float),
         donus_cebi=ayar.value(_AYAR + "donus_cebi", p.donus_cebi, type=float),
+        donus_cebi_tipi=cep_tipi if cep_tipi in {kod for kod, _ in DONUS_CEBI_TIPLERI} else DAIRE,
+        donus_cebi_kol=ayar.value(_AYAR + "donus_cebi_kol", p.donus_cebi_kol, type=float),
     )
 
 
@@ -295,11 +308,28 @@ class YolProfilPaneli(QWidget):
         self.kose.setToolTip("Kavşakta ada köşesi yarıçapı; bordür bununla eş merkezli "
                              "(yarıçap + kaldırım) yuvarlanır. 0: köşe yuvarlanmaz.")
         ekle("Kavşak köşe yarıçapı:", self.kose)
+        self.cmb_cep_tipi = QComboBox()
+        for kod, ad in DONUS_CEBI_TIPLERI:
+            self.cmb_cep_tipi.addItem(ad, kod)
+        self.cmb_cep_tipi.setToolTip(
+            "Çıkmaz uçtaki dönüş cebinin biçimi. Daire: taşıt yolu daireye açılır. Çekiç (T): yolun ucunda "
+            "aksa dik iki kol; araç kollardan birine geri girip döner. Kol genişliği en az 6,1 m (IFC 2021 "
+            "D103.4). Varsayılan 9 m kol yarı uzunluğu binek araç içindir; itfaiye çekici IFC'de kol başına "
+            "18,3 m ister. Dar parselli konut sokaklarında daireden az yer kaplar.")
+        ekle("Dönüş cebi biçimi:", self.cmb_cep_tipi)
         self.cep = OlcuKaydirici(0.0, 20.0, 0.5, kutu_en_cok=30.0, ondalik=1)
-        self.cep.setToolTip("Çıkmaz sokak sonunda dönüş cebi: taşıt yolu bu yarıçapla daireye açılır, "
-                            "kaldırım çevresinden dolanır. Yalnız başka bir yola değmeyen uca uygulanır. "
-                            "0: cep yok.")
-        ekle("Çıkmaz uçta dönüş cebi:", self.cep)
+        self.lbl_cep = ekle("Çıkmaz uçta dönüş cebi:", self.cep)
+        self.cep_kol = _OndalikKutu()
+        self.cep_kol.setDecimals(1)
+        self.cep_kol.setRange(_KOL_OTOMATIK, 30.0)
+        self.cep_kol.setSingleStep(0.1)
+        self.cep_kol.setSuffix(" m")
+        self.cep_kol.setSpecialValueText("Otomatik")
+        self.cep_kol.setKeyboardTracking(False)
+        self.cep_kol.setToolTip("Çekiç kollarının genişliği (aks yönünde). Otomatik: taşıt yolu genişliği, "
+                                f"en az {CEKIC_EN_AZ_KOL:g} m (IFC 2021 D103.4). Elle verilen değer de "
+                                f"{CEKIC_EN_AZ_KOL:g} m'nin altına inmez.")
+        self.lbl_cep_kol = ekle("Çekiç kol genişliği:", self.cep_kol)
         lay.addLayout(izgara)
 
         self._yukleniyor = False
@@ -309,6 +339,8 @@ class YolProfilPaneli(QWidget):
         self.spn_serit.valueChanged.connect(self._degisti)
         for olcu in (self.serit_gen, self.refuj, self.kose, self.cep):
             olcu.degisti.connect(self._degisti)
+        self.cmb_cep_tipi.currentIndexChanged.connect(self._cep_tipi_degisti)
+        self.cep_kol.valueChanged.connect(self._degisti)
         self.sol.degisti.connect(lambda v: self._kaldirim(self.sol, self.sag, v))
         self.sag.degisti.connect(lambda v: self._kaldirim(self.sag, self.sol, v))
         self.chk_esit.toggled.connect(lambda on: on and self._kaldirim(self.sol, self.sag, self.sol.deger()))
@@ -324,6 +356,8 @@ class YolProfilPaneli(QWidget):
             tek_yon=self.chk_tek.isChecked(),
             kose_yaricapi=self.kose.deger(),
             donus_cebi=self.cep.deger(),
+            donus_cebi_tipi=self.cmb_cep_tipi.currentData() or DAIRE,
+            donus_cebi_kol=0.0 if self.cep_kol.value() <= _KOL_OTOMATIK + 1e-9 else self.cep_kol.value(),
         )
 
     def profil_ayarla(self, p: YolProfili) -> None:
@@ -338,7 +372,17 @@ class YolProfilPaneli(QWidget):
         self.chk_esit.setChecked(abs(p.sol_kaldirim - p.sag_kaldirim) < 1e-9)
         self.kose.ayarla(p.kose_yaricapi)
         self.cep.ayarla(p.donus_cebi)
+        self.cmb_cep_tipi.setCurrentIndex(max(0, self.cmb_cep_tipi.findData(p.donus_cebi_tipi)))
+        self.cep_kol.setValue(max(p.donus_cebi_kol, CEKIC_EN_AZ_KOL) if p.donus_cebi_kol > 0 else _KOL_OTOMATIK)
         self._yukleniyor = False
+        self._degisti()
+
+    def _cep_tipi_degisti(self, *_):
+        # Çekiç seçilince cep kapalıysa varsayılan kol yarı uzunluğuyla açılır.
+        if not self._yukleniyor and self.cmb_cep_tipi.currentData() == CEKIC and self.cep.deger() <= 0:
+            self._yukleniyor = True
+            self.cep.ayarla(CEKIC_KOL_YARI_UZUNLUGU)
+            self._yukleniyor = False
         self._degisti()
 
     def _kaldirim(self, kaynak, diger, deger):
@@ -360,6 +404,15 @@ class YolProfilPaneli(QWidget):
         self.lbl_refuj.setEnabled(not tek and not ikinci)
         self.refuj.setToolTip("İkinci derece yolda refüj olmaz (Ek-1e NİP)." if ikinci else "")
         self.lbl_serit.setText("Şerit (toplam):" if tek else "Şerit (her yön):")
+        cekic = self.cmb_cep_tipi.currentData() == CEKIC
+        self.lbl_cep.setText("Çekiç kol yarı uzunluğu:" if cekic else "Çıkmaz uçta dönüş cebi:")
+        self.cep.setToolTip(
+            "Çekiç (T) dönüş cebi: akstan kol ucuna uzunluk (varsayılan 9,0 m). Yalnız başka bir yola "
+            "değmeyen uca uygulanır. 0: cep yok." if cekic else
+            "Çıkmaz sokak sonunda dönüş cebi: taşıt yolu bu yarıçapla daireye açılır, kaldırım çevresinden "
+            "dolanır. Yalnız başka bir yola değmeyen uca uygulanır. 0: cep yok.")
+        self.cep_kol.setEnabled(cekic)
+        self.lbl_cep_kol.setEnabled(cekic)
         p = self.profil()
         self.cizim.ayarla(p)
         self.lbl_toplam.setText(

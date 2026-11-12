@@ -108,6 +108,17 @@ YOL_TIPLERI = (
 )
 IKINCI_DERECE = "2DereceYol"  # Ek-1e NİP: refüjsüz (cephe çizgisi + kaldırım)
 
+# Çıkmaz uçta dönüş cebi biçimi (Yolorta DonusCebiTipi; alan yoksa ya da boşsa daire). Daire: taşıt yolu
+# DonusCebi yarıçaplı daireye açılır. Çekiç (T): yolun ucunda aksa dik iki kol; DonusCebi kol yarı uzunluğu
+# (akstan kol ucuna), kol genişliği DonusCebiKolGenisligi (boşsa taşıt yolu genişliği), en az 6,1 m.
+# 6,1 m (20 ft): International Fire Code 2021, Appendix D, D103.4 çekiç dönüş alanının kol genişliği
+# (zero2urbanplanning HAMMERHEAD_MIN_WIDTH ile aynı kaynak). Kol yarı uzunluğu varsayılanı 9,0 m çalışma
+# değeridir (v1.13 geliştirme seti); IFC'nin itfaiye için 120 ft çekici yarıda 18,3 m'dir, gerekirse panelden verilir.
+DAIRE, CEKIC = "Daire", "Cekic"
+DONUS_CEBI_TIPLERI = ((DAIRE, "Daire"), (CEKIC, "Çekiç (T)"))
+CEKIC_KOL_YARI_UZUNLUGU = 9.0
+CEKIC_EN_AZ_KOL = 6.1
+
 TASIT_YOLU, REFUJ, KALDIRIM = "TasitYolu", "Refuj", "Kaldirim"
 NESNE_TIP_ALANI = "DigerYolNesneTip"
 ADA_KENARI_TIPI = "Onerilen"
@@ -171,7 +182,10 @@ class YolProfili:
     sag_kaldirim: float = 2.0
     tek_yon: bool = False
     kose_yaricapi: float = 8.0  # kavşakta ada köşesi yarıçapı (m); 0 ise köşe yuvarlanmaz
-    donus_cebi: float = 0.0  # çıkmaz uçta dönüş cebi: taşıt yolu dairesinin yarıçapı (m); 0 ise yok
+    # Çıkmaz uçta dönüş cebi (m); 0 ise yok. Daire: taşıt yolu yarıçapı; çekiç: kol yarı uzunluğu.
+    donus_cebi: float = 0.0
+    donus_cebi_tipi: str = "Daire"  # DONUS_CEBI_TIPLERI: "Daire" ya da "Cekic" (T biçimli çekiç)
+    donus_cebi_kol: float = 0.0  # çekiç kol genişliği (m); 0 ise taşıt yolu genişliği, en az CEKIC_EN_AZ_KOL
 
     @property
     def tasit_genisligi(self) -> float:
@@ -197,6 +211,10 @@ class YolProfili:
             hatalar.append("Kavşak köşe yarıçapı negatif olamaz.")
         if self.donus_cebi < 0:
             hatalar.append("Dönüş cebi yarıçapı negatif olamaz.")
+        if self.donus_cebi_tipi not in {kod for kod, _ in DONUS_CEBI_TIPLERI}:
+            hatalar.append(f"Bilinmeyen dönüş cebi biçimi: {self.donus_cebi_tipi}")
+        if self.donus_cebi_kol < 0:
+            hatalar.append("Çekiç kol genişliği negatif olamaz.")
         return hatalar
 
     @classmethod
@@ -213,7 +231,8 @@ class YolProfili:
 
 
 ENKESIT_ALANLARI = ("YolTip", "YolGenisligi", "SolSeritSayisi", "SagSeritSayisi", "SeritGenisligi",
-                    "RefujGenisligi", "SolKaldirimGenisligi", "SagKaldirimGenisligi", "KoseYaricapi", "DonusCebi")
+                    "RefujGenisligi", "SolKaldirimGenisligi", "SagKaldirimGenisligi", "KoseYaricapi", "DonusCebi",
+                    "DonusCebiTipi", "DonusCebiKolGenisligi")
 
 
 def profil_alanlardan(feature, kaldirim: float = 0.0, refuj: float = 0.0, kose_yaricapi: float = 8.0) -> YolProfili:
@@ -238,6 +257,11 @@ def profil_alanlardan(feature, kaldirim: float = 0.0, refuj: float = 0.0, kose_y
     kose_yaricapi = kose_yaricapi if r is None else r
     profil = _profil_alanlardan(deger, tip, kaldirim, refuj, kose_yaricapi)
     profil.donus_cebi = deger("DonusCebi") or 0.0
+    # Dönüş cebi biçimi: alan yoksa (eski plan) ya da boşsa daire.
+    tip = feature["DonusCebiTipi"] if "DonusCebiTipi" in adlar else None
+    tip = "" if tip is None or (hasattr(tip, "isNull") and tip.isNull()) else str(tip).strip()
+    profil.donus_cebi_tipi = CEKIC if tip.lower() in ("cekic", "çekiç") else DAIRE
+    profil.donus_cebi_kol = deger("DonusCebiKolGenisligi") or 0.0
     return profil
 
 
@@ -368,9 +392,16 @@ class toplu_duzenleme:
             i = k.fields().indexOf("son_tarih")
             if i < 0 or not k.isEditable():
                 continue
-            for fid in self._degisen[id(k)]:
-                if _geometrisi(k, fid).isValid():
-                    k.changeAttributeValue(fid, i, simdi)
+            fidler = [fid for fid in self._degisen[id(k)] if _geometrisi(k, fid).isValid()]
+            # Süren işlemin düzenleme adımı kapandıysa (Yol Çiz: yol_ekle adımını kendisi kapatır) tarihler
+            # etiketli ayrı bir adımda yazılır: etiketsiz adım tek Ctrl+Z zincirini yarıda keserdi.
+            adim = bool(fidler) and _ETIKET[0] is not None and not k.isEditCommandActive()
+            if adim:
+                komut_ac(k, "Son düzenleme tarihi")
+            for fid in fidler:
+                k.changeAttributeValue(fid, i, simdi)
+            if adim:
+                k.endEditCommand()
         for k, i, d in self._eski:
             k.setDefaultValueDefinition(i, d)
         self._askida.__exit__(None, None, None)
@@ -497,36 +528,95 @@ def bos_uclar(akslar) -> list:
     return uclar
 
 
+def _uc_yonu(center: QgsGeometry, nokta: QgsPointXY):
+    """Aksın ``nokta`` ucundaki birim yön (aks boyunca uca doğru); uç bulunamazsa None."""
+    cizgi = center.asPolyline() if not center.isMultipart() else [n for p in center.asMultiPolyline() for n in p]
+    if len(cizgi) < 2:
+        return None
+    for uc, onceki in ((cizgi[-1], cizgi[-2]), (cizgi[0], cizgi[1])):
+        if QgsPointXY(uc).sqrDist(nokta) < 1e-4:
+            dx, dy = uc.x() - onceki.x(), uc.y() - onceki.y()
+            boy = (dx * dx + dy * dy) ** 0.5
+            return (dx / boy, dy / boy) if boy > 0 else None
+    return None
+
+
+def _tasit_yarisi(profil: YolProfili) -> float:
+    """Akstan taşıt yolunun dış kenarına uzaklık (refüjün yarısı dahil), m."""
+    if profil.tek_yon:
+        return profil.tasit_genisligi / 2.0
+    return profil.refuj / 2.0 + profil.serit_sayisi * profil.serit_genisligi
+
+
+def cekic_olculeri(profil: YolProfili) -> tuple:
+    """Çekiç dönüş cebinin (kol yarı uzunluğu, kol genişliği) m. Yarı uzunluk taşıt yolunun yarısını en az
+    1 m aşar; kol genişliği verilmemişse taşıt yolu genişliği, her durumda en az CEKIC_EN_AZ_KOL."""
+    uzunluk = max(float(profil.donus_cebi), _tasit_yarisi(profil) + 1.0)
+    genislik = max(float(profil.donus_cebi_kol) or profil.tasit_genisligi, CEKIC_EN_AZ_KOL)
+    return uzunluk, genislik
+
+
+def cekic_kollari(nokta: QgsPointXY, yon, uzunluk: float, genislik: float) -> QgsGeometry:
+    """Çekiç cebinin taşıt yolu: uçta aksa dik, 2 x ``uzunluk`` boyunda, ``genislik`` eninde dikdörtgen;
+    arka kenarı yolun ucuyla aynı hizada (yol gövdesi kolların ortasına girer)."""
+    ux, uy = yon
+    nx, ny = -uy, ux
+    x, y = nokta.x(), nokta.y()
+    kose = [QgsPointXY(x + nx * uzunluk, y + ny * uzunluk), QgsPointXY(x - nx * uzunluk, y - ny * uzunluk),
+            QgsPointXY(x - nx * uzunluk - ux * genislik, y - ny * uzunluk - uy * genislik),
+            QgsPointXY(x + nx * uzunluk - ux * genislik, y + ny * uzunluk - uy * genislik)]
+    return QgsGeometry.fromPolygonXY([kose + [kose[0]]])
+
+
 def donus_cebi_ekle(yeni: dict, center: QgsGeometry, profil: YolProfili, uclar) -> int:
-    """Çıkmaz uçlara dönüş cebi: taşıt yolu R yarıçaplı daire, kaldırım onun çevresinde halka,
-    ada kenarı dış daire ile yolun iki kenarı tek çizgide. Dönüş: eklenen cep sayısı."""
+    """Çıkmaz uçlara dönüş cebi. Daire: taşıt yolu R yarıçaplı daire, kaldırım onun çevresinde halka.
+    Çekiç (``profil.donus_cebi_tipi == CEKIC``): uçta aksa dik iki kol (cekic_kollari), kaldırım kolların
+    çevresinde. İkisinde de cebin gövdeye bağlandığı içbükey köşeler kavşak köşesi gibi yuvarlanır, ada
+    kenarı platformun dış çizgisi ile yolun iki kenarı tek çizgide. Dönüş: eklenen cep sayısı."""
     r = float(profil.donus_cebi)
     if r <= 0 or not uclar:
         return 0
     kaldirim = max(profil.sol_kaldirim, profil.sag_kaldirim)
     rb = float(profil.kose_yaricapi)
+    cekic = profil.donus_cebi_tipi == CEKIC
     platform = _union([yeni[TASIT_YOLU], yeni[REFUJ], yeni[KALDIRIM]])
     for nokta in uclar:
         merkez = QgsGeometry.fromPointXY(nokta)
-        ic = merkez.buffer(r, 32)
-        dis = merkez.buffer(r + kaldirim, 32) if kaldirim > 0 else ic
+        yon = _uc_yonu(center, nokta) if cekic else None
+        rb_cep = rb
+        if yon is not None:
+            uzunluk, genislik = cekic_olculeri(profil)
+            ic = cekic_kollari(nokta, yon, uzunluk, genislik)
+            dis = ic.buffer(kaldirim, _SEGMENTS, CAP_FLAT, JOIN_MITER, _MITER_LIMIT) if kaldirim > 0 else ic
+            erisim = (uzunluk * uzunluk + genislik * genislik) ** 0.5
+            # Kol ile gövde arasındaki köşe en çok kolun gövdeden taşan boyunun yarısına kadar yuvarlanır
+            # (taşıt yolu yayı rb + kaldırım): kolun dış yarısı tam genişlikte, kenarları aksa dik kalır.
+            rb_cep = min(rb, max(0.0, (uzunluk - _tasit_yarisi(profil)) / 2.0 - kaldirim))
+        else:
+            ic = merkez.buffer(r, 32)
+            dis = merkez.buffer(r + kaldirim, 32) if kaldirim > 0 else ic
+            erisim = r
         yeni[TASIT_YOLU] = _polygonal(_union([yeni[TASIT_YOLU], ic]))
         if yeni[REFUJ] is not None:  # refüj cebin içinde biter
             yeni[REFUJ] = _polygonal(hassas_fark(yeni[REFUJ], ic))
         platform = _union([platform, dis])
-        if rb > 0:
+        if rb_cep > 0:
             # Boyun: cebin yol gövdesine bağlandığı içbükey köşeler kavşak köşesi gibi yuvarlanır;
             # platform köşe yarıçapıyla, taşıt yolu onunla eş merkezli (yarıçap + kaldırım).
-            yakin = merkez.buffer(r + kaldirim + 2.0 * rb + 1.0, 32)
-            boyun = _polygonal(hassas_fark(hassas_kesisim(_closing(platform, rb), yakin), platform))
+            yakin = merkez.buffer(erisim + kaldirim + 2.0 * rb_cep + 1.0, 32)
+            boyun = _polygonal(hassas_fark(hassas_kesisim(_closing(platform, rb_cep), yakin), platform))
             if boyun is not None:
                 platform = _union([platform, boyun])
             yol_ici = _union([yeni[TASIT_YOLU], yeni[REFUJ]])
-            ty = hassas_kesisim(hassas_kesisim(_closing(yol_ici, rb + kaldirim), yakin), platform)
+            ty = hassas_kesisim(hassas_kesisim(_closing(yol_ici, rb_cep + kaldirim), yakin), platform)
             ty = _polygonal(hassas_fark(ty, yol_ici))
             if ty is not None:
                 yeni[TASIT_YOLU] = _polygonal(_union([yeni[TASIT_YOLU], ty]))
     platform = platform.removeInteriorRings()  # birleşimin bıraktığı kıl delikleri; platformda delik olmaz
+    # Cep (daire ya da çekiç kolu) ile eğik yol bandının kenarları 1 µm ızgarada (yerel kurmanın kırptığı aks) tam
+    # çakışmayınca birleşim dış sınırda sıfır kalınlıklı çentik bırakıyor, ada kenarında köşenin eski hali artık
+    # parça olarak kalıyordu: 1 cm'lik kapanış çentiği kapatır, köşeler sivri kalır.
+    platform = _catlaksiz(platform)
     yol_ici = _union([yeni[TASIT_YOLU], yeni[REFUJ]])
     yeni[KALDIRIM] = _polygonal(hassas_fark(platform, yol_ici)) if kaldirim > 0 else None
     if kaldirim <= 0:
@@ -626,6 +716,14 @@ def _yol_ekle(center: QgsGeometry, profil: YolProfili, yolorta, diger, ada_kenar
     hatalar = profil.dogrula()
     if hatalar:
         raise ValueError(" ".join(hatalar))
+    if yolorta_yaz and yolorta is not None and profil.donus_cebi > 0:
+        # Biçimi saklayamayan (alanı olmayan eski) planda cep daire çizilir: ağ yeniden kurulunca da öyle çıkar.
+        from dataclasses import replace
+        alanlar = yolorta.fields()
+        if profil.donus_cebi_tipi != DAIRE and alanlar.indexOf("DonusCebiTipi") < 0:
+            profil = replace(profil, donus_cebi_tipi=DAIRE, donus_cebi_kol=0.0)
+        elif profil.donus_cebi_kol > 0 and alanlar.indexOf("DonusCebiKolGenisligi") < 0:
+            profil = replace(profil, donus_cebi_kol=0.0)
     if center is None or center.isEmpty() or center.length() <= 0:
         raise ValueError("Orta aks boş.")
     katmanlar = [k for k in (yolorta if yolorta_yaz else None, diger, ada_kenari) if k is not None]
@@ -784,7 +882,11 @@ def _yol_ekle(center: QgsGeometry, profil: YolProfili, yolorta, diger, ada_kenar
                        "SolKaldirimGenisligi": profil.sol_kaldirim,
                        "SagKaldirimGenisligi": profil.sag_kaldirim,
                        "KoseYaricapi": profil.kose_yaricapi,
-                       "DonusCebi": profil.donus_cebi if profil.donus_cebi > 0 else None}
+                       "DonusCebi": profil.donus_cebi if profil.donus_cebi > 0 else None,
+                       # Eski planda alan yoksa _new_feature yazmaz; cep o planda daire kalır.
+                       "DonusCebiTipi": profil.donus_cebi_tipi if profil.donus_cebi > 0 else None,
+                       "DonusCebiKolGenisligi": (profil.donus_cebi_kol if profil.donus_cebi > 0 and profil.donus_cebi_tipi
+                                                 == CEKIC and profil.donus_cebi_kol > 0 else None)}
             if not yolorta.addFeature(_new_feature(yolorta, center, ozellik)):
                 raise YolYazmaHatasi("Yolorta eklenemedi.")
             sayac["Yolorta"] += 1
@@ -1497,24 +1599,47 @@ def _adalari_bagla(adalar, ada_suzgeci, ada_kenari, diger, sinir, pencere=None):
     return bagli, kesilecek, kutu
 
 
-def _duzenlenecek_ada_katmanlari(adalar, bagli, kesilecek) -> list:
-    """Yalnız adası değişebilecek katmanlar düzenlemeye açılır (resmî şemada onlarca tablo var)."""
+def _plan_hafizasi(adalar, ada_kenari):
+    """Ada katmanı verilmişse planın ada hafızası (core/ada_hafizasi.py), yoksa None."""
+    if not _ada_katmanlari(adalar):
+        return None
+    from .ada_hafizasi import plan_hafizasi
+    return plan_hafizasi(ada_kenari)
+
+
+def _duzenlenecek_ada_katmanlari(adalar, bagli, kesilecek, hafiza=None, pencere=None) -> list:
+    """Yalnız adası değişebilecek katmanlar düzenlemeye açılır (resmî şemada onlarca tablo var).
+    ``hafiza``: ada hafızası; pencereye değen kayıtların katmanları da açılır (geri getirilen ada
+    kendi fonksiyon tablosuna, işlemin geri alma adımında yazılır)."""
     katmanlar = _ada_katmanlari(adalar)
     if len(katmanlar) == 1:
         return katmanlar
     nolar = {no for no, _fid in list(bagli) + list(kesilecek)}
+    if hafiza is not None:
+        from .ada_hafizasi import katman_anahtari
+        anahtarlar = hafiza.katman_anahtarlari(pencere)
+        if anahtarlar:
+            nolar |= {no for no, k in enumerate(katmanlar) if katman_anahtari(k) in anahtarlar}
     return [k for no, k in enumerate(katmanlar) if no in nolar]
 
 
 def _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, pencere=None, kutu=None,
-                   ada_hedefi=None, ada_suzgeci=None) -> None:
+                   ada_hedefi=None, ada_suzgeci=None, hafiza=None) -> None:
     """Adalar yeni bloklara uyar; yeni kapanan ya da yolun böldüğü bloklar fonksiyonsuz ada
     olur (bir adanın zaten kapladığı blok hariç); bloğa denk gelmeyen kullanım poligonlarının
     platforma taşan kısmı kesilir.
 
     ``ada_hedefi``: yeni blokların yazılacağı katmanı veren işlev (resmî şemada "İmar Adaları"
-    ara katmanı, gerekirse açılır); verilmezse ilk ada katmanı."""
+    ara katmanı, gerekirse açılır); verilmezse ilk ada katmanı.
+
+    ``hafiza``: ada hafızası (core/ada_hafizasi.py). Platformun ya da bir kavşak adasının altında
+    kalıp silinen ada nitelikleriyle hafızaya yazılır; yeni blok hafızadaki bir kayda uyarsa
+    (IoU ≥ 0,9) fonksiyonsuz ada yerine kaydın katmanına (resmî şemada fonksiyon tablosu; tablo
+    projede yoksa ara katman) kaydın nitelikleriyle yazılır. Verilmezse ada kenarının planından alınır."""
     katmanlar = _ada_katmanlari(adalar)
+    if hafiza is None and katmanlar:
+        from .ada_hafizasi import plan_hafizasi
+        hafiza = plan_hafizasi(ada_kenari)
     yeni_bloklar = adalari_olustur(ada_kenari, diger, sinir, kutu=kutu)["adalar"]
     if pencere is not None:
         yeni_bloklar = [b for b in yeni_bloklar if b.intersects(pencere)]
@@ -1589,15 +1714,25 @@ def _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, pe
                                        if g.intersects(b)) < 0.5 * b.area()]
     if yeni:
         from qgis.core import QgsVectorLayerUtils
-        hedef = ada_hedefi() if ada_hedefi is not None else katmanlar[0]
-        nesneler = [QgsVectorLayerUtils.createFeature(_alt(hedef), _yazilabilir(hedef, b)) for b in yeni]
-        if _alt(hedef).isEditable():
-            for f in nesneler:
-                _alt(hedef).addFeature(f)
-        else:  # resmî şemanın bellekteki ara katmanı
-            _alt(hedef).dataProvider().addFeatures(nesneler)
-            _alt(hedef).triggerRepaint()
-        sayac["yeni_ada"] += len(nesneler)
+        # Hafızadaki bir adaya uyan blok o adanın katmanına, nitelikleriyle (AdaNo boşsa) geri gelir.
+        geri_gelen, yeni = _hafizadan_ayir(hafiza, yeni, katmanlar, ada_hedefi)
+        gruplar = {}
+        for hedef, f in geri_gelen:
+            gruplar.setdefault(id(_alt(hedef)), (hedef, []))[1].append(f)
+        if yeni:
+            hedef = ada_hedefi() if ada_hedefi is not None else katmanlar[0]
+            nesneler = [QgsVectorLayerUtils.createFeature(_alt(hedef), _yazilabilir(hedef, b)) for b in yeni]
+            gruplar.setdefault(id(_alt(hedef)), (hedef, []))[1].extend(nesneler)
+        for hedef, nesneler in gruplar.values():
+            if _alt(hedef).isEditable():
+                for f in nesneler:
+                    _alt(hedef).addFeature(f)
+            else:  # resmî şemanın bellekteki ara katmanı
+                _alt(hedef).dataProvider().addFeatures(nesneler)
+                _alt(hedef).triggerRepaint()
+        sayac["yeni_ada"] += len(yeni)
+        if geri_gelen:
+            sayac["hafizadan_ada"] = sayac.get("hafizadan_ada", 0) + len(geri_gelen)
     kutu = pencere.boundingBox() if pencere is not None else None
     platform = _union([f.geometry() for f in (_features_near(diger, kutu, []) if kutu is not None
                                               else diger.getFeatures()) if f.hasGeometry()])
@@ -1643,12 +1778,59 @@ def _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, pe
                 _parcalara_yaz(katman, fid, parcalar, sayac)
                 sayac["kesilen"] += 1
             else:
+                if hafiza is not None:  # yol ya da çözüm kalkınca ada nitelikleriyle geri gelir
+                    from .ada_hafizasi import katman_anahtari, nitelikleri_oku
+                    hafiza.hatirla(katman_anahtari(katman), g, nitelikleri_oku(katman, fid))
                 _alt(katman).deleteFeature(fid)
                 yutulan.append(round(g.area()))
         if yutulan:
             sayac["yutulan_ada"] = len(yutulan)
             sayac["hata"].append(f"{len(yutulan)} ada tamamen yol platformunun ya da bir kavşak adasının altında kaldı "
-                                 f"ve silindi ({', '.join(f'{a} m²' for a in yutulan[:5])}); Ctrl+Z ile geri alınabilir.")
+                                 f"ve silindi ({', '.join(f'{a} m²' for a in yutulan[:5])}); Ctrl+Z ile geri "
+                                 "alınabilir. Ada hafızaya alındı: yol ya da kavşak çözümü kalkınca aynı yerde "
+                                 "nitelikleriyle geri gelir.")
+
+
+def _hafizadan_ayir(hafiza, bloklar, katmanlar, ada_hedefi) -> tuple:
+    """Yeni bloklardan ada hafızasındaki bir kayda uyanları ayırır.
+
+    Dönüş: ([(hedef katman, yeni nesne)], hafızaya uymayan bloklar). Hedef, kaydın katmanıdır
+    (anahtarla bulunur); katman artık yoksa yeni blokların katmanı (resmî şemada ara katman).
+    Kaydın AdaNo'su başka bir adada kullanılıyorsa nesnede boş kalır."""
+    if hafiza is None or not bloklar or not hafiza.kayitlar():
+        return [], list(bloklar)
+    from .ada_hafizasi import katman_anahtari, nitelikleri_yaz
+    anahtarlar = {katman_anahtari(k): k for k in katmanlar}
+    ada_nolari = None
+    geri, kalan, kullanilan = [], [], set()
+    for b in bloklar:
+        kayit = hafiza.bul(b, kullanilan)
+        if kayit is None:
+            kalan.append(b)
+            continue
+        if ada_nolari is None:  # bütün adalardaki dolu AdaNo'lar (bir kez okunur)
+            ada_nolari = set()
+            for k in katmanlar:
+                i = next((j for j in range(k.fields().count())
+                          if k.fields().at(j).name().lower().replace("_", "") == "adano"), -1)
+                if i < 0:
+                    continue
+                istek = QgsFeatureRequest().setSubsetOfAttributes([i]).setFlags(QgsFeatureRequest.Flag.NoGeometry)
+                ada_nolari |= {str(f.attribute(i)) for f in _alt(k).getFeatures(istek)
+                               if f.attribute(i) is not None and not (hasattr(f.attribute(i), "isNull")
+                                                                      and f.attribute(i).isNull())
+                               and str(f.attribute(i)) not in ("", "NULL")}
+        hedef = anahtarlar.get(kayit["katman"])
+        if hedef is None:
+            hedef = ada_hedefi() if ada_hedefi is not None else katmanlar[0]
+        f = nitelikleri_yaz(hedef, kayit["nitelik"], _yazilabilir(hedef, b), ada_nolari)
+        no = next((v for a, v in kayit["nitelik"].items() if a.lower().replace("_", "") == "adano"), None)
+        if no is not None and str(no) not in ada_nolari:
+            ada_nolari.add(str(no))
+        kullanilan.add(kayit["sira"])
+        geri.append((hedef, f))
+    return geri, kalan
+
 
 KAVSAK_ALANI = "KavsakTuru"
 
@@ -1891,7 +2073,8 @@ def yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar=None, ada_suzgeci=N
     sayac = {"yol": 0, "kavsak": 0, "guncellenen_ada": 0, "yeni_ada": 0, "kesilen": 0, "hata": [], "yerel": False}
     _ilerle(0.0, "Adalar okunuyor")
     bagli, kesilecek, _kutu = _adalari_bagla(adalar, ada_suzgeci, ada_kenari, diger, sinir)
-    duzenlenecek = _duzenlenecek_ada_katmanlari(adalar, bagli, kesilecek)
+    hafiza = _plan_hafizasi(adalar, ada_kenari)
+    duzenlenecek = _duzenlenecek_ada_katmanlari(adalar, bagli, kesilecek, hafiza)
     with _Duzenleme((yolorta, diger, ada_kenari, *duzenlenecek), "Yol ağını yeniden kur"):
         # 1. Türetilmiş katmanlar boşaltılır, akslardan baştan kurulur.
         for katman in (diger, ada_kenari):
@@ -1914,7 +2097,7 @@ def yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar=None, ada_suzgeci=N
             _ilerle(0.9, "Adalar yeni bloklara uyduruluyor")
             _kavsak_adalarini_oy(adalar, diger)
             _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, ada_hedefi=ada_hedefi,
-                           ada_suzgeci=ada_suzgeci)
+                           ada_suzgeci=ada_suzgeci, hafiza=hafiza)
     return sayac
 
 
@@ -2120,7 +2303,8 @@ def yari_genislik(profil: YolProfili) -> float:
         ic = profil.tasit_genisligi / 2.0
     else:
         ic = profil.refuj / 2.0 + profil.serit_sayisi * profil.serit_genisligi
-    return max(ic, profil.donus_cebi) + max(profil.sol_kaldirim, profil.sag_kaldirim)
+    cep = cekic_olculeri(profil)[0] if profil.donus_cebi > 0 and profil.donus_cebi_tipi == CEKIC else profil.donus_cebi
+    return max(ic, cep) + max(profil.sol_kaldirim, profil.sag_kaldirim)
 
 
 def _etki_yaricapi(profil: YolProfili) -> float:
@@ -2292,7 +2476,8 @@ def yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski: dict, adalar=None, ada
 
     _ilerle(0.72, "Pencere yazılıyor")
     bagli, kesilecek, kutu = _adalari_bagla(adalar, ada_suzgeci, ada_kenari, diger, sinir, pencere)
-    duzenlenecek = _duzenlenecek_ada_katmanlari(adalar, bagli, kesilecek)
+    hafiza = _plan_hafizasi(adalar, ada_kenari)
+    duzenlenecek = _duzenlenecek_ada_katmanlari(adalar, bagli, kesilecek, hafiza, pencere)
     with _Duzenleme((yolorta, diger, ada_kenari, *duzenlenecek), "Yol ağını güncelle"):
         # 2. Platform: pencerenin dışı kalır, içi ayrı kurulandan gelir; sınırda birleşir.
         tip_index = diger.fields().indexOf(NESNE_TIP_ALANI)
@@ -2347,7 +2532,7 @@ def yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski: dict, adalar=None, ada
             _ilerle(0.9, "Adalar yeni bloklara uyduruluyor")
             _kavsak_adalarini_oy(adalar, diger, pencere)
             _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, pencere, kutu, ada_hedefi,
-                           ada_suzgeci)
+                           ada_suzgeci, hafiza=hafiza)
     sayac["pencere_alani"] = round(pencere.area(), 1)
     return sayac
 
