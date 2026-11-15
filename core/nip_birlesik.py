@@ -745,7 +745,26 @@ KAVSAK_ADASI_TURLERI = (("Dönel kavşak orta adası", "DÖNEL KAVŞAK ORTA ADAS
                         ("Ayırıcı ada", "DÖNEL KAVŞAK AYIRICI ADASI"),
                         ("Damla adası", "KANALİZE KAVŞAK DAMLA ADASI"),
                         ("Kavşak adası", "KAVŞAK ADASI"))
-_KAVSAK_TURU = "coalesce(try(attribute(@feature, 'KavsakTuru')), '')"
+# Kavşak adası türü doğrudan alan başvurusuyla okunur. attribute(@feature, ...) çizim isteğine "bütün
+# öznitelikler"i ekliyordu: her çizimde görünen her nesnenin Kontrol sanal alanı hesaplanırdı. Alanı
+# olmayan katmanda (kavşak adası henüz çizilmemiş eski ya da yeni plan) başvuru NULL verir, coalesce
+# onu '' yapar: sonuç eskisiyle aynıdır.
+_KAVSAK_TURU = "coalesce(\"KavsakTuru\", '')"
+_ESKI_KAVSAK_TURU = "coalesce(try(attribute(@feature, 'KavsakTuru')), '')"  # 1.13 ve öncesinin kayıtlı stilleri
+
+
+def kavsak_suzgeclerini_yenile(renderer) -> int:
+    """Eski sürümün kaydettiği stilde kavşak adası süzgeçlerini doğrudan alan başvurusuna çevirir
+    (aynı sonuç; çizim bütün öznitelikleri istemez). Değişen kural sayısı."""
+    if not isinstance(renderer, QgsRuleBasedRenderer):
+        return 0
+    sayi = 0
+    for kural in renderer.rootRule().descendants():
+        suzgec = kural.filterExpression()
+        if _ESKI_KAVSAK_TURU in suzgec:
+            kural.setFilterExpression(suzgec.replace(_ESKI_KAVSAK_TURU, _KAVSAK_TURU))
+            sayi += 1
+    return sayi
 
 
 def _etiket_anahtari(etiket) -> str:

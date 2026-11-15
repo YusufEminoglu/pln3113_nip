@@ -942,6 +942,10 @@ def load_mpyy_117_layers(path: str, project: QgsProject | None = None, **kwargs)
             if not layer.isValid():
                 continue
             configure_nip_layer(layer, ft, codelists)
+            if tname == "AcikYesilAlan":
+                # Eski sürümün kaydettiği stilde kavşak adası süzgeçleri bütün öznitelikleri okutuyordu.
+                from .nip_birlesik import kavsak_suzgeclerini_yenile
+                kavsak_suzgeclerini_yenile(layer.renderer())
             if tname == "Yolorta":  # eski sürümle kaydedilmiş stilde genişlik sembolü yoktu
                 from .yol_genislik_sembolu import etiketleri_kur, sembol_kurali_ekle
                 sembol_kurali_ekle(layer)
