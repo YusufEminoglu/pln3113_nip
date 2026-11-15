@@ -713,10 +713,10 @@ def test_kose_yaricapi(tmpdir):
     con.close()
     load_nip_layers(eski, project=project)
     cizgi = nb.birlesik_katman("cizgi", project)
-    _ok("eski veritabanına KoseYaricapi ve DonusCebi sütunları eklenir, yeni Yolorta'da köşe varsayılanı 8 m",
+    _ok("eski veritabanına KoseYaricapi ve DonusCebi sütunları eklenir, yeni Yolorta'da köşe varsayılanı 3 m",
         cizgi.fields().indexOf("KoseYaricapi") >= 0 and cizgi.fields().indexOf("DonusCebi") >= 0
         and QgsVectorLayerUtils.createFeature(cizgi, _line([(0, 0), (10, 0)]), {
-            cizgi.fields().indexOf("fonksiyon"): "İKİNCİ DERECE YOL"})["KoseYaricapi"] == 8.0)
+            cizgi.fields().indexOf("fonksiyon"): "İKİNCİ DERECE YOL"})["KoseYaricapi"] == 3.0)
     project.clear()
 
 
@@ -950,9 +950,12 @@ def test_ada_birlesmesi(tmpdir):
                                        if f["mpyy_tur"] and f.id() not in (sol.id(), sag.id())
                                        and f.geometry().intersects(sol2.geometry().combine(sag2.geometry()))])
     yol_ustu = sol2.geometry().combine(sag2.geometry()).intersection(platform).area()
+    # Hangisinin şeridi alacağı eşit alanlı iki adada beraberlik bozmadır (köşe yarıçapına göre değişir).
+    def korur_alir(a, a2, b, b2):
+        return abs(a2.geometry().area() - a.geometry().area()) < 0.5 and b2.geometry().area() > b.geometry().area() + 1000
     _ok("iki ada da kalır, çakışmaz; biri kendi alanını korur, öbürü eski yol şeridini alır",
-        not s["hata"] and cakisma < 0.05 and abs(sol2.geometry().area() - sol.geometry().area()) < 0.5
-        and sag2.geometry().area() > sag.geometry().area() + 1000, f"{cakisma:.2f} {sag2.geometry().area():.0f}")
+        not s["hata"] and cakisma < 0.05 and (korur_alir(sol, sol2, sag, sag2) or korur_alir(sag, sag2, sol, sol2)),
+        f"{cakisma:.2f} {sol2.geometry().area():.0f} {sag2.geometry().area():.0f}")
     _ok("birleşen adalar platformla çakışmaz", yol_ustu < 0.5, f"{yol_ustu:.2f}")
 
 
@@ -1288,8 +1291,10 @@ def test_donus_cebi(tmpdir):
     load_nip_layers(gpkg, project=project)
     k, _ = MpyyYolCizimAraci.katmanlari_bul()
     cizgi = nb.birlesik_katman("cizgi", project)
-    ana = m.YolProfili(serit_sayisi=1, serit_genisligi=3.5, sol_kaldirim=2.0, sag_kaldirim=2.0)
-    sokak = m.YolProfili(serit_sayisi=1, serit_genisligi=3.0, sol_kaldirim=2.0, sag_kaldirim=2.0, donus_cebi=10.0)
+    # Cep boynu yoklama noktası (155,5; 238,8) 8 m'lik köşe yayına göre seçilmiş (v1.14 öncesi varsayılan).
+    ana = m.YolProfili(serit_sayisi=1, serit_genisligi=3.5, sol_kaldirim=2.0, sag_kaldirim=2.0, kose_yaricapi=8.0)
+    sokak = m.YolProfili(serit_sayisi=1, serit_genisligi=3.0, sol_kaldirim=2.0, sag_kaldirim=2.0, donus_cebi=10.0,
+                         kose_yaricapi=8.0)
     m.yol_ekle(_line([(0, 100), (300, 100)]), ana, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
     s = m.yol_ekle(_line([(150, 100), (150, 250)]), sokak, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
 
@@ -1541,8 +1546,9 @@ def test_daire_cebi_egik(tmpdir):
 
     print("Eğik çıkmaz yolda daire dönüş cebi")
     k, cizgi = _cekic_plani(tmpdir, "daire_egik")
-    ana = m.YolProfili(serit_sayisi=1, serit_genisligi=3.5, sol_kaldirim=2.0, sag_kaldirim=2.0)
-    sokak = m.YolProfili(serit_sayisi=1, serit_genisligi=3.0, sol_kaldirim=2.0, sag_kaldirim=2.0, donus_cebi=9.0)
+    ana = m.YolProfili(serit_sayisi=1, serit_genisligi=3.5, sol_kaldirim=2.0, sag_kaldirim=2.0, kose_yaricapi=8.0)
+    sokak = m.YolProfili(serit_sayisi=1, serit_genisligi=3.0, sol_kaldirim=2.0, sag_kaldirim=2.0, donus_cebi=9.0,
+                         kose_yaricapi=8.0)
     m.yol_ekle(_line([(-500, 100), (1500, 100)]), ana, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
     a = math.radians(60.0)
     uc_xy = (150 + 150 * math.cos(a), 100 + 150 * math.sin(a))

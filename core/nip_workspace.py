@@ -114,7 +114,7 @@ YOLORTA_EK_ADLAR = tuple(a for a, _, _ in YOLORTA_EK_ALANLAR)
 # Refüj 0 iken refüj poligonu üretilmez.
 YOLORTA_VARSAYILAN = {"SolSeritSayisi": 1, "SagSeritSayisi": 1, "SeritGenisligi": 3.5,
                       "RefujGenisligi": 0.0, "SolKaldirimGenisligi": 2.0, "SagKaldirimGenisligi": 2.0,
-                      "KoseYaricapi": 8.0}
+                      "KoseYaricapi": 3.0}
 
 
 def yolorta_alanlarini_tamamla(layer) -> list:

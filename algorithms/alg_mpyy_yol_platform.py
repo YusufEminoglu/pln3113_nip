@@ -79,7 +79,7 @@ class MpyyYolPlatformAlgorithm(QgsProcessingAlgorithm):
             self.REFUJ, "Orta refüj (m) — yalnız Yolorta'da refüj alanı boşsa", NUM_DOUBLE, 0.0,
             minValue=0.0, maxValue=50.0))
         self.addParameter(QgsProcessingParameterNumber(
-            self.KOSE, "Kavşak köşe yarıçapı (m; 0: yuvarlanmaz)", NUM_DOUBLE, 8.0, minValue=0.0, maxValue=50.0))
+            self.KOSE, "Kavşak köşe yarıçapı (m; 0: yuvarlanmaz)", NUM_DOUBLE, 3.0, minValue=0.0, maxValue=50.0))
         self.addParameter(QgsProcessingParameterBoolean(
             self.SADECE_EKSIK, "Yalnız platformu olmayan aksları işle", True))
         self.addOutput(QgsProcessingOutputNumber("URETILEN", "Platformu üretilen aks sayısı"))

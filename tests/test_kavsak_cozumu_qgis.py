@@ -263,9 +263,11 @@ def _otoyol_izgarasi(tmpdir, ad):
     create_nip_workspace(gpkg, schema_type="mpyy_birlesik")
     load_nip_layers(gpkg, project=project)
     k, _ = MpyyYolCizimAraci.katmanlari_bul()
+    # Köşe yoklama noktaları 8 m'lik köşe yayına göre seçilmiş (v1.14 öncesi varsayılan).
     otoyol = m.YolProfili(yol_tipi="ErismeKontrolluKarayoluOtoyol", serit_sayisi=3, serit_genisligi=3.75, refuj=4.0,
-                          sol_kaldirim=2.0, sag_kaldirim=2.0)
-    yan = m.YolProfili(serit_sayisi=1, serit_genisligi=3.5, refuj=2.0, sol_kaldirim=2.0, sag_kaldirim=2.0)
+                          sol_kaldirim=2.0, sag_kaldirim=2.0, kose_yaricapi=8.0)
+    yan = m.YolProfili(serit_sayisi=1, serit_genisligi=3.5, refuj=2.0, sol_kaldirim=2.0, sag_kaldirim=2.0,
+                       kose_yaricapi=8.0)
     for y, p in ((0, yan), (100, otoyol), (220, yan)):
         m.yol_ekle(_line([(0, y), (400, y)]), p, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
     for x in (50, 200, 350):

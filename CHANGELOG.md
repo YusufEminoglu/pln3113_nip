@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Değişti
+- Varsayılan kavşak köşe yarıçapı 8 m'den 3 m'ye indi (Yol Çiz profili, yeni Yolorta'nın `KoseYaricapi` alanı, yol ağını kurma ve Processing "MPYY yol platformu"). Onaylı 1/1000 uygulama imar planlarında ada köşesi yaylarının ortancası 2-3 m; 8 m plan pratiğinin üst ondalığındaydı. Yolorta'sında `KoseYaricapi` yazılı planlar değişmez.
+- Köşe dolgusu kabulü artık kesin bir kurala dayanır: dolgu kavşak bölgesindeki bir adanın %95'ini örterse (ada yok olur, iç yarıçap < R) ya da adayı ikiye bölerse reddedilir, köşe sivri kalır. Alan sınırı (6,5 R²) ikincil sınır olarak kaldı. Böyle bir köşe olunca yol ağı kurma uyarısı köşe sayısını ve yok olacak adalarda güvenli yarıçapı söyler.
+- Yerel yeniden kurma (aks düzenlenince yalnız çevresi) düz devam eşleşmesi değişen zincirleri bütünüyle pencereye alır ve pencereyi iki kat payla bir kez daha kurup karşılaştırır; içi farklıysa bütün ağı kurar. Yerel kurma bu denetim yüzünden biraz yavaşladı.
+
+### Düzeltildi
+- Düz devam eden yol parçaları kendini kesen ya da bir düğüme geri dönen tek aksa birleşebiliyordu (Balat'ta 592 m); bu aksın platformu yarım kalıyor, yol eksik çıkıyordu. Zincir artık yalnız yalın çizgi olarak büyür.
+- Platformu aksı örtmeyen yol sessizce yarım yazılıyordu: artık yazılmaz, yol ağı kurma uyarısında "platform aksın … m'sini örtmüyor" olarak bildirilir; kurma sonunda her aksın örtüldüğü ayrıca denetlenir.
+- Yerel yeniden kurma, düzenleme pencere dışındaki bir zincirin üyeliğini değiştirdiğinde tam kurmadan yüzlerce m² farklı platform ve ada veriyordu (Antalya, Balat örnekleri regresyon testinde).
+
 ## [1.13.1] - 2026-11-13
 
 - Kaynak kod ve hata bildirimi bağlantıları (repository, tracker) herkese açık GitLab deposuna taşındı: https://gitlab.com/geophilo1/pln3113_nip
