@@ -1089,27 +1089,45 @@ def _adim_varsayilanlarini_ac(layer, durum) -> None:
         _tanimlari_yaz(layer, kapali)
 
 
-def _adim_geometrisi(layer, durum, fid) -> None:
-    """Düzenleme adımında geometrisi değişen nesnenin güncellenen varsayılanlarını yazar."""
+def _adim_degisimi(layer, durum, fid) -> None:
+    """Düzenleme adımında geometrisi ya da bir niteliği değişen nesnenin güncellenen varsayılanlarını
+    QGIS'in yapacağı gibi yeniden hesaplar ve değişenleri yazar."""
     if not durum["komut"] or durum["yaziyor"] or _toplu_suruyor():
         return
     if not durum["kapali"]:
         acik = [(i, layer.defaultValueDefinition(i)) for i in range(layer.fields().count())]
         acik = [(i, d) for i, d in acik if d.isValid() and d.applyOnUpdate()]
-        if not acik:
+        if not acik:  # başkası kapatmış (ör. yol motorunun son tarih yazımı): onun kuralı geçerli
             return
-        # QGIS changeGeometry'den hemen sonra bu tanımlara bakar: boşsa kendisi okumaz.
+        # QGIS değişiklikten hemen sonra bu tanımlara bakar: boşsa nesneyi kendisi okumaz.
         _tanimlari_yaz(layer, [(i, QgsDefaultValue(d.expression(), False)) for i, d in acik])
         durum["kapali"] = acik
+        durum["geometri"] = any(QgsExpression(d.expression()).needsGeometry() for _i, d in acik)
+    try:
+        degisen = _adim_degerleri(layer, durum, fid)
+    except Exception:  # beklenmeyen hata: varsayılanlar açılır, QGIS kendi yolunu izler (aynı sonuç)
+        _adim_varsayilanlarini_ac(layer, durum)
+        raise
+    durum["yaziyor"] = True
+    try:
+        for i, yeni, eski in degisen:
+            layer.changeAttributeValue(fid, i, yeni, eski, True)
+    finally:
+        durum["yaziyor"] = False
+
+
+def _adim_degerleri(layer, durum, fid) -> list:
+    """Nesnenin güncellenen varsayılanları: [(alan, yeni, eski)] yalnız değişenler. Nesne bir kez,
+    sanal alanlar (Kontrol, ölçü) olmadan okunur; varsayılanlar QGIS'teki gibi sırayla hesaplanır."""
     from .nip_checks import _is_expression_origin
     alanlar = layer.fields()
     okunan = [i for i in range(alanlar.count()) if not _is_expression_origin(alanlar.fieldOrigin(i))]
-    istek = QgsFeatureRequest(fid).setSubsetOfAttributes(okunan)  # Kontrol ve ölçü sanal alanları okunmaz
-    if not any(QgsExpression(d.expression()).needsGeometry() for _i, d in durum["kapali"]):
+    istek = QgsFeatureRequest(fid).setSubsetOfAttributes(okunan)
+    if not durum["geometri"]:
         istek.setFlags(istek.flags() | QgsFeatureRequest.Flag.NoGeometry)
     nesne = next(layer.getFeatures(istek), None)
     if nesne is None:
-        return
+        return []
     from qgis.core import QgsExpressionContext, QgsExpressionContextUtils
     ctx = QgsExpressionContext(QgsExpressionContextUtils.globalProjectLayerScopes(layer))
     degisen = []
@@ -1119,18 +1137,7 @@ def _adim_geometrisi(layer, durum, fid) -> None:
         nesne.setAttribute(i, yeni)
         if not _esit(yeni, eski):
             degisen.append((i, yeni, eski))
-    durum["yaziyor"] = True
-    try:
-        for i, yeni, eski in degisen:
-            layer.changeAttributeValue(fid, i, yeni, eski, True)
-    finally:
-        durum["yaziyor"] = False
-
-
-def _adim_niteligi(layer, durum) -> None:
-    """Adımda bir nitelik değişti: varsayılanlar QGIS'in kendi yoluyla (değişiklikten hemen sonra) yazılsın."""
-    if durum["kapali"] and not durum["yaziyor"] and not _toplu_suruyor():
-        _adim_varsayilanlarini_ac(layer, durum)
+    return degisen
 
 
 def _adim_bitti(layer, durum) -> None:
@@ -1139,27 +1146,30 @@ def _adim_bitti(layer, durum) -> None:
 
 
 def varsayilanlari_adimda_yaz(layer: QgsVectorLayer) -> None:
-    """Düğüm taşıma gibi geometri düzenlemelerinde "güncellemede uygula" varsayılanlarını (tür, kodlar,
-    yol genişliği, son düzenleme tarihi) QGIS yerine bir kez yazar.
+    """Düzenleme adımlarında "güncellemede uygula" varsayılanlarını (tür, kodlar, yol genişliği, son
+    düzenleme tarihi) QGIS yerine, nesneyi Kontrol'süz okuyarak yazar.
 
-    QGIS her geometri değişiminde nesneyi bu varsayılanların her biri için bütün alanlarıyla yeniden
-    okur: alan katmanında bir düğüm taşıma 40 okuma, her biri Kontrol sanal alanını hesaplatır. Bir
-    düzenleme adımında (geri almada tek adım) geometri değişince varsayılanlar adım bitene dek kapatılır;
-    nesne bir kez, Kontrol'süz okunur, aynı ifadelerle hesaplanır, değişen değerler aynı adıma yazılır.
-    Adımda bir nitelik değişirse (form, öznitelik tablosu) varsayılanlar hemen açılır ve QGIS kendi
-    yolunu izler. Adım dışındaki düzenlemeler ve yol motorunun toplu yazımı (kendi kuralı) olduğu gibi.
+    QGIS her geometri ya da nitelik değişiminde nesneyi bu varsayılanların her biri için bütün
+    alanlarıyla yeniden okur: alan katmanında bir düğüm taşıma ya da fonksiyon verme 40 okuma, her biri
+    Kontrol sanal alanını hesaplatır. Bir düzenleme adımında (geri almada tek adım: köşe aracı, form,
+    öznitelik tablosu, Plan Çiz araçları) ilk değişiklikte varsayılanlar adım bitene dek kapatılır; her
+    değişiklikten sonra nesne bir kez okunur, bütün varsayılanlar aynı ifadelerle hesaplanır ve
+    değişenler aynı adıma yazılır (QGIS'in sonucuyla aynı). Adım dışındaki düzenlemeler ve yol motorunun
+    toplu yazımı (kendi kuralı) olduğu gibi kalır; adım bitince varsayılanlar yine açılır (form canlı
+    güncellemesi değişmez).
     """
     lid = layer.id()
     if lid in _ADIM:
         return
-    durum = {"komut": False, "kapali": [], "yaziyor": False}
+    durum = {"komut": False, "kapali": [], "yaziyor": False, "geometri": False}
     _ADIM[lid] = durum
 
     def basladi(*_a):
-        durum["komut"] = True
+        durum["komut"] = layer.isEditable()  # düzenleme dışında açılan adım endEditCommand'da bitmez
     layer.editCommandStarted.connect(basladi)
-    layer.geometryChanged.connect(lambda fid, *_a: _adim_geometrisi(layer, durum, fid))
-    layer.attributeValueChanged.connect(lambda *_a: _adim_niteligi(layer, durum))
+    layer.editingStarted.connect(lambda: _adim_bitti(layer, durum))
+    layer.geometryChanged.connect(lambda fid, *_a: _adim_degisimi(layer, durum, fid))
+    layer.attributeValueChanged.connect(lambda fid, *_a: _adim_degisimi(layer, durum, fid))
     for sinyal in (layer.editCommandEnded, layer.editCommandDestroyed, layer.editingStopped, layer.afterRollBack):
         sinyal.connect(lambda *_a: _adim_bitti(layer, durum))
     layer.willBeDeleted.connect(lambda lid=lid: _ADIM.pop(lid, None))
