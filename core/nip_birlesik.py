@@ -806,65 +806,196 @@ def _secilmemis_kurali(sinif: str):
     return QgsRuleBasedRenderer.Rule(sembol, 0, 0, SECILMEMIS_SUZGEC, SECILMEMIS_ETIKET)
 
 
+HIZLI_CIZIM = "pln3113/hizli_cizim"  # taslak (hızlı çizim) kipi: katman geçici, sade bir stil taşır
+
+
+def hizli_cizimde(layer) -> bool:
+    """Katman taslak (hızlı çizim) kipinde mi; o sırada lejant daraltılmaz, geçici stile dokunulmaz."""
+    deger = layer.customProperty(HIZLI_CIZIM) if layer is not None else None
+    if isinstance(deger, str):
+        return deger.strip().lower() not in ("", "0", "false", "hayir", "hayır", "no")
+    return bool(deger)
+
+
+def _bos_deger(v) -> bool:
+    return v is None or (hasattr(v, "isNull") and v.isNull())
+
+
+_SUZGEC_PLANI: dict = {}  # sınıf -> tam stilin tür kuralları ve alt kural süzgeçlerinin okuduğu sütunlar
+
+
+def _suzgec_plani(sinif: str) -> dict:
+    """Lejant daraltmanın bir kez çıkarılan planı: her tür kuralı için (tür, alt kural süzgeçleri),
+    süzgeçlerin okuduğu sütunlar, geometri ya da bütün öznitelikler gerekip gerekmediği ve süzgeçlerin
+    yalnız sütun değerlerine bakıp bakmadığı (aynı değerli nesneler bir kez sınanır)."""
+    tam = tam_renderer(sinif)
+    plan = _SUZGEC_PLANI.get(sinif)
+    if plan is not None and plan["tam"] is tam:
+        return plan
+    kurallar, sutunlar = [], {TUR}
+    geometri = hepsi = False
+    degere_bagli = True
+    for ust in tam.rootRule().children():
+        tur = None if ust.filterExpression() == SECILMEMIS_SUZGEC else ust.filterExpression().split("'")[1]
+        altlar = []
+        for alt in ust.children():
+            suzgec = alt.filterExpression()
+            altlar.append(suzgec)
+            if not suzgec:
+                continue
+            e = QgsExpression(suzgec)
+            okunan = set(e.referencedColumns())
+            hepsi = hepsi or QgsFeatureRequest.ALL_ATTRIBUTES in okunan
+            sutunlar |= okunan - {QgsFeatureRequest.ALL_ATTRIBUTES}
+            geometri = geometri or e.needsGeometry()
+            if (e.needsGeometry() or QgsFeatureRequest.ALL_ATTRIBUTES in okunan
+                    or {"feature", "id", "geometry"} & set(e.referencedVariables())
+                    or {"$id", "$currentfeature", "uuid", "rand", "randf", "now"} & set(e.referencedFunctions())):
+                degere_bagli = False
+        kurallar.append((tur, altlar))
+    plan = {"tam": tam, "kurallar": kurallar, "sutunlar": sutunlar, "geometri": geometri, "hepsi": hepsi,
+            "degere_bagli": degere_bagli}
+    _SUZGEC_PLANI[sinif] = plan
+    return plan
+
+
+# Katman kimliği -> (stil nesnesinin adresi, lejant imzası). Lejant daraltmanın kurduğu stil o andan
+# beri değişmediyse (lejantta kural kapatma, sembol düzenleme, başka stil, taslak kipi stili değiştirir
+# ve kaydı siler) ve kullanılan kurallar aynıysa stile dokunulmaz.
+_LEJANT_DURUM: dict = {}
+_LEJANT_IZLENEN: set = set()
+
+
+def _lejant_durumunu_izle(layer) -> None:
+    lid = layer.id()
+    if lid in _LEJANT_IZLENEN:
+        return
+    _LEJANT_IZLENEN.add(lid)
+    for sinyal in (layer.rendererChanged, layer.styleChanged):
+        sinyal.connect(lambda *_a, lid=lid: _LEJANT_DURUM.pop(lid, None))
+    layer.willBeDeleted.connect(lambda lid=lid: (_LEJANT_DURUM.pop(lid, None), _LEJANT_IZLENEN.discard(lid)))
+
+
+def _stil_adresi(layer):
+    from qgis.PyQt import sip
+    renderer = layer.renderer()
+    return sip.unwrapinstance(renderer) if renderer is not None else None
+
+
+def _sayim_gosteriliyor(layer) -> bool:
+    """Katmanın lejantında nesne sayıları gösteriliyor mu (öyleyse lejant her daraltmada yenilenir)."""
+    with contextlib.suppress(Exception):
+        dugum = QgsProject.instance().layerTreeRoot().findLayer(layer.id())
+        deger = dugum.customProperty("showFeatureCount", 0) if dugum is not None else 0
+        return str(deger).strip().lower() in ("1", "true")
+    return False
+
+
+def _lejanti_yenile(layer) -> None:
+    with contextlib.suppress(Exception):
+        from qgis.utils import iface
+        if iface is not None and iface.layerTreeView() is not None:
+            iface.layerTreeView().refreshLayerSymbology(layer.id())
+
+
 def lejant_daralt(layer: QgsVectorLayer) -> int:
     """Stili yalnız katmanda çizilmiş türlere ve kullanılan alt kurallara indirir.
 
     Tire'de fay sakınım alanı yoksa lejantta görünmez; çizildiği anda eklenir.
+    Yalnız kural süzgeçlerinin okuduğu sütunlar okunur (Kontrol ve ölçü sanal alanları, geometri
+    okunmaz); süzgeçler bir kez hazırlanır, aynı değerli nesneler bir kez sınanır. Kullanılan kurallar
+    değişmediyse ve stil bu arada başka yerden değiştirilmediyse stile dokunulmaz: yeniden çizim,
+    yakalama dizini ve lejant yenilenmez. Taslak (hızlı çizim) kipindeki katman atlanır.
     Döndürür: kalan tür sayısı.
     """
     sinif = layer.customProperty(SINIF_PROPERTY)
-    if not sinif:
+    if not sinif or hizli_cizimde(layer):
         return 0
     tam = tam_renderer(sinif)
-    ti = layer.fields().indexFromName(TUR)
-    # Kural süzgeçleri yalnız kod alanlarına bakar; "Kontrol" sanal alanı okunmaz.
-    adlar = [f.name() for f in layer.fields() if f.name() != "Kontrol"]
-    req = QgsFeatureRequest().setSubsetOfAttributes(adlar, layer.fields())
-    req.setFlags(QgsFeatureRequest.Flag.NoGeometry)
-    var = {}
+    plan = _suzgec_plani(sinif)
+    fields = layer.fields()
+    ti = fields.indexFromName(TUR)
+    if plan["hepsi"]:  # süzgeç bütün öznitelikleri istiyor: Kontrol sanal alanı yine okunmaz
+        adlar = [f.name() for f in fields if f.name() != "Kontrol"]
+    else:
+        adlar = sorted(plan["sutunlar"])
+    req = QgsFeatureRequest().setSubsetOfAttributes(adlar, fields)
+    if not plan["geometri"]:
+        # setFlags öbür bayrakları siler: öznitelik alt kümesi bayrağı korunur.
+        req.setFlags(req.flags() | QgsFeatureRequest.Flag.NoGeometry)
+    okunan = [i for i in (fields.indexFromName(a) for a in adlar) if i >= 0]
+    var = {}  # tür -> {değer anahtarı: temsilci nesne}
     for f in layer.getFeatures(req):
         tur = f.attribute(ti)
-        if tur is None or (hasattr(tur, "isNull") and tur.isNull()) or str(tur) == "":
+        if _bos_deger(tur) or str(tur) == "":
             tur = None  # fonksiyonu seçilmemiş
-        var.setdefault(tur, []).append(f)
+        if plan["degere_bagli"]:
+            anahtar = tuple(None if _bos_deger(v) else (type(v).__name__, str(v))
+                            for v in (f.attribute(i) for i in okunan))
+        else:
+            anahtar = f.id()
+        var.setdefault(tur, {}).setdefault(anahtar, f)
     from qgis.core import QgsExpressionContext, QgsExpressionContextUtils
     ctx = QgsExpressionContext(QgsExpressionContextUtils.globalProjectLayerScopes(layer))
-    root = QgsRuleBasedRenderer.Rule(None)
-    for ust in tam.rootRule().children():
-        tur = None if ust.filterExpression() == SECILMEMIS_SUZGEC else ust.filterExpression().split("'")[1]
+    imza = []
+    for i, (tur, altlar) in enumerate(plan["kurallar"]):
         if tur not in var:
             continue
-        yeni = ust.clone()
-        for alt in list(yeni.children()):
-            if not alt.filterExpression():
+        nesneler = list(var[tur].values())
+        kullanilan = []
+        for j, suzgec in enumerate(altlar):
+            if not suzgec:
+                kullanilan.append(j)
                 continue
-            e = QgsExpression(alt.filterExpression())
-            kullanilan = False
-            for f in var[tur]:
+            e = QgsExpression(suzgec)
+            e.prepare(ctx)  # alanı olmayan katmanda da (KavsakTuru) ilk değerlendirme doğru sonuç verir
+            for f in nesneler:
                 ctx.setFeature(f)
                 if e.evaluate(ctx):
-                    kullanilan = True
+                    kullanilan.append(j)
                     break
-            if not kullanilan:
+        imza.append((i, tuple(kullanilan)))
+    imza = tuple(imza)
+    durum = _LEJANT_DURUM.get(layer.id())
+    if durum is not None and durum == (_stil_adresi(layer), imza):
+        if _sayim_gosteriliyor(layer):
+            _lejanti_yenile(layer)  # nesne sayıları değişmiş olabilir
+        return len(var)
+    root = QgsRuleBasedRenderer.Rule(None)
+    for i, kullanilan in imza:
+        yeni = tam.rootRule().children()[i].clone()
+        for j, alt in enumerate(list(yeni.children())):
+            if alt.filterExpression() and j not in kullanilan:
                 yeni.removeChild(alt)
         root.appendChild(yeni)
     yeni_renderer = QgsRuleBasedRenderer(root)
     yeni_renderer.setOrderBy(tam.orderBy())  # yol genişlik sembolü en üstte
     yeni_renderer.setOrderByEnabled(tam.orderByEnabled())
+    _lejant_durumunu_izle(layer)
     layer.setRenderer(yeni_renderer)
     layer.triggerRepaint()
-    with contextlib.suppress(Exception):
-        from qgis.utils import iface
-        if iface is not None and iface.layerTreeView() is not None:
-            iface.layerTreeView().refreshLayerSymbology(layer.id())
+    _lejanti_yenile(layer)
+    _LEJANT_DURUM[layer.id()] = (_stil_adresi(layer), imza)
     return len(var)
 
 
 _LEJANT_ZAMANLAYICI = {}
 
 
+def _lejant_alanlari(sinif: str) -> set:
+    """Lejantı değiştirebilen alanlar: tür ve kural süzgeçlerinin okuduğu kod alanları."""
+    plan = _suzgec_plani(sinif)
+    return set() if plan["hepsi"] else set(plan["sutunlar"])
+
+
 def lejanti_izle(layer: QgsVectorLayer) -> None:
-    """Katman değiştikçe (yarım saniye gecikmeyle) lejantı daraltır."""
+    """Katman değiştikçe (yarım saniye gecikmeyle) lejantı daraltır.
+
+    Yalnız lejantı değiştirebilen olaylar zamanlayıcıyı başlatır: nesne ekleme ve silme, tür ya da
+    kural süzgeçlerinin okuduğu kod alanlarının değişmesi, kaydetme, geri alma, veri değişimi. Son
+    düzenleme tarihi gibi alanların değişmesi ve (süzgeçler geometriye bakmadığı için) geometri
+    değişimi başlatmaz. Yol motorunun toplu yazımı sürerken beklenir, bitince bir kez çalışır.
+    Taslak (hızlı çizim) kipindeki katmana dokunulmaz."""
     timer = QTimer()
     timer.setSingleShot(True)
     timer.setInterval(500)
@@ -872,12 +1003,28 @@ def lejanti_izle(layer: QgsVectorLayer) -> None:
 
     def calis():
         lyr = QgsProject.instance().mapLayer(lid)
-        if lyr is not None:
-            lejant_daralt(lyr)
+        if lyr is None or hizli_cizimde(lyr):
+            return
+        from .mpyy_road import _TOPLU
+        if _TOPLU[0]:  # toplu yazım sürüyor (araya olay döngüsü girdi): bitince bir kez
+            timer.start()
+            return
+        lejant_daralt(lyr)
     timer.timeout.connect(calis)
     _LEJANT_ZAMANLAYICI[lid] = timer
-    for sig in (layer.featureAdded, layer.featureDeleted, layer.attributeValueChanged,
-                layer.afterCommitChanges, layer.afterRollBack, layer.dataChanged):
+    sinif = layer.customProperty(SINIF_PROPERTY)
+    ilgili = _lejant_alanlari(sinif) if sinif else set()
+
+    def nitelik(_fid, alan_no, *_a):
+        alanlar = layer.fields()
+        if not ilgili or (0 <= alan_no < alanlar.count() and alanlar.at(alan_no).name() in ilgili):
+            timer.start()
+    layer.attributeValueChanged.connect(nitelik)
+    sinyaller = [layer.featureAdded, layer.featureDeleted, layer.afterCommitChanges, layer.afterRollBack,
+                 layer.dataChanged]
+    if sinif and _suzgec_plani(sinif)["geometri"]:
+        sinyaller.append(layer.geometryChanged)
+    for sig in sinyaller:
         sig.connect(lambda *_a, t=timer: t.start())
     layer.willBeDeleted.connect(lambda lid=lid: _LEJANT_ZAMANLAYICI.pop(lid, None))
 
