@@ -1653,6 +1653,7 @@ def buyuklugu_olc(duzen: Duzen, ha: float, ayar, sinif_ozelligi, gunluk, kaydet)
            f"{durum['lejant_izleme']}/{durum['plan_katmani']}, bilanço izleme {durum['bilanco_izleme']}, "
            f"Kontrol sayacı {yukleme['kontrol_sayaci']}, tuval ölçeği 1:{duzen.tuval.scale():.0f}")
     kayit = {"ha": ha, "plan": meta, "yukleme": yukleme, "durum": durum, "olcumler": [], "atlanan": {}}
+    kaydet(kayit)  # süren büyüklüğün ölçümleri de her işlemden sonra dosyaya yazılır
     olcum = Olcum(duzen, plan, ayar)
     tek = set()
     t_bas = time.perf_counter()
@@ -1957,7 +1958,9 @@ def main(argv=None) -> int:
            + (f"; sarılamayan: {', '.join(SARILAMAYAN)}" if SARILAMAYAN else ""))
     sonuc = {"ortam": ortam, "buyuklukler": [], "ozet": []}
 
-    def kaydet():
+    def kaydet(kayit=None):
+        if kayit is not None and all(kayit is not k for k in sonuc["buyuklukler"]):
+            sonuc["buyuklukler"].append(kayit)
         if not ayar.json:
             return
         sonuc["ozet"] = ozet(sonuc["buyuklukler"])
@@ -1970,14 +1973,12 @@ def main(argv=None) -> int:
     hata = False
     for ha in ayar.ha_liste:
         try:
-            kayit = buyuklugu_olc(duzen, ha, ayar, sinif_ozelligi, gunluk, kaydet)
+            kaydet(buyuklugu_olc(duzen, ha, ayar, sinif_ozelligi, gunluk, kaydet))
         except Exception as exc:
             hata = True
             gunluk(f"[{ha:g} ha] ölçülemedi: {type(exc).__name__}: {exc}")
             traceback.print_exc()
             continue
-        sonuc["buyuklukler"].append(kayit)
-        kaydet()
     sonuc["ozet"] = ozet(sonuc["buyuklukler"])
     sonuc["sure_s"] = round(time.perf_counter() - baslangic, 1)
     kaydet()
