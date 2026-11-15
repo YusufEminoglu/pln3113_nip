@@ -296,11 +296,12 @@ def _tur_kurallari(renderer) -> dict:
     return out
 
 
-def _birlesik_kategoriler(sinif: str, mevcut=None) -> list:
+def _birlesik_kategoriler(sinif: str, mevcut=None, yol_tipli: bool = True) -> list:
     """Birleşik şemanın türleri (tam stilin "mpyy_tur" kuralları) için sade sembol kategorileri.
 
     Türün rengi önce katmanın şimdiki (lejant_daralt ile daraltılmış) stilinden, yani çizilmiş alt
-    türden alınır (ör. orta yoğunluklu konut); türü katmanda yoksa tam stilin ilk dolgulu alt kuralından."""
+    türden alınır (ör. orta yoğunluklu konut); türü katmanda yoksa tam stilin ilk dolgulu alt kuralından.
+    ``yol_tipli``: çizgi katmanında YolTip alanı var (Yolorta yol tipine göre ayrılır)."""
     from .nip_birlesik import SECILMEMIS_ETIKET, tam_renderer
     geometri = {"alan": QgsWkbTypes.GeometryType.PolygonGeometry, "cizgi": QgsWkbTypes.GeometryType.LineGeometry}.get(
         sinif, QgsWkbTypes.GeometryType.PointGeometry)
@@ -310,7 +311,11 @@ def _birlesik_kategoriler(sinif: str, mevcut=None) -> list:
     kategoriler = []
     for tur, semboller in _KATEGORI_ONBELLEGI[sinif]:
         if sinif == "cizgi" and tur == YOLORTA:
-            kategoriler.extend(_yol_kategorileri(f"{YOLORTA}:"))
+            if yol_tipli:
+                kategoriler.extend(_yol_kategorileri(f"{YOLORTA}:"))
+            else:
+                kategoriler.append(QgsRendererCategory(YOLORTA, _cizgi_sembolu(QColor(YOL_TIPLERI[-1][1]),
+                                                                              YOL_TIPLERI[-1][2]), YOLORTA))
             continue
         etiket = next((k.label() for k in tam_renderer(sinif).rootRule().children()
                        if k.filterExpression() == f"\"{TUR}\" = '{tur}'"), tur)
@@ -331,8 +336,9 @@ def sade_renderer(katman):
     sinif = katman.customProperty(SINIF_PROPERTY)
     alanlar = katman.fields()
     if sinif:
-        kategoriler = _birlesik_kategoriler(sinif, katman.renderer())
-        if sinif == "cizgi" and alanlar.indexOf("YolTip") >= 0:
+        yol_tipli = alanlar.indexOf("YolTip") >= 0
+        kategoriler = _birlesik_kategoriler(sinif, katman.renderer(), yol_tipli)
+        if sinif == "cizgi" and yol_tipli:
             ifade = (f"CASE WHEN \"{TUR}\" = '{YOLORTA}' THEN '{YOLORTA}:' || coalesce(\"YolTip\", '') "
                      f"ELSE coalesce(\"{TUR}\", '') END")
         else:
