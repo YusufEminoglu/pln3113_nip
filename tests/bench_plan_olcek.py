@@ -36,6 +36,10 @@ yapılır (tekrarlar turlar halinde). Ölçüm süresi --uzun-esik'i aşan işle
 Çalıştırma (eklenti klasörünün üstünden, QGIS Python'u ile; ekran açılmaz, ağa çıkılmaz):
     python-qgis-ltr.bat -m pln3113_nip.tests.bench_plan_olcek --ha 150,300,500 --tekrar 5 --json sonuc.json
     python-qgis-ltr.bat -m pln3113_nip.tests.bench_plan_olcek --hizli
+    python-qgis-ltr.bat -m pln3113_nip.tests.bench_plan_olcek --tablo a.json b.json   # ayrı koşuları birleştirir
+v1.13.1 kodunda çizgi katmanına dokunan işlemler 300-500 ha'da tek başına onlarca dakika sürebilir (Kontrol sanal
+alanı bütün Yolorta için hesaplanır); büyüklükleri ayrı süreçlerde (--ha 500 --json c.json) ve gerekirse
+--islemler / --sure-siniri-dk ile koşup --tablo ile birleştirin.
 Planlar önbellekte durur (PLN_BENCH_CACHE; varsayılan C:\\Users\\YE\\PyCharmMiscProject\\_wt_pln3113\\bench_cache),
 anahtar: büyüklük + tohum + üreteç sürümü. Yoksa tests/_bench_plan_uret.py ayrı bir süreçte üretir.
 """
