@@ -65,10 +65,11 @@ PAKET = PLUGIN_DIR.name
 VARSAYILAN_ONBELLEK = r"C:\Users\YE\PyCharmMiscProject\_wt_pln3113\bench_cache"
 TUM_NITELIKLER = "#!allattributes!#"
 SAYAC_ISLEVI = "pln_bench_kontrol"
-# Önce kısa ve salt okuyan işlemler, sonra önem sırasıyla düzenlemeler (süre sınırı varsa önemliler ölçülür).
-ISLEMLER = ("bilanco", "cizim", "fare_yol", "fare_kavsak", "fare_tasi", "fonksiyon", "ada_kose", "yol_bol",
-            "enkesit", "dugum_izle", "yol_uzat", "kavsak_tasi", "palet")
-HIZLI_ISLEMLER = ("bilanco", "cizim", "fare_yol", "fare_kavsak", "fonksiyon", "ada_kose", "enkesit", "yol_bol")
+# Önce kısa ve salt okuyan işlemler, sonra düzenlemeler; Yol Çiz işlemleri turun sonunda, açılan araçla art arda.
+ISLEMLER = ("bilanco", "cizim", "fare_kavsak", "fare_tasi", "fonksiyon", "ada_kose", "enkesit", "dugum_izle",
+            "kavsak_tasi", "palet", "yol_araci", "fare_yol", "yol_bol", "yol_uzat")
+HIZLI_ISLEMLER = ("bilanco", "cizim", "fare_kavsak", "fonksiyon", "ada_kose", "enkesit", "yol_araci", "fare_yol",
+                  "yol_bol")
 ETIKET = {
     "yol_bol": "Yol Çiz: adayı bölen yol", "yol_uzat": "Yol Çiz: çıkmaz yolu uzatma",
     "dugum_izle": "Düğüm taşı + izleyici + kaydet", "kavsak_tasi": "Kavşak/Aks Taşı aracı",
@@ -76,6 +77,7 @@ ETIKET = {
     "fonksiyon": "Adaya fonksiyon ver", "palet": "Paletle fonksiyon", "cizim": "Çizim (ekran dışı)",
     "fare_yol": "Fare: Yol Çiz (hareket başı)", "fare_kavsak": "Fare: Kavşak çözümü (hareket başı)",
     "fare_tasi": "Fare: Kavşak Taşı (hareket başı)", "bilanco": "Plan bilançosu",
+    "yol_araci": "Yol Çiz aracını aç",
 }
 
 
@@ -1023,12 +1025,34 @@ def _kontrol_ozeti(sayaclar: dict) -> dict:
 # İşlemler
 # ---------------------------------------------------------------------------
 def _yol_araci(o: Olcum):
+    """Etkin Yol Çiz aracı; yoksa açılır. Öğrenci aracı bir kez açıp art arda çizer: açılış (aksları okuma,
+    yakalama kurulumu) ayrı ölçülür ("yol_araci"), çizim işlemleri açık aracı kullanır."""
     mr = _modul("maptools.mpyy_road_tool")
+    arac = o.tuval.mapTool()
+    if isinstance(arac, mr.MpyyYolCizimAraci) and getattr(arac, "rb_aks", None) is not None:
+        return arac
     yp = _modul("core.mpyy_road")
     arac = mr.MpyyYolCizimAraci(o.iface, yp.YolProfili())
     o.tuval.setMapTool(arac)
     pompala(0.1)
+    o.yol_araci_acilisi = getattr(o, "yol_araci_acilisi", 0) + 1
     return arac
+
+
+def islem_yol_araci(o: Olcum) -> dict:
+    """Yol Çiz aracını açma (activate: aksların okunması, yakalama kurulumu); araç açık kalır."""
+    mr = _modul("maptools.mpyy_road_tool")
+    yp = _modul("core.mpyy_road")
+    eski = o.tuval.mapTool()
+    if eski is not None:
+        o.tuval.unsetMapTool(eski)
+    o.odakla(o.plan.merkez)
+
+    def ac():
+        arac = mr.MpyyYolCizimAraci(o.iface, yp.YolProfili())
+        o.tuval.setMapTool(arac)
+        return {"etkin": getattr(arac, "rb_aks", None) is not None}
+    return o.calistir("yol_araci", ac)
 
 
 def _yakalama_hazir(o: Olcum, arac, p):
@@ -1059,10 +1083,7 @@ def _cizgi_yolu(o: Olcum, noktalar, ad):
     def bitir():
         arac.canvasPressEvent(_fare(o.tuval, "bas", noktalar[-1], "sag"))
         return {"yakalama_hazir": hazir, "mesaj": mesajlar[once:][-2:]}
-    try:
-        return o.calistir(ad, bitir)
-    finally:
-        o.tuval.unsetMapTool(arac)
+    return o.calistir(ad, bitir)  # araç açık kalır (öğrenci sıradaki yolu çizer)
 
 
 def islem_yol_bol(o: Olcum) -> dict:
@@ -1390,8 +1411,7 @@ def islem_fare_yol(o: Olcum) -> dict:
     finally:
         with contextlib.suppress(Exception):
             from qgis.PyQt.QtCore import Qt
-            _tus(arac, Qt.Key.Key_Escape)
-        o.tuval.unsetMapTool(arac)
+            _tus(arac, Qt.Key.Key_Escape)  # çizim iptal, araç açık kalır
     s["ayrinti"].update({"ilk_hareket_ms": ilk, "yakalama_hazir": hazir})
     s["konum"] = [round(n.x(), 1), round(n.y(), 1)]
     return s
@@ -1552,7 +1572,7 @@ def islem_cizim(o: Olcum) -> dict:
 
 
 ISLEM_IS = {
-    "yol_bol": islem_yol_bol, "yol_uzat": islem_yol_uzat, "dugum_izle": islem_dugum_izle,
+    "yol_araci": islem_yol_araci, "yol_bol": islem_yol_bol, "yol_uzat": islem_yol_uzat, "dugum_izle": islem_dugum_izle,
     "kavsak_tasi": islem_kavsak_tasi, "enkesit": islem_enkesit, "ada_kose": islem_ada_kose,
     "fonksiyon": islem_fonksiyon, "palet": islem_palet, "cizim": islem_cizim, "fare_yol": islem_fare_yol,
     "fare_kavsak": islem_fare_kavsak, "fare_tasi": islem_fare_tasi, "bilanco": islem_bilanco,
@@ -1669,6 +1689,11 @@ def buyuklugu_olc(duzen: Duzen, ha: float, ayar, sinif_ozelligi, gunluk, kaydet)
                    f"{k['cizim']}  (pencere {s['pencere_s']} s{', ' + s['hata'] if s.get('hata') else ''}"
                    f"{'; uzun: yinelenmeyecek' if ad in tek and tur + 1 < ayar.tekrar else ''})")
             kaydet()
+        arac = duzen.tuval.mapTool()
+        if arac is not None:
+            duzen.tuval.unsetMapTool(arac)
+            dinlen(duzen.tuval, en_az=0.3, sessiz=ayar.sessiz, en_cok=ayar.en_cok_bekle)
+    kayit["yol_araci_acilisi"] = getattr(olcum, "yol_araci_acilisi", 0)
     kayit["durum_son"] = duzen.durum(sinif_ozelligi)
     plani_kapat(duzen)
     with contextlib.suppress(Exception):
