@@ -205,6 +205,9 @@ def test_platformsuz_aks_hatasi(tmpdir):
     eksik = platformsuz_akslar([(7, g, YolProfili())], _Katman([yarim]))
     _ok("F2: platformsuz_akslar yarım platformlu aksı bildirir", [f for f, _e in eksik] == [7], str(eksik))
     _ok("F2: YolYazmaHatasi _yollari_kur'un topladığı hata türü", issubclass(YolYazmaHatasi, RuntimeError))
+    from pln3113_nip.core.mpyy_road import PlatformsuzYolHatasi
+    _ok("F2: platform hatası ValueError da (Processing ve araçlar aksı atlar, işlemi kesmez)",
+        issubclass(PlatformsuzYolHatasi, YolYazmaHatasi) and issubclass(PlatformsuzYolHatasi, ValueError))
 
 
 # ---------------------------------------------------------------------------

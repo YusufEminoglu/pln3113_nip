@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Düzeltildi
 - Düz devam eden yol parçaları kendini kesen ya da bir düğüme geri dönen tek aksa birleşebiliyordu (Balat'ta 592 m); bu aksın platformu yarım kalıyor, yol eksik çıkıyordu. Zincir artık yalnız yalın çizgi olarak büyür.
-- Platformu aksı örtmeyen yol sessizce yarım yazılıyordu: artık yazılmaz, yol ağı kurma uyarısında "platform aksın … m'sini örtmüyor" olarak bildirilir; kurma sonunda her aksın örtüldüğü ayrıca denetlenir.
+- Platformu aksı örtmeyen yol sessizce yarım yazılıyordu: artık yazılmaz, yol ağı kurma uyarısında "platform aksın … m'sini örtmüyor" olarak bildirilir; kurma sonunda her aksın örtüldüğü ayrıca denetlenir; Processing algoritmaları böyle bir aksı atlayıp uyarır, işlemi kesmez.
 - Yerel yeniden kurma, düzenleme pencere dışındaki bir zincirin üyeliğini değiştirdiğinde tam kurmadan yüzlerce m² farklı platform ve ada veriyordu (Antalya, Balat örnekleri regresyon testinde).
 
 ## [1.13.1] - 2026-11-13

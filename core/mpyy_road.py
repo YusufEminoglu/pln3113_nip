@@ -708,6 +708,11 @@ class YolYazmaHatasi(RuntimeError):
 PLATFORMSUZ_PAY = 0.1
 
 
+class PlatformsuzYolHatasi(YolYazmaHatasi, ValueError):
+    """Platform aksı örtmüyor (ör. kendini kesen aks): yol yazılmaz. Girdi hatası olduğu için
+    ValueError'dır da; Processing algoritmaları ve araçlar bu aksı atlayıp uyarır, işlemi kesmez."""
+
+
 def _platformsuz_boy(center: QgsGeometry, platform: QgsGeometry | None) -> float:
     """Aksın platformla (5 cm payla) örtülmeyen boyu (m)."""
     if center is None or center.isEmpty():
@@ -792,7 +797,7 @@ def _yol_ekle(center: QgsGeometry, profil: YolProfili, yolorta, diger, ada_kenar
     eksik = _platformsuz_boy(center, yeni_tum)
     if eksik > PLATFORMSUZ_PAY * center.length():
         # Kendini kesen aksta tek taraflı tampon yarım şerit döndürür; sessizce yarım yol yazılmaz.
-        raise YolYazmaHatasi(f"Platform aksın {eksik:.0f} m'sini örtmüyor (aks kendini kesiyor olabilir).")
+        raise PlatformsuzYolHatasi(f"Platform aksın {eksik:.0f} m'sini örtmüyor (aks kendini kesiyor olabilir).")
     kutu = yeni_tum.boundingBox()
     kutu.grow(1.0)
 
