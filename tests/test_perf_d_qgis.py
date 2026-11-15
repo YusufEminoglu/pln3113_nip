@@ -215,7 +215,51 @@ def test_bilanco(tmpdir):
     _ok("okuma isteği geometrisiz ve alt kümeli (setFlags SubsetOfAttributes'ı silmez)",
         bool(istek.flags() & QgsFeatureRequest.Flag.NoGeometry)
         and bool(istek.flags() & QgsFeatureRequest.Flag.SubsetOfAttributes))
+    _alt_kume_korunur(alan)
     return alan, cizgi
+
+
+def _alt_kume_korunur(alan):
+    """setSubsetOfAttributes/setNoAttributes'tan sonra setFlags(NoGeometry) alt küme bayrağını siler, bütün
+    sütunlar (Kontrol) okunur. Panel, planlama birimi boşluğu ve e-Plan ek alan denetimi bayrağı korur."""
+    from pln3113_nip.core import eplan_denetim, nip_birlesik, planlama_birimi
+    kaynaklar = ("dock.py", "core/plan_bilancosu.py", "core/hizli_cizim.py", "core/planlama_birimi.py",
+                 "core/eplan_denetim.py")
+    tuzak = re.compile(r"(setSubsetOfAttributes\([^\n]*\)|setNoAttributes\(\))\s*\.setFlags\(")
+    bulunan = []
+    for ad in kaynaklar:
+        satirlar = (PLUGIN_DIR / ad).read_text(encoding="utf-8").splitlines()
+        for i, s in enumerate(satirlar):
+            if tuzak.search(s):
+                bulunan.append(f"{ad}:{i + 1}")
+            m = re.match(r"\s*(\w+)\s*=\s*QgsFeatureRequest\(\)[^\n]*(setSubsetOfAttributes|setNoAttributes)", s)
+            if m and any(re.search(rf"\b{m.group(1)}\.setFlags\(", t) and f"{m.group(1)}.flags()" not in t
+                         for t in satirlar[i + 1:i + 4]):
+                bulunan.append(f"{ad}:{i + 2}")
+    istekler = []
+    katmanlar = {s: nip_birlesik.birlesik_katman(s) for s in ("alan", "cizgi")}
+
+    def kaydedici(katman):
+        asil = katman.getFeatures
+
+        def kaydet(istek=None, *a, **k):
+            if isinstance(istek, QgsFeatureRequest):
+                istekler.append(istek.flags())
+            return asil(istek, *a, **k) if istek is not None else asil(*a, **k)
+        return kaydet
+    for katman in katmanlar.values():  # yalnız bu nesnelerde (sınıfın yöntemine dokunulmaz)
+        katman.getFeatures = kaydedici(katman)
+    try:
+        planlama_birimi.varsayilan_bosluk()
+        eplan_denetim._ek_alanlar(katmanlar, True, None, lambda *a, **k: None)
+    finally:
+        for katman in katmanlar.values():
+            del katman.getFeatures
+    geometrisiz = [f for f in istekler if f & QgsFeatureRequest.Flag.NoGeometry]
+    _ok("setFlags tuzağı yok: geometrisiz istekler alt kümeyi korur (planlama birimi boşluğu, e-Plan ek alanları; "
+        "kaynakta panel, bilanço, hızlı çizim)",
+        not bulunan and geometrisiz and all(f & QgsFeatureRequest.Flag.SubsetOfAttributes for f in geometrisiz),
+        f"kaynakta {bulunan}; {len(geometrisiz)} geometrisiz istek")
 
 
 # ---------------------------------------------------------------------------

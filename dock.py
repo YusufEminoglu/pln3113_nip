@@ -4849,7 +4849,8 @@ class TireNipDockWidget(QDockWidget):
             if katman is None or not sutun or katman.fields().indexOf(sutun) < 0:
                 continue
             i = katman.fields().indexOf(sutun)
-            istek = QgsFeatureRequest().setSubsetOfAttributes([i]).setFlags(QgsFeatureRequest.Flag.NoGeometry)
+            # Önce bayrak, sonra sütun: setFlags bayrakları değiştirir, alt kümeyi silip Kontrol'ü hesaplatırdı.
+            istek = QgsFeatureRequest().setFlags(QgsFeatureRequest.Flag.NoGeometry).setSubsetOfAttributes([i])
             for f in katman.getFeatures(istek):
                 v = f.attribute(i)
                 if v is None or (hasattr(v, "isNull") and v.isNull()) or str(v).strip() in ("", "NULL"):

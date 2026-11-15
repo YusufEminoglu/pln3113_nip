@@ -180,7 +180,7 @@ def varsayilan_bosluk(project=None) -> float:
     # Yalnız genişlik okunur: bütün sütunlar Kontrol sanal alanını hesaplatır.
     adlar = [a for a in ("YolGenisligi", "mpyy_tur") if yolorta.fields().indexOf(a) >= 0]
     istek = QgsFeatureRequest().setSubsetOfAttributes(adlar, yolorta.fields())
-    istek.setFlags(QgsFeatureRequest.Flag.NoGeometry)
+    istek.setFlags(istek.flags() | QgsFeatureRequest.Flag.NoGeometry)  # alt küme bayrağı korunur
     for f in yolorta.getFeatures(istek):
         try:
             en_genis = max(en_genis, float(f["YolGenisligi"] or 0.0))

@@ -505,7 +505,8 @@ def _ek_alanlar(katmanlar, birlesik, tipler, ekle):
                 continue
             if alanlar.fieldOrigin(i) == _IFADE_KOKENI:
                 continue  # sanal alan (ör. ölçü, Kontrol): dosyada yok
-            istek = QgsFeatureRequest().setSubsetOfAttributes([i]).setFlags(_geometrisiz())
+            # Önce bayrak, sonra sütun: setFlags alt kümeyi silip bütün sütunları (Kontrol) okuturdu.
+            istek = QgsFeatureRequest().setFlags(_geometrisiz()).setSubsetOfAttributes([i])
             dolu = sum(1 for f in lyr.getFeatures(istek) if not _bos(f[i]))
             if not dolu:
                 continue
