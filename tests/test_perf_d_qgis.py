@@ -3,7 +3,8 @@
 
 - Plan bilançosu: önbellekli hesap baştan hesapla bit bit aynı (düzenleme, kayıt, geri alma, yeniden
   yükleme, planlama birimi); tek ada değişince yalnız o ada yeniden ölçülür; okuma isteği geometrisiz ve
-  yalnız kayıtlı sütunlarla (Kontrol hesaplanmaz).
+  yalnız kayıtlı sütunlarla (Kontrol hesaplanmaz). setFlags(NoGeometry) alt küme bayrağını silmez: panelin
+  Ek-2 değerleri, planlama birimi boşluğu ve e-Plan ek alan denetimi (kaynakta ve çalışırken).
 - Panel: Hesapla'dan sonra art arda kayıtlarda hesap yapılmaz; son kayıttan en az 3 sn sonra ve yalnız Plan
   Çiz sayfası görünürken bir kez; sayfa ya da panel gizliyken özet eskimiş sayılır, açılınca hesaplanır.
   Ağ durumu yalnız planın yol katmanı eklenince okunur.
