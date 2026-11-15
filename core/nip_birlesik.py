@@ -535,7 +535,13 @@ def configure_birlesik_layer(layer: QgsVectorLayer, sinif: str, tablolar: dict, 
         layer.setDefaultValueDefinition(fi, QgsDefaultValue(f"coalesce(\"{FONK}\", {_q(v_fonk)})", False))
     ti = fields.indexFromName(TUR)
     layer.setFieldAlias(ti, "MPYY nesne türü")
-    layer.setDefaultValueDefinition(ti, QgsDefaultValue(f"attribute({satir}, 'mpyy_tur')", True))
+    # Güncellemede uygulanan varsayılan, değer değişmiyorsa alanın kendi boş değerini döndürür: QGIS
+    # her düzenlemede (düğüm taşımada da) sonucu nesnedeki değerle karşılaştırır; türsüz NULL, alanın
+    # boş değerinden farklı sayılır ve boş alan her seferinde "değişti" diye yeniden yazılırdı (geri
+    # alma adımı, nitelik sinyali, yakalama dizini). Yazılan değerler aynıdır.
+    layer.setDefaultValueDefinition(ti, QgsDefaultValue(
+        f"with_variable('nip_tur', attribute({satir}, 'mpyy_tur'), "
+        f"if(@nip_tur IS NULL AND \"{TUR}\" IS NULL, \"{TUR}\", @nip_tur))", True))
     cfg = layer.editFormConfig()
     cfg.setReadOnly(ti, True)
 
@@ -561,9 +567,11 @@ def configure_birlesik_layer(layer: QgsVectorLayer, sinif: str, tablolar: dict, 
             layer.setEditorWidgetSetup(idx, QgsEditorWidgetSetup("Range", {
                 "Min": mn, "Max": mx, "Step": step, "Precision": prec, "Style": "SpinBox", "AllowNull": True}))
         if f["name"] in kosullu:
-            # Fonksiyonun belirlediği kod; fonksiyon belirlemiyorsa öğrencinin seçimi korunur.
+            # Fonksiyonun belirlediği kod; fonksiyon belirlemiyorsa öğrencinin seçimi korunur (boşsa
+            # alanın kendi boş değeri: coalesce türsüz NULL döndürür, yukarıdaki türdeki gibi).
             layer.setDefaultValueDefinition(idx, QgsDefaultValue(
-                f"coalesce(map_get(json_to_map(attribute({satir}, 'kosullar')), '{f['name']}'), \"{f['name']}\")", True))
+                f"with_variable('nip_kod', map_get(json_to_map(attribute({satir}, 'kosullar')), '{f['name']}'), "
+                f"if(@nip_kod IS NULL, \"{f['name']}\", @nip_kod))", True))
     if sinif == "cizgi":
         yi = fields.indexFromName("YolGenisligi")
         # Enkesit alanları yalnız Yolorta'da doldurulur; diğer türlerde ifade mevcut değeri korur.
@@ -1049,6 +1057,115 @@ def lejanti_izle(layer: QgsVectorLayer) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Düzenleme adımında "güncellemede uygula" varsayılanları
+# ---------------------------------------------------------------------------
+_ADIM: dict = {}  # katman kimliği -> düzenleme adımının durumu
+
+
+def _toplu_suruyor() -> bool:
+    from .mpyy_road import _TOPLU
+    return bool(_TOPLU[0])
+
+
+def _esit(a, b) -> bool:
+    if _bos_deger(a) or _bos_deger(b):
+        return _bos_deger(a) and _bos_deger(b)
+    return a == b
+
+
+def _tanimlari_yaz(layer, tanimlar) -> None:
+    """Varsayılan tanımlarını sinyalsiz yazar: updatedFields açık form ve tabloyu yeniden kurardı."""
+    eski = layer.blockSignals(True)
+    try:
+        for i, tanim in tanimlar:
+            layer.setDefaultValueDefinition(i, tanim)
+    finally:
+        layer.blockSignals(eski)
+
+
+def _adim_varsayilanlarini_ac(layer, durum) -> None:
+    kapali, durum["kapali"] = durum["kapali"], []
+    if kapali:
+        _tanimlari_yaz(layer, kapali)
+
+
+def _adim_geometrisi(layer, durum, fid) -> None:
+    """Düzenleme adımında geometrisi değişen nesnenin güncellenen varsayılanlarını yazar."""
+    if not durum["komut"] or durum["yaziyor"] or _toplu_suruyor():
+        return
+    if not durum["kapali"]:
+        acik = [(i, layer.defaultValueDefinition(i)) for i in range(layer.fields().count())]
+        acik = [(i, d) for i, d in acik if d.isValid() and d.applyOnUpdate()]
+        if not acik:
+            return
+        # QGIS changeGeometry'den hemen sonra bu tanımlara bakar: boşsa kendisi okumaz.
+        _tanimlari_yaz(layer, [(i, QgsDefaultValue(d.expression(), False)) for i, d in acik])
+        durum["kapali"] = acik
+    from .nip_checks import _is_expression_origin
+    alanlar = layer.fields()
+    okunan = [i for i in range(alanlar.count()) if not _is_expression_origin(alanlar.fieldOrigin(i))]
+    istek = QgsFeatureRequest(fid).setSubsetOfAttributes(okunan)  # Kontrol ve ölçü sanal alanları okunmaz
+    if not any(QgsExpression(d.expression()).needsGeometry() for _i, d in durum["kapali"]):
+        istek.setFlags(istek.flags() | QgsFeatureRequest.Flag.NoGeometry)
+    nesne = next(layer.getFeatures(istek), None)
+    if nesne is None:
+        return
+    from qgis.core import QgsExpressionContext, QgsExpressionContextUtils
+    ctx = QgsExpressionContext(QgsExpressionContextUtils.globalProjectLayerScopes(layer))
+    degisen = []
+    for i, _tanim in durum["kapali"]:
+        eski = nesne.attribute(i)
+        yeni = layer.defaultValue(i, nesne, ctx)  # QGIS'in kullandığı aynı ifade (tanım yalnız kapalı)
+        nesne.setAttribute(i, yeni)
+        if not _esit(yeni, eski):
+            degisen.append((i, yeni, eski))
+    durum["yaziyor"] = True
+    try:
+        for i, yeni, eski in degisen:
+            layer.changeAttributeValue(fid, i, yeni, eski, True)
+    finally:
+        durum["yaziyor"] = False
+
+
+def _adim_niteligi(layer, durum) -> None:
+    """Adımda bir nitelik değişti: varsayılanlar QGIS'in kendi yoluyla (değişiklikten hemen sonra) yazılsın."""
+    if durum["kapali"] and not durum["yaziyor"] and not _toplu_suruyor():
+        _adim_varsayilanlarini_ac(layer, durum)
+
+
+def _adim_bitti(layer, durum) -> None:
+    durum["komut"] = False
+    _adim_varsayilanlarini_ac(layer, durum)
+
+
+def varsayilanlari_adimda_yaz(layer: QgsVectorLayer) -> None:
+    """Düğüm taşıma gibi geometri düzenlemelerinde "güncellemede uygula" varsayılanlarını (tür, kodlar,
+    yol genişliği, son düzenleme tarihi) QGIS yerine bir kez yazar.
+
+    QGIS her geometri değişiminde nesneyi bu varsayılanların her biri için bütün alanlarıyla yeniden
+    okur: alan katmanında bir düğüm taşıma 40 okuma, her biri Kontrol sanal alanını hesaplatır. Bir
+    düzenleme adımında (geri almada tek adım) geometri değişince varsayılanlar adım bitene dek kapatılır;
+    nesne bir kez, Kontrol'süz okunur, aynı ifadelerle hesaplanır, değişen değerler aynı adıma yazılır.
+    Adımda bir nitelik değişirse (form, öznitelik tablosu) varsayılanlar hemen açılır ve QGIS kendi
+    yolunu izler. Adım dışındaki düzenlemeler ve yol motorunun toplu yazımı (kendi kuralı) olduğu gibi.
+    """
+    lid = layer.id()
+    if lid in _ADIM:
+        return
+    durum = {"komut": False, "kapali": [], "yaziyor": False}
+    _ADIM[lid] = durum
+
+    def basladi(*_a):
+        durum["komut"] = True
+    layer.editCommandStarted.connect(basladi)
+    layer.geometryChanged.connect(lambda fid, *_a: _adim_geometrisi(layer, durum, fid))
+    layer.attributeValueChanged.connect(lambda *_a: _adim_niteligi(layer, durum))
+    for sinyal in (layer.editCommandEnded, layer.editCommandDestroyed, layer.editingStopped, layer.afterRollBack):
+        sinyal.connect(lambda *_a: _adim_bitti(layer, durum))
+    layer.willBeDeleted.connect(lambda lid=lid: _ADIM.pop(lid, None))
+
+
+# ---------------------------------------------------------------------------
 # Yükleme
 # ---------------------------------------------------------------------------
 def load_birlesik_layers(path: str, project: QgsProject | None = None, **kwargs) -> dict:
@@ -1084,6 +1201,7 @@ def load_birlesik_layers(path: str, project: QgsProject | None = None, **kwargs)
         configure_birlesik_layer(lyr, sinif, tablolar_k, _expr_string(katalog.id()), refs, fast)
         lejant_daralt(lyr)
         lejanti_izle(lyr)
+        varsayilanlari_adimda_yaz(lyr)
     loaded.update(tablolar_k)
     return {lyr.name(): lyr for lyr in loaded.values()}
 
