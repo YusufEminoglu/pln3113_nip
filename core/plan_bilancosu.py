@@ -14,9 +14,15 @@ Uygulama:
 - Karşılaştırma için yalnız konut adası alanı üzerinden nüfus da hesaplanır.
 
 Saf kısım (kademe, dagit) QGIS'siz sınanır; plan_bilancosu katmanları okur.
+
+Ölçüler (ada ve yol platformu parçalarının elipsoit alanı, aks uzunluğu, nesnenin planlama birimi)
+nesne başına önbellekte tutulur: plan her kaydedildiğinde yalnız değişen nesneler yeniden ölçülür.
+Sonuç baştan hesapla aynıdır (aynı ölçüm, aynı toplama sırası).
 """
 from __future__ import annotations
 
+import contextlib
+import hashlib
 from dataclasses import dataclass, field
 
 # Kod -> (alt, üst) kişi/ha; None: sınır yok
@@ -148,8 +154,114 @@ def _olcer(katman, project):
     from qgis.core import QgsDistanceArea
     da = QgsDistanceArea()
     da.setSourceCrs(katman.crs(), project.transformContext())
-    da.setEllipsoid(project.ellipsoid() if project.ellipsoid() not in ("", "NONE") else "GRS80")
+    da.setEllipsoid(_elipsoit(project))
     return da
+
+
+def _elipsoit(project) -> str:
+    return project.ellipsoid() if project.ellipsoid() not in ("", "NONE") else "GRS80"
+
+
+def _alan_imzasi(katman, project) -> tuple:
+    """Elipsoit alanını belirleyen her şey: katmanın KRS'si, elipsoit ve projenin dönüşüm seçimleri."""
+    islemler = ""
+    with contextlib.suppress(Exception):
+        islemler = repr(sorted(project.transformContext().coordinateOperations().items()))
+    return "alan", katman.crs().toWkt(), _elipsoit(project), islemler
+
+
+def _bolge_imzasi(bolgeler) -> tuple:
+    """Planlama birimlerinin (kimlik, geometri) özeti: birim katmanı değişince birim atamaları düşer."""
+    ozet = hashlib.sha1()
+    for anahtar, bg in bolgeler:
+        ozet.update(repr(anahtar).encode("utf-8"))
+        ozet.update(bytes(bg.asWkb()))
+    return "bolge", ozet.hexdigest()
+
+
+class _Olculer:
+    """Nesne başına ölçü önbelleği: katman kimliği -> {imza: {fid: değer}}.
+
+    Değer, nesnenin geometrisinden hesaplanır (elipsoit alanı, uzunluk, planlama birimi); geometrisiz
+    nesnede None. Kayıt, nesnenin geometrisi değişince, nesne eklenip silinince düşer (kaydetmede yeni
+    fid'ler featureAdded ile gelir); geri almada ve katman yeniden yüklenince (dataChanged) katmanın bütün
+    kayıtları düşer. Öznitelikler her hesapta yeniden okunur, önbellekte tutulmaz. Bellek katmanı
+    önbelleğe alınmaz: resmî şemanın ara katmanına sağlayıcıdan doğrudan yazılır, katman sinyal vermez.
+    """
+
+    def __init__(self):
+        self._katmanlar = {}
+        self._bagli = set()  # sinyallerine bağlanılmış katmanlar (önbellek boşaltılsa da bağlı kalır)
+
+    def _tablolar(self, katman) -> dict:
+        lid = katman.id()
+        if lid not in self._bagli:
+            self._bagli.add(lid)
+
+            def dus(fid, *_a, lid=lid):
+                for tablo in self._katmanlar.get(lid, {}).values():
+                    tablo.pop(fid, None)
+
+            def temizle(*_a, lid=lid):
+                self._katmanlar.pop(lid, None)
+
+            def birak(lid=lid):
+                self._katmanlar.pop(lid, None)
+                self._bagli.discard(lid)
+
+            katman.geometryChanged.connect(dus)
+            katman.featureAdded.connect(dus)
+            katman.featureDeleted.connect(dus)
+            katman.afterRollBack.connect(temizle)
+            katman.dataChanged.connect(temizle)
+            katman.willBeDeleted.connect(birak)
+        return self._katmanlar.setdefault(lid, {})
+
+    def soguk(self, katman, imza) -> bool:
+        """Önbellekte bu ölçüden kayıt yok: çağıran nesneleri geometrileriyle okuyup ``geometriler``
+        olarak verir (ikinci bir okuma olmaz)."""
+        return katman.providerType() == "memory" or not self._katmanlar.get(katman.id(), {}).get(imza)
+
+    def degerler(self, katman, fidler, imza, hesapla, geometriler=None) -> dict:
+        """{fid: hesapla(geometri) ya da None}; önbellekte olmayanlar ölçülür. ``geometriler``
+        ({fid: geometri ya da None}) verilmişse eksikler oradan, değilse katmandan fid ile okunur."""
+        if katman.providerType() == "memory":
+            tablo = {}
+        else:
+            tablolar = self._tablolar(katman)
+            if imza not in tablolar:  # aynı türden eski imza (ör. değişen birim katmanı) bırakılır
+                for eski in [i for i in tablolar if i[0] == imza[0]]:
+                    del tablolar[eski]
+            tablo = tablolar.setdefault(imza, {})
+        eksik = [fid for fid in fidler if fid not in tablo]
+        if eksik and geometriler is not None:
+            for fid in eksik:
+                if fid in geometriler:
+                    g = geometriler[fid]
+                    tablo[fid] = hesapla(g) if g is not None else None
+            eksik = [fid for fid in eksik if fid not in tablo]
+        if eksik:
+            tablo.update(self._olc(katman, eksik, hesapla, toplam=len(fidler)))
+        return tablo
+
+    @staticmethod
+    def _olc(katman, fidler, hesapla, toplam=None) -> dict:
+        from qgis.core import QgsFeatureRequest
+        istenen = set(fidler)
+        istek = QgsFeatureRequest().setNoAttributes()
+        if toplam is None or len(istenen) * 2 <= toplam:
+            istek.setFilterFids(list(istenen))  # az nesne: fid ile; çoğu eksikse katman bir kez taranır
+        return {f.id(): (hesapla(f.geometry()) if f.hasGeometry() else None)
+                for f in katman.getFeatures(istek) if f.id() in istenen}
+
+    def bosalt(self) -> None:
+        self._katmanlar.clear()
+
+    def kayit_sayisi(self, katman) -> int:
+        return sum(len(t) for t in self._katmanlar.get(katman.id(), {}).values())
+
+
+_OLCULER = _Olculer()
 
 
 def _bolge_bul(bolgeler, g):
@@ -177,46 +289,78 @@ def _bolge_bul(bolgeler, g):
     return en_iyi if en_cok >= toplam - kapsanan - 1e-6 else None
 
 
+def _istek(geometrili: bool):
+    """Okuma isteği: önbellek soğuksa geometriyle (tek okuma), değilse geometrisiz. Sütunlar sonra
+    verilir: setFlags bütün bayrakları değiştirir, önce verilen SubsetOfAttributes'ı silerdi."""
+    from qgis.core import QgsFeatureRequest
+    istek = QgsFeatureRequest()
+    if not geometrili:
+        istek.setFlags(QgsFeatureRequest.Flag.NoGeometry)
+    return istek
+
+
+def _birimler(bolge_katmani, krs, project) -> list:
+    """Planlama birimleri [(fid, geometri)] verilen KRS'de."""
+    from qgis.core import QgsCoordinateTransform, QgsGeometry
+    if bolge_katmani is None:
+        return []
+    don = QgsCoordinateTransform(bolge_katmani.crs(), krs, project)
+    out = []
+    for bf in bolge_katmani.getFeatures():
+        if bf.hasGeometry():
+            bg = QgsGeometry(bf.geometry())
+            bg.transform(don)
+            out.append((bf.id(), bg))
+    return out
+
+
 def plan_bilancosu(project=None, bolge_katmani=None, ic_yol_siniflari=IC_YOL_SINIFLARI,
                    donati_dahil: bool = True, yol_dahil: bool = True) -> Bilanco:
-    """Projedeki MPYY planından bilanço. Alanlar elipsoit üzerinde (m²)."""
-    from qgis.core import QgsCoordinateTransform, QgsFeatureRequest, QgsGeometry, QgsProject
+    """Projedeki MPYY planından bilanço. Alanlar elipsoit üzerinde (m²).
+
+    Nesneler önce geometrisiz ve yalnız kayıtlı sütunlarla okunur (Kontrol ve öbür ifade alanları
+    hesaplanmaz); alan, uzunluk ve birim ataması _OLCULER önbelleğinden gelir, yalnız değişen nesneler
+    yeniden ölçülür. Toplamlar eskisi gibi nesne sırasıyla yapılır: sonuç baştan hesapla aynıdır."""
+    from qgis.core import QgsProject
 
     from ..maptools.mpyy_road_tool import MpyyYolCizimAraci
     from . import plan_araclari as pa
     from .mpyy_road import _alt
+    from .nip_checks import _is_expression_origin
+    from .nip_workspace import MPYY_TYPE_PROPERTY
     project = project or QgsProject.instance()
     b = Bilanco()
     katmanlar = pa.ada_katmanlari(project)
     if not katmanlar:
         raise ValueError("Projede MPYY ada katmanı yok: birleşik ya da resmî NİP veritabanını yükleyin.")
-    bolgeler = []
     pay = {}
+    donati = {}  # fonksiyon -> yerel donatı mı (aynı fonksiyon bu hesapta bir kez sınıflanır)
     for katman in katmanlar:
         da = _olcer(katman, project)
-        if bolge_katmani is not None:
-            don = QgsCoordinateTransform(bolge_katmani.crs(), katman.crs(), project)
-            bolgeler = []
-            for bf in bolge_katmani.getFeatures():
-                if bf.hasGeometry():
-                    bg = QgsGeometry(bf.geometry())
-                    bg.transform(don)
-                    bolgeler.append((bf.id(), bg))
+        bolgeler = _birimler(bolge_katmani, katman.crs(), project)
         alanlar = katman.fields()
-        okunan = [i for i in range(alanlar.count()) if alanlar.at(i).name() != "Kontrol"]
-        from .nip_workspace import MPYY_TYPE_PROPERTY
+        okunan = [i for i in range(alanlar.count()) if not _is_expression_origin(alanlar.fieldOrigin(i))]
         katman_turu = katman.customProperty(MPYY_TYPE_PROPERTY)
-        for f in katman.getFeatures(QgsFeatureRequest().setSubsetOfAttributes(okunan)):
-            if not f.hasGeometry() or not pa._ada_mi(katman, f):
+        imza = _alan_imzasi(katman, project)
+        b_imza = _bolge_imzasi(bolgeler) if bolgeler else None
+        soguk = _OLCULER.soguk(_alt(katman), imza) or (b_imza is not None and _OLCULER.soguk(_alt(katman), b_imza))
+        adalar = [f for f in katman.getFeatures(_istek(soguk).setSubsetOfAttributes(okunan)) if pa._ada_mi(katman, f)]
+        fidler = [f.id() for f in adalar]
+        geometriler = {f.id(): (f.geometry() if f.hasGeometry() else None) for f in adalar} if soguk else None
+        olcu = _OLCULER.degerler(_alt(katman), fidler, imza, da.measureArea, geometriler)
+        if bolgeler:
+            birim = _OLCULER.degerler(_alt(katman), fidler, b_imza,
+                                      lambda g, bolgeler=bolgeler: _bolge_bul(bolgeler, g), geometriler)
+        for f in adalar:
+            alan = olcu.get(f.id())
+            if alan is None:  # geometrisiz nesne
                 continue
-            g = f.geometry()
-            alan = da.measureArea(g)
             fonksiyon = pa.ada_fonksiyonu(katman, f) or "FONKSİYONU SEÇİLMEMİŞ"
             kayit = b.kullanim.setdefault(fonksiyon, [0.0, 0])
             kayit[0] += alan
             kayit[1] += 1
             tur = f.attribute(alanlar.indexOf("mpyy_tur")) if alanlar.indexOf("mpyy_tur") >= 0 else katman_turu
-            bolge = _bolge_bul(bolgeler, g)
+            bolge = birim.get(f.id()) if bolgeler else None
             kavsak = alanlar.indexOf(pa.KAVSAK_ALANI) >= 0 and not pa._bos(f.attribute(alanlar.indexOf(pa.KAVSAK_ALANI)))
             if tur in KONUT_TURLERI:
                 kod_alani = KONUT_TURLERI[tur]
@@ -228,32 +372,43 @@ def plan_bilancosu(project=None, bolge_katmani=None, ic_yol_siniflari=IC_YOL_SIN
                 b.ic_yol_m2 += alan
                 if yol_dahil:
                     pay[bolge] = pay.get(bolge, 0.0) + alan
-            elif donati_dahil and yerel_donati_mi(fonksiyon):
-                b.donati_m2 += alan
-                pay[bolge] = pay.get(bolge, 0.0) + alan
+            elif donati_dahil:
+                if fonksiyon not in donati:
+                    donati[fonksiyon] = yerel_donati_mi(fonksiyon)
+                if donati[fonksiyon]:
+                    b.donati_m2 += alan
+                    pay[bolge] = pay.get(bolge, 0.0) + alan
     # Yollar: platform alanı, yol sınıflarına aksların uzunluk x genişlik payıyla bölünür.
     yollar, eksik = MpyyYolCizimAraci.katmanlari_bul()
     if not eksik:
         diger, yolorta = yollar["DigerYolNesneleri"], yollar["Yolorta"]
         da = _olcer(_alt(diger), project)
-        parcalar = [f.geometry() for f in diger.getFeatures(QgsFeatureRequest().setNoAttributes()) if f.hasGeometry()]
-        b.yol_m2 = sum(da.measureArea(g) for g in parcalar)
+        imza = _alan_imzasi(_alt(diger), project)
+        soguk = _OLCULER.soguk(_alt(diger), imza)
+        parcalar = list(diger.getFeatures(_istek(soguk).setNoAttributes()))
+        geometriler = {f.id(): (f.geometry() if f.hasGeometry() else None) for f in parcalar} if soguk else None
+        parcalar = [f.id() for f in parcalar]
+        olcu = _OLCULER.degerler(_alt(diger), parcalar, imza, da.measureArea, geometriler)
+        b.yol_m2 = sum(olcu[fid] for fid in parcalar if olcu.get(fid) is not None)
         agirlik = {}
         tipsiz = 0
-        yol_bolgeleri = []
-        if bolge_katmani is not None:
-            don = QgsCoordinateTransform(bolge_katmani.crs(), _alt(yolorta).crs(), project)
-            for bf in bolge_katmani.getFeatures():
-                if bf.hasGeometry():
-                    bg = QgsGeometry(bf.geometry())
-                    bg.transform(don)
-                    yol_bolgeleri.append((bf.id(), bg))
+        yol_bolgeleri = _birimler(bolge_katmani, _alt(yolorta).crs(), project)
+        b_imza = _bolge_imzasi(yol_bolgeleri) if yol_bolgeleri else None
+        soguk = _OLCULER.soguk(_alt(yolorta), ("uzunluk",)) or (
+            b_imza is not None and _OLCULER.soguk(_alt(yolorta), b_imza))
         # Yalnız genişlik ve tip okunur: bütün sütunlar Kontrol sanal alanını hesaplatır.
         y_alanlar = yolorta.fields()
-        istek = QgsFeatureRequest().setSubsetOfAttributes(
+        istek = _istek(soguk).setSubsetOfAttributes(
             [a for a in ("YolGenisligi", "YolTip", "mpyy_tur") if y_alanlar.indexOf(a) >= 0], y_alanlar)
-        for f in yolorta.getFeatures(istek):
-            if not f.hasGeometry():
+        akslar = list(yolorta.getFeatures(istek))
+        fidler = [f.id() for f in akslar]
+        geometriler = {f.id(): (f.geometry() if f.hasGeometry() else None) for f in akslar} if soguk else None
+        uzunluk = _OLCULER.degerler(_alt(yolorta), fidler, ("uzunluk",), lambda g: g.length(), geometriler)
+        if yol_bolgeleri:
+            birim = _OLCULER.degerler(_alt(yolorta), fidler, b_imza,
+                                      lambda g, bolgeler=yol_bolgeleri: _bolge_bul(bolgeler, g), geometriler)
+        for f in akslar:
+            if uzunluk.get(f.id()) is None:  # geometrisiz aks
                 continue
             try:
                 w = float(f["YolGenisligi"] or 0.0)
@@ -263,9 +418,9 @@ def plan_bilancosu(project=None, bolge_katmani=None, ic_yol_siniflari=IC_YOL_SIN
                 tip = str(f["YolTip"])
             else:
                 tip, tipsiz = "2DereceYol", tipsiz + 1
-            bolge = _bolge_bul(yol_bolgeleri, f.geometry())
+            bolge = birim.get(f.id()) if yol_bolgeleri else None
             agirlik.setdefault(bolge, {}).setdefault(tip, 0.0)
-            agirlik[bolge][tip] += f.geometry().length() * w
+            agirlik[bolge][tip] += uzunluk[f.id()] * w
         toplam_agirlik = sum(v for d in agirlik.values() for v in d.values())
         for bolge, tipler in agirlik.items():
             ic = sum(v for t, v in tipler.items() if t in ic_yol_siniflari)
