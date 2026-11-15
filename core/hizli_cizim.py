@@ -232,6 +232,9 @@ def _alan_sembolu(dolgu, kenar, anahtar=""):
     if dolgu is None and kenar is None:
         dolgu = _yedek_renk(anahtar)
     if dolgu is not None:
+        if dolgu.lightness() < 40 and dolgu.alpha() == 255:
+            # Koyu dolguda (yol platformu) kenar görünmez ama çok halkalı büyük poligonda çizimi uzatır.
+            return QgsFillSymbol.createSimple({"color": _rgba(dolgu), "outline_style": "no"})
         koyu = QColor(dolgu).darker(160)
         koyu.setAlpha(255)
         return QgsFillSymbol.createSimple({"color": _rgba(dolgu), "outline_color": _rgba(koyu),
