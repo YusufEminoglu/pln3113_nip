@@ -166,14 +166,28 @@ def _ana_mi() -> bool:
     return threading.current_thread() is threading.main_thread()
 
 
+_YIGIN = threading.local()
+
+
+def _yigin() -> list:
+    """Ana iş parçacığında o an süren sarılı çağrılar: Kontrol hesabı en içtekine yazılır."""
+    y = getattr(_YIGIN, "y", None)
+    if y is None:
+        y = _YIGIN.y = []
+    return y
+
+
 def _zamanla(ad: str, islev):
     @functools.wraps(islev)
     def sarili(*a, **k):
+        yigin = _yigin()
+        yigin.append(ad)
         t = time.perf_counter()
         try:
             return islev(*a, **k)
         finally:
             SAYAC.ekle(ad, 1, time.perf_counter() - t)
+            yigin.pop()
     sarili.__pln_bench__ = islev
     return sarili
 
@@ -294,12 +308,18 @@ def katman_yontemlerini_sar(sinif_ozelligi: str):
             continue
 
         def sarili(self, *a, _asil=asil, _ad=ad, **k):
+            sinif = planin(self)
+            etiket = f"katman.{_ad}" + (f"[{sinif}]" if sinif else "")
+            yigin = _yigin() if _ana_mi() else None
+            if yigin is not None:
+                yigin.append(etiket)
             t = time.perf_counter()
             try:
                 return _asil(self, *a, **k)
             finally:
-                sinif = planin(self)
-                SAYAC.ekle(f"katman.{_ad}" + (f"[{sinif}]" if sinif else ""), 1, time.perf_counter() - t)
+                SAYAC.ekle(etiket, 1, time.perf_counter() - t)
+                if yigin is not None:
+                    yigin.pop()
         sarili.__pln_bench__ = asil
         setattr(QgsVectorLayer, ad, sarili)
     asil = QgsVectorLayer.getFeatures
@@ -393,7 +413,12 @@ def sayac_islevini_kaydet() -> bool:
         return False
 
     def pln_bench_kontrol(sinif, feature, parent):
-        SAYAC.ekle(f"Kontrol[{sinif}]" + ("" if _ana_mi() else "@cizim"))
+        if _ana_mi():
+            SAYAC.ekle(f"Kontrol[{sinif}]")
+            yigin = _yigin()
+            SAYAC.ekle(f"Kontrol<-{yigin[-1] if yigin else '-'}")
+        else:
+            SAYAC.ekle(f"Kontrol[{sinif}]@cizim")
         return None
     try:
         f = qgsfunction(args="auto", group="PLN bench", usesgeometry=False, referenced_columns=[],
@@ -1696,7 +1721,10 @@ def ozet(kayitlar: list) -> list:
                 "tum_nitelik_okuma": _medyan([sum(n for a, (n, _m) in s["sayaclar"].items()
                                                   if a.startswith("okuma.tum_nitelik[")) for s in ss]),
                 "hata": sorted({s["hata"] for s in ss if s.get("hata")}),
-                "profil_medyan": dict(sorted(prof_med.items(), key=lambda t: -t[1][1])[:25]),
+                "kontrol_cagiran": dict(sorted(((a[len("Kontrol<-"):], v[0]) for a, v in prof_med.items()
+                                               if a.startswith("Kontrol<-")), key=lambda t: -t[1])),
+                "profil_medyan": dict(sorted(((a, v) for a, v in prof_med.items() if not a.startswith("Kontrol<-")),
+                                             key=lambda t: -t[1][1])[:25]),
             })
     return satirlar
 
@@ -1733,6 +1761,10 @@ def ayrinti_yaz(satirlar: list, yaz=print, en_cok: int = 7):
             f"{r.get('layerindex_yeniden')}, tüm nitelikli okuma {r.get('tum_nitelik_okuma')}, geçici kayıt "
             f"{r.get('gecici_kayit')}" + ("; " if secim else "")
             + "; ".join(f"{a} {v[1]:.0f} ms ×{v[0]:g}" for a, v in secim))
+        cagiran = r.get("kontrol_cagiran") or {}
+        if cagiran:
+            yaz("      Kontrol hesabını yaptıran (ana iş parçacığı): "
+                + ", ".join(f"{a} {n:g}" for a, n in list(cagiran.items())[:6]))
 
 
 # ---------------------------------------------------------------------------
