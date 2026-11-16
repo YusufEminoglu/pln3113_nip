@@ -18,8 +18,8 @@ from qgis.core import (
     QgsProcessingParameterVectorLayer,
     QgsWkbTypes
 )
-from qgis.PyQt.QtCore import QVariant
 
+from ..core.compat import FIELD_DOUBLE, FIELD_INT, FIELD_STRING
 from ..core.field_estimator import FieldEstimatorEngine
 from ..core.nip_calculator import build_distance_area, metre_birimli_mi
 
@@ -135,23 +135,23 @@ class SahaBinaAnalysisAlgorithm(QgsProcessingAlgorithm):
 
         # 1. Çıktı Ada Katmanı
         out_fields = QgsFields(ada_layer.fields())
-        out_fields.append(QgsField('FIILI_BINA_SAYISI', QVariant.Int))
-        out_fields.append(QgsField('FIILI_KONUT_SAYISI', QVariant.Int))
-        out_fields.append(QgsField('FIILI_TAHMINI_NUFUS', QVariant.Int))
-        out_fields.append(QgsField('FIILI_BRUT_YOGUNLUK_HA', QVariant.Double))
-        out_fields.append(QgsField('FIILI_TAKS', QVariant.Double))
-        out_fields.append(QgsField('FIILI_KAKS', QVariant.Double))
-        out_fields.append(QgsField('ORT_KAT', QVariant.Double))
-        out_fields.append(QgsField('ACIK_ALAN_YUZDE', QVariant.Double))
-        out_fields.append(QgsField('SPACEMATRIX_OSR', QVariant.Double))
-        out_fields.append(QgsField('BINA_YOGUNLUK_HA', QVariant.Double))
-        out_fields.append(QgsField('ORT_KOMPAKLIK_IPQ', QVariant.Double))
-        out_fields.append(QgsField('YAPI_NIZAMI', QVariant.String))
-        out_fields.append(QgsField('MAX_BITISIK_DIZI', QVariant.Int))
-        out_fields.append(QgsField('DOKU_TIPI', QVariant.String))
-        out_fields.append(QgsField('FIILI_ISTIHDAM', QVariant.Int))
-        out_fields.append(QgsField('FIILI_ARAC_YOLCULUK', QVariant.Int))
-        out_fields.append(QgsField('FIILI_YAYA_YOLCULUK', QVariant.Int))
+        out_fields.append(QgsField('FIILI_BINA_SAYISI', FIELD_INT))
+        out_fields.append(QgsField('FIILI_KONUT_SAYISI', FIELD_INT))
+        out_fields.append(QgsField('FIILI_TAHMINI_NUFUS', FIELD_INT))
+        out_fields.append(QgsField('FIILI_BRUT_YOGUNLUK_HA', FIELD_DOUBLE))
+        out_fields.append(QgsField('FIILI_TAKS', FIELD_DOUBLE))
+        out_fields.append(QgsField('FIILI_KAKS', FIELD_DOUBLE))
+        out_fields.append(QgsField('ORT_KAT', FIELD_DOUBLE))
+        out_fields.append(QgsField('ACIK_ALAN_YUZDE', FIELD_DOUBLE))
+        out_fields.append(QgsField('SPACEMATRIX_OSR', FIELD_DOUBLE))
+        out_fields.append(QgsField('BINA_YOGUNLUK_HA', FIELD_DOUBLE))
+        out_fields.append(QgsField('ORT_KOMPAKLIK_IPQ', FIELD_DOUBLE))
+        out_fields.append(QgsField('YAPI_NIZAMI', FIELD_STRING))
+        out_fields.append(QgsField('MAX_BITISIK_DIZI', FIELD_INT))
+        out_fields.append(QgsField('DOKU_TIPI', FIELD_STRING))
+        out_fields.append(QgsField('FIILI_ISTIHDAM', FIELD_INT))
+        out_fields.append(QgsField('FIILI_ARAC_YOLCULUK', FIELD_INT))
+        out_fields.append(QgsField('FIILI_YAYA_YOLCULUK', FIELD_INT))
 
         (sink_ada, dest_ada_id) = self.parameterAsSink(
             parameters,
@@ -191,8 +191,8 @@ class SahaBinaAnalysisAlgorithm(QgsProcessingAlgorithm):
 
         # 2. Özet Tablo
         ozet_fields = QgsFields()
-        ozet_fields.append(QgsField('parametre', QVariant.String))
-        ozet_fields.append(QgsField('deger', QVariant.String))
+        ozet_fields.append(QgsField('parametre', FIELD_STRING))
+        ozet_fields.append(QgsField('deger', FIELD_STRING))
 
         (sink_ozet, dest_ozet_id) = self.parameterAsSink(
             parameters,

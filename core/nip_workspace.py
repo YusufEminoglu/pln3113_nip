@@ -34,7 +34,7 @@ from qgis.PyQt.QtCore import QBuffer, QByteArray, QIODevice
 from qgis.PyQt.QtGui import QImage
 from qgis.PyQt.QtXml import QDomDocument
 
-from .compat import stili_veritabanina_yaz
+from .compat import FIELD_DOUBLE, FIELD_INT, FIELD_STRING, stili_veritabanina_yaz
 from .nip_checks import apply_checks
 from .secim_vurgusu import vurgu_uygula
 
@@ -123,14 +123,13 @@ def yolorta_alanlarini_tamamla(layer) -> list:
     """Eski sürümle oluşturulmuş veritabanında eksik Yolorta enkesit alanlarını ekler
     (ör. KoseYaricapi). Yalnız enkesit alanları olan katmanda; eklenen alan adları döner."""
     from qgis.core import QgsField
-    from qgis.PyQt.QtCore import QVariant
     fields = layer.fields()
     if fields.indexFromName("SeritGenisligi") < 0:
         return []
     eksik = [(ad, tip) for ad, tip, _ in YOLORTA_EK_ALANLAR if fields.indexFromName(ad) < 0]
     if not eksik:
         return []
-    tur = {"int": QVariant.Int, "double": QVariant.Double, "string": QVariant.String}
+    tur = {"int": FIELD_INT, "double": FIELD_DOUBLE, "string": FIELD_STRING}
     with contextlib.suppress(Exception):  # salt okunur dosya: alan eklenemez, varsayılan kullanılır
         if layer.dataProvider().addAttributes([QgsField(ad, tur[tip]) for ad, tip in eksik]):
             layer.updateFields()

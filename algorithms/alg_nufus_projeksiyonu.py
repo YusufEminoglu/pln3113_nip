@@ -9,7 +9,6 @@ from __future__ import annotations
 import math
 import os
 
-from qgis.PyQt.QtCore import QVariant
 from qgis.PyQt.QtGui import QIcon
 from qgis.core import (
     Qgis,
@@ -31,6 +30,7 @@ from qgis.core import (
 )
 
 from ..core import projection as pj
+from ..core.compat import FIELD_DOUBLE, FIELD_INT, FIELD_STRING
 
 GROUP = "07. Nüfus Projeksiyonu, Dağıtım ve Kırılganlık"
 GROUP_ID = "07_nufus_projeksiyon_kirilganlik"
@@ -49,12 +49,7 @@ YONTEM_KAYNAKLARI = (
     "Constructing Composite Indicators: Methodology and User Guide, OECD Publishing, "
     "Paris, doi:10.1787/9789264043466-en.")
 
-if Qgis.versionInt() >= 33800:
-    from qgis.PyQt.QtCore import QMetaType
-    _TYPES = {"double": QMetaType.Type.Double, "int": QMetaType.Type.Int,
-              "string": QMetaType.Type.QString}
-else:  # QGIS 3.28 - 3.36
-    _TYPES = {"double": QVariant.Double, "int": QVariant.Int, "string": QVariant.String}
+_TYPES = {"double": FIELD_DOUBLE, "int": FIELD_INT, "string": FIELD_STRING}
 
 NO_GEOMETRY = Qgis.WkbType.NoGeometry if hasattr(Qgis, "WkbType") else QgsWkbTypes.Type.NoGeometry
 FAST_INSERT = QgsFeatureSink.Flag.FastInsert
