@@ -424,34 +424,28 @@ def style_isochrone_bands(layer: QgsVectorLayer, custom_breaks: list = None) -> 
 
 
 def style_facility_adequacy_points(layer: QgsVectorLayer) -> None:
-    """2SFCA donatı durumunu (Yeterli, Aşırı Yüklü, Kullanılmayan) renklendirir (Poligon veya Nokta)."""
+    """2SFCA donatı durumunu (Yeterli, Aşırı yüklü, Kullanılmıyor, Ağ dışı) renklendirir (poligon ya da nokta).
+
+    Durum değerleri algoritmadan (alg_facility_adequacy.DURUM_*) alınır."""
     if not layer or not layer.isValid():
         return
+    from ..algorithms.alg_facility_adequacy import (DURUM_AG_DISI, DURUM_ASIRI, DURUM_KULLANILMAYAN,
+                                                    DURUM_YETERLI)
     is_polygon = (QgsWkbTypes.geometryType(layer.wkbType()) == QgsWkbTypes.GeometryType.PolygonGeometry)
-    if is_polygon:
-        categories = [
-            QgsRendererCategory(
-                "Yeterli (Adequate)",
-                QgsFillSymbol.createSimple({"color": "22,163,74,150", "outline_color": "#15803d", "outline_width": "0.5"}),
-                "Yeterli Kapasite"
-            ),
-            QgsRendererCategory(
-                "Aşırı Yüklü (Overloaded)",
-                QgsFillSymbol.createSimple({"color": "220,38,38,160", "outline_color": "#b91c1c", "outline_width": "0.7"}),
-                "Aşırı Yüklü (Kapasite Yetersiz)"
-            ),
-            QgsRendererCategory(
-                "Kullanılmayan (Unused)",
-                QgsFillSymbol.createSimple({"color": "100,116,139,120", "outline_color": "#475569", "outline_width": "0.4"}),
-                "Atıl / Kullanılmayan"
-            ),
-        ]
-    else:
-        categories = [
-            QgsRendererCategory("Yeterli (Adequate)", QgsMarkerSymbol.createSimple({"color": "#16a34a", "outline_color": "#ffffff", "size": "3.5"}), "Yeterli Kapasite"),
-            QgsRendererCategory("Aşırı Yüklü (Overloaded)", QgsMarkerSymbol.createSimple({"color": "#dc2626", "outline_color": "#ffffff", "size": "4.5"}), "Aşırı Yüklü (Kapasite Yetersiz)"),
-            QgsRendererCategory("Kullanılmayan (Unused)", QgsMarkerSymbol.createSimple({"color": "#64748b", "outline_color": "#ffffff", "size": "3.0"}), "Atıl / Kullanılmayan"),
-        ]
+    # (değer, etiket, dolgu, kenar, kenar kalınlığı, nokta rengi, nokta boyu)
+    tanimlar = (
+        (DURUM_YETERLI, "Yeterli kapasite", "22,163,74,150", "#15803d", "0.5", "#16a34a", "3.5"),
+        (DURUM_ASIRI, "Aşırı yüklü (kapasite yetersiz)", "220,38,38,160", "#b91c1c", "0.7", "#dc2626", "4.5"),
+        (DURUM_KULLANILMAYAN, "Kullanılmıyor (atanan talep yok)", "100,116,139,120", "#475569", "0.4", "#64748b", "3.0"),
+        (DURUM_AG_DISI, "Ağ dışı (yola 150 m'den uzak)", "203,213,225,90", "#64748b", "0.4", "#cbd5e1", "3.0"),
+    )
+    categories = []
+    for deger, etiket, dolgu, kenar, kalinlik, renk, boy in tanimlar:
+        if is_polygon:
+            sembol = QgsFillSymbol.createSimple({"color": dolgu, "outline_color": kenar, "outline_width": kalinlik})
+        else:
+            sembol = QgsMarkerSymbol.createSimple({"color": renk, "outline_color": "#ffffff", "size": boy})
+        categories.append(QgsRendererCategory(deger, sembol, etiket))
     layer.setRenderer(QgsCategorizedSymbolRenderer("durum", categories))
     layer.triggerRepaint()
 
