@@ -12,8 +12,11 @@ DOP'a, Ek-2'ye ve nüfusa girmez (bkz. statu.py).
 DOP (3194 sayılı Kanun md. 18): kamu kesintisi yalnız umumi hizmet alanlarıdır. Karar K1 (16 Kasım
 2026): merkezi iş alanı (MİA), lojistik, toplu işyerleri, yükseköğretim ve terminal (otogar) kamu
 kesintisi değildir, düzenleme sahasında tahsis (kesinti dışı) sayılır; kumsal-plaj parsele dağıtılamaz,
-harice ayrılır. Ad içindeki başka bir sözcüğün sınıf vermesi (TIR, KAMYON, MAKİNE PARKI'ndaki PARK, İÇME
-SUYU TESİSLERİ'ndeki DEPOLAMA) önlenir.
+harice ayrılır. Karar K5 (17 Kasım 2026): günübirlik tesis, endüstriyel gelişme bölgesi, tuzla,
+rafineri-petrokimya, türbin, doğalgaz ve regülatör alanları da tahsistir; makilik-fundalık ve arazi
+kullanımı devam ettirilerek korunacak alanlar (doğal ve ekolojik yapısı korunacak alan, ekolojik öneme
+sahip alan) kumsal-plaj gibi harice ayrılır, DOP esas alanına girmez. Ad içindeki başka bir sözcüğün
+sınıf vermesi (TIR, KAMYON, MAKİNE PARKI'ndaki PARK, İÇME SUYU TESİSLERİ'ndeki DEPOLAMA) önlenir.
 
 Konut kademesi: MPYY Ek-1e brüt yoğunluk kademeleri (plan_bilancosu.YOGUNLUK_KADEMELERI kodları). Nüfus
 plan_bilancosu.kademe() ve dagit() ile hesaplanır; burada yalnız kademe bulunur.
@@ -76,6 +79,12 @@ _DOP_ONCELIKLI = (
     # İçme suyu, atıksu ve atık tesisleri teknik altyapıdır; addaki DEPOLAMA özel depolama değildir
     ((" ICME SUYU", " ICMESUYU", " ATIKSU", " ATIK SU ", " KATI ATIK", " TEHLIKELI ATIK", " COP ",
       " ATIK GERI KAZANIM"), KAMU, ()),
+    # K5: makilik-fundalık ve arazi kullanımı devam ettirilerek korunacak alanlar harice ayrılır
+    ((" MAKILIK", " FUNDALIK", " EKOLOJIK ONEME SAHIP", " EKOLOJIK YAPISI KORUNACAK",
+      " ARAZI KULLANIMI DEVAM ETTIRILEREK"), DISI, ()),
+    # K5: umumi hizmet olmayan tesis ve çalışma alanları kesinti değil tahsistir
+    ((" GUNUBIRLIK", " ENDUSTRIYEL GELISME", " TUZLA ", " RAFINERI", " PETROKIMYA", " TURBIN",
+      " DOGALGAZ", " DOGAL GAZ", " REGULATOR"), OZEL, ()),
 )
 
 
@@ -95,7 +104,7 @@ _TUR_DOP = {
     "EgitimTesisAlani": KAMU, "IbadetAlani": KAMU, "IcmesuTesis": KAMU, "KatiAtikTesis": KAMU,
     "KarayoluTesisleri": KAMU, "SaglikTesisAlani": KAMU, "SosyalKulturelAlan": KAMU, "TeknikAltyapi": KAMU,
     "TopluTasimaAktarimAlani": KAMU, "TehlikeliTesis": KAMU, "Terminal": KAMU, "KiyiKorumaYapilari": KAMU,
-    "AraziKullanimiDevamEttirilerekKorunacakAlanlar": KAMU, "DogalKarakter": KAMU,
+    "AraziKullanimiDevamEttirilerekKorunacakAlanlar": DISI, "DogalKarakter": DISI,  # K5
     "GelismeKonut": OZEL, "MevcutKonut": OZEL, "KentselCalisma": OZEL, "TurizmAlani": OZEL,
     "EnerjiUretim": OZEL, "HavaalaniHavalimani": OZEL, "YapayAda": OZEL,
     "Mera": DISI, "Orman": DISI, "SuYuzeyi": DISI, "Tarim": DISI, "KumsalPlaj": DISI,

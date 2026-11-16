@@ -165,6 +165,12 @@ K4. Ek-2 standart grubu tek bir "İlçe projeksiyon nüfusu" girdisiyle seçilir
 nüfustur (Ek-2 açıklama 1). NİP, Ek-2 Kıyas ve bilanço aynı grubu kullanır (B2.5).
 Kabul: 65.000 + 26.000 "75.001-150.000" grubuna düşer; üç sayfa aynı grubu gösterir.
 
+K5 (17 Kasım 2026). Günübirlik tesis, endüstriyel gelişme bölgesi, tuzla, rafineri-petrokimya, türbin,
+doğalgaz ve regülatör alanları DOP (kamu kesintisi) sayılmaz, tahsis edilir. Makilik-fundalık ve arazi
+kullanımı devam ettirilerek korunacak alanlar (doğal ve ekolojik yapısı korunacak alan, ekolojik öneme
+sahip alan) kumsal-plaj gibi harice ayrılır, DOP esas alanına girmez. Bütün sayfalarda aynı (B2.2).
+Kabul: konut, park, günübirlik tesis ve makilik düzeneğinde DOP %37,5 (bugün %70).
+
 ## Bu sette olmayanlar
 - dock.py'nin sayfa modüllerine bölünmesi (v1.16; gerekçe yukarıda).
 - Plan Çiz ve yol motoru (v1.14 serisinde tamamlandı).
