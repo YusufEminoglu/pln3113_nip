@@ -184,8 +184,10 @@ class _Olculer:
 
     Değer, nesnenin geometrisinden hesaplanır (elipsoit alanı, uzunluk, planlama birimi); geometrisiz
     nesnede None. Kayıt, nesnenin geometrisi değişince, nesne eklenip silinince düşer (kaydetmede yeni
-    fid'ler featureAdded ile gelir); geri almada ve katman yeniden yüklenince (dataChanged) katmanın bütün
-    kayıtları düşer. Öznitelikler her hesapta yeniden okunur, önbellekte tutulmaz. Bellek katmanı
+    fid'ler featureAdded ile gelir); geri almada (rollBack) ve katman yeniden yüklenince (dataChanged)
+    katmanın bütün kayıtları düşer. Tek adım geri almada (undo) bu düzenlemede geometrisi değişen nesnelerin
+    kayıtları düşer: QGIS, sağlayıcıda geometrisi NULL olan nesneye verilen geometriyi geri alırken
+    geometryChanged yaymaz. Öznitelikler her hesapta yeniden okunur, önbellekte tutulmaz. Bellek katmanı
     önbelleğe alınmaz: resmî şemanın ara katmanına sağlayıcıdan doğrudan yazılır, katman sinyal vermez.
     """
 
@@ -197,10 +199,30 @@ class _Olculer:
         lid = katman.id()
         if lid not in self._bagli:
             self._bagli.add(lid)
+            yigin = katman.undoStack()
+            # Geri alma yığınının son konumu ve bu düzenlemede (kayda ya da geri almaya dek) geometrisi değişenler.
+            oturum = {"konum": yigin.index() if yigin is not None else 0, "degisen": set()}
 
             def dus(fid, *_a, lid=lid):
                 for tablo in self._katmanlar.get(lid, {}).values():
                     tablo.pop(fid, None)
+
+            def geometri(fid, *_a, oturum=oturum):
+                oturum["degisen"].add(fid)
+                dus(fid)
+
+            def degisenler_dussun(*_a, oturum=oturum):
+                for fid in oturum["degisen"]:
+                    dus(fid)
+
+            def konum(yeni, oturum=oturum):
+                if yeni < oturum["konum"]:  # geri alındı (yineleme ve yeni komut geometryChanged yayar)
+                    degisenler_dussun()
+                oturum["konum"] = yeni
+
+            def oturum_bitti(*_a, oturum=oturum):
+                oturum["degisen"].clear()
+                oturum["konum"] = 0
 
             def temizle(*_a, lid=lid):
                 self._katmanlar.pop(lid, None)
@@ -209,10 +231,15 @@ class _Olculer:
                 self._katmanlar.pop(lid, None)
                 self._bagli.discard(lid)
 
-            katman.geometryChanged.connect(dus)
+            katman.geometryChanged.connect(geometri)
             katman.featureAdded.connect(dus)
             katman.featureDeleted.connect(dus)
+            if yigin is not None:
+                yigin.indexChanged.connect(konum)
+            katman.editCommandDestroyed.connect(degisenler_dussun)  # iptal edilen komut kendi içinde geri alınır
+            katman.afterCommitChanges.connect(oturum_bitti)  # kayıtta geri alma yığını boşalır
             katman.afterRollBack.connect(temizle)
+            katman.afterRollBack.connect(oturum_bitti)
             katman.dataChanged.connect(temizle)
             katman.willBeDeleted.connect(birak)
         return self._katmanlar.setdefault(lid, {})

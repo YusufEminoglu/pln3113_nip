@@ -216,8 +216,54 @@ def test_bilanco(tmpdir):
     _ok("okuma isteği geometrisiz ve alt kümeli (setFlags SubsetOfAttributes'ı silmez)",
         bool(istek.flags() & QgsFeatureRequest.Flag.NoGeometry)
         and bool(istek.flags() & QgsFeatureRequest.Flag.SubsetOfAttributes))
+    _geri_alma(alan)
     _alt_kume_korunur(alan)
     return alan, cizgi
+
+
+def _geri_alma(alan):
+    """QGIS, sağlayıcıda geometrisi NULL olan nesneye düzenlemede verilen geometrinin geri alınmasında
+    geometryChanged yaymaz. Önbellekte o geometrinin alanı kalmamalı: geri alınca, yinelenince ve hiç
+    ölçülmemişken (önbellek soğukken) geometri verilip geri alınınca sonuç baştan hesapla aynı."""
+    from pln3113_nip.core import plan_bilancosu as pb
+    alan.startEditing()
+    alan.addFeature(QgsFeature(alan.fields()))  # geometrisiz, fonksiyonsuz ada
+    alan.commitChanges()
+    fid = next(f.id() for f in alan.getFeatures() if not f.hasGeometry())
+    m = alan.extent().center()
+    kare = QgsGeometry.fromRect(QgsRectangle(m.x() - 20, m.y() - 20, m.x() + 20, m.y() + 20))
+
+    def ozetler():
+        sicak = _ozet(pb.plan_bilancosu())
+        pb._OLCULER.bosalt()
+        taze = _ozet(pb.plan_bilancosu())
+        return sicak, taze
+
+    pb.plan_bilancosu()  # önbellekte nesne geometrisiz
+    alan.startEditing()
+    alan.beginEditCommand("geometri ver")  # araçlardaki gibi tek geri alma adımı (güncellemede varsayılanlar dahil)
+    alan.changeGeometry(fid, kare)
+    alan.endEditCommand()
+    verilmis = _ozet(pb.plan_bilancosu())  # verilen geometrinin alanı önbellekte
+    alan.undoStack().undo()
+    geri_sicak, geri_taze = ozetler()
+    alan.undoStack().redo()
+    ileri_sicak, ileri_taze = ozetler()
+    alan.undoStack().undo()
+    pb._OLCULER.bosalt()
+    alan.undoStack().redo()  # önbellek soğukken geometri verildi: ilk ölçüm düzenleme tamponundan
+    pb.plan_bilancosu()
+    alan.undoStack().undo()
+    soguk_sicak, soguk_taze = ozetler()
+    alan.rollBack()
+    alan.startEditing()
+    alan.deleteFeature(fid)
+    alan.commitChanges()
+    _ok("geometrisi dosyada NULL olan nesneye verilen geometri geri alınınca, yinelenince ve önbellek soğukken "
+        "geri alınınca bilanço baştan hesapla aynı",
+        verilmis != geri_taze and geri_sicak == geri_taze and ileri_sicak == ileri_taze == verilmis
+        and soguk_sicak == soguk_taze == geri_taze,
+        f"geri {geri_sicak == geri_taze}, yineleme {ileri_sicak == ileri_taze}, soğuk {soguk_sicak == soguk_taze}")
 
 
 def _alt_kume_korunur(alan):
