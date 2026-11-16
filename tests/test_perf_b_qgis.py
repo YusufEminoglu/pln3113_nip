@@ -402,6 +402,116 @@ def test_dev_parca_birlestirme():
     katman.rollBack()
 
 
+def test_ayni_sonuc_daha_az_is(tmpdir):
+    """Yerel kurmanın ikinci tur işleri: sonuç aynı, iş daha az."""
+    from pln3113_nip.core import mpyy_road as mr
+    from pln3113_nip.maptools.yol_agi_izleyici import _katmanlar
+
+    print("Yerel kurma: geçici katmanda createFeature'sız nesne aynı; dev parça bir kez birleşir; adalar yalnız gerekeni")
+    enkesit = {"SolSeritSayisi": 2, "SagSeritSayisi": 2, "SeritGenisligi": 3.5, "RefujGenisligi": 2.5,
+               "SolKaldirimGenisligi": 3.0, "SagKaldirimGenisligi": 3.0}
+    _alan, cizgi, _ = _ag(tmpdir, "ikinci_tur", 5, enkesit)
+    k, eski = _buk(cizgi)
+    ag = mr.YolAgiAnligi(k[0])
+    akslar = ag.akslar(0.0, 0.0, 3.0, {"hata": []})
+    simdi = {fid: (g, p) for fid, g, p in akslar}
+    degisen = []
+    for fid, (g0, y0) in eski.items():
+        degisen += [(fid, g0, y0, mr._etki_yaricapi(simdi[fid][1])), (fid, simdi[fid][0], y0, mr._etki_yaricapi(simdi[fid][1]))]
+    pencere = mr._yerel_pencere(akslar, degisen)
+    pay = max(mr._etki_yaricapi(p) for _f, _g, p in akslar)
+    seritler = [(f, g, p) for f, g, p, _u in mr.zincir_uyeleri(akslar)]
+    cikmazlar = mr.bos_uclar([g for _f, g, _p in seritler])
+    kirpma = pencere.buffer(2.0 * pay, 16)
+
+    tek, _yok, _k = mr._pencere_kurulumu(seritler, kirpma, cikmazlar, k[1], k[2], {"yol": 0, "kavsak": 0, "hata": []},
+                                         kenarsiz=True)
+
+    # Geçici katmanın nesnesi createFeature'ınkiyle aynı (proje bağlamı kurulmadan).
+    g = QgsGeometry.fromWkt("POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))")
+    hizli = mr._new_feature(tek, g, {mr.NESNE_TIP_ALANI: mr.KALDIRIM})
+    g_ = QgsGeometry(g)
+    if QgsWkbTypes.isMultiType(tek.wkbType()):
+        g_.convertToMultiType()
+    asil = QgsVectorLayerUtils.createFeature(tek, g_, {tek.fields().indexOf(mr.NESNE_TIP_ALANI): mr.KALDIRIM})
+    kenar_k = mr._gecici_katmanlar(k[1], k[2])[1]
+    cizgi_g = QgsGeometry.fromWkt("LINESTRING(0 0, 10 0)")
+    hizli_k = mr._new_feature(kenar_k, cizgi_g, {"AdaKenariCizgiTip": mr.ADA_KENARI_TIPI,
+                                                 "CizgiKalinligi": mr.ADA_KENARI_KALINLIK})
+    if QgsWkbTypes.isMultiType(kenar_k.wkbType()):
+        cizgi_g.convertToMultiType()
+    asil_k = QgsVectorLayerUtils.createFeature(kenar_k, cizgi_g, {0: mr.ADA_KENARI_TIPI, 1: mr.ADA_KENARI_KALINLIK})
+    _ok("geçici kurma katmanında yeni nesne createFeature'ınkiyle aynı (nitelik, geometri, geçerlilik)",
+        hizli.attributes() == asil.attributes() and hizli.geometry().asWkt() == asil.geometry().asWkt()
+        and hizli.isValid() == asil.isValid() and hizli_k.attributes() == asil_k.attributes()
+        and hizli_k.geometry().asWkt() == asil_k.geometry().asWkt(),
+        f"{hizli.attributes()} {hizli_k.attributes()}")
+
+    # Kavşakta birleştirme: üyeler grubun kendisiyse dev parça ikinci kez birleştirilmez.
+    katman = QgsVectorLayer("MultiPolygon?crs=EPSG:5253&field=DigerYolNesneTip:string(20)", "dev2", "memory")
+    halkalar = []
+    for i in range(6):
+        for j in range(6):
+            x, y = i * 100.0, j * 100.0
+            halkalar.append(QgsGeometry.fromWkt(f"POLYGON(({x} {y},{x + 80} {y},{x + 80} {y + 80},{x} {y + 80},{x} {y}),"
+                                                f"({x + 5} {y + 5},{x + 75} {y + 5},{x + 75} {y + 75},{x + 5} {y + 75},"
+                                                f"{x + 5} {y + 5}))"))
+    dev, yeni = QgsGeometry.collectGeometry(halkalar), QgsGeometry.fromWkt("POLYGON((78 20,90 20,90 30,78 30,78 20))")
+    beklenen = mr._catlaksiz(mr._polygonal(QgsGeometry.unaryUnion([dev, yeni])))
+    nesneler = []
+    for gg in (dev, yeni):
+        f = QgsFeature(katman.fields())
+        gg = QgsGeometry(gg)
+        gg.convertToMultiType()
+        f.setGeometry(gg)
+        f.setAttributes([mr.KALDIRIM])
+        nesneler.append(f)
+    katman.dataProvider().addFeatures(nesneler)
+    katman.startEditing()
+    birlesim = [0]
+    asil_b = QgsGeometry.unaryUnion
+
+    def say(geometriler, *a):
+        birlesim[0] += 1
+        return asil_b(geometriler, *a)
+    QgsGeometry.unaryUnion = say
+    try:
+        mr._kavsakta_birlestir(katman, list(katman.getFeatures()), 0, QgsGeometry.fromRect(dev.boundingBox()))
+    finally:
+        QgsGeometry.unaryUnion = asil_b
+    kalan = list(katman.getFeatures())
+    _ok("üyeleri grubun kendisi olan parçada dev parça bir kez birleşir, sonuç önceki hesapla aynı",
+        birlesim[0] == 1 and len(kalan) == 1 and kalan[0].geometry().asWkt(9) == beklenen.asWkt(9),
+        f"{birlesim[0]} birleşim")
+    katman.rollBack()
+
+    # adalari_olustur(ilgili=...): dikdörtgene değen adalar aynı (sıra ve şekil), uzak adaylar işlenmez.
+    kk = _katmanlar()
+    kutu = kk[1].extent()
+    kutu.grow(10.0)
+    ada = kutu.center()
+    ilgili = QgsGeometry.fromPointXY(ada).buffer(20.0, 4).boundingBox()
+    fark_sayisi = [0]
+    asil_f = mr.hassas_fark
+
+    def say_f(a, b):
+        fark_sayisi[0] += 1
+        return asil_f(a, b)
+    mr.hassas_fark = say_f
+    try:
+        tum = mr.adalari_olustur(kk[2], kk[1], kk[5], kutu=kutu)["adalar"]
+        n_tum, fark_sayisi[0] = fark_sayisi[0], 0
+        suzgecli = mr.adalari_olustur(kk[2], kk[1], kk[5], kutu=kutu, ilgili=[ilgili])["adalar"]
+        n_suz = fark_sayisi[0]
+    finally:
+        mr.hassas_fark = asil_f
+    dik = QgsGeometry.fromRect(ilgili)
+    a_ = [b.asWkt(9) for b in tum if b.intersects(dik)]
+    b_ = [b.asWkt(9) for b in suzgecli if b.intersects(dik)]
+    _ok("adalari_olustur(ilgili): dikdörtgene değen adalar aynı, uzak adaylar işlenmez",
+        a_ == b_ and len(a_) >= 1 and n_suz < n_tum, f"{len(a_)} ada; ada işi {n_tum} -> {n_suz} fark")
+
+
 def test_adalar_dizinli(tmpdir):
     from pln3113_nip.core import mpyy_road as mr
 
@@ -722,6 +832,7 @@ def run_all(tmpdir):
     test_eski_hesapla_ayni(tmpdir)
     test_denetim_kurmasi(tmpdir)
     test_dev_parca_birlestirme()
+    test_ayni_sonuc_daha_az_is(tmpdir)
     test_adalar_dizinli(tmpdir)
     test_izleyici_onbellek(tmpdir)
     test_kayit_yeniden_kurmaz(tmpdir)
