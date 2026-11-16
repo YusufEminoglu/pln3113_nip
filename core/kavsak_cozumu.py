@@ -158,11 +158,64 @@ def _noktalar(geom: QgsGeometry) -> list:
     return geom.asPolyline() if not geom.isMultipart() else [n for p in geom.asMultiPolyline() for n in p]
 
 
+class AksDizini(list):
+    """Bir işlem boyunca değişmeyen aks listesi [(geometri, profil)] ve önbellekleri.
+
+    Düz liste gibi kullanılır. Yol motoru bir kurma boyunca tek bir AksDizini geçirir: ağın düğümleri
+    (dugumler) bir kez hesaplanır, kollar aksların uzamsal diziniyle bulunur ve düğüm başına saklanır;
+    her düğümde bütün ağ taranmaz. Sonuçlar düz listeyle aynıdır (aday akslar liste sırasıyla gezilir).
+    ``ortak``: aynı geometrileri aynı sırayla taşıyan (yalnız profilleri farklı) başka bir AksDizini;
+    uzamsal dizini ve düğümleri onunla paylaşılır.
+    """
+
+    def __init__(self, akslar=(), ortak=None):
+        super().__init__(akslar)
+        self._geo = ortak._geo if ortak is not None else {"dizin": None, "dugumler": None}
+        self._kollar = {}
+        self._etki = None
+
+    def dizin(self):
+        """Aksların sınır kutusu dizini (öğe kimliği listedeki sıra)."""
+        if self._geo["dizin"] is None:
+            from qgis.core import QgsSpatialIndex
+            dizin = QgsSpatialIndex()
+            for i, (geom, _p) in enumerate(self):
+                if geom is not None and not geom.isEmpty():
+                    dizin.addFeature(i, geom.boundingBox())
+            self._geo["dizin"] = dizin
+        return self._geo["dizin"]
+
+
+def _yakin_akslar(akslar, kutu):
+    """Kutuya değebilecek akslar, liste sırasıyla (AksDizini'nde dizinden, düz listede hepsi)."""
+    if isinstance(akslar, AksDizini):
+        return [akslar[i] for i in sorted(akslar.dizin().intersects(kutu))]
+    return akslar
+
+
+def en_buyuk_etki(akslar) -> float:
+    """Ağdaki herhangi bir düğümün etki yarıçapının (etki_yaricapi) üst sınırı: bütün aksların en büyüğü.
+    Bir düğümün bölgesi pencereye ancak bu kadar yakınsa değebilir."""
+    if isinstance(akslar, AksDizini) and akslar._etki is not None:
+        return akslar._etki
+    from .mpyy_road import yari_genislik
+    deger = max((yari_genislik(p) + p.kose_yaricapi + max(p.sol_kaldirim, p.sag_kaldirim) for _g, p in akslar),
+                default=0.0) + 3.0
+    if isinstance(akslar, AksDizini):
+        akslar._etki = deger
+    return deger
+
+
 def kollar(nokta: QgsPointXY, akslar) -> list:
-    """Düğümden çıkan kollar: [(aks geometrisi, profil, yön açısı derece)]. akslar: [(geometri, profil)]."""
+    """Düğümden çıkan kollar: [(aks geometrisi, profil, yön açısı derece)]. akslar: [(geometri, profil)]
+    (AksDizini ise dizinle bulunur ve noktaya göre saklanır)."""
+    onbellek = akslar._kollar if isinstance(akslar, AksDizini) else None
+    anahtar = (nokta.x(), nokta.y())
+    if onbellek is not None and anahtar in onbellek:
+        return list(onbellek[anahtar])
     temas = QgsGeometry.fromPointXY(nokta).buffer(DUGUM_TOLERANSI, 4)
     out = []
-    for geom, profil in akslar:
+    for geom, profil in _yakin_akslar(akslar, temas.boundingBox()):
         if not geom.boundingBox().intersects(temas.boundingBox()) or not geom.intersects(temas):
             continue
         pl = _noktalar(geom)
@@ -178,6 +231,9 @@ def kollar(nokta: QgsPointXY, akslar) -> list:
             geri = geom.interpolate(max(0.0, uzunluk - 1.0)).asPoint()
             out.append((geom, profil, _aci(nokta, QgsPointXY(ileri))))
             out.append((geom, profil, _aci(nokta, QgsPointXY(geri))))
+    if onbellek is not None:
+        onbellek[anahtar] = out
+        return list(out)
     return out
 
 
@@ -212,7 +268,15 @@ def ana_yol(kol_listesi, refujlu: bool = True) -> tuple | None:
 def dugumler(akslar) -> list:
     """Ağın kavşak düğümleri: en az üç kolun buluştuğu noktalar. Aks ucu bir kol, aksın içinden geçtiği
     nokta iki kol sayılır; böylece henüz bölünmemiş T ve X kesişimleri de düğümdür.
-    akslar: [(geometri, profil)]."""
+    akslar: [(geometri, profil)]; AksDizini ise işlem başına bir kez hesaplanır."""
+    if isinstance(akslar, AksDizini):
+        if akslar._geo["dugumler"] is None:
+            akslar._geo["dugumler"] = _dugumleri_bul(akslar)
+        return list(akslar._geo["dugumler"])
+    return _dugumleri_bul(akslar)
+
+
+def _dugumleri_bul(akslar) -> list:
     from qgis.core import QgsFeature, QgsSpatialIndex
     adaylar = {}
 
@@ -295,7 +359,14 @@ def uygula(diger, cozumler, akslar, pencere: QgsGeometry | None = None, ada_kena
             sonuc["uyari"].append(uyari)
         else:
             sonuc["uygulanan"] += 1
-    for dugum in dugumler(akslar):
+    noktalar = dugumler(akslar)
+    if pencere is not None:
+        # Etki dairesi pencereye değemeyecek kadar uzak düğümler baştan elenir (_pencerede onları zaten atlar);
+        # kalanlar düğüm sırasıyla işlenir.
+        kutu = pencere.boundingBox()
+        kutu.grow(en_buyuk_etki(akslar) + 1.0)
+        noktalar = [n for n in noktalar if kutu.contains(n)]
+    for dugum in noktalar:
         if any(dugum.sqrDist(n) <= DUGUM_TOLERANSI ** 2 for n in atanmis):
             continue
         if pencere is not None and not _pencerede(dugum, akslar, pencere):
@@ -328,12 +399,16 @@ def cozum_bolgesi(cozum: Cozum, akslar) -> QgsGeometry | None:
 def tam_erisim_bolgeleri(akslar) -> list:
     """Varsayılan kavşağın (_tam_erisim) refüj açıklığını ve burunlarını yazdığı bölgeler: refüjlü kolu olan
     her düğümün etki dairesi. Yerel kurma penceresi bunları bütün olarak kapsar."""
-    out = []
-    for n in dugumler(akslar):
-        kl = kollar(n, akslar)
-        if len(kl) >= 3 and any(not p.tek_yon and p.refuj > 0 for _g, p, _a in kl):
-            out.append(QgsGeometry.fromPointXY(n).buffer(etki_yaricapi(n, akslar) + 1.0, 32))
-    return out
+    return [b for b in (tam_erisim_bolgesi(n, akslar) for n in dugumler(akslar)) if b is not None]
+
+
+def tam_erisim_bolgesi(n: QgsPointXY, akslar) -> QgsGeometry | None:
+    """Bir düğümün tam_erisim_bolgeleri'ndeki bölgesi; refüjlü kolu olan kavşak değilse None. Yarıçap en çok
+    en_buyuk_etki + 1 m: yerel kurma yalnız pencereye o kadar yakın düğümlere bakar."""
+    kl = kollar(n, akslar)
+    if len(kl) >= 3 and any(not p.tek_yon and p.refuj > 0 for _g, p, _a in kl):
+        return QgsGeometry.fromPointXY(n).buffer(etki_yaricapi(n, akslar) + 1.0, 32)
+    return None
 
 
 def _pencerede(nokta, akslar, pencere) -> bool:
@@ -635,8 +710,10 @@ def donel_yaricapi(nokta: QgsPointXY, akslar, olculer: dict) -> tuple:
     kaldirim = max(max(p.sol_kaldirim, p.sag_kaldirim) for _g, p, _a in kl)
     istenen = o["dis_cap"] / 2.0 + kaldirim + 2.0 * o["giris_yaricap"] + 5.0
     sinir = istenen
+    # Uzaklığı istenen + en büyük etki yarıçapını aşan düğüm sınırı düşüremez: yalnız yakındakiler hesaplanır.
+    uzak = (istenen + en_buyuk_etki(akslar) + 1.0) ** 2
     for n in dugumler(akslar):
-        if n.sqrDist(nokta) <= DUGUM_TOLERANSI ** 2:
+        if n.sqrDist(nokta) <= DUGUM_TOLERANSI ** 2 or n.sqrDist(nokta) > uzak:
             continue
         sinir = min(sinir, math.sqrt(n.sqrDist(nokta)) - etki_yaricapi(n, akslar))
     en_az = o["dis_cap"] / 2.0 + kaldirim + 3.0
@@ -696,6 +773,10 @@ def _cikmaz_agizlari(akslar, daire) -> QgsGeometry | None:
     from .mpyy_road import bos_uclar, yari_genislik
     if not akslar:
         return None
+    # Dairedeki bir ucun çıkmaz olup olmadığına yalnız daireye değen akslar karar verir (uca 5 cm'den yakın aks).
+    kutu = daire.boundingBox()
+    kutu.grow(1.0)
+    akslar = [(g, p) for g, p in _yakin_akslar(akslar, kutu) if g.boundingBox().intersects(kutu)]
     uclar = [u for u in bos_uclar([g for g, _p in akslar]) if daire.contains(QgsGeometry.fromPointXY(u))]
     bantlar = []
     for u in uclar:
@@ -725,7 +806,7 @@ def _bolgeyi_yaz(diger, ada_kenari, daire, genis, yeni: dict, ad: str, akslar=No
     (``akslar``: [(geometri, profil)])."""
     from qgis.core import QgsFeature
     from .mpyy_road import (ADA_KENARI_KALINLIK, ADA_KENARI_TIPI, NESNE_TIP_ALANI, _alt, _features_near, hassas_fark, hassas_kesisim,
-                            _kenar_dikislerini_kapat, _line_parts, _merge_into, _new_feature, _polygonal,
+                            _kenar_dikislerini_kapat, _kopya_kaynagi, _line_parts, _merge_into, _new_feature, _polygonal,
                             _single_like)
     katman = _alt(diger)
     tip_index = katman.fields().indexOf(NESNE_TIP_ALANI)
@@ -759,7 +840,7 @@ def _bolgeyi_yaz(diger, ada_kenari, daire, genis, yeni: dict, ad: str, akslar=No
             continue
         akatman.changeGeometry(f.id(), _single_like(akatman, parcalar[0]))
         for parca in parcalar[1:]:
-            ek = QgsFeature(akatman.getFeature(f.id()))
+            ek = QgsFeature(_kopya_kaynagi(akatman, f.id()))
             ek.setGeometry(_single_like(akatman, parca))
             if fi >= 0:
                 ek.setAttribute(fi, None)
@@ -921,22 +1002,25 @@ def _ag_akslari(yolorta) -> list:
     return _akslar(yolorta, 0.0, 0.0, 8.0, {"hata": []})
 
 
-def dugum_bul(yolorta, nokta: QgsPointXY, tolerans: float = 15.0):
-    """Tıklanan noktaya en yakın kavşak düğümü (tolerans içinde) ya da None."""
-    akslar = [(g, p) for _f, g, p in _ag_akslari(yolorta)]
+def dugum_bul(yolorta, nokta: QgsPointXY, tolerans: float = 15.0, ag=None):
+    """Tıklanan noktaya en yakın kavşak düğümü (tolerans içinde) ya da None. ``ag``: işlemin Yolorta okuması
+    (mpyy_road.YolAgiAnligi); verilmezse katman okunur."""
+    akslar = ag.dizin(0.0, 0.0, 8.0) if ag is not None else [(g, p) for _f, g, p in _ag_akslari(yolorta)]
     adaylar = [(n.sqrDist(nokta), n) for n in dugumler(akslar)]
     adaylar = [a for a in adaylar if a[0] <= tolerans * tolerans]
     return min(adaylar, key=lambda a: a[0])[1] if adaylar else None
 
 
-def _yeniden_kur(yolorta, nokta: QgsPointXY) -> dict:
-    """Düğüme değen aksların çevresi yeniden kurulur (çözüm uygulanır ya da kalkar)."""
-    from .mpyy_road import yari_genislik
+def _yeniden_kur(yolorta, nokta: QgsPointXY, ag=None) -> dict:
+    """Düğüme değen aksların çevresi yeniden kurulur (çözüm uygulanır ya da kalkar). ``ag``: işlemin baştaki
+    Yolorta okuması; çözüm yazımı aksları değiştirmediği için yeniden okunmaz."""
+    from .mpyy_road import YolAgiAnligi, yari_genislik
     from ..maptools.yol_agi_izleyici import yol_agini_guncelle
-    akslar = _ag_akslari(yolorta)
+    ag = ag if ag is not None else YolAgiAnligi(yolorta)
+    akslar = ag.akslar(0.0, 0.0, 8.0, {"hata": []})
     temas = QgsGeometry.fromPointXY(nokta).buffer(DUGUM_TOLERANSI, 4)
     eski = {fid: (QgsGeometry(g), yari_genislik(p)) for fid, g, p in akslar if g.intersects(temas)}
-    return yol_agini_guncelle(eski=eski or None)
+    return yol_agini_guncelle(eski=eski or None, ag=ag)
 
 
 def cozum_ata(tip: str, nokta: QgsPointXY, olculer: dict | None = None, project=None) -> dict:
@@ -957,10 +1041,12 @@ def _cozum_ata(tip: str, nokta: QgsPointXY, olculer: dict | None, project) -> di
     if eksik:
         raise ValueError("MPYY yol katmanları projede bulunamadı.")
     yolorta = katmanlar["Yolorta"]
-    dugum = dugum_bul(yolorta, nokta)
+    from .mpyy_road import YolAgiAnligi
+    ag = YolAgiAnligi(yolorta)  # aksları işlem boyunca bir kez oku: çözüm yazımı aksları değiştirmez
+    dugum = dugum_bul(yolorta, nokta, ag=ag)
     if dugum is None:
         raise ValueError("Tıklanan yerin yakınında bir kavşak düğümü yok (en az üç yol kolunun buluştuğu nokta).")
-    akslar = [(g, p) for _f, g, p in _ag_akslari(yolorta)]
+    akslar = ag.dizin(0.0, 0.0, 8.0)
     if tip == KATLI and katli_ciftler(kollar(dugum, akslar)) is None:
         raise ValueError("Katlı kesişme, iki yolun birbirini düz kestiği dört kollu bir düğüme verilir "
                          "(alt/üst geçit; T ya da çok kollu düğümde kurulamaz).")
@@ -988,7 +1074,7 @@ def _cozum_ata(tip: str, nokta: QgsPointXY, olculer: dict | None, project) -> di
             b = bolge.boundingBox()
             olculer["bolge_r"] = round(max(b.width(), b.height()) / 2.0, 2)
         _yaz(katman, dugum, tip, olculer)
-        sonuc = _yeniden_kur(yolorta, dugum)
+        sonuc = _yeniden_kur(yolorta, dugum, ag=ag)
     uyarilar += [h for h in sonuc.get("hata", []) if "kavşak" in h.lower() or "refüj" in h.lower() or "damla" in h.lower()]
     return {"nokta": dugum, "uyari": list(dict.fromkeys(uyarilar))}  # aynı uyarı kol başına yinelenmesin
 
@@ -1070,7 +1156,9 @@ def _cozum_kaldir(nokta: QgsPointXY, project) -> bool:
         return False
     yolorta = katmanlar["Yolorta"]
     katman = cozum_katmani(project, yolorta=getattr(yolorta, "layer", yolorta))
-    dugum = dugum_bul(yolorta, nokta) or nokta
+    from .mpyy_road import YolAgiAnligi
+    ag = YolAgiAnligi(yolorta)
+    dugum = dugum_bul(yolorta, nokta, ag=ag) or nokta
     if katman is None:
         return False
     if not _yakindakiler(katman, dugum):
@@ -1079,7 +1167,7 @@ def _cozum_kaldir(nokta: QgsPointXY, project) -> bool:
     with tek_islem(project, ek=[katman]):
         _damlalari_sil(dugum, katman, project)
         _sil(katman, dugum)
-        _yeniden_kur(yolorta, dugum)
+        _yeniden_kur(yolorta, dugum, ag=ag)
     return True
 
 
