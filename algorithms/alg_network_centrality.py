@@ -67,7 +67,9 @@ class NetworkCentralityAlgorithm(PlanXBaseAlgorithm):
             "- Straightness (Doğrusallık): Ağ rotalarının kuş uçuşu düz çizgilere ne kadar yakın olduğu (Şebeke dolaysızlığı).\n"
             "- Betweenness (Aradalık): En kısa yolların kavşak ve sokaklardan geçme sıklığı (Brandes 2001).\n\n"
             "Yarıçap (Radius): Analizi yerel bir yürüme (örn: 800m) veya taşıt (örn: 5000m) havzası ile sınırlar. 0 = Global ağ ölçeği. "
-            "Maliyet alanı seçilirse yarıçap o alanın biriminde okunur.\n"
+            "Maliyet alanı seçilirse yarıçap o alanın biriminde okunur. Maliyet alanı boşsa yol uzunluğu "
+            "kullanılır; hazır cost_fwd/cost_rev sütunları kendiliğinden kullanılmaz, geometriyle "
+            "uyuşmuyorlarsa uyarılır.\n"
             "Maliyet alanında NULL, sıfır ya da negatif değer varsa işlem durur (uzunluk yerine konmaz). "
             "Örneklem kaynakları deterministiktir (eşit aralıklı); iptal edilen koşu çıktı yazmaz.\n"
             "Hem sokak aksları (Line) hem de kavşak noktaları (Point) üretilir."
@@ -132,7 +134,8 @@ class NetworkCentralityAlgorithm(PlanXBaseAlgorithm):
         samples = self.parameterAsInt(parameters, self.SAMPLES, context)
         self.require_projected(network, "Yol ağı")
 
-        graph, polylines, line_feats = self.network_graph(network, cost_field)
+        graph, polylines, line_feats = self.network_graph(
+            network, cost_field, feedback=feedback, use_prepared_costs=False)
         n = graph.num_nodes
         feedback.pushInfo(f"Graf inşa edildi: {n} düğüm / {graph.num_edges} kenar.")
 

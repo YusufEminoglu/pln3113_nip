@@ -147,7 +147,7 @@ class FacilityAdequacyAlgorithm(PlanXBaseAlgorithm):
         self.require_projected(network, "Yol ağı")
         crs = network.sourceCrs()
 
-        graph, polylines, _ = self.network_graph(network)
+        graph, polylines, _ = self.network_graph(network, feedback=feedback, use_prepared_costs=False)
         d_xy, d_feats = self.source_points(demand, crs, context.transformContext())
         f_xy, f_feats = self.source_points(facilities, crs, context.transformContext())
 

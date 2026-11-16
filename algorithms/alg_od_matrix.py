@@ -68,7 +68,9 @@ class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
             "- Destinasyon: MİA (Merkezi İş Alanı), Sanayi, Hastane, Terminal/Otogar odakları.\n"
             "- Detour Ratio (Sapma Oranı) = Ağ Mesafesi / Kuş Uçuşu Mesafe.\n"
             "- 1.35 üzeri detour oranına sahip akslar 'Kritik Engel / Barrier' olarak bayraklanır "
-            "(Demiryolu, dere veya topoğrafik kopuklukların tespiti için kullanılır)."
+            "(Demiryolu, dere veya topoğrafik kopuklukların tespiti için kullanılır).\n\n"
+            "Maliyet alanı boşsa yol uzunluğu (metre) kullanılır; hazır cost_fwd/cost_rev sütunları "
+            "kendiliğinden kullanılmaz, geometriyle uyuşmuyorlarsa uyarılır."
         )
 
     def initAlgorithm(self, config=None):
@@ -175,7 +177,8 @@ class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
         self.require_projected(network, "Yol ağı")
 
         crs = network.sourceCrs()
-        graph, polylines, line_feats = self.network_graph(network, cost_field)
+        graph, polylines, line_feats = self.network_graph(
+            network, cost_field, feedback=feedback, use_prepared_costs=False)
         n = graph.num_nodes
 
         o_xy, o_feats = self.source_points(origins, crs, context.transformContext())

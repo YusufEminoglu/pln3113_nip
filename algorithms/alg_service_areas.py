@@ -89,8 +89,8 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
             "0.40 altındaki pedshed değerleri kopuk/izole donatı olarak sınıflandırılır.\n\n"
             "Eşikler ve tampon genişliği yer metresidir ve uzunlukla yönlendirmede katmanın birimine "
             "çevrilir (EPSG:3857 gibi ölçekli sistemlerde de doğru; feet birimli KRS reddedilir); alanlar m², uzunluklar m olarak yazılır. "
-            "Hazır maliyet sütunları (cost_fwd/cost_rev) varsa eşikler o maliyetin birimindedir. "
-            "NULL, sıfır ya da negatif maliyet işlemi durdurur. İptal edilen koşu çıktı yazmaz."
+            "Yönlendirme yol uzunluğuyladır: hazır maliyet sütunları (cost_fwd/cost_rev) kullanılmaz; "
+            "geometriyle uyuşmuyorlarsa (yollar sonradan bölünmüş) uyarılır. İptal edilen koşu çıktı yazmaz."
         )
 
     def initAlgorithm(self, config=None):
@@ -213,20 +213,16 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
         self.require_projected(network, "Yol ağı")
         crs = network.sourceCrs()
 
-        graph, polylines, line_feats = self.network_graph(network)
-        field_names = [fld.name().lower() for fld in network.fields()]
-        has_prepared_cost = any(
-            name == "cost_fwd" or (name.startswith("cost_fwd_") and name[9:].isdigit())
-            for name in field_names)
-        # Uzunlukla yönlendirmede eşikler yer metresidir ve katman birimine
-        # çevrilir; hazır maliyet sütunlarında (dakika olabilir) çevrilmez.
-        unit = 1.0
-        if not has_prepared_cost:
-            unit = layer_units_per_metre(crs, network.sourceExtent(), context.transformContext())
-            if abs(unit - 1.0) > 0.01:
-                feedback.pushInfo(
-                    f"Eşikler yer metresidir; bu katmanda 1 m = {unit:.4g} katman birimi, "
-                    "eşikler çevrildi.")
+        # Eşikler yer metresidir: hazır maliyet sütunları (cost_fwd/cost_rev, dakika olabilir)
+        # kendiliğinden kullanılmaz, yol uzunluğuyla yönlendirilir (v1.15); eşikler katman
+        # birimine çevrilir.
+        graph, polylines, line_feats = self.network_graph(
+            network, feedback=feedback, use_prepared_costs=False)
+        unit = layer_units_per_metre(crs, network.sourceExtent(), context.transformContext())
+        if abs(unit - 1.0) > 0.01:
+            feedback.pushInfo(
+                f"Eşikler yer metresidir; bu katmanda 1 m = {unit:.4g} katman birimi, "
+                "eşikler çevrildi.")
         len_scale = 1.0 / unit
         area_scale = len_scale * len_scale
         buffer_u = buffer_w * unit
