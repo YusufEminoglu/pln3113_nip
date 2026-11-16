@@ -166,6 +166,9 @@ def allocate(keys, populations, target, method="oransal", zones=None, zone_share
         raise AllocationError("Hedef nüfus sayı olmalı.") from None
     if target < 0:
         raise AllocationError("Hedef nüfus negatif olamaz.")
+    if target == 0:
+        # 0 hedef bütün mahalleleri sıfıra indirirdi: girilmemiş sayılır.
+        raise AllocationError("Hedef toplam nüfus girilmedi: hedef yıl nüfusunu girin (0'dan büyük).")
     warnings = []
     null_pop = 0
     pops = []

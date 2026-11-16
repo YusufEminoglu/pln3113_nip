@@ -397,10 +397,16 @@ class TestVulnerability(unittest.TestCase):
             "D | d | pay | alan:d | yuvarla")
         res = vu.compute_index(inds, {"A": [5, 2], "B": [4, None], "C": [2, 1],
                                       "D": [None, None]})
-        self.assertEqual(res["index"], [10.0, 2.0])      # 5×4/2 ; 2×1/1
+        # Eksik B nötr puan alır: veri olan bölgelerin geometrik ortalaması (4). Puan 1 nötr değildi:
+        # 2. bölgenin K'sı 2×4/1 = 8 yerine 2×1/1 = 2 (dörtte biri) çıkardı. Hiç verisi olmayan D: 1.
+        self.assertEqual(res["index"], [10.0, 8.0])      # 5×4/2 ; 2×4/1
         self.assertEqual(res["missing_count"], [1, 2])
         self.assertEqual(res["disabled"], ["D"])
-        self.assertEqual(res["used"]["B"], [4, 1])
+        self.assertEqual(res["used"]["B"], [4.0, 4.0])
+        self.assertEqual(res["used"]["D"], [1.0, 1.0])
+        # Geometrik ortalama: 2 ve 5 puanlı iki bölge varken eksik bölge √10 alır
+        res2 = vu.compute_index(vu.parse_indicators("A | a | pay | alan:a | yuvarla"), {"A": [2, 5, None]})
+        self.assertAlmostEqual(res2["used"]["A"][2], (2 * 5) ** 0.5, places=4)
 
     def test_quantile_and_equal_scoring(self):
         ind = vu.Indicator("Q", "q", "pay", "alan:q", "dilim")

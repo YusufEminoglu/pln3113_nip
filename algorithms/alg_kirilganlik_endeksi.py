@@ -5,7 +5,6 @@ from __future__ import annotations
 from qgis.core import (
     Qgis,
     QgsCoordinateTransform,
-    QgsDistanceArea,
     QgsFeature,
     QgsGeometry,
     QgsProcessing,
@@ -106,6 +105,7 @@ class _MeasureEngine:
         self._overlay_cache = {}
         self._area_ha = None
         self._resolved = {}
+        self._da = None
 
     # -- yardımcılar ------------------------------------------------------
     def _warn(self, text):
@@ -146,16 +146,24 @@ class _MeasureEngine:
                 out = out.replace(token, name)
         return out, None
 
+    def olcer(self):
+        """Elipsoit üzerinde ölçen QgsDistanceArea: düzlem ölçü KRS'ye bağlıdır (EPSG:3857'de Tire
+        enleminde uzunluklar ~%27, alanlar ~%61 büyük çıkar ve puanlar değişirdi). Proje elipsoidi, yoksa
+        KRS'nin elipsoidi, o da yoksa WGS84 kullanılır."""
+        if self._da is None:
+            from ..core.nip_calculator import build_distance_area
+            ell = self.context.ellipsoid() if hasattr(self.context, "ellipsoid") else ""
+            if (not ell or ell.upper() == "NONE") and self.context.project() is not None:
+                ell = self.context.project().ellipsoid()
+            self._da, elipsoit, sabit = build_distance_area(self.crs, self.context.transformContext(), ell)
+            if sabit:
+                self.notes.append(f"Proje ve KRS elipsoidi tanımsız: uzunluk ve alanlar {elipsoit} elipsoidi "
+                                  "üzerinde ölçüldü.")
+        return self._da
+
     def area_ha(self):
         if self._area_ha is None:
-            da = QgsDistanceArea()
-            da.setSourceCrs(self.crs, self.context.transformContext())
-            ell = self.context.ellipsoid() if hasattr(self.context, "ellipsoid") else ""
-            if (not ell or ell.upper() == "NONE") and self.crs.isGeographic():
-                ell = "EPSG:7030"
-                self.notes.append("Coğrafi KRS: alanlar WGS84 elipsoidi üzerinde hesaplandı.")
-            if ell and ell.upper() != "NONE":
-                da.setEllipsoid(ell)
+            da = self.olcer()
             vals = []
             for g in self.geoms:
                 if g is None or g.isEmpty():
@@ -301,6 +309,7 @@ class _MeasureEngine:
         if not items:
             self._warn(f"'{role}' katmanında geometri yok.")
             return [None] * self.n
+        da = self.olcer()
         out = []
         for z in self.geoms:
             check_cancel(self.feedback)
@@ -309,7 +318,11 @@ class _MeasureEngine:
                 continue
             best = None
             for _, g in items:
-                d = 0.0 if z.intersects(g) else z.distance(g)
+                if z.intersects(g):
+                    d = 0.0
+                else:
+                    # En yakın nokta çifti KRS'de, uzaklık elipsoit üzerinde (KRS'den bağımsız metre)
+                    d = da.measureLength(z.shortestLine(g))
                 if best is None or d < best:
                     best = d
                 if best == 0.0:
@@ -521,8 +534,10 @@ class KirilganlikEndeksiAlgorithm(OngoruBaseAlgorithm):
                             f"{vu.PRESETS[k]['metin']}" for k in HAZARD_KEYS)
         return (
             "Her gösterge 1-5 puanlanır; K = Π(pay: maruziyet ve hassasiyet) / Π(payda: uyum "
-            "kapasitesi). Eksik veri uydurulmaz: puan 1 (etkisiz) alınır ve bölgenin EKSIK "
-            "sayısına yazılır. Kategori eşleşmesi Türkçe karakter ve büyük/küçük harften "
+            "kapasitesi). Eksik veri: bölgenin puanı nötr alınır (o göstergenin veri olan bölgelerdeki "
+            "puanlarının geometrik ortalaması; puan 1 payda K'yı küçültür, paydada büyütürdü) ve bölgenin "
+            "EKSIK sayısına yazılır. Uzaklık ve alanlar elipsoit üzerinde ölçülür (KRS'den bağımsız). "
+            "Kategori eşleşmesi Türkçe karakter ve büyük/küçük harften "
             "bağımsızdır ('YIĞMA' = 'yığma').\n\n"
             "Düzeltmeler: nüfus mutlak sayıyla değil yoğunlukla (kişi/ha) puanlanır; selde "
             "yüksek kot DAHA AZ maruz (göreli yükseklik), düz alan DAHA ÇOK maruz (eğim pay "

@@ -5,8 +5,12 @@
 
 Bir adım (t -> t+5):
 
-1. Yaşlanma: P[i+1](t+5) = P[i](t) · Sx[i]  (i = 0..15; Sx[15] = T80/T75);
-   açık grup: P[80+](t+5) += P[80+](t) · Sx[16]  (Sx[16] = T85/T80).
+1. Yaşlanma: P[i+1](t+5) = P[i](t) · Sx[i]  (i = 0..14);
+   75-79 -> 80+: P[75-79](t) · 5L80/5L75; açık grup: P[80+](t+5) += P[80+](t) · Sx[16]
+   (Sx[16] = T85/T80). Girdideki Sx[15] = T80/T75'tir (TÜİK hayat tablosundan, varsayılan dosyadaki
+   tanım); açık grubu T85/T80 ile yaşlandıran adımda 75-79'dan 80+'ya geçiş oranı
+   5L80/5L75 = (1 − Sx[16]) · Sx[15] / (1 − Sx[15]) olarak kullanılır (etkin_sx). T80/T75'i yalnız 75-79'a
+   uygulamak 80+ grubunu eksik bırakır (durağan nüfusta bile küçülür).
 2. Doğumlar: B = 5 · Σ ASFR[a] · (K[a](t) + K[a](t+5)) / 2   (15-49 yaş kadın).
    0-4 grubu = B · cinsiyet payı · L0/(5·l0)  -- doğumdan 0-4'e yaşama oranı;
    (0-4 -> 5-9 yaşama oranı Sx[0] burada KULLANILMAZ).
@@ -42,6 +46,8 @@ AGE_GROUPS = (
 N_GROUPS = len(AGE_GROUPS)
 FERTILE = tuple(range(3, 10))          # 15-19 ... 45-49
 STEP = 5
+# Oran olarak yıllık net göç hızının mutlak üst sınırı (yılda %20): üstü yüzde olarak yazılmış sayılır
+GOC_ORANI_UST = 0.2
 
 _DATA_PATH = os.path.join(os.path.dirname(__file__), "data", "kohort_varsayilan.json")
 _DEFAULTS_CACHE = {}
@@ -113,8 +119,24 @@ def _vector(values, what, n=N_GROUPS, allow_negative=False):
     return out
 
 
+def etkin_sx(sx):
+    """Yaşlanmada kullanılan oranlar: Sx[15] (T80/T75) yerine 75-79 -> 80+ geçiş oranı 5L80/5L75.
+
+    T80 = 5L80 + T85 ve T75 = 5L75 + T80 olduğundan 5L80/5L75 = (1 − T85/T80) · (T80/T75) / (1 − T80/T75)
+    = (1 − Sx[16]) · Sx[15] / (1 − Sx[15]). Böylece durağan nüfusta 80+ grubu korunur: 5L75 · 5L80/5L75 +
+    T80 · T85/T80 = T80. Sx[15] ya da Sx[16] 0-1 aralığının dışındaysa (ör. ölümsüz deneme girdisi 1,0)
+    oranlar olduğu gibi kullanılır.
+    """
+    out = [float(v) for v in sx]
+    s15, s16 = out[N_GROUPS - 2], out[N_GROUPS - 1]
+    if 0.0 < s15 < 1.0 and 0.0 <= s16 < 1.0:
+        out[N_GROUPS - 2] = min(1.0, (1.0 - s16) * s15 / (1.0 - s15))
+    return out
+
+
 def stationary_weights(sx):
     """Model hayat tablosundan durağan nüfus yaş payları (grup başı yaşayan oranı)."""
+    sx = etkin_sx(sx)
     w = [1.0]
     for i in range(N_GROUPS - 2):
         w.append(w[-1] * float(sx[i]))
@@ -226,8 +248,11 @@ def _prepare_params(params):
         raise CohortError("Göç türü 'yok', 'oran' ya da 'kisi' olmalı.")
     out["migration_mode"] = mode
     out["migration_value"] = float(_given(p, "migration_value", 0.0))
-    if mode == "oran" and out["migration_value"] <= -1.0:
-        raise CohortError("Yıllık net göç hızı -1'den büyük olmalı (ör. 0.01 = %1).")
+    if mode == "oran" and abs(out["migration_value"]) >= GOC_ORANI_UST:
+        # 1 yazan öğrenci %1 değil yılda %100 demiş olur: 2045'te nüfus milyarlara çıkardı.
+        raise CohortError(
+            f"Yıllık net göç hızı oran olmalı (0,01 = %1): {out['migration_value']:g} yılda "
+            f"%{out['migration_value'] * 100:g} demektir. Yüzde olarak yazdıysanız 100'e bölün.")
     out["migration_male_share"] = float(_given(p, "migration_male_share", 0.5))
     if not 0.0 <= out["migration_male_share"] <= 1.0:
         raise CohortError("Göçte erkek payı 0 ile 1 arasında olmalı.")
@@ -240,9 +265,10 @@ def _prepare_params(params):
 
 
 def _survive(vector, sx):
-    """Yaşlanma: grup i -> i+1 (Sx[i]); açık grup kendi Sx'iyle kalır. 0-4 boş döner."""
+    """Yaşlanma: grup i -> i+1 (etkin Sx[i]; 75-79 -> 80+ 5L80/5L75); açık grup kendi Sx'iyle kalır.
+    0-4 boş döner."""
     pop = np.asarray(vector, dtype=float)
-    rates = np.asarray(sx, dtype=float)
+    rates = np.asarray(etkin_sx(sx), dtype=float)
     aged = np.zeros_like(pop)
     aged[1:] = pop[:-1] * rates[:-1]
     aged[-1] += pop[-1] * rates[-1]
