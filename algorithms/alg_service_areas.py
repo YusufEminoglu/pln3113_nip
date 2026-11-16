@@ -93,6 +93,7 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
             "0.40 altındaki pedshed değerleri kopuk/izole donatı olarak sınıflandırılır.\n\n"
             "Eşikler ve tampon genişliği yer metresidir ve uzunlukla yönlendirmede katmanın birimine "
             "çevrilir (EPSG:3857 gibi ölçekli sistemlerde de doğru; feet birimli KRS reddedilir); alanlar m², uzunluklar m olarak yazılır. "
+            "Yürüme analizidir: tek yön sütunu (dir_code) uygulanmaz, her yol iki yönlü yürünür. "
             "Yönlendirme yol uzunluğuyladır: hazır maliyet sütunları (cost_fwd/cost_rev) kullanılmaz; "
             "geometriyle uyuşmuyorlarsa (yollar sonradan bölünmüş) uyarılır. İptal edilen koşu çıktı yazmaz."
         )
@@ -199,8 +200,9 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
         # Eşikler yer metresidir: hazır maliyet sütunları (cost_fwd/cost_rev, dakika olabilir)
         # kendiliğinden kullanılmaz, yol uzunluğuyla yönlendirilir (v1.15); eşikler katman
         # birimine çevrilir.
+        # Yürüme izokronu: tek yön (dir_code) kuralları uygulanmaz, her yol iki yönlü yürünür.
         graph, polylines, line_feats = self.network_graph(
-            network, feedback=feedback, use_prepared_costs=False)
+            network, feedback=feedback, use_prepared_costs=False, use_directions=False)
         unit = layer_units_per_metre(crs, network.sourceExtent(), context.transformContext())
         if abs(unit - 1.0) > 0.01:
             feedback.pushInfo(

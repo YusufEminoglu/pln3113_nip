@@ -132,7 +132,9 @@ class FacilityAdequacyAlgorithm(PlanXBaseAlgorithm):
             "ağ mesafesine eklenir. Yol ağına 150 m'den uzak nokta ağ dışı sayılır ve uyarılır. Ortak "
             "köşesi olmayan kesişmeler düğümlenir; ağ birden çok parçaysa ana ağ dışındaki noktalar "
             "uyarılır. Mesafeler yer metresidir (EPSG:3857 gibi ölçekli sistemlerde de doğru); yönlendirme "
-            "yol uzunluğuyladır, hazır maliyet sütunları kullanılmaz.\n\n"
+            "yol uzunluğuyladır, hazır maliyet sütunları kullanılmaz. Yürüme analizidir: tek yön sütunu "
+            "(dir_code) uygulanmaz, her yol iki yönlü yürünür. Araç kendi çıktısında yeniden koşarsa "
+            "kapsandi, donati, ag_mesafesi_m ve fca_erisim_skoru sütunları yeni değerlerle yazılır.\n\n"
             "Durum (Yeterli, Aşırı yüklü, Kullanılmıyor, Ağ dışı) her talebin en yakın donatıya "
             "atanmasıyla bulunur: doluluk = atanan nüfus / kapasite. Aynı mesafedeki donatılar (aynı "
             "yerdeki iki donatı gibi) talebi kapasiteleriyle orantılı paylaşır ve uyarılır. Mesafe azalımı "
@@ -206,7 +208,9 @@ class FacilityAdequacyAlgorithm(PlanXBaseAlgorithm):
         unit = layer_units_per_metre(crs, network.sourceExtent(), tc)
 
         feedback.setProgressText("Yol ağı kuruluyor")
-        graph, pieces, _ = self.network_graph(network, feedback=feedback, use_prepared_costs=False)
+        # Yürüme havzası: tek yön (dir_code) kuralları uygulanmaz, her yol iki yönlü yürünür.
+        graph, pieces, _ = self.network_graph(network, feedback=feedback, use_prepared_costs=False,
+                                              use_directions=False)
         check_cancel(feedback)
         feedback.setProgress(10.0)
         d_xy, d_feats = self.source_points(demand, crs, tc)
@@ -360,22 +364,24 @@ class FacilityAdequacyAlgorithm(PlanXBaseAlgorithm):
         if crs is not None and demand.sourceCrs() != crs:
             dem_xform = QgsCoordinateTransform(demand.sourceCrs(), crs, tc)
 
-        d_fields = self.make_fields(
+        # Kendi çıktısı üzerinde yeniden koşuda eski kapsandi/donati/... sütunları düşer, yeni değerler
+        # aynı adla yazılır (panel özeti ve stil bu adları okur).
+        d_fields, d_kept = self.make_output_fields(
             ("kapsandi", INT), ("donati", STRING),
             ("ag_mesafesi_m", DOUBLE), ("fca_erisim_skoru", DOUBLE),
-            base=demand.fields())
+            base=demand.fields(), feedback=feedback)
 
         d_sink, d_dest = self.parameterAsSink(
             parameters, self.OUT_DEMAND, context, d_fields, out_dem_wkb, crs)
         d_pts_sink, d_pts_dest = self.parameterAsSink(
             parameters, self.OUT_DEMAND_POINTS, context, d_fields, QgsWkbTypes.Type.Point, crs)
 
-        n_dem = len(demand.fields())
         for i, feat in enumerate(d_feats):
             covered = bool(reached[i])
             fac = ", ".join(f_ids[j] for j in np.nonzero(tie[:, i])[0]) if covered else ""
             cost_val = float(d_min[i]) if covered else -1.0
-            attrs = list(feat.attributes())[:n_dem] + [
+            girdi = feat.attributes()
+            attrs = [girdi[k] for k in d_kept] + [
                 1 if covered else 0, fac, round(cost_val, 1), round(float(fca_access[i]), 5)
             ]
 
