@@ -241,6 +241,8 @@ def sutun_kutusunu_ayarla(kutu, katman, adaylar, tur=None, yasak=ALAN_BENZERI, b
     kutu: QgsFieldComboBox (katman verilirse ona bağlanır) ya da sütun adlarıyla dolu QComboBox.
     Tahmin yoksa ve ``bos_birak`` açıksa kutu boş bırakılır (QgsFieldComboBox'ta boş seçime izin
     verilir): ilk sütunun (ör. alan_m2) sessizce seçili kalması yerine sayfa "sütun seçin" der.
+    Kutunun kendi süzgeci tahmin edilen sütunu göstermiyorsa tahmin yok sayılır; ``tur`` kutunun
+    süzgeciyle uyumlu verilmelidir (sayısal süzgeçli kutuya ``tur="sayi"``).
     """
     if hasattr(kutu, "setField"):  # QgsFieldComboBox
         if katman is not None and (kutu.layer() is None or kutu.layer().id() != katman.id()):
@@ -248,7 +250,10 @@ def sutun_kutusunu_ayarla(kutu, katman, adaylar, tur=None, yasak=ALAN_BENZERI, b
         ad = sutun_tahmin(katman if katman is not None else kutu.layer(), adaylar, tur, yasak)
         if ad:
             kutu.setField(ad)
-        elif bos_birak:
+            if kutu.currentField() == ad:
+                return ad
+            ad = None
+        if bos_birak:
             kutu.setAllowEmptyFieldName(True)
             kutu.setField("")
         return ad

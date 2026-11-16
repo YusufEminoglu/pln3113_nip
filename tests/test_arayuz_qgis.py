@@ -242,6 +242,12 @@ def test_sutun_tahmini():
     secilen = sutun_kutusunu_ayarla(kutu, katman, nufus, "sayi")
     _ok("katman değişince kutu yeni katmana bağlanır ve NÜFUS seçilir",
         secilen == "NÜFUS" and kutu.currentField() == "NÜFUS")
+    from qgis.core import QgsFieldProxyModel
+    sayisal = QgsFieldComboBox()
+    sayisal.setFilters(QgsFieldProxyModel.Filter.Numeric)
+    secilen = sutun_kutusunu_ayarla(sayisal, katman, fonksiyon)  # tür verilmedi: metin tahmini
+    _ok("kutunun süzgecinin göstermediği tahmin yok sayılır, kutu boş kalır",
+        secilen is None and sayisal.currentField() == "", repr(sayisal.currentField()))
     duz = QComboBox()
     duz.addItems([f.name() for f in katman.fields()])
     secilen = sutun_kutusunu_ayarla(duz, katman, fonksiyon, "metin")
