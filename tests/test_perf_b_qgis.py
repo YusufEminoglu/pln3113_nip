@@ -825,6 +825,95 @@ def test_islem_icinde_kurmaz(tmpdir):
         alan.commitChanges()
 
 
+def _yolorta_nesnesi(enkesit: dict):
+    """Enkesit alanlarıyla bellekte bir Yolorta nesnesi (eski hal için)."""
+    from pln3113_nip.core import mpyy_road as mr
+    alanlar = "&".join(f"field={a}:{'string' if a in ('YolTip', 'DonusCebiTipi') else 'double'}"
+                       for a in mr.ENKESIT_ALANLARI)
+    katman = QgsVectorLayer(f"LineString?crs=EPSG:5253&{alanlar}", "eski", "memory")
+    f = QgsFeature(katman.fields())
+    for ad, v in enkesit.items():
+        f[ad] = v
+    return f
+
+
+def test_eski_enkesit(tmpdir):
+    """Madde 2: canlı izleyici aksın eski enkesitini (nesnesini) de verir. Eski ağ eski enkesitle kesin kurulur
+    (belirsiz düğüm kuralı yok); eski hal eski enkesitin erişimiyle pencereye girer."""
+    from pln3113_nip.core import mpyy_road as mr
+    from pln3113_nip.maptools import yol_agi_izleyici as yi
+    from pln3113_nip.tests.test_yol_agi_qgis import _orta_dikey
+
+    print("Yerel kurma: aksın eski enkesiti bilinir (izleyici nesneyi verir); eski ağ ve eski erişim kesin")
+    tali = {"YolTip": "2DereceYol", "SolSeritSayisi": 1, "SagSeritSayisi": 1, "SeritGenisligi": 3.5,
+            "RefujGenisligi": 0.0, "SolKaldirimGenisligi": 2.5, "SagKaldirimGenisligi": 2.5, "KoseYaricapi": 3.0}
+    p = mr.profil_alanlardan(_yolorta_nesnesi(tali))
+    g_eski, y_eski, p_eski = mr._eski_hal((QgsGeometry(), mr.yari_genislik(p), _yolorta_nesnesi(tali)))
+    _g, _y, p_yok = mr._eski_hal((QgsGeometry(), mr.yari_genislik(p)))
+    _ok("eski hal: nesne verilirse eski profil ondan, verilmezse bilinmiyor",
+        p_eski == p and y_eski == mr.yari_genislik(p) and p_yok is None)
+
+    # Düz devam zinciri a-b-c ve b'nin bir ucundan geçen dik yol d. b'nin kaldırımı genişler: a-b-c zinciri bölünür.
+    a = QgsGeometry.fromPolylineXY([QgsPointXY(0, 0), QgsPointXY(100, 0)])
+    b = QgsGeometry.fromPolylineXY([QgsPointXY(100, 0), QgsPointXY(200, 0)])
+    c = QgsGeometry.fromPolylineXY([QgsPointXY(200, 0), QgsPointXY(300, 0)])
+    d = QgsGeometry.fromPolylineXY([QgsPointXY(100, -100), QgsPointXY(100, 0)])
+    e = QgsGeometry.fromPolylineXY([QgsPointXY(100, 0), QgsPointXY(100, 100)])
+    genis = dict(tali, SagKaldirimGenisligi=3.5)
+    p_genis = mr.profil_alanlardan(_yolorta_nesnesi(genis))
+    akslar = [(1, a, p), (2, b, p_genis), (3, c, p), (4, d, p), (5, e, p)]
+    belirsiz = {frozenset(u) for u, *_r in mr._uyeligi_degisen_zincirler(akslar, {2: (b, mr.yari_genislik(p))}, 3.0)}
+    kesin = {frozenset(u) for u, *_r in mr._uyeligi_degisen_zincirler(
+        akslar, {2: (b, mr.yari_genislik(p), _yolorta_nesnesi(tali))}, 3.0)}
+    _ok("eski enkesit biliniyorsa yalnız eşleşmesi gerçekten değişen zincirler (b'nin ucundan geçen d-e girmez)",
+        kesin == {frozenset({1, 2, 3}), frozenset({1}), frozenset({2}), frozenset({3})}
+        and frozenset({4, 5}) in belirsiz, f"kesin {sorted(map(sorted, kesin))}, belirsiz {sorted(map(sorted, belirsiz))}")
+    yari_ayni = dict(tali, KoseYaricapi=12.0)
+    akslar_r = [(1, a, p), (2, b, mr.profil_alanlardan(_yolorta_nesnesi(yari_ayni))), (3, c, p), (4, d, p), (5, e, p)]
+    eski_r = {2: (b, mr.yari_genislik(p), _yolorta_nesnesi(tali))}
+    kesin_r = {frozenset(u) for u, *_r in mr._uyeligi_degisen_zincirler(akslar_r, eski_r, 3.0)}
+    once_r = {frozenset(u) for u, *_r in mr._uyeligi_degisen_zincirler(akslar_r, {2: eski_r[2][:2]}, 3.0)}
+    _ok("yarı genişliği değişmeyen enkesit değişikliği (köşe yarıçapı) de üyeliği değiştirir; eski nesneyle görülür",
+        frozenset({1, 2, 3}) in kesin_r and not once_r, f"kesin {sorted(map(sorted, kesin_r))}, nesnesiz {once_r}")
+
+    # Canlı izleyici: kaldırım genişlerken yerel kurmaya aksın eski nesnesi gider; köşe yarıçapı küçülünce eski hal
+    # eski enkesitin erişimiyle pencereye girer.
+    _alan, cizgi, _ = _ag(tmpdir, "eski_enkesit", 4, {"KoseYaricapi": 12.0})
+    hedef, _c, _y1, _y2 = _orta_dikey(cizgi, 1.5)
+    izleyici = yi.YolAgiIzleyici(gecikme_ms=50)
+    gelen, eskiler, girisler = [], [], []
+    izleyici.guncellendi.connect(gelen.append)
+    asil, asil_yp = yi.yol_agini_guncelle, mr._yerel_pencere
+
+    def sarmal(*a_, **k_):
+        eskiler.append(k_.get("eski"))
+        return asil(*a_, **k_)
+
+    def yp(akslar_, degisen_):
+        girisler.append(list(degisen_))
+        return asil_yp(akslar_, degisen_)
+    yi.yol_agini_guncelle, mr._yerel_pencere = sarmal, yp
+    izleyici.etkin(True)
+    try:
+        cizgi.startEditing()
+        cizgi.changeAttributeValue(hedef.id(), cizgi.fields().indexOf("KoseYaricapi"), 3.0)
+        _bekle(lambda: bool(gelen) and not izleyici._kuruluyor, 30.0)
+    finally:
+        yi.yol_agini_guncelle, mr._yerel_pencere = asil, asil_yp
+        izleyici.etkin(False)
+    v = (eskiler[0] or {}).get(hedef.id()) if eskiler else None
+    eski_r = float(v[2]["KoseYaricapi"]) if v is not None and len(v) > 2 else None
+    p_once = mr.profil_alanlardan(v[2]) if eski_r is not None else None
+    etkiler = [e_ for f_, _g_, _y_, e_ in (girisler[0] if girisler else []) if f_ == hedef.id()]
+    _ok("izleyici yerel kurmaya aksın eski nesnesini verir; eski hal eski enkesitin (R = 12 m) erişimiyle girer",
+        eski_r == 12.0 and len(etkiler) == 2 and max(etkiler) == mr._etki_yaricapi(p_once) > min(etkiler)
+        and len(gelen) == 1, f"eski R {eski_r}, erişim {[round(x, 1) for x in etkiler]}, "
+        f"yerel {gelen[0].get('yerel') if gelen else None}")
+    cizgi.commitChanges()
+    if _alan.isEditable():
+        _alan.commitChanges()
+
+
 def run_all(tmpdir):
     test_okumalar(tmpdir)
     test_kavsak_dizini(tmpdir)
@@ -838,6 +927,7 @@ def run_all(tmpdir):
     test_kayit_yeniden_kurmaz(tmpdir)
     test_uyarlanir_gecikme()
     test_islem_icinde_kurmaz(tmpdir)
+    test_eski_enkesit(tmpdir)
     QgsProject.instance().clear()
     passed = sum(_RESULTS)
     print("-" * 60)

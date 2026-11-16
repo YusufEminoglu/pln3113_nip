@@ -8,7 +8,7 @@ düğüm sürükleyerek değiştirilebilir.
 """
 from __future__ import annotations
 
-from qgis.core import QgsFeatureRequest, QgsGeometry, QgsProject
+from qgis.core import QgsFeature, QgsFeatureRequest, QgsGeometry, QgsProject
 from qgis.PyQt.QtCore import QObject, QTimer, pyqtSignal
 
 _IZLEME_DISI = [0]
@@ -510,7 +510,9 @@ class YolAgiIzleyici(QObject):
         self._zamanlayici.setInterval(gecikme_ms)
         self._zamanlayici.timeout.connect(self._calistir)
         self._katman = None
-        self._onbellek = {}  # aks fid -> (geometri, yarı genişlik): değişiklikten önceki hal
+        # aks fid -> (geometri, yarı genişlik, enkesit alanlarıyla nesne): değişiklikten önceki hal. Nesne yerel kurmaya
+        # aksın eski enkesitini verir (eski ağ kesin kurulur, enkesiti küçülen aksın eski köşe dolguları pencerede kalır).
+        self._onbellek = {}
         # Önbellek bağlanınca bütün katmandan kurulur, sonra yalnız değişen fid'ler okunur: düzenleme, geri alma,
         # kayıt (geçici fid -> kalıcı fid) ve vazgeçme sinyalleri fid'i işaretler. Katman yeniden yüklenince ve
         # tam kurmadan sonra yine baştan okunur.
@@ -671,7 +673,7 @@ class YolAgiIzleyici(QObject):
         self._onbellek.update(self._yollar(QgsFeatureRequest().setFilterFids(list(kirli))))
 
     def _yollar(self, istek):
-        """İstekteki Yolorta aksları: (fid, (geometri, yarı genişlik)). Yalnız tür ve enkesit sütunları okunur."""
+        """İstekteki Yolorta aksları: (fid, (geometri, yarı genişlik, nesne)). Yalnız tür ve enkesit sütunları okunur."""
         from ..core.mpyy_road import ENKESIT_ALANLARI as PROFIL_ALANLARI, profil_alanlardan, yari_genislik
         alanlar = self._katman.fields()
         istek.setSubsetOfAttributes([a for a in PROFIL_ALANLARI + ("mpyy_tur",) if alanlar.indexOf(a) >= 0], alanlar)
@@ -685,7 +687,7 @@ class YolAgiIzleyici(QObject):
                 yari = yari_genislik(profil_alanlardan(f))
             except ValueError:
                 yari = 0.0
-            yield f.id(), (QgsGeometry(f.geometry()), yari)
+            yield f.id(), (QgsGeometry(f.geometry()), yari, QgsFeature(f))
 
     def _eklendi(self, fid):
         """Yeni aks önbelleğe girer. QGIS'in çizim araçlarıyla (ya da yapıştırarak) eklenen aksın
@@ -710,7 +712,7 @@ class YolAgiIzleyici(QObject):
             yari = yari_genislik(profil_alanlardan(f))
         except ValueError:
             yari = 0.0
-        self._onbellek[fid] = (QgsGeometry(f.geometry()), yari)
+        self._onbellek[fid] = (QgsGeometry(f.geometry()), yari, QgsFeature(f))
 
     def _degisti(self, fid):
         # Aksın son kurmadan önceki hali; önbellekte yoksa (eski hali bilinmiyor) tam kurma.

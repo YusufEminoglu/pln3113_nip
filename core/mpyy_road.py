@@ -2751,23 +2751,42 @@ def _bolgelerle_genislet(pencere, ak, cozumler):
     return pencere
 
 
-def _uyeligi_degisen_zincirler(akslar, eski: dict, kose: float, yeni_z=None) -> list:
+def _eski_hal(v, kaldirim: float = 0.0, refuj: float = 0.0, kose: float = VARSAYILAN_KOSE_YARICAPI) -> tuple:
+    """Yerel kurmanın ``eski[fid]`` değeri -> (eski geometri, eski yarı genişlik, eski profil ya da None).
+
+    Değer (geometri, yarı genişlik) ya da (geometri, yarı genişlik, aksın düzenlemeden önceki nesnesi) olabilir;
+    canlı izleyici nesneyi de verir. Profil o nesnenin enkesit alanlarından kurmanın varsayılanlarıyla okunur;
+    okunamazsa None (eski enkesit bilinmiyor)."""
+    profil = None
+    if len(v) > 2 and v[2] is not None:
+        with contextlib.suppress(ValueError):
+            profil = profil_alanlardan(v[2], kaldirim, refuj, kose)
+    return v[0], v[1], profil
+
+
+def _uyeligi_degisen_zincirler(akslar, eski: dict, kose: float, yeni_z=None, kaldirim: float = 0.0,
+                               refuj: float = 0.0) -> list:
     """Düzenlemenin zincir üyeliğini değiştirdiği zincirler (eski ve yeni halleri):
     [(üye fid'leri, geometri, yarı genişlik, etki yarıçapı)].
 
     Düz devam eşleşmesi (seritlere_birlestir) bir düğümdeki uçlara bakar; düzenleme değişen
     aksın düğümlerinde eşleşmeyi değiştirip pencere dışına uzanan bir zincirin üyeliğini,
-    dolayısıyla platformunu değiştirebilir. Eski ağ değişen aksların eski geometrisiyle
-    kurulur; eski enkesiti bilinmeyen aksın (silinen ya da enkesiti değişen) düğümünden
-    geçen bütün yeni zincirler de değişmiş sayılır. ``yeni_z``: zincir_uyeleri(akslar), çağıran
-    hesapladıysa (yerel kurma aynı zincirleri kurmada da kullanır)."""
+    dolayısıyla platformunu değiştirebilir. Eski ağ değişen aksların eski geometrisi ve eski
+    enkesitiyle kurulur (``eski`` aksın eski nesnesini de veriyorsa, bkz. _eski_hal). Eski enkesiti
+    bilinmeyen aksın (silinen ya da enkesiti değişen) düğümünden geçen bütün yeni zincirler de değişmiş
+    sayılır. ``yeni_z``: zincir_uyeleri(akslar), çağıran hesapladıysa (yerel kurma aynı zincirleri kurmada da
+    kullanır)."""
     simdi = {fid: (g, p) for fid, g, p in akslar}
     eski_ag, belirsiz = [], []
     for fid, g, p in akslar:
         if fid not in eski:
             eski_ag.append((fid, g, p))
             continue
-        eski_geom, eski_yari = eski[fid]
+        eski_geom, eski_yari, eski_p = _eski_hal(eski[fid], kaldirim, refuj, kose)
+        if eski_p is not None:  # eski enkesit biliniyor: eski ağ kesin, belirsiz düğüm yok
+            if eski_geom is not None and not eski_geom.isEmpty():
+                eski_ag.append((fid, eski_geom, eski_p))
+            continue
         enkesit_degisti = abs(eski_yari - yari_genislik(p)) > 1e-6
         if eski_geom is not None and not eski_geom.isEmpty():
             eski_ag.append((fid, eski_geom, p))
@@ -2775,8 +2794,12 @@ def _uyeligi_degisen_zincirler(akslar, eski: dict, kose: float, yeni_z=None) -> 
                 belirsiz.append(eski_geom)
         if enkesit_degisti:
             belirsiz.append(g)
-    for fid, (eski_geom, _y) in eski.items():
+    for fid, v in eski.items():
+        eski_geom, _y, eski_p = _eski_hal(v, kaldirim, refuj, kose)
         if fid not in simdi and eski_geom is not None and not eski_geom.isEmpty():
+            if eski_p is not None:
+                eski_ag.append((fid, eski_geom, eski_p))
+                continue
             eski_ag.append((fid, eski_geom, YolProfili(kose_yaricapi=kose)))
             belirsiz.append(eski_geom)
     eski_z = zincir_uyeleri(eski_ag)
@@ -2948,22 +2971,26 @@ def yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski: dict, adalar=None, ada
     ag = ag if ag is not None else YolAgiAnligi(yolorta)
     akslar = _akslar(yolorta, kaldirim, refuj, kose, sayac, ag)
     simdi = {fid: (geom, p) for fid, geom, p in akslar}
-    if any(eski_geom is None and fid not in simdi for fid, (eski_geom, _y) in eski.items()):
+    if any(v[0] is None and fid not in simdi for fid, v in eski.items()):
         # Yeni çizilen aks kurulmadan kaydedildi (fid değişti): yeri bilinmiyor, bütün ağ kurulur.
         return yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar, ada_suzgeci, sinir, kaldirim, refuj, kose,
                                      ada_hedefi, sinirda_kes, cozumler, ag=ag)
     degisen = []
-    for fid, (eski_geom, eski_yari) in eski.items():
+    for fid, v in eski.items():
+        eski_geom, eski_yari, eski_p = _eski_hal(v, kaldirim, refuj, kose)
         yeni = simdi.get(fid)
         etki = _etki_yaricapi(yeni[1]) if yeni else _etki_yaricapi(YolProfili(kose_yaricapi=kose))
+        # Eski hal eski enkesitin erişimiyle (biliniyorsa): köşe yarıçapı ya da kaldırım küçülünce eski köşe
+        # dolguları yeni enkesitin kavşak bölgesinden taşabilir.
+        eski_etki = max(etki, _etki_yaricapi(eski_p)) if eski_p is not None else etki
         if eski_geom is not None and not eski_geom.isEmpty():
-            degisen.append((fid, eski_geom, max(eski_yari, yari_genislik(yeni[1]) if yeni else 0.0), etki))
+            degisen.append((fid, eski_geom, max(eski_yari, yari_genislik(yeni[1]) if yeni else 0.0), eski_etki))
         if yeni is not None:
             degisen.append((fid, yeni[0], max(eski_yari, yari_genislik(yeni[1])), etki))
     # Düzenleme düz devam eşleşmesini değiştirdiyse üyeliği değişen zincirler bütünüyle pencereye girer.
     # Ağın zincirleri bir kez kurulur: üyelik karşılaştırması ve pencerenin kurulması aynı zincirleri kullanır.
     yeni_z = zincir_uyeleri(akslar)
-    degisen += _uyeligi_degisen_zincirler(akslar, eski, kose, yeni_z=yeni_z)
+    degisen += _uyeligi_degisen_zincirler(akslar, eski, kose, yeni_z=yeni_z, kaldirim=kaldirim, refuj=refuj)
     pencere = _yerel_pencere(akslar, degisen)
     if pencere is None:
         return sayac
