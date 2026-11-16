@@ -1251,6 +1251,10 @@ class TireNipDockWidget(QDockWidget):
         from .core.hizli_cizim import HizliCizim
         self._hizli_cizim = HizliCizim(self.iface, self)
         self._hizli_cizim.durumDegisti.connect(self._hizli_cizim_durumu)
+        # Seçim vurgusu: taramalı plan alanlarında seçili nesne sarı (açık plana, açılan projeye, renk değişince);
+        # üstteki alanların örttüğü seçim (resmî şemada ada kenarı gibi) tuval çizilince en üste.
+        from .core.secim_vurgusu import SecimVurgusu
+        self._secim_vurgusu = SecimVurgusu(self, canvas=self.iface.mapCanvas() if self.iface else None)
         self.chk_hizli_cizim = QCheckBox("Hızlı çizim (sade görünüm)")
         self.chk_hizli_cizim.setToolTip(
             "Büyük planda çizerken haritayı hızlandırır: plan katmanları taramasız, sembolsüz ve yazısız, "
@@ -2548,6 +2552,10 @@ class TireNipDockWidget(QDockWidget):
                 hizli.kapat()
             with contextlib.suppress(RuntimeError):
                 hizli.coz()
+        vurgu = getattr(self, "_secim_vurgusu", None)
+        if vurgu is not None:
+            with contextlib.suppress(RuntimeError):
+                vurgu.coz()
         with contextlib.suppress(TypeError, RuntimeError):
             QgsProject.instance().layersAdded.disconnect(self._ag_durumu_zamanla)
         if self.iface:

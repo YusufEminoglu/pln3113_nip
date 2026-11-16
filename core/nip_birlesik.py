@@ -79,6 +79,7 @@ from .nip_workspace import (
     apply_sld_to_layer,
     caption,
 )
+from .secim_vurgusu import vurgu_uygula
 
 KIND = "MPYY_BIRLESIK"
 GROUP_NAME = "MPYY 1.1.7 NİP (Birleşik: alan, çizgi, nokta)"
@@ -1235,6 +1236,7 @@ def load_birlesik_layers(path: str, project: QgsProject | None = None, **kwargs)
         configure_birlesik_layer(lyr, sinif, tablolar_k, _expr_string(katalog.id()), refs, fast)
         lejant_daralt(lyr)
         lejanti_izle(lyr)
+        vurgu_uygula(lyr, project)  # alan katmanı: e-Plan taraması seçim rengini örter, seçili ada sarı
     loaded.update(tablolar_k)
     return {lyr.name(): lyr for lyr in loaded.values()}
 

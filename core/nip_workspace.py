@@ -35,6 +35,7 @@ from qgis.PyQt.QtGui import QImage
 from qgis.PyQt.QtXml import QDomDocument
 
 from .nip_checks import apply_checks
+from .secim_vurgusu import vurgu_uygula
 
 gdal.UseExceptions()
 
@@ -869,6 +870,7 @@ def load_yerel_nip_layers(
         if apply_styles:
             import_yerel_template_style(layer, name)
         project.addMapLayer(layer, False)
+        vurgu_uygula(layer, project)  # taramalı alan stilinde seçili nesne sarı
         group.addLayer(layer)
         loaded[name] = layer
 
@@ -952,6 +954,7 @@ def load_mpyy_117_layers(path: str, project: QgsProject | None = None, **kwargs)
                 etiketleri_kur(layer)
             layer.setCustomProperty(MPYY_TYPE_PROPERTY, tname)
             project.addMapLayer(layer, False)
+            vurgu_uygula(layer, project)  # e-Plan taraması seçim rengini örter: seçili nesne sarı
             group.addLayer(layer)
             loaded.append(layer)
             typed[tname] = (layer, ft)
