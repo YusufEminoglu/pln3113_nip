@@ -34,6 +34,35 @@ from ..core.planx_engine.planx_base import (
 )
 
 
+#: Sütun tahmini adayları (panel ve uyarı aynı listeyi kullanır; core.arayuz.sutun_tahmin).
+KIMLIK_ADAYLARI = ("ad", "adi", "isim", "name", "tesis_adi", "donati_adi", "donati", "kod", "id", "fid")
+KAPASITE_ADAYLARI = ("kapasite", "capacity", "kontenjan", "ogrenci", "yatak", "kisi_kapasitesi")
+NUFUS_ADAYLARI = ("nufus", "population", "pop", "toplam_nufus", "fiili_nufus", "brut_nufus")
+#: Nüfus diye seçilmeyecek ad parçaları (yoğunluk ve oran kişi sayısı değildir).
+NUFUS_YASAK = ("yogunluk", "density", "oran", "ratio", "yuzde", "artis")
+
+
+def alan_benzeri_mi(sutun_adi) -> bool:
+    """Sütun adı alan ya da uzunluk ölçüsü gibi mi (alan_m2, AdaAlani, Shape_Area ...).
+
+    core.arayuz.sutun_tahmin'in ALAN_BENZERI kuralıyla: adı yalnız kendisinden oluşan aday
+    listesinde bile seçilmiyorsa ölçü sütunudur.
+    """
+    from ..core.arayuz import sutun_tahmin
+    return bool(sutun_adi) and sutun_tahmin([sutun_adi], [sutun_adi]) is None
+
+
+def kapasite_uyarisi(sutun_adi, katman_alanlari=None):
+    """Kapasite sütunu alan gibiyse öğrenciye uyarı metni, değilse None."""
+    if not alan_benzeri_mi(sutun_adi):
+        return None
+    from ..core.arayuz import sutun_tahmin
+    oneri = sutun_tahmin(katman_alanlari, KAPASITE_ADAYLARI, tur="sayi") if katman_alanlari is not None else None
+    sonu = (f"Ek-2 standardına bölün ya da '{oneri}' sütununu seçin." if oneri
+            else "Ek-2 standardına (m²/kişi) bölün ya da kişi cinsinden bir kapasite sütunu seçin.")
+    return f"Kapasite sütunu '{sutun_adi}' alan (m²) gibi; 2SFCA kişi bekler. {sonu}"
+
+
 def parse_number(value):
     """Öznitelik değerini sayıya çevirir; NULL/boş/geçersiz/NaN için None döndürür."""
     if value is None:
@@ -208,6 +237,15 @@ class FacilityAdequacyAlgorithm(PlanXBaseAlgorithm):
             else:
                 capacity_values.append(default_cap)
 
+        if cap_idx >= 0:
+            uyari = kapasite_uyarisi(cap_field, facilities.fields())
+            if uyari:
+                feedback.pushWarning(uyari)
+        else:
+            feedback.pushWarning(
+                f"Kapasite sütunu seçilmedi: her donatı varsayılan kapasiteyle ({default_cap:g}) hesaplandı.")
+        if pop_idx < 0:
+            feedback.pushWarning("Nüfus sütunu seçilmedi: her talep noktası 1 kişi sayıldı.")
         if sayac["nufus_bos"]:
             feedback.pushWarning(
                 f"{sayac['nufus_bos']} talep noktasında nüfus değeri boş (NULL) veya sayı değil; "

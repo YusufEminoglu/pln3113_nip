@@ -6001,32 +6001,30 @@ class TireNipDockWidget(QDockWidget):
                 proj.addMapLayer(layer)
 
     def _on_fca_fac_layer_changed(self, layer):
+        """Donatı katmanı seçilince ad ve kapasite sütunlarını ortak tahminle seçer.
+
+        Türkçe harf ve büyük-küçük harf duyarsızdır (KAPASİTE, Kapasite); alan_m2 gibi ölçü
+        sütunları kapasite diye seçilmez, uygun sütun yoksa kutu boş kalır."""
         if not layer or not isinstance(layer, QgsVectorLayer) or not layer.isValid():
             self.cmb_fca_id_field.setLayer(None)
             self.cmb_fca_cap_field.setLayer(None)
             return
-        self.cmb_fca_id_field.setLayer(layer)
-        self.cmb_fca_cap_field.setLayer(layer)
-
-        field_names = [f.name() for f in layer.fields()]
-        id_match = next((f for f in field_names if f.lower() in ("ad", "adi", "name", "id", "tesis_adi", "donati_adi")), None)
-        if id_match:
-            self.cmb_fca_id_field.setField(id_match)
-
-        cap_match = next((f for f in field_names if any(k in f.lower() for k in ("kapasite", "capacity", "ogrenci", "yatak", "kontenjan", "alan"))), None)
-        if cap_match:
-            self.cmb_fca_cap_field.setField(cap_match)
+        from .algorithms.alg_facility_adequacy import KAPASITE_ADAYLARI, KIMLIK_ADAYLARI
+        sutun_kutusunu_ayarla(self.cmb_fca_id_field, layer, KIMLIK_ADAYLARI, yasak=())
+        sutun_kutusunu_ayarla(self.cmb_fca_cap_field, layer, KAPASITE_ADAYLARI, tur="sayi")
 
     def _on_fca_dem_layer_changed(self, layer):
+        """Talep katmanı seçilince nüfus sütununu ortak tahminle seçer (NÜFUS, FIILI_TAHMINI_NUFUS).
+
+        Alan, yoğunluk ve oran sütunları nüfus diye seçilmez; uygun sütun yoksa kutu boş kalır ve
+        çalıştırırken nüfus sütunu istenir."""
         if not layer or not isinstance(layer, QgsVectorLayer) or not layer.isValid():
             self.cmb_fca_pop_field.setLayer(None)
             return
-        self.cmb_fca_pop_field.setLayer(layer)
-
-        field_names = [f.name() for f in layer.fields()]
-        pop_match = next((f for f in field_names if any(k in f.lower() for k in ("nufus", "pop", "population", "brut_nufus", "bagimsizbolumsayi", "hane"))), None)
-        if pop_match:
-            self.cmb_fca_pop_field.setField(pop_match)
+        from .algorithms.alg_facility_adequacy import NUFUS_ADAYLARI, NUFUS_YASAK
+        from .core.arayuz import ALAN_BENZERI
+        sutun_kutusunu_ayarla(self.cmb_fca_pop_field, layer, NUFUS_ADAYLARI, tur="sayi",
+                              yasak=ALAN_BENZERI + NUFUS_YASAK)
 
     def _on_run_2sfca(self):
         fac_layer = self.cmb_fca_facilities.currentLayer()
@@ -6047,6 +6045,12 @@ class TireNipDockWidget(QDockWidget):
         cap_field = self.cmb_fca_cap_field.currentField().strip() or None
         pop_field = self.cmb_fca_pop_field.currentField().strip() or None
         default_cap = self.spn_fca_default_cap.value()
+        if not pop_field:
+            QMessageBox.warning(
+                self, "2SFCA",
+                "Nüfus sütununu seçin. 2SFCA her talep noktasını nüfusuyla tartar; sütun boş "
+                "kalırsa her ada 1 kişi sayılır.")
+            return
 
         is_dem_poly = (QgsWkbTypes.geometryType(dem_layer.wkbType()) == QgsWkbTypes.GeometryType.PolygonGeometry)
         is_fac_poly = (QgsWkbTypes.geometryType(fac_layer.wkbType()) == QgsWkbTypes.GeometryType.PolygonGeometry)
