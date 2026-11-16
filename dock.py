@@ -15,7 +15,7 @@ try:
     import processing
 except ImportError:
     processing = None
-from qgis.PyQt.QtCore import QSize, Qt, QTimer, QUrl, QVariant
+from qgis.PyQt.QtCore import QSize, Qt, QTimer, QUrl
 from qgis.PyQt.QtGui import QColor, QDesktopServices, QFont, QIcon
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView,
@@ -62,7 +62,6 @@ from qgis.core import (
     QgsFillSymbol,
     QgsGeometry,
     QgsGraduatedSymbolRenderer,
-    QgsMapLayerProxyModel,
     QgsMarkerSymbol,
     QgsPointXY,
     QgsProject,
@@ -76,7 +75,7 @@ from qgis.core import (
 )
 from qgis.gui import QgsFieldComboBox, QgsMapLayerComboBox, QgsProjectionSelectionWidget
 
-from .core.compat import nokta_poligon_suzgeci
+from .core.compat import FIELD_DOUBLE, FIELD_INT, FIELD_STRING, katman_suzgeci
 from .core.cleaner import GeometryCleanerEngine
 from .core.field_estimator import FieldEstimatorEngine
 from .core.nip_calculator import (
@@ -550,7 +549,7 @@ class TireNipDockWidget(QDockWidget):
         box_layout.addWidget(lbl)
 
         self.cmb_clean_layer = QgsMapLayerComboBox()
-        self.cmb_clean_layer.setFilters(QgsMapLayerProxyModel.Filter.PolygonLayer)
+        self.cmb_clean_layer.setFilters(katman_suzgeci("poligon"))
         box_layout.addWidget(self.cmb_clean_layer)
         layout.addWidget(box_input)
 
@@ -758,10 +757,10 @@ class TireNipDockWidget(QDockWidget):
         err_layer = QgsVectorLayer(f"Point?crs={crs_auth}", f"{layer.name() if layer else 'Plan'}_GEOMETRI_HATALARI", "memory")
         prov = err_layer.dataProvider()
         prov.addAttributes([
-            QgsField("hata_no", QVariant.Int),
-            QgsField("poligon_fid", QVariant.Int),
-            QgsField("hata_turu", QVariant.String),
-            QgsField("detay", QVariant.String),
+            QgsField("hata_no", FIELD_INT),
+            QgsField("poligon_fid", FIELD_INT),
+            QgsField("hata_turu", FIELD_STRING),
+            QgsField("detay", FIELD_STRING),
         ])
         err_layer.updateFields()
 
@@ -1567,7 +1566,7 @@ class TireNipDockWidget(QDockWidget):
         lay_bil = QVBoxLayout(box_bil)
         lay_bil.setSpacing(4)
         self.cmb_bil_bolge = QgsMapLayerComboBox()
-        self.cmb_bil_bolge.setFilters(QgsMapLayerProxyModel.Filter.PolygonLayer)
+        self.cmb_bil_bolge.setFilters(katman_suzgeci("poligon"))
         self.cmb_bil_bolge.setAllowEmptyLayer(True)
         self.cmb_bil_bolge.setLayer(None)
         self.cmb_bil_bolge.setToolTip("Planlama birimi (mahalle, bölge) katmanı: donatı ve yol payı yalnız aynı "
@@ -1853,7 +1852,7 @@ class TireNipDockWidget(QDockWidget):
         form_plat.setSpacing(6)
 
         self.cmb_road_layer = QgsMapLayerComboBox()
-        self.cmb_road_layer.setFilters(QgsMapLayerProxyModel.Filter.LineLayer)
+        self.cmb_road_layer.setFilters(katman_suzgeci("cizgi"))
         form_plat.addRow("Yol Orta Çizgisi Katmanı:", self.cmb_road_layer)
 
         self.cmb_road_width_field = QComboBox()
@@ -1898,7 +1897,7 @@ class TireNipDockWidget(QDockWidget):
         form_kavsak.setSpacing(6)
 
         self.cmb_kavsak_layer = QgsMapLayerComboBox()
-        self.cmb_kavsak_layer.setFilters(QgsMapLayerProxyModel.Filter.LineLayer)
+        self.cmb_kavsak_layer.setFilters(katman_suzgeci("cizgi"))
         form_kavsak.addRow("İşlenecek Platform Çizgileri:", self.cmb_kavsak_layer)
 
         self.spn_kavsak_trim = QDoubleSpinBox()
@@ -1928,11 +1927,11 @@ class TireNipDockWidget(QDockWidget):
         form_poly.setSpacing(6)
 
         self.cmb_poly_road_layer = QgsMapLayerComboBox()
-        self.cmb_poly_road_layer.setFilters(QgsMapLayerProxyModel.Filter.LineLayer)
+        self.cmb_poly_road_layer.setFilters(katman_suzgeci("cizgi"))
         form_poly.addRow("Kapanmış Yol Sınır Çizgileri:", self.cmb_poly_road_layer)
 
         self.cmb_poly_plan_layer = QgsMapLayerComboBox()
-        self.cmb_poly_plan_layer.setFilters(QgsMapLayerProxyModel.Filter.PolygonLayer)
+        self.cmb_poly_plan_layer.setFilters(katman_suzgeci("poligon"))
         form_poly.addRow("NİP İmar Planı Fonksiyon Katmanı:", self.cmb_poly_plan_layer)
 
         lay_poly.addLayout(form_poly)
@@ -3287,7 +3286,7 @@ class TireNipDockWidget(QDockWidget):
         f_layout.addRow("Analiz modu:", self.cmb_analysis_mode)
 
         self.cmb_nip_layer = QgsMapLayerComboBox()
-        self.cmb_nip_layer.setFilters(QgsMapLayerProxyModel.Filter.PolygonLayer)
+        self.cmb_nip_layer.setFilters(katman_suzgeci("poligon"))
         self.cmb_nip_layer.layerChanged.connect(self._nip_layer_combo_changed)
         f_layout.addRow("Analiz katmanı:", self.cmb_nip_layer)
 
@@ -3300,7 +3299,7 @@ class TireNipDockWidget(QDockWidget):
         f_layout.addRow("İkincil sütun (ops.):", self.cmb_secondary_fonk_field)
 
         self.cmb_sinir_layer = QgsMapLayerComboBox()
-        self.cmb_sinir_layer.setFilters(QgsMapLayerProxyModel.Filter.PolygonLayer)
+        self.cmb_sinir_layer.setFilters(katman_suzgeci("poligon"))
         self.cmb_sinir_layer.setAllowEmptyLayer(True)
         self.cmb_sinir_layer.layerChanged.connect(self._sinir_layer_combo_changed)
         f_layout.addRow("Plan onama sınırı (ops.):", self.cmb_sinir_layer)
@@ -3329,12 +3328,12 @@ class TireNipDockWidget(QDockWidget):
         f_layout.addRow(self.lbl_sinir_foolproof)
 
         self.cmb_yol_layer = QgsMapLayerComboBox()
-        self.cmb_yol_layer.setFilters(QgsMapLayerProxyModel.Filter.LineLayer)
+        self.cmb_yol_layer.setFilters(katman_suzgeci("cizgi"))
         self.cmb_yol_layer.setAllowEmptyLayer(True)
         f_layout.addRow("Yol aksları (ops.):", self.cmb_yol_layer)
 
         self.cmb_yol_poligon_layer = QgsMapLayerComboBox()
-        self.cmb_yol_poligon_layer.setFilters(QgsMapLayerProxyModel.Filter.PolygonLayer)
+        self.cmb_yol_poligon_layer.setFilters(katman_suzgeci("poligon"))
         self.cmb_yol_poligon_layer.setAllowEmptyLayer(True)
         self.cmb_yol_poligon_layer.setLayer(None)
         self.cmb_yol_poligon_layer.setToolTip(
@@ -4198,19 +4197,19 @@ class TireNipDockWidget(QDockWidget):
             out_prov = out_layer.dataProvider()
 
             out_fields = QgsFields(layer.fields())
-            out_fields.append(QgsField('AlanHa', QVariant.Double))
-            out_fields.append(QgsField('ALT_SNR', QVariant.Double))
-            out_fields.append(QgsField('UST_SNR', QVariant.Double))
-            out_fields.append(QgsField('ALT_NUFUS', QVariant.Double))
-            out_fields.append(QgsField('UST_NUFUS', QVariant.Double))
-            out_fields.append(QgsField('k_m2_ALT_NUFUS', QVariant.Double))
-            out_fields.append(QgsField('k_m2_UST_NUFUS', QVariant.Double))
-            out_fields.append(QgsField('T_ISTIHDAM', QVariant.Int))
-            out_fields.append(QgsField('GUNLUK_ARAC', QVariant.Double))
-            out_fields.append(QgsField('GUNLUK_YAYA', QVariant.Double))
-            out_fields.append(QgsField('DOP_DURUMU', QVariant.String))
-            out_fields.append(QgsField('DOP_TURU', QVariant.String))
-            out_fields.append(QgsField('DONATI_KATEGORI', QVariant.String))
+            out_fields.append(QgsField('AlanHa', FIELD_DOUBLE))
+            out_fields.append(QgsField('ALT_SNR', FIELD_DOUBLE))
+            out_fields.append(QgsField('UST_SNR', FIELD_DOUBLE))
+            out_fields.append(QgsField('ALT_NUFUS', FIELD_DOUBLE))
+            out_fields.append(QgsField('UST_NUFUS', FIELD_DOUBLE))
+            out_fields.append(QgsField('k_m2_ALT_NUFUS', FIELD_DOUBLE))
+            out_fields.append(QgsField('k_m2_UST_NUFUS', FIELD_DOUBLE))
+            out_fields.append(QgsField('T_ISTIHDAM', FIELD_INT))
+            out_fields.append(QgsField('GUNLUK_ARAC', FIELD_DOUBLE))
+            out_fields.append(QgsField('GUNLUK_YAYA', FIELD_DOUBLE))
+            out_fields.append(QgsField('DOP_DURUMU', FIELD_STRING))
+            out_fields.append(QgsField('DOP_TURU', FIELD_STRING))
+            out_fields.append(QgsField('DONATI_KATEGORI', FIELD_STRING))
 
             out_prov.addAttributes(out_fields)
             out_layer.updateFields()
@@ -4247,11 +4246,11 @@ class TireNipDockWidget(QDockWidget):
             tbl_dop_layer = QgsVectorLayer("None", f"PLN3113_{analysis_mode}_2_DOP_ve_Kamu_Ozel_Dengesi", "memory")
             tbl_dop_pr = tbl_dop_layer.dataProvider()
             tbl_dop_pr.addAttributes([
-                QgsField('parametre', QVariant.String),
-                QgsField('alan_m2', QVariant.Double),
-                QgsField('alan_ha', QVariant.Double),
-                QgsField('oran_yuzde', QVariant.Double),
-                QgsField('aciklama', QVariant.String)
+                QgsField('parametre', FIELD_STRING),
+                QgsField('alan_m2', FIELD_DOUBLE),
+                QgsField('alan_ha', FIELD_DOUBLE),
+                QgsField('oran_yuzde', FIELD_DOUBLE),
+                QgsField('aciklama', FIELD_STRING)
             ])
             tbl_dop_layer.updateFields()
 
@@ -4268,11 +4267,11 @@ class TireNipDockWidget(QDockWidget):
             tbl_kk_layer = QgsVectorLayer("None", f"PLN3113_{analysis_mode}_3_Kent_Karakter_Tablosu", "memory")
             tbl_kk_pr = tbl_kk_layer.dataProvider()
             tbl_kk_pr.addAttributes([
-                QgsField('nip_fonksiyon', QVariant.String),
-                QgsField('toplam_m2', QVariant.Double),
-                QgsField('alt_nufus_m2_kisi', QVariant.Double),
-                QgsField('ust_nufus_m2_kisi', QVariant.Double),
-                QgsField('proj_nufus_m2_kisi', QVariant.Double)
+                QgsField('nip_fonksiyon', FIELD_STRING),
+                QgsField('toplam_m2', FIELD_DOUBLE),
+                QgsField('alt_nufus_m2_kisi', FIELD_DOUBLE),
+                QgsField('ust_nufus_m2_kisi', FIELD_DOUBLE),
+                QgsField('proj_nufus_m2_kisi', FIELD_DOUBLE)
             ])
             tbl_kk_layer.updateFields()
             kk_feats = []
@@ -4286,12 +4285,12 @@ class TireNipDockWidget(QDockWidget):
             tbl_ek2_layer = QgsVectorLayer("None", f"PLN3113_{analysis_mode}_4_Ek2_Donati_Dengesi", "memory")
             tbl_ek2_pr = tbl_ek2_layer.dataProvider()
             tbl_ek2_pr.addAttributes([
-                QgsField('donati_turu', QVariant.String),
-                QgsField('toplam_m2', QVariant.Double),
-                QgsField('mpyy_standart_m2', QVariant.Double),
-                QgsField('mevcut_m2_alt_nufus', QVariant.Double),
-                QgsField('mevcut_m2_ust_nufus', QVariant.Double),
-                QgsField('durum_ust_nufus', QVariant.String)
+                QgsField('donati_turu', FIELD_STRING),
+                QgsField('toplam_m2', FIELD_DOUBLE),
+                QgsField('mpyy_standart_m2', FIELD_DOUBLE),
+                QgsField('mevcut_m2_alt_nufus', FIELD_DOUBLE),
+                QgsField('mevcut_m2_ust_nufus', FIELD_DOUBLE),
+                QgsField('durum_ust_nufus', FIELD_STRING)
             ])
             tbl_ek2_layer.updateFields()
             ek2_feats = []
@@ -4305,15 +4304,15 @@ class TireNipDockWidget(QDockWidget):
             tbl_fd_layer = QgsVectorLayer("None", f"PLN3113_{analysis_mode}_5_Fonksiyon_Dagilim_Tablosu", "memory")
             tbl_fd_pr = tbl_fd_layer.dataProvider()
             tbl_fd_pr.addAttributes([
-                QgsField('nip_fonksiyon', QVariant.String),
-                QgsField('dop_durumu', QVariant.String),
-                QgsField('alan_turu', QVariant.String),
-                QgsField('adet', QVariant.Int),
-                QgsField('alan_m2', QVariant.Double),
-                QgsField('alan_ha', QVariant.Double),
-                QgsField('kisi_basi_m2', QVariant.Double),
-                QgsField('tum_plan_yuzdesi', QVariant.Double),
-                QgsField('dop_ici_yuzde', QVariant.Double)
+                QgsField('nip_fonksiyon', FIELD_STRING),
+                QgsField('dop_durumu', FIELD_STRING),
+                QgsField('alan_turu', FIELD_STRING),
+                QgsField('adet', FIELD_INT),
+                QgsField('alan_m2', FIELD_DOUBLE),
+                QgsField('alan_ha', FIELD_DOUBLE),
+                QgsField('kisi_basi_m2', FIELD_DOUBLE),
+                QgsField('tum_plan_yuzdesi', FIELD_DOUBLE),
+                QgsField('dop_ici_yuzde', FIELD_DOUBLE)
             ])
             tbl_fd_layer.updateFields()
             fd_feats = []
@@ -4683,14 +4682,14 @@ class TireNipDockWidget(QDockWidget):
             form = QFormLayout(kutu)
             form.setSpacing(6)
             katman = QgsMapLayerComboBox()
-            katman.setFilters(QgsMapLayerProxyModel.Filter.PolygonLayer)
+            katman.setFilters(katman_suzgeci("poligon"))
             katman.setAllowEmptyLayer(True)
             katman.setLayer(None)
             sutun = QgsFieldComboBox()
             katman.layerChanged.connect(self._ek2_katman_degisti)
             sutun.fieldChanged.connect(self._ek2_katman_degisti)  # gelişmiş kipte değer listesi yenilenir
             sinir = QgsMapLayerComboBox()
-            sinir.setFilters(QgsMapLayerProxyModel.Filter.PolygonLayer)
+            sinir.setFilters(katman_suzgeci("poligon"))
             sinir.setAllowEmptyLayer(True)
             sinir.setLayer(None)
             sinir.setToolTip(f"{sinir_adi}. Boş bırakılırsa katmanın bütünü sayılır.")
@@ -5097,11 +5096,11 @@ class TireNipDockWidget(QDockWidget):
         f_layout = QFormLayout(box_field)
 
         self.cmb_ada_layer = QgsMapLayerComboBox()
-        self.cmb_ada_layer.setFilters(QgsMapLayerProxyModel.Filter.PolygonLayer)
+        self.cmb_ada_layer.setFilters(katman_suzgeci("poligon"))
         f_layout.addRow("Kadastro / saha adaları:", self.cmb_ada_layer)
 
         self.cmb_bina_layer = QgsMapLayerComboBox()
-        self.cmb_bina_layer.setFilters(QgsMapLayerProxyModel.Filter.PolygonLayer)
+        self.cmb_bina_layer.setFilters(katman_suzgeci("poligon"))
         f_layout.addRow("Bina katmanı:", self.cmb_bina_layer)
 
         self.spn_hh = QDoubleSpinBox()
@@ -5230,23 +5229,23 @@ class TireNipDockWidget(QDockWidget):
             out_prov = out_layer.dataProvider()
 
             out_fields = QgsFields(ada_layer.fields())
-            out_fields.append(QgsField('FIILI_BINA_SAYISI', QVariant.Int))
-            out_fields.append(QgsField('FIILI_KONUT_SAYISI', QVariant.Int))
-            out_fields.append(QgsField('FIILI_TAHMINI_NUFUS', QVariant.Int))
-            out_fields.append(QgsField('FIILI_BRUT_YOGUNLUK_HA', QVariant.Double))
-            out_fields.append(QgsField('FIILI_TAKS', QVariant.Double))
-            out_fields.append(QgsField('FIILI_KAKS', QVariant.Double))
-            out_fields.append(QgsField('ORT_KAT', QVariant.Double))
-            out_fields.append(QgsField('ACIK_ALAN_YUZDE', QVariant.Double))
-            out_fields.append(QgsField('SPACEMATRIX_OSR', QVariant.Double))
-            out_fields.append(QgsField('BINA_YOGUNLUK_HA', QVariant.Double))
-            out_fields.append(QgsField('ORT_KOMPAKLIK_IPQ', QVariant.Double))
-            out_fields.append(QgsField('YAPI_NIZAMI', QVariant.String))
-            out_fields.append(QgsField('MAX_BITISIK_DIZI', QVariant.Int))
-            out_fields.append(QgsField('DOKU_TIPI', QVariant.String))
-            out_fields.append(QgsField('FIILI_ISTIHDAM', QVariant.Int))
-            out_fields.append(QgsField('FIILI_ARAC_YOLCULUK', QVariant.Int))
-            out_fields.append(QgsField('FIILI_YAYA_YOLCULUK', QVariant.Int))
+            out_fields.append(QgsField('FIILI_BINA_SAYISI', FIELD_INT))
+            out_fields.append(QgsField('FIILI_KONUT_SAYISI', FIELD_INT))
+            out_fields.append(QgsField('FIILI_TAHMINI_NUFUS', FIELD_INT))
+            out_fields.append(QgsField('FIILI_BRUT_YOGUNLUK_HA', FIELD_DOUBLE))
+            out_fields.append(QgsField('FIILI_TAKS', FIELD_DOUBLE))
+            out_fields.append(QgsField('FIILI_KAKS', FIELD_DOUBLE))
+            out_fields.append(QgsField('ORT_KAT', FIELD_DOUBLE))
+            out_fields.append(QgsField('ACIK_ALAN_YUZDE', FIELD_DOUBLE))
+            out_fields.append(QgsField('SPACEMATRIX_OSR', FIELD_DOUBLE))
+            out_fields.append(QgsField('BINA_YOGUNLUK_HA', FIELD_DOUBLE))
+            out_fields.append(QgsField('ORT_KOMPAKLIK_IPQ', FIELD_DOUBLE))
+            out_fields.append(QgsField('YAPI_NIZAMI', FIELD_STRING))
+            out_fields.append(QgsField('MAX_BITISIK_DIZI', FIELD_INT))
+            out_fields.append(QgsField('DOKU_TIPI', FIELD_STRING))
+            out_fields.append(QgsField('FIILI_ISTIHDAM', FIELD_INT))
+            out_fields.append(QgsField('FIILI_ARAC_YOLCULUK', FIELD_INT))
+            out_fields.append(QgsField('FIILI_YAYA_YOLCULUK', FIELD_INT))
 
             out_prov.addAttributes(out_fields)
             out_layer.updateFields()
@@ -5489,7 +5488,7 @@ class TireNipDockWidget(QDockWidget):
         f_syntax = QFormLayout()
 
         self.cmb_syntax_roads = QgsMapLayerComboBox()
-        self.cmb_syntax_roads.setFilters(QgsMapLayerProxyModel.Filter.LineLayer)
+        self.cmb_syntax_roads.setFilters(katman_suzgeci("cizgi"))
         f_syntax.addRow("Yol ağı katmanı:", self.cmb_syntax_roads)
 
         self.txt_syntax_radii = QLineEdit("400, 800, 1200, n")
@@ -5518,7 +5517,7 @@ class TireNipDockWidget(QDockWidget):
         f_cent = QFormLayout()
 
         self.cmb_cent_roads = QgsMapLayerComboBox()
-        self.cmb_cent_roads.setFilters(QgsMapLayerProxyModel.Filter.LineLayer)
+        self.cmb_cent_roads.setFilters(katman_suzgeci("cizgi"))
         f_cent.addRow("Yol Ağı Katmanı:", self.cmb_cent_roads)
 
         self.txt_cent_radii = QLineEdit("800, 5000, n")
@@ -5555,15 +5554,15 @@ class TireNipDockWidget(QDockWidget):
         f_od = QFormLayout()
 
         self.cmb_od_origins = QgsMapLayerComboBox()
-        self.cmb_od_origins.setFilters(QgsMapLayerProxyModel.Filter.PointLayer)
+        self.cmb_od_origins.setFilters(katman_suzgeci("nokta"))
         f_od.addRow("Menşe noktaları:", self.cmb_od_origins)
 
         self.cmb_od_destinations = QgsMapLayerComboBox()
-        self.cmb_od_destinations.setFilters(QgsMapLayerProxyModel.Filter.PointLayer)
+        self.cmb_od_destinations.setFilters(katman_suzgeci("nokta"))
         f_od.addRow("Hedef noktaları:", self.cmb_od_destinations)
 
         self.cmb_od_road = QgsMapLayerComboBox()
-        self.cmb_od_road.setFilters(QgsMapLayerProxyModel.Filter.LineLayer)
+        self.cmb_od_road.setFilters(katman_suzgeci("cizgi"))
         f_od.addRow("Yol Ağı Katmanı:", self.cmb_od_road)
 
         self.chk_od_routes = QCheckBox("En kısa yol rotalarını üret")
@@ -5598,11 +5597,11 @@ class TireNipDockWidget(QDockWidget):
         f_iso = QFormLayout()
 
         self.cmb_iso_facilities = QgsMapLayerComboBox()
-        self.cmb_iso_facilities.setFilters(nokta_poligon_suzgeci())
+        self.cmb_iso_facilities.setFilters(katman_suzgeci("nokta", "poligon"))
         f_iso.addRow("Donatı katmanı:", self.cmb_iso_facilities)
 
         self.cmb_iso_roads = QgsMapLayerComboBox()
-        self.cmb_iso_roads.setFilters(QgsMapLayerProxyModel.Filter.LineLayer)
+        self.cmb_iso_roads.setFilters(katman_suzgeci("cizgi"))
         f_iso.addRow("Yol Ağı Katmanı:", self.cmb_iso_roads)
 
         self.txt_iso_breaks = QLineEdit("400, 800, 1200")
@@ -5638,7 +5637,7 @@ class TireNipDockWidget(QDockWidget):
         f_fca = QFormLayout()
 
         self.cmb_fca_facilities = QgsMapLayerComboBox()
-        self.cmb_fca_facilities.setFilters(nokta_poligon_suzgeci())
+        self.cmb_fca_facilities.setFilters(katman_suzgeci("nokta", "poligon"))
         f_fca.addRow("Donatı katmanı:", self.cmb_fca_facilities)
 
         self.cmb_fca_id_field = QgsFieldComboBox()
@@ -5656,7 +5655,7 @@ class TireNipDockWidget(QDockWidget):
         f_fca.addRow("Varsayılan kapasite:", self.spn_fca_default_cap)
 
         self.cmb_fca_demand = QgsMapLayerComboBox()
-        self.cmb_fca_demand.setFilters(nokta_poligon_suzgeci())
+        self.cmb_fca_demand.setFilters(katman_suzgeci("nokta", "poligon"))
         f_fca.addRow("Talep (nüfus) katmanı:", self.cmb_fca_demand)
 
         self.cmb_fca_pop_field = QgsFieldComboBox()
@@ -5664,7 +5663,7 @@ class TireNipDockWidget(QDockWidget):
         f_fca.addRow("Nüfus sütunu:", self.cmb_fca_pop_field)
 
         self.cmb_fca_roads = QgsMapLayerComboBox()
-        self.cmb_fca_roads.setFilters(QgsMapLayerProxyModel.Filter.LineLayer)
+        self.cmb_fca_roads.setFilters(katman_suzgeci("cizgi"))
         f_fca.addRow("Yol Ağı Katmanı:", self.cmb_fca_roads)
 
         self.spn_fca_cost = QDoubleSpinBox()
@@ -5703,11 +5702,11 @@ class TireNipDockWidget(QDockWidget):
         f_scen = QFormLayout()
 
         self.cmb_scen_road_a = QgsMapLayerComboBox()
-        self.cmb_scen_road_a.setFilters(QgsMapLayerProxyModel.Filter.LineLayer)
+        self.cmb_scen_road_a.setFilters(katman_suzgeci("cizgi"))
         f_scen.addRow("A: Mevcut yol ağı:", self.cmb_scen_road_a)
 
         self.cmb_scen_road_b = QgsMapLayerComboBox()
-        self.cmb_scen_road_b.setFilters(QgsMapLayerProxyModel.Filter.LineLayer)
+        self.cmb_scen_road_b.setFilters(katman_suzgeci("cizgi"))
         f_scen.addRow("B: Öneri yol ağı:", self.cmb_scen_road_b)
 
         self.spn_scen_radius = QDoubleSpinBox()
@@ -5738,11 +5737,11 @@ class TireNipDockWidget(QDockWidget):
         f_cephe = QFormLayout()
 
         self.cmb_cephe_poly = QgsMapLayerComboBox()
-        self.cmb_cephe_poly.setFilters(QgsMapLayerProxyModel.Filter.PolygonLayer)
+        self.cmb_cephe_poly.setFilters(katman_suzgeci("poligon"))
         f_cephe.addRow("Ada / parsel / bina:", self.cmb_cephe_poly)
 
         self.cmb_cephe_road = QgsMapLayerComboBox()
-        self.cmb_cephe_road.setFilters(QgsMapLayerProxyModel.Filter.LineLayer)
+        self.cmb_cephe_road.setFilters(katman_suzgeci("cizgi"))
         f_cephe.addRow("Yol Ağı Katmanı:", self.cmb_cephe_road)
 
         self.spn_cephe_dist = QDoubleSpinBox()
