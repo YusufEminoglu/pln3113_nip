@@ -283,6 +283,7 @@ _UST_SEVIYE = 6  # en üst hücre 100 m x 2^6 = 6,4 km: parçalar bu hücrelerde
 # İki geometrinin çakışma kararı saklanır (anahtar: değerlendirilen geometrinin baytları, hedefin fid ve
 # geometri sürümü); bir düzenlemede aynı nesne onlarca kez okunur. Bu kadar kayıttan sonra boşaltılır.
 _EN_COK_CIFT = 200000
+_EN_COK_ANAHTAR_BAYT = 64 * 1024 * 1024  # saklanan kaynak geometri baytlarının üst sınırı
 _PLATFORM_ORANI = 0.9  # aksın bundan azı platform üzerindeyse "yol platformu üretilmemiş"
 
 if hasattr(Qgis, "FeatureRequestFlag"):
@@ -650,6 +651,25 @@ class _Kaynak:
         return self._motor
 
 
+_ANAHTARLAR = {}  # geometri baytları -> tek nesne: çift önbelleğinde anahtarlar kimlikle karşılaştırılır
+_ANAHTAR_BAYT = [0]
+
+
+def _anahtar(bayt):
+    """Aynı baytlara her okumada aynı nesneyi verir (büyük geometride her aramada bayt karşılaştırılmaz)."""
+    nesne = _ANAHTARLAR.get(bayt)
+    if nesne is None:
+        if _ANAHTAR_BAYT[0] + len(bayt) > _EN_COK_ANAHTAR_BAYT:
+            _ANAHTARLAR.clear()  # bellek sınırı: eski geometrilerin kararları da bırakılır
+            _ANAHTAR_BAYT[0] = 0
+            for kayit in _INDEX._kayitlar.values():
+                kayit.ciftler.clear()
+            _PLAN.sonuclari_birak()
+        nesne = _ANAHTARLAR[bayt] = bayt
+        _ANAHTAR_BAYT[0] += len(bayt)
+    return nesne
+
+
 def _kaynak(feature, k=None):
     """_source_geometry ile aynı geometri (geçerli değilse makeValid), _Kaynak olarak; yoksa None.
 
@@ -661,7 +681,7 @@ def _kaynak(feature, k=None):
     ham = feature.geometry()
     if ham.isEmpty():
         return None
-    anahtar = ham.asWkb().data()
+    anahtar = _anahtar(ham.asWkb().data())
     fid = feature.id()
     if k is not None and fid in k.ham and _kose_sayisi(ham) >= _BUYUK and anahtar == k.ham[fid].asWkb().data():
         return _Kaynak(k.gecerli_geometri(fid), anahtar, k.hazir_motor(fid), k.hucreler(fid))
@@ -860,7 +880,7 @@ class _PlanSiniri:
     """
 
     def __init__(self):
-        self._onbellek = {}  # (katman kimliği, tür) -> (anahtar, sınır, hazırlanmış motor ya da None)
+        self._onbellek = {}  # (katman kimliği, tür) -> (anahtar, sınır, hazırlanmış motor ya da None, sonuçlar)
 
     def al(self, layer, tur):
         k = _INDEX.kayit(layer, _TUR_ALANI)
@@ -868,7 +888,7 @@ class _PlanSiniri:
                    frozenset((f, k.surum.get(f), k.ozsurum.get(f, 0)) for f in k.turler.get(tur, ())))
         kayit = self._onbellek.get((layer.id(), tur))
         if kayit is not None and kayit[0] == anahtar:
-            return kayit[1], kayit[2]
+            return kayit[1], kayit[2], kayit[3]
         # aggregate'in okuduğu gibi: aynı süzgeç, aynı sıra (düzenlenen sınır nesneleri önce)
         istek = QgsFeatureRequest().setNoAttributes().setFilterExpression(f"\"{_TUR_ALANI}\" = {_q(tur)}")
         sinir = QgsGeometry.collectGeometry([f.geometry() for f in layer.getFeatures(istek)
@@ -877,8 +897,13 @@ class _PlanSiniri:
         if not sinir.isNull() and not sinir.isEmpty() and sinir.isGeosValid():
             motor = QgsGeometry.createGeometryEngine(sinir.constGet())
             motor.prepareGeometry()
-        self._onbellek[(layer.id(), tur)] = (anahtar, sinir, motor)
-        return sinir, motor
+        sonuclar = {}  # nesne geometrisinin baytları -> sonuç (bu sınırla; sınır değişince boşalır)
+        self._onbellek[(layer.id(), tur)] = (anahtar, sinir, motor, sonuclar)
+        return sinir, motor, sonuclar
+
+    def sonuclari_birak(self):
+        for kayit in self._onbellek.values():
+            kayit[3].clear()
 
     def unut(self, layer_id):
         for key in [key for key in self._onbellek if key[0] == layer_id]:
@@ -1073,15 +1098,19 @@ def nip_plan_disi_tur(layer_id, tur, feature, parent, context):
     geom = feature.geometry() if feature is not None else QgsGeometry()
     if geom.isNull():
         return None
-    sinir, motor = _PLAN.al(layer, str(tur))
+    sinir, motor, sonuclar = _PLAN.al(layer, str(tur))
     if sinir.isNull():
         return None  # sınır çizilmemiş: kontrol atlanır
+    anahtar = _anahtar(geom.asWkb().data())  # sonuç yalnız iki geometriye bağlıdır
+    if anahtar in sonuclar:
+        return sonuclar[anahtar]
     if motor is not None and _gecerli_mi(geom, feature, layer) and motor.contains(geom.constGet()):
-        return False  # tümüyle sınırın içinde: dışarıda kalan alan yok
-    fark = geom.difference(sinir)
-    if fark.isNull() or fark.type() != _POLIGON:
-        return None
-    return fark.area() >= MIN_OVERLAP_AREA
+        sonuc = False  # tümüyle sınırın içinde: dışarıda kalan alan yok
+    else:
+        fark = geom.difference(sinir)
+        sonuc = None if fark.isNull() or fark.type() != _POLIGON else fark.area() >= MIN_OVERLAP_AREA
+    sonuclar[anahtar] = sonuc
+    return sonuc
 
 
 @qgsfunction(args="auto", group="PLN3113 NİP", usesgeometry=False, referenced_columns=[], handlesnull=True)
@@ -1155,5 +1184,7 @@ def unregister_functions():
         if QgsExpression.isFunctionName(name):
             QgsExpression.unregisterFunction(name)
     _INDEX.clear()
+    _ANAHTARLAR.clear()
+    _ANAHTAR_BAYT[0] = 0
     _PLAN.clear()
     _KATALOG.clear()
