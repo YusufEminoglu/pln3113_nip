@@ -1257,22 +1257,11 @@ class TireNipDockWidget(QDockWidget):
         from .maptools.yol_sembol_tool import sembol_simgesi
         renk = self.palette().color(self.foregroundRole()).name()  # simge rengi temaya uyar
 
-        card_info = QFrame()
-        card_info.setObjectName("nipAccentCard")
-        info_lay = QVBoxLayout(card_info)
-        info_lay.setContentsMargins(10, 8, 10, 8)
-        info_lay.setSpacing(4)
-        t_lbl = QLabel("✏️ Plan Çiz")
-        t_lbl.setStyleSheet(text_css("accent", "10pt", bold=True))
-        info_lay.addWidget(t_lbl)
-        d_lbl = QLabel(
+        self._tanim_karti(
+            layout, "✏️ Plan Çiz",
             "Planı yol aksıyla kurun: yolları çizin, kavşakları ve aksları tutup kaydırın; yolların "
             "kapattığı bloklar kendiliğinden ada olur. Sonra adaları seçip plan fonksiyonunu verin. "
-            "Platform, kavşak köşeleri, ada kenarları ve adalar akslar değiştikçe güncellenir.")
-        d_lbl.setWordWrap(True)
-        d_lbl.setStyleSheet(text_css("subtle", "8.5pt"))
-        info_lay.addWidget(d_lbl)
-        layout.addWidget(card_info)
+            "Platform, kavşak köşeleri, ada kenarları ve adalar akslar değiştikçe güncellenir.", "t-plan-ciz")
 
         box_ciz = QGroupBox("1. Yolları çiz ve düzenle")
         box_ciz.setToolTip("Ek-1e: NİP yolları Yolorta + AdaKenari + DigerYolNesneleri olarak birlikte çizilir")
@@ -1324,6 +1313,7 @@ class TireNipDockWidget(QDockWidget):
         lay_ciz.addLayout(satir_ciz)
         # Enkesit paneli: araç etkinken açık; kaydırıcılar çizim sırasında da profili değiştirir.
         self.pnl_mpyy_profil = YolProfilPaneli()
+        self._enkesit_ipuclari(self.pnl_mpyy_profil)
         self.pnl_mpyy_profil.setVisible(False)
         self.pnl_mpyy_profil.profilDegisti.connect(self._on_mpyy_profil_changed)
         lay_ciz.addWidget(self.pnl_mpyy_profil)
@@ -1834,51 +1824,56 @@ class TireNipDockWidget(QDockWidget):
         layout.addStretch(1)
         return tab
 
+    @staticmethod
+    def _enkesit_ipuclari(panel) -> None:
+        """Enkesit panelinin (maptools/mpyy_road_panel.py) ipucu olmayan girdilerine ipucu. Panel refüjün
+        bileşik ipucunu kendisi değiştirdiği için refüjde iç kutuya ve kaydırıcıya yazılır."""
+        refuj = "Orta refüj genişliği; tek yönlü ve ikinci derece yolda refüj olmaz."
+        serit = "Her yöndeki şerit sayısı (tek yönlü yolda toplam)."
+        ipuclari = (
+            (panel.cmb_tip, "Yol tipi (Ek-1e): taşıt yolu, refüj ve kaldırım varsayılanları buna göre; ikinci "
+                            "derece yolda refüj olmaz."),
+            (panel.chk_tek, "Tek yönlü yolda şerit sayısı toplamdır ve refüj olmaz."),
+            (panel.spn_serit, serit),
+            (panel.sld_serit, serit),
+            (panel.serit_gen, "Bir şeridin genişliği."),
+            (panel.refuj.kutu, refuj),
+            (panel.refuj.kaydirici, refuj),
+            (panel.sol, "Aks yönüne göre sol kaldırım genişliği."),
+            (panel.sag, "Aks yönüne göre sağ kaldırım genişliği."),
+            (panel.chk_esit, "Açıkken bir kaldırım değişince öteki de aynı değeri alır."),
+        )
+        for girdi, ipucu in ipuclari:
+            if not girdi.toolTip():
+                girdi.setToolTip(ipucu)
+
     def _create_tab_roads(self) -> QWidget:
+        from qgis.gui import QgsCollapsibleGroupBox
         tab = QWidget()
         layout = QVBoxLayout(tab)
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(8)
 
-        card_info = QFrame()
-        card_info.setObjectName("nipAccentCard")
-        info_lay = QVBoxLayout(card_info)
-        info_lay.setContentsMargins(10, 8, 10, 8)
-        info_lay.setSpacing(4)
-
-        t_lbl = QLabel("🛣️ Yol Araçları")
-        t_lbl.setStyleSheet(text_css("accent", "10pt", bold=True))
-        info_lay.addWidget(t_lbl)
-
-        d_lbl = QLabel(
-            "Toplu ve ileri yol işleri: var olan Yolorta akslarından platform, elle çizilmiş ada "
-            "kenarlarından ada ve MPYY dışı (CAD, OSM) aks katmanları için çizgi tabanlı platform. "
-            "Planı çizmek için 'Plan Çiz' sayfasını kullanın."
-        )
-        d_lbl.setWordWrap(True)
-        d_lbl.setStyleSheet(text_css("subtle", "8.5pt"))
-        info_lay.addWidget(d_lbl)
-        layout.addWidget(card_info)
+        self._tanim_karti(
+            layout, "🛣️ Yol araçları",
+            "Toplu yol işleri ve meri plan aktarımı; planı çizmek için Plan Çiz sayfasını kullanın.",
+            "t-yollar")
 
         # MPYY katmanlarında toplu işler; plan çizimi "Plan Çiz" sayfasındadır.
-        box_mpyy = QGroupBox("MPYY toplu araçlar")
-        box_mpyy.setToolTip("Var olan Yolorta aksları ve elle çizilmiş ada kenarları için toplu işlemler")
+        box_mpyy = QGroupBox("1. MPYY katmanlarında toplu işler")
+        box_mpyy.setToolTip("Var olan Yolorta aksları ve elle çizilmiş ada kenarları için toplu işler.")
         lay_mpyy = QVBoxLayout(box_mpyy)
         lay_mpyy.setSpacing(6)
-        lbl_mpyy = QLabel(
-            "Planı çizmek için 'Plan Çiz' sayfasını kullanın. Buradaki araçlar toplu işler içindir: "
-            "platformu olmayan Yolorta akslarına platform üretmek ve QGIS araçlarıyla elle çizilmiş "
-            "ada kenarlarından ada oluşturmak.")
-        lbl_mpyy.setWordWrap(True)
-        lbl_mpyy.setStyleSheet(text_css("subtle", "8.5pt"))
-        lay_mpyy.addWidget(lbl_mpyy)
-        self.btn_mpyy_platform = QPushButton("🧱 Yolorta'dan Platform")
-        self.btn_mpyy_platform.setToolTip("YolGenisligi değerinden platformu olmayan akslar için platform üretir")
-        self.btn_mpyy_platform.setObjectName("SecondaryButton")
+        self.btn_mpyy_platform = QPushButton("Yolorta'dan platform")
+        self.btn_mpyy_platform.setToolTip(
+            "Platformu olmayan Yolorta akslarına YolGenisligi ve enkesit alanlarından taşıt yolu, refüj, kaldırım "
+            "ve ada kenarlarını Plan Çiz'in yol motoruyla kurar. Processing penceresinde açılır; tek düzenleme "
+            "olarak yazılır, iptal edilirse katmanlar değişmez.")
+        self.btn_mpyy_platform.setObjectName("PrimaryButton")
         self.btn_mpyy_platform.setCursor(_POINTING_HAND)
         self.btn_mpyy_platform.clicked.connect(self._on_mpyy_platform_batch)
         lay_mpyy.addWidget(self.btn_mpyy_platform)
-        self.btn_mpyy_adalar = QPushButton("🧩 Ada Kenarlarından Adaları Oluştur")
+        self.btn_mpyy_adalar = QPushButton("Ada kenarlarından adaları oluştur")
         self.btn_mpyy_adalar.setToolTip(
             "Yolların çevrelediği alanlar (kaldırımın iç tarafı) imar adası poligonu olur; ada ile yol "
             "platformu aynı sınırı paylaşır. Çizgiler katmanında ada kenarı seçiliyse yalnız seçili "
@@ -1892,19 +1887,19 @@ class TireNipDockWidget(QDockWidget):
         layout.addWidget(box_mpyy)
 
         # Var olan (meri) planın birleşik veritabanına aktarımı (core/meri_aktar.py, sihirbaz penceresi).
-        box_meri = QGroupBox("Meri planı aktarma")
+        box_meri = QGroupBox("2. Meri planı aktarma")
         box_meri.setToolTip("Meri planın adalarını, yol akslarını, plan sınırını ve statülerini Plan Çiz'de "
-                            "düzenlenebilir birleşik plana aktarır")
+                            "düzenlenebilir birleşik plana aktarır.")
         lay_meri = QVBoxLayout(box_meri)
         lay_meri.setSpacing(6)
         lbl_meri = QLabel(
-            "Var olan (meri) planı birleşik veritabanına aktarır: fonksiyonu yazılı imar adaları, niteliksiz "
-            "yol aksları ve plan onama sınırı. Yol genişlikleri adalar arası boşluktan tahmin edilir, platform "
-            "ve bloklar Plan Çiz'in yol motoruyla kurulur, bloklar meri fonksiyonlarını alır.")
+            "Fonksiyonu yazılı imar adaları, niteliksiz yol aksları ve plan onama sınırı birleşik veritabanına "
+            "aktarılır. Yol genişlikleri adalar arası boşluktan tahmin edilir; platform ve bloklar Plan Çiz'in yol "
+            "motoruyla kurulur, bloklar meri fonksiyonlarını alır.")
         lbl_meri.setWordWrap(True)
         lbl_meri.setStyleSheet(text_css("subtle", "8.5pt"))
         lay_meri.addWidget(lbl_meri)
-        self.btn_meri_aktar = QPushButton("📥 Meri planı aktar…")
+        self.btn_meri_aktar = QPushButton("Meri planı aktar…")
         self.btn_meri_aktar.setToolTip(
             "Sihirbaz: kaynak katmanlar, fonksiyon eşleme tablosu (JSON kaydet/yükle), seçenekler (standart yol "
             "genişlikleri, 1. derece eşiği, yoğunluk kademeleri), aktarım ve rapor. Aynı iş Processing'de "
@@ -1915,118 +1910,110 @@ class TireNipDockWidget(QDockWidget):
         lay_meri.addWidget(self.btn_meri_aktar)
         layout.addWidget(box_meri)
 
-        # 1. Bölüm: Yol Platformu & Bordür Üretici
-        # MPYY dışı çizgi katmanları için eski üç aşama. MPYY katmanlarında aynı işi MPYY Yol Çiz,
-        # Yolorta'dan Platform ve Ada Kenarlarından Adaları Oluştur yapar; bu yüzden kapalı başlar.
-        from qgis.gui import QgsCollapsibleGroupBox
-        box_eski = QgsCollapsibleGroupBox("Eski yol araçları")
+        # MPYY dışı çizgi katmanları için üç aşama. MPYY katmanlarında aynı işi MPYY Yol Çiz,
+        # Yolorta'dan platform ve Ada kenarlarından adaları oluştur yapar; bu yüzden kapalı başlar.
+        box_eski = QgsCollapsibleGroupBox("3. MPYY dışı aks katmanları")
         box_eski.setToolTip(
             "Herhangi bir yol aksı çizgi katmanından (ör. CAD ya da OSM aksları) çizgi tabanlı platform, "
-            "kavşak ve poligon üretir. MPYY katmanlarında yukarıdaki MPYY araçlarını kullanın.")
+            "kavşak ve poligon üretir. MPYY katmanlarında yukarıdaki araçları kullanın.")
         lay_eski = QVBoxLayout(box_eski)
         lbl_eski = QLabel(
-            "MPYY katmanlarıyla çalışıyorsanız bunlara gerek yok: 'Plan Çiz' sayfası aynı işi MPYY "
-            "poligonları olarak yapar, adaları da kendiliğinden oluşturur. Bu üç aşama, "
-            "MPYY dışı bir yol aksı çizgi katmanı (ör. CAD ya da OSM'den gelen) için çizgi tabanlı sonuç üretir.")
+            "MPYY katmanlarıyla çalışıyorsanız bunlara gerek yok: Plan Çiz aynı işi MPYY poligonlarıyla yapar ve "
+            "adaları kendiliğinden oluşturur. Bu üç aşama MPYY dışı bir aks katmanı için çizgi tabanlı sonuç üretir.")
         lbl_eski.setWordWrap(True)
         lbl_eski.setStyleSheet(text_css("subtle", "8.5pt"))
         lay_eski.addWidget(lbl_eski)
-        box_plat = QGroupBox("1. Aşama: Yol Platformu")
-        box_plat.setToolTip("Yol platformu, refüj ve bordür/kaldırım üretimi")
+
+        box_plat = QGroupBox("1. aşama: yol platformu")
+        box_plat.setToolTip("Aksın iki yanına taşıt yolu, refüj ve kaldırım (bordür) çizgileri üretir.")
         lay_plat = QVBoxLayout(box_plat)
         lay_plat.setSpacing(6)
-
         form_plat = QFormLayout()
         form_plat.setSpacing(6)
-
         self.cmb_road_layer = QgsMapLayerComboBox()
         self.cmb_road_layer.setFilters(katman_suzgeci("cizgi"))
-        form_plat.addRow("Yol Orta Çizgisi Katmanı:", self.cmb_road_layer)
-
+        self.cmb_road_layer.setToolTip("Yol orta çizgisi (aks) katmanı.")
+        form_plat.addRow("Aks katmanı:", self.cmb_road_layer)
         self.cmb_road_width_field = QComboBox()
+        self.cmb_road_width_field.setToolTip("Yolun toplam genişliğini yazan sütun; ondalık virgül okunur (12,5). "
+                                             "Okunamayan değerde (ör. \"20 m\") varsayılan genişlik alınır ve "
+                                             "uyarılır; genişliği 0 olan yol atlanır.")
         self.cmb_road_layer.layerChanged.connect(self._road_layer_combo_changed)
-        form_plat.addRow("Yol genişliği alanı:", self.cmb_road_width_field)
-
+        form_plat.addRow("Genişlik sütunu:", self.cmb_road_width_field)
         self.spn_default_road_width = QDoubleSpinBox()
         self.spn_default_road_width.setRange(3.0, 100.0)
         self.spn_default_road_width.setValue(12.0)
-        self.spn_default_road_width.setSuffix(" metre")
-        form_plat.addRow("Sabit / Varsayılan Genişlik:", self.spn_default_road_width)
-
+        self.spn_default_road_width.setSuffix(" m")
+        self.spn_default_road_width.setToolTip("Genişlik sütunu seçilmezse ya da değer okunamazsa kullanılan "
+                                               "toplam yol genişliği.")
+        form_plat.addRow("Varsayılan genişlik:", self.spn_default_road_width)
         self.spn_sidewalk_width = QDoubleSpinBox()
         self.spn_sidewalk_width.setRange(0.0, 20.0)
         self.spn_sidewalk_width.setValue(2.0)
-        self.spn_sidewalk_width.setSuffix(" metre")
-        form_plat.addRow("Kaldırım / Bordür Genişliği:", self.spn_sidewalk_width)
-
+        self.spn_sidewalk_width.setSuffix(" m")
+        self.spn_sidewalk_width.setToolTip("Her iki yandaki kaldırım (bordür) genişliği.")
+        form_plat.addRow("Kaldırım genişliği:", self.spn_sidewalk_width)
         self.spn_median_width = QDoubleSpinBox()
         self.spn_median_width.setRange(0.0, 20.0)
         self.spn_median_width.setValue(0.0)
-        self.spn_median_width.setSuffix(" metre")
-        form_plat.addRow("Orta Refüj Genişliği (Varsa):", self.spn_median_width)
-
+        self.spn_median_width.setSuffix(" m")
+        self.spn_median_width.setToolTip("Orta refüj genişliği; 0: refüj yok.")
+        form_plat.addRow("Orta refüj:", self.spn_median_width)
         lay_plat.addLayout(form_plat)
-
-        self.btn_run_platform = QPushButton("📐 Platform ve Kaldırımı Üret")
-        self.btn_run_platform.setToolTip("Yol platformu ve kaldırım çizgilerini üret")
-        self.btn_run_platform.setObjectName("PrimaryButton")
+        self.btn_run_platform = QPushButton("Platform ve kaldırımı üret")
+        self.btn_run_platform.setToolTip("Yol platformu, refüj ve kaldırım çizgilerini yeni katman olarak üretir; "
+                                         "çıktı 2. aşamada seçilir.")
+        self.btn_run_platform.setObjectName("SecondaryButton")
         self.btn_run_platform.setCursor(_POINTING_HAND)
         self.btn_run_platform.clicked.connect(self._on_run_road_platform)
         lay_plat.addWidget(self.btn_run_platform)
         lay_eski.addWidget(box_plat)
 
-        # 2. Bölüm: Kavşak Geometrisi & Yaklaşım Kırpma
-        box_kavsak = QGroupBox("2. Aşama: Kavşak Kırpma")
-        box_kavsak.setToolTip("Kavşak içindeki sınır ve bordür çizgilerini siler, köşeleri yuvarlar")
+        box_kavsak = QGroupBox("2. aşama: kavşak kırpma")
+        box_kavsak.setToolTip("Kavşak içindeki sınır ve bordür çizgilerini siler, köşeleri yuvarlar.")
         lay_kavsak = QVBoxLayout(box_kavsak)
         lay_kavsak.setSpacing(6)
-
         form_kavsak = QFormLayout()
         form_kavsak.setSpacing(6)
-
         self.cmb_kavsak_layer = QgsMapLayerComboBox()
         self.cmb_kavsak_layer.setFilters(katman_suzgeci("cizgi"))
-        form_kavsak.addRow("İşlenecek Platform Çizgileri:", self.cmb_kavsak_layer)
-
+        self.cmb_kavsak_layer.setToolTip("1. aşamanın ürettiği platform çizgileri.")
+        form_kavsak.addRow("Platform çizgileri:", self.cmb_kavsak_layer)
         self.spn_kavsak_trim = QDoubleSpinBox()
         self.spn_kavsak_trim.setRange(0.0, 50.0)
         self.spn_kavsak_trim.setValue(8.0)
-        self.spn_kavsak_trim.setSuffix(" metre")
-        self.spn_kavsak_trim.setToolTip("Ada köşesi yarıçapı; bordür yayı bu yarıçap + kaldırım genişliğidir. 0: köşe yuvarlanmaz")
-        form_kavsak.addRow("Köşe (ada) yarıçapı:", self.spn_kavsak_trim)
-
+        self.spn_kavsak_trim.setSuffix(" m")
+        self.spn_kavsak_trim.setToolTip("Ada köşesi yarıçapı; bordür yayı bu yarıçap + kaldırım genişliğidir. "
+                                        "0: köşe yuvarlanmaz.")
+        form_kavsak.addRow("Köşe yarıçapı:", self.spn_kavsak_trim)
         lay_kavsak.addLayout(form_kavsak)
-
-        self.btn_run_kavsak = QPushButton("✂️ Kavşak Hatlarını Kırp")
-        self.btn_run_kavsak.setToolTip("Kavşak hatlarını kırp ve yaklaşımları ayır")
+        self.btn_run_kavsak = QPushButton("Kavşak hatlarını kırp")
+        self.btn_run_kavsak.setToolTip("Kavşak içindeki çizgileri siler ve köşeleri yuvarlar; çıktı 3. aşamada "
+                                       "seçilir.")
         self.btn_run_kavsak.setObjectName("SecondaryButton")
         self.btn_run_kavsak.setCursor(_POINTING_HAND)
         self.btn_run_kavsak.clicked.connect(self._on_run_kavsak_trim)
         lay_kavsak.addWidget(self.btn_run_kavsak)
         lay_eski.addWidget(box_kavsak)
 
-        # 3. Bölüm: Yol Poligonlaştırma ve Plan Alanı Eşleştirme
-        box_poly = QGroupBox("3. Aşama: Poligonlaştırma")
-        box_poly.setToolTip("Yol dış çizgilerini poligonlaştırma ve fonksiyon eşleştirme")
+        box_poly = QGroupBox("3. aşama: poligonlaştırma")
+        box_poly.setToolTip("Kapanmış yol sınır çizgilerini poligona çevirir ve plan fonksiyonlarıyla eşleştirir.")
         lay_poly = QVBoxLayout(box_poly)
         lay_poly.setSpacing(6)
-
         form_poly = QFormLayout()
         form_poly.setSpacing(6)
-
         self.cmb_poly_road_layer = QgsMapLayerComboBox()
         self.cmb_poly_road_layer.setFilters(katman_suzgeci("cizgi"))
-        form_poly.addRow("Kapanmış Yol Sınır Çizgileri:", self.cmb_poly_road_layer)
-
+        self.cmb_poly_road_layer.setToolTip("2. aşamanın ürettiği kapanmış yol sınır çizgileri.")
+        form_poly.addRow("Yol sınır çizgileri:", self.cmb_poly_road_layer)
         self.cmb_poly_plan_layer = QgsMapLayerComboBox()
         self.cmb_poly_plan_layer.setFilters(katman_suzgeci("poligon"))
-        form_poly.addRow("NİP İmar Planı Fonksiyon Katmanı:", self.cmb_poly_plan_layer)
-
+        self.cmb_poly_plan_layer.setToolTip("Fonksiyonları poligonlara aktarılacak NİP plan kullanım katmanı.")
+        form_poly.addRow("Plan kullanım katmanı:", self.cmb_poly_plan_layer)
         lay_poly.addLayout(form_poly)
-
-        self.btn_run_poly = QPushButton("🔄 Yolları Poligonlaştır")
-        self.btn_run_poly.setToolTip("Yolları poligonlaştır ve plan fonksiyonlarına bağla")
-        self.btn_run_poly.setObjectName("AccentButton")
+        self.btn_run_poly = QPushButton("Yolları poligonlaştır")
+        self.btn_run_poly.setToolTip("Yol ve ada poligonlarını üretir ve plan fonksiyonlarına bağlar.")
+        self.btn_run_poly.setObjectName("SecondaryButton")
         self.btn_run_poly.setCursor(_POINTING_HAND)
         self.btn_run_poly.clicked.connect(self._on_run_road_polygonize)
         lay_poly.addWidget(self.btn_run_poly)
@@ -2034,11 +2021,8 @@ class TireNipDockWidget(QDockWidget):
         box_eski.setCollapsed(True)
         layout.addWidget(box_eski)
 
-        layout.addStretch()
-
-        # Trigger initial field population
-        self._on_road_layer_changed()
-
+        layout.addStretch(1)
+        self._on_road_layer_changed()  # genişlik sütunu listesi
         return tab
 
     def _mpyy_cizim_dugmeleri(self):
@@ -2070,7 +2054,8 @@ class TireNipDockWidget(QDockWidget):
             QMessageBox.warning(
                 self, "MPYY Yol",
                 "Projede bulunamayan katman: " + ", ".join(eksik)
-                + "\n\nÖnce 'NİP Veritabanı' sekmesinden Resmî MPYY 1.1.7 veritabanını oluşturup yükleyin.")
+                + "\n\nÖnce Veritabanı sayfasında plan veritabanını (resmî ya da birleşik MPYY) oluşturup "
+                  "yükleyin.")
             self._mpyy_cizim_dugmeleri()[kip].setChecked(False)
             return
         if not self.iface:
@@ -2293,7 +2278,7 @@ class TireNipDockWidget(QDockWidget):
                 s = pa.statu_ekle(fonksiyon, secim)
                 if self.iface:
                     self.iface.messageBar().pushSuccess(
-                        "Statü", f"{fonksiyon}: seçili adalardan kuruldu ({s['alan_m2'] / 10000:.2f} ha).")
+                        "Statü", f"{fonksiyon}: seçili adalardan kuruldu ({sayi(s['alan_m2'] / 10000, 2)} ha).")
                 return
         except Exception as exc:  # öğrenciye açık mesaj
             QMessageBox.warning(self, "Statü", str(exc))
@@ -2384,8 +2369,8 @@ class TireNipDockWidget(QDockWidget):
         self._bilanco_eski = False
         self._bilancoyu_izle()
         acik = [f"{ad.split(' (')[0]} {self._sayi(fark)} m²" for ad, _a, _i, fark in ek2_ozeti(b) if fark < 0]
-        metin = (f"Konut alanı {b.konut_m2 / 10000:.2f} ha, brüt yapı alanı {b.brut_m2 / 10000:.2f} ha "
-                 f"(donatı {b.donati_m2 / 10000:.2f}, iç yol {b.ic_yol_m2 / 10000:.2f} ha)." + YENI_SATIR
+        metin = (f"Konut alanı {sayi(b.konut_m2 / 10000, 2)} ha, brüt yapı alanı {sayi(b.brut_m2 / 10000, 2)} ha "
+                 f"(donatı {sayi(b.donati_m2 / 10000, 2)}, iç yol {sayi(b.ic_yol_m2 / 10000, 2)} ha)." + YENI_SATIR
                  + f"Nüfus {self._sayi(b.alt_nufus)} – {self._sayi(b.ust_nufus)} kişi "
                  f"(yalnız konut alanı: {self._sayi(b.alt_nufus_konut)} – {self._sayi(b.ust_nufus_konut)}).")
         if acik:
@@ -2591,8 +2576,9 @@ class TireNipDockWidget(QDockWidget):
             if katman is not None:
                 proje.addMapLayer(katman)
         oz = sonuc["ozet"]
-        metin = (f"Eklenen ada {oz['eklenen']}, kalkan ada {oz['kalkan']}, kullanımı değişen {oz['kullanimi_degisen']}, "
-                 f"numarası değişen {oz['numarasi_degisen']}; değişen alan {oz['degisen_m2'] / 10000:.2f} ha.")
+        metin = (f"Eklenen ada {sayi(oz['eklenen'])}, kalkan ada {sayi(oz['kalkan'])}, kullanımı değişen "
+                 f"{sayi(oz['kullanimi_degisen'])}, numarası değişen {sayi(oz['numarasi_degisen'])}; değişen alan "
+                 f"{sayi(oz['degisen_m2'] / 10000, 2)} ha.")
         if self.iface:  # testte (iface yok) soru sorulmaz
             cevap = QMessageBox.question(self, "Sürümle karşılaştır", metin + "\n\nSonuç Excel'e yazılsın mı?")
             if cevap == QMessageBox.StandardButton.Yes:
@@ -2698,8 +2684,8 @@ class TireNipDockWidget(QDockWidget):
             return
         QgsProject.instance().addMapLayer(katman)
         self.lbl_ek2_durum.setText(
-            f"Kullanımı değişen alan {fark.degisen_m2 / 10000:.2f} ha ({len(fark.degisen)} parça); "
-            f"karşılaştırılan alan {fark.toplam_m2 / 10000:.2f} ha. Değişiklikler haritaya eklendi.")
+            f"Kullanımı değişen alan {sayi(fark.degisen_m2 / 10000, 2)} ha ({sayi(len(fark.degisen))} parça); "
+            f"karşılaştırılan alan {sayi(fark.toplam_m2 / 10000, 2)} ha. Değişiklikler haritaya eklendi.")
         yol, _f = QFileDialog.getSaveFileName(self, "Plan farkı tabloları", "plan_farki.xlsx", "Excel (*.xlsx)")
         if yol:
             try:
@@ -2718,7 +2704,7 @@ class TireNipDockWidget(QDockWidget):
         try:
             b = self._bilanco()
         except Exception as exc:
-            QMessageBox.warning(self, "Ek-2 Kıyas", f"Plandan nüfus alınamadı: {exc}")
+            QMessageBox.warning(self, "Ek-2 kıyası", f"Plandan nüfus alınamadı: {exc}")
             return
         self._ek2_girdiler[kimlik]["nufus"].setValue(int(round(b.ust_nufus)))
         if self.iface:
@@ -2773,7 +2759,7 @@ class TireNipDockWidget(QDockWidget):
             return
         if self.iface:
             self.iface.messageBar().pushSuccess(
-                "Pafta", f"{len(yazilan)} pafta yazıldı ({klasor}); düzenler Düzen Yöneticisi'nde.")
+                "Pafta", f"{sayi(len(yazilan))} pafta yazıldı ({klasor}); düzenler Düzen Yöneticisi'nde.")
 
     def _on_sinirda_kes(self, acik):
         from .maptools.yol_agi_izleyici import SINIRDA_KES_OZELLIGI
@@ -2901,7 +2887,7 @@ class TireNipDockWidget(QDockWidget):
     def _on_mpyy_platform_batch(self):
         katmanlar, eksik = MpyyYolCizimAraci.katmanlari_bul()
         if eksik:
-            QMessageBox.warning(self, "MPYY Yol", "Projede bulunamayan katman: " + ", ".join(eksik))
+            QMessageBox.warning(self, "Yolorta'dan platform", "Projede bulunamayan katman: " + ", ".join(eksik))
             return
         processing.execAlgorithmDialog("pln3113:nip_mpyy_yol_platform", {
             "YOLORTA": getattr(katmanlar["Yolorta"], "layer", katmanlar["Yolorta"]),
@@ -2950,14 +2936,14 @@ class TireNipDockWidget(QDockWidget):
         ref = find_mpyy_layer("GelismeKonut") or find_mpyy_layer("PlanSiniri") or birlesik_katman("alan")
         gpkg = ref.source().split("|")[0] if ref is not None else self.txt_db_path.text().strip()
         if not gpkg or not os.path.exists(gpkg):
-            QMessageBox.warning(self, "NİP Denetimi", "Denetlenecek MPYY 1.1.7 NİP GeoPackage bulunamadı.")
+            QMessageBox.warning(self, "NİP denetimi", "Denetlenecek MPYY 1.1.7 NİP GeoPackage bulunamadı.")
             return
         project = QgsProject.instance()
         unsaved = [lyr.name() for lyr in project.mapLayers().values()
                    if isinstance(lyr, QgsVectorLayer) and lyr.isModified() and lyr.source().split("|")[0] == gpkg]
         if unsaved:
             QMessageBox.information(
-                self, "NİP Denetimi",
+                self, "NİP denetimi",
                 "Denetim kayıtlı veriyi okur; şu katmanlarda kaydedilmemiş düzenleme var:\n- "
                 + "\n- ".join(unsaved[:10]) + "\n\nSonuç bu düzenlemeleri içermeyecek.")
         self.btn_nip_audit.setEnabled(False)
@@ -2965,7 +2951,7 @@ class TireNipDockWidget(QDockWidget):
             # İlerleme ve İptal; hata kısa iletiyle gösterilir, iz günlüğe; önceki bulgu katmanının yerine geçer.
             ok, res, uyarilar = islem_calistir(
                 self, "pln3113:nip_mpyy_denetim", {"INPUT": gpkg, "OUTPUT": "TEMPORARY_OUTPUT"},
-                baslik="NİP Denetimi", katmanlar={"OUTPUT": "NİP Denetim Bulguları"},
+                baslik="NİP denetimi", katmanlar={"OUTPUT": "NİP Denetim Bulguları"},
                 hazirla=lambda _anahtar, katman: style_nip_denetim(katman))
         finally:
             self.btn_nip_audit.setEnabled(True)
@@ -2974,18 +2960,18 @@ class TireNipDockWidget(QDockWidget):
         count = int(res.get("BULGU_SAYISI") or 0)
         if count:
             QMessageBox.information(
-                self, "NİP Denetimi",
-                f"{count} bulgu 'NİP Denetim Bulguları' katmanına eklendi.\n"
+                self, "NİP denetimi",
+                f"{sayi(count)} bulgu 'NİP Denetim Bulguları' katmanına eklendi.\n"
                 "Katmanın öznitelik tablosunda bir satırı seçip 'Seçili nesneye yakınlaştır' ile yerine gidebilirsiniz."
                 + uyari_metni(uyarilar))
         else:
-            QMessageBox.information(self, "NİP Denetimi", "Bulgu yok: çizim denetimden geçti." + uyari_metni(uyarilar))
+            QMessageBox.information(self, "NİP denetimi", "Bulgu yok: çizim denetimden geçti." + uyari_metni(uyarilar))
 
     def _on_road_layer_changed(self):
         if not hasattr(self, "cmb_road_width_field"):
             return
         self.cmb_road_width_field.clear()
-        self.cmb_road_width_field.addItem("[Sabit / Varsayılan Değeri Kullan]", "")
+        self.cmb_road_width_field.addItem("Sütun yok: varsayılan genişlik", "")
         layer = self.cmb_road_layer.currentLayer()
         if layer and isinstance(layer, QgsVectorLayer):
             for field in layer.fields():
@@ -3077,7 +3063,7 @@ class TireNipDockWidget(QDockWidget):
 
         plan_layer = self.cmb_poly_plan_layer.currentLayer()
         if not plan_layer or not isinstance(plan_layer, QgsVectorLayer):
-            QMessageBox.warning(self, "Poligonlaştırma", "Referans NİP plan kullanım poligonları katmanını seçin.")
+            QMessageBox.warning(self, "Poligonlaştırma", "NİP plan kullanım katmanını seçin.")
             return
 
         params = {
