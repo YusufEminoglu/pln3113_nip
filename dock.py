@@ -670,16 +670,17 @@ class TireNipDockWidget(QDockWidget):
             QMessageBox.warning(self, "Uyarı", "Lütfen denetlenecek geçerli bir poligon katmanı seçin!")
             return
 
+        from .core.arayuz import hata_goster, sayi
         self.btn_run_check_validity.setEnabled(False)
         self.tbl_clean_errors.setRowCount(0)
         try:
             stats = GeometryCleanerEngine.check_validity(layer)
             self._last_validity_errors = stats.get("hatalar", [])
 
-            self.lbl_metric_total.setText(f"Toplam: {stats['toplam_girdi']:,}")
-            self.lbl_metric_invalid.setText(f"Geçersiz: {stats['gecersiz_adet']:,}")
-            self.lbl_metric_duplicate.setText(f"Mükerrer: {stats['duplike_adet']:,}")
-            self.lbl_metric_valid.setText(f"Geçerli: {stats['gecerli_adet']:,}")
+            self.lbl_metric_total.setText(f"Toplam: {sayi(stats['toplam_girdi'])}")
+            self.lbl_metric_invalid.setText(f"Geçersiz: {sayi(stats['gecersiz_adet'])}")
+            self.lbl_metric_duplicate.setText(f"Mükerrer: {sayi(stats['duplike_adet'])}")
+            self.lbl_metric_valid.setText(f"Geçerli: {sayi(stats['gecerli_adet'])}")
 
             hatalar = stats.get("hatalar", [])
             self.tbl_clean_errors.setRowCount(len(hatalar))
@@ -692,7 +693,7 @@ class TireNipDockWidget(QDockWidget):
                 item_tur.setFlags(item_tur.flags() & ~_ITEM_EDITABLE)
                 if "Geçersiz" in h["hata_turu"]:
                     item_tur.setForeground(QColor(self._c["bad"]))
-                elif "Mükerrer" in h["hata_turu"]:
+                elif "Mükerrer" in h["hata_turu"] or "Çakışan" in h["hata_turu"]:
                     item_tur.setForeground(QColor(self._c["warn"]))
 
                 item_detay = QTableWidgetItem(h["detay"])
@@ -711,22 +712,26 @@ class TireNipDockWidget(QDockWidget):
             self.btn_add_error_points.setEnabled(has_errors)
 
             if has_errors:
+                cakisan = stats.get("cakisan_kopya_adet", 0)
                 QMessageBox.warning(
                     self, "Geometri Denetim Raporu",
-                    f"'{layer.name()}' katmanında ({stats['toplam_girdi']:,} obje):\n\n"
-                    f"• {stats['gecersiz_adet']:,} adet geçersiz geometri tespit edildi.\n"
-                    f"• {stats['duplike_adet']:,} adet mükerrer (duplike) poligon tespit edildi.\n\n"
-                    f"Hatalar aşağıdaki tabloda listelendi. Detayları harita üzerinde incelemek için "
-                    f"tablodaki satırlara tıklayabilir veya 'Hata Noktalarını Haritaya Ekle' butonunu kullanabilirsiniz."
+                    f"'{layer.name()}' katmanında ({sayi(stats['toplam_girdi'])} nesne):\n\n"
+                    f"• {sayi(stats['gecersiz_adet'])} geçersiz geometri.\n"
+                    f"• {sayi(stats['duplike_adet'])} mükerrer poligon (geometrisi ve öznitelikleri aynı; "
+                    f"temizleme siler).\n"
+                    + (f"• {sayi(cakisan)} çakışan kopya (geometrisi aynı, öznitelikleri farklı; temizleme "
+                       f"korur, hangisinin kalacağına siz karar verin).\n" if cakisan else "")
+                    + "\nHatalar aşağıdaki tabloda listelendi. Bir satıra tıklayınca harita o nesneye gider; "
+                    "'Hata Noktalarını Haritaya Ekle' düğmesi hepsini nokta katmanı olarak ekler."
                 )
             else:
                 QMessageBox.information(
-                    self, "Geometri Kusursuz",
-                    f"Tebrikler! '{layer.name()}' katmanındaki tüm poligonlar ({stats['toplam_girdi']:,} obje) "
-                    f"topolojik olarak geçerlidir ve hiçbir mükerrer geometri bulunmamaktadır."
+                    self, "Geometri denetimi",
+                    f"'{layer.name()}' katmanındaki {sayi(stats['toplam_girdi'])} poligonun hepsi geçerli; "
+                    f"kopya poligon yok."
                 )
-        except Exception as e:
-            QMessageBox.critical(self, "Hata", f"Geometri denetimi sırasında hata oluştu:\n{str(e)}")
+        except Exception as e:  # beklenmeyen hata: kısa ileti, iz günlüğe
+            hata_goster(self, "Geometri denetimi", e)
         finally:
             self.btn_run_check_validity.setEnabled(True)
 
@@ -736,15 +741,17 @@ class TireNipDockWidget(QDockWidget):
         layer = self.cmb_clean_layer.currentLayer()
         if not fid_item or not layer or not isinstance(layer, QgsVectorLayer):
             return
-        with contextlib.suppress(Exception):
+        try:
             fid = int(fid_item.text())
-            feat = layer.getFeature(fid)
-            if feat and feat.geometry() and not feat.geometry().isEmpty():
-                box = feat.geometry().boundingBox()
-                box.grow(box.width() * 0.35 if box.width() > 0 else 25.0)
-                if self.iface:
-                    self.iface.mapCanvas().setExtent(box)
-                    self.iface.mapCanvas().refresh()
+        except ValueError:
+            return
+        feat = layer.getFeature(fid)
+        if feat.isValid() and feat.hasGeometry() and not feat.geometry().isEmpty():
+            box = feat.geometry().boundingBox()
+            box.grow(box.width() * 0.35 if box.width() > 0 else 25.0)
+            if self.iface:
+                self.iface.mapCanvas().setExtent(box)
+                self.iface.mapCanvas().refresh()
 
 
     def _add_error_points_to_map(self):
@@ -753,17 +760,17 @@ class TireNipDockWidget(QDockWidget):
             QMessageBox.information(self, "Bilgi", "Haritaya eklenecek bir geometri hatası bulunamadı.")
             return
 
+        from qgis.core import QgsMemoryProviderUtils
         layer = self.cmb_clean_layer.currentLayer()
-        crs_auth = layer.crs().authid() if layer else "EPSG:5253"
-        err_layer = QgsVectorLayer(f"Point?crs={crs_auth}", f"{layer.name() if layer else 'Plan'}_GEOMETRI_HATALARI", "memory")
+        # KRS nesnesiyle kurulur: authid'si olmayan (özel) KRS adla verilince geçersiz kalırdı.
+        crs = layer.crs() if layer else QgsCoordinateReferenceSystem("EPSG:5253")
+        alanlar = QgsFields()
+        for alan in (QgsField("hata_no", FIELD_INT), QgsField("poligon_fid", FIELD_INT),
+                     QgsField("hata_turu", FIELD_STRING), QgsField("detay", FIELD_STRING)):
+            alanlar.append(alan)
+        err_layer = QgsMemoryProviderUtils.createMemoryLayer(
+            f"{layer.name() if layer else 'Plan'}_GEOMETRI_HATALARI", alanlar, QgsWkbTypes.Type.Point, crs)
         prov = err_layer.dataProvider()
-        prov.addAttributes([
-            QgsField("hata_no", FIELD_INT),
-            QgsField("poligon_fid", FIELD_INT),
-            QgsField("hata_turu", FIELD_STRING),
-            QgsField("detay", FIELD_STRING),
-        ])
-        err_layer.updateFields()
 
         feats = []
         for idx, h in enumerate(self._last_validity_errors):
@@ -810,26 +817,28 @@ class TireNipDockWidget(QDockWidget):
             QMessageBox.warning(self, "Uyarı", "Lütfen geçerli bir poligon katmanı seçin!")
             return
 
+        from qgis.core import QgsMemoryProviderUtils
+        from .core.arayuz import hata_goster, sayi, uyari_metni
         orig_layer_name = layer.name()
 
         self.btn_run_clean.setEnabled(False)
         self.clean_progress.setVisible(True)
         self.clean_progress.setRange(0, 0)
         self.txt_clean_log.clear()
-        self.txt_clean_log.append(f"<b>Katman taranıyor:</b> {orig_layer_name} ({layer.featureCount():,} obje)...")
+        self.txt_clean_log.append(f"Katman taranıyor: {html.escape(orig_layer_name)} "
+                                  f"({sayi(layer.featureCount())} nesne)...")
 
         try:
             cleaned_feats, stats = GeometryCleanerEngine.clean_layer(layer)
 
-            # Yeni Memory Katmanı oluştur
-            uri = f"MultiPolygon?crs={layer.crs().authid()}"
+            # Yeni bellek katmanı: KRS nesnesiyle (özel KRS adla verilince geçersiz kalırdı).
             out_name = f"{orig_layer_name}_TEMIZLENMIS"
-            out_layer = QgsVectorLayer(uri, out_name, "memory")
+            out_layer = QgsMemoryProviderUtils.createMemoryLayer(out_name, layer.fields(),
+                                                                 QgsWkbTypes.Type.MultiPolygon, layer.crs())
             out_prov = out_layer.dataProvider()
-            out_prov.addAttributes(layer.fields())
-            out_layer.updateFields()
             out_prov.addFeatures(cleaned_feats)
             out_layer.updateExtents()
+            cikan = out_layer.featureCount()
 
             QgsProject.instance().addMapLayer(out_layer)
 
@@ -840,39 +849,47 @@ class TireNipDockWidget(QDockWidget):
             # 2. Sekmedeki NİP analiz katmanını ise otomatik olarak yeni temiz katmana geçir
             self.cmb_nip_layer.setLayer(out_layer)
 
-            dup_oran = stats.get('duplike_orani', round((stats['duplike_elenen']/max(1, stats['toplam_girdi']))*100, 1))
+            dup_oran = sayi(stats.get('duplike_orani', 0.0), 1)
+            onarilamayan = len(stats.get("onarilamayan", []))
+            cakisan = len(stats.get("cakisan_kopyalar", []))
+            uyarilar = stats.get("uyarilar", [])
 
             log_text = (
-                f"✅ <b>Temizleme Başarıyla Tamamlandı!</b><br>"
-                f"• Girdi Katmanı: <b>{orig_layer_name}</b><br>"
-                f"• Toplam Taranan Obje: <b>{stats['toplam_girdi']:,}</b><br>"
-                f"• Ayıklanan Mükerrer (Duplike) Poligon: <b style='color:{self._c["bad"]};'>{stats['duplike_elenen']:,}</b> (%{dup_oran})<br>"
-                f"• Onarılan Geçersiz Geometri: <b>{stats['gecersiz_onarilan']:,}</b><br>"
-                f"• Temiz Çıktı Obje Sayısı: <b style='color:{self._c["ok"]};'>{stats['temiz_cikan']:,}</b><br>"
-                f"Yeni katman <i>'{out_name}'</i> haritaya eklendi ve 2. Sekme (NİP Analiz) için seçildi."
+                f"Temizleme tamamlandı.<br>"
+                f"• Girdi katmanı: {html.escape(orig_layer_name)}<br>"
+                f"• Taranan nesne: {sayi(stats['toplam_girdi'])}<br>"
+                f"• Ayıklanan kopya (geometrisi ve öznitelikleri aynı): "
+                f"<span style='color:{self._c['bad']};'>{sayi(stats['duplike_elenen'])}</span> (%{dup_oran})<br>"
+                f"• Onarılan geçersiz geometri: {sayi(stats['gecersiz_onarilan'])}<br>"
+                + (f"• Onarılamayan, çıktıya alınmayan: {sayi(onarilamayan)}<br>" if onarilamayan else "")
+                + (f"• Çakışan kopya (öznitelikleri farklı, korundu): {sayi(cakisan)}<br>" if cakisan else "")
+                + f"• Temiz çıktı nesne sayısı: <span style='color:{self._c['ok']};'>{sayi(cikan)}</span><br>"
+                f"Yeni katman '{html.escape(out_name)}' haritaya eklendi ve NİP & DOP sayfası için seçildi."
             )
             self.txt_clean_log.setHtml(log_text)
 
-            if stats['duplike_elenen'] > 0 or stats['gecersiz_onarilan'] > 0:
+            if stats['duplike_elenen'] or stats['gecersiz_onarilan'] or onarilamayan or cakisan:
                 QMessageBox.information(
-                    self, "Geometri Temizleme Başarılı",
-                    f"Girdi Katmanı: {orig_layer_name} ({stats['toplam_girdi']:,} obje)\n\n"
-                    f"✅ {stats['duplike_elenen']:,} adet mükerrer (duplike) poligon ayıklandı (%{dup_oran}).\n"
-                    f"✅ {stats['gecersiz_onarilan']:,} adet geçersiz geometri onarıldı.\n\n"
-                    f"Temiz Çıktı: {stats['temiz_cikan']:,} adet tekil ada içeren '{out_name}' katmanı oluşturuldu."
+                    self, "Geometri temizleme",
+                    f"Girdi katmanı: {orig_layer_name} ({sayi(stats['toplam_girdi'])} nesne)\n\n"
+                    f"• {sayi(stats['duplike_elenen'])} kopya poligon ayıklandı (%{dup_oran}).\n"
+                    f"• {sayi(stats['gecersiz_onarilan'])} geçersiz geometri onarıldı.\n\n"
+                    f"Temiz çıktı: '{out_name}' katmanında {sayi(cikan)} nesne." + uyari_metni(uyarilar)
                 )
             else:
                 extra = ""
                 if "_TEMIZLENMIS" in orig_layer_name:
-                    extra = "\n\n(Not: Seçili katman zaten daha önce temizlenmiş bir katmandır. Orijinal ham katmanı temizlemek için lütfen açılır kutudan ham katmanı seçiniz.)"
+                    extra = ("\n\nSeçili katman daha önce temizlenmiş bir katman. Ham katmanı temizlemek için "
+                             "açılır kutudan onu seçin.")
                 QMessageBox.information(
-                    self, "Mükerrer Bulunamadı",
-                    f"'{orig_layer_name}' katmanında ({stats['toplam_girdi']:,} obje) herhangi bir mükerrer poligon veya geçersiz geometriye rastlanmadı.{extra}"
+                    self, "Geometri temizleme",
+                    f"'{orig_layer_name}' katmanında ({sayi(stats['toplam_girdi'])} nesne) kopya poligon ya da "
+                    f"geçersiz geometri yok.{extra}"
                 )
 
-        except Exception as e:
-            QMessageBox.critical(self, "Hata", f"Temizleme sırasında hata: {str(e)}")
-            self.txt_clean_log.append(f"<span style='color:{self._c['bad']};'>Hata: {html.escape(str(e))}</span>")
+        except Exception as e:  # beklenmeyen hata: kısa ileti, iz günlüğe
+            kisa = hata_goster(self, "Geometri temizleme", e)
+            self.txt_clean_log.append(f"<span style='color:{self._c['bad']};'>Hata: {html.escape(kisa)}</span>")
         finally:
             self.btn_run_clean.setEnabled(True)
             self.clean_progress.setVisible(False)
@@ -1099,8 +1116,16 @@ class TireNipDockWidget(QDockWidget):
             QMessageBox.warning(self, "Eksik Bilgi", "Lütfen geçerli bir GeoPackage dosya yolu belirtin.")
             return
 
+        from .core.arayuz import hata_goster
+        from .core.nip_workspace import COGRAFI_KRS_ILETISI
+        # KRS nesnesi geçirilir: authid'si olmayan özel KRS adla verilince EPSG:5253'e düşüyordu.
         crs = self.crs_db_selector.crs()
-        crs_authid = crs.authid() if crs.isValid() else "EPSG:5253"
+        if not crs.isValid():
+            crs = QgsCoordinateReferenceSystem("EPSG:5253")
+        if crs.isGeographic():
+            QMessageBox.warning(self, "Koordinat sistemi", COGRAFI_KRS_ILETISI)
+            return
+        crs_adi = crs.authid() or crs.description() or "özel KRS"
         schema_type = self.cmb_db_schema.currentData() or SCHEMA_MPYY_117
 
         # Hedef dosyadan projede açık katman varsa durulur: açık bağlantı eski veritabanının
@@ -1123,7 +1148,7 @@ class TireNipDockWidget(QDockWidget):
 
         try:
             self.btn_create_db.setEnabled(False)
-            create_nip_workspace(gpkg_path, crs=crs_authid, schema_type=schema_type)
+            create_nip_workspace(gpkg_path, crs=crs, schema_type=schema_type)
 
             loaded_names = []
             if load_layers:
@@ -1140,19 +1165,21 @@ class TireNipDockWidget(QDockWidget):
             schema_name = {SCHEMA_MPYY_117: "Resmî MPYY 1.1.7 XSD", SCHEMA_BIRLESIK: "Birleşik MPYY 1.1.7"}.get(
                 schema_type, "PLN3113 Yerel NİP (MpyyNipDB)")
             msg = (
-                f"1/5000 NİP Çizim Veritabanı ({schema_name}) başarıyla oluşturuldu!\n\n"
-                f"📁 Dosya: {gpkg_path}\n"
-                f"🌐 Projeksiyon: {crs_authid}\n"
+                f"1/5000 NİP çizim veritabanı ({schema_name}) oluşturuldu.\n\n"
+                f"Dosya: {gpkg_path}\n"
+                f"Koordinat sistemi: {crs_adi}\n"
             )
             if loaded_names:
-                msg += f"✅ Projeye Yüklenen Katmanlar ({len(loaded_names)} adet):\n- " + "\n- ".join(loaded_names[:15])
+                msg += f"Projeye yüklenen katmanlar ({len(loaded_names)}):\n- " + "\n- ".join(loaded_names[:15])
                 if len(loaded_names) > 15:
                     msg += f"\n... ve {len(loaded_names) - 15} katman daha."
 
-            QMessageBox.information(self, "Veritabanı Hazır", msg)
+            QMessageBox.information(self, "Veritabanı hazır", msg)
 
-        except Exception as e:
-            QMessageBox.critical(self, "Hata", f"NİP Veritabanı oluşturulurken hata meydana geldi:\n{str(e)}")
+        except (ValueError, FileExistsError) as e:  # coğrafi ya da okunamayan KRS, var olan dosya
+            QMessageBox.warning(self, "Veritabanı oluşturulamadı", str(e))
+        except Exception as e:  # beklenmeyen hata: kısa ileti, iz günlüğe
+            hata_goster(self, "Veritabanı oluşturulamadı", e)
         finally:
             self.btn_create_db.setEnabled(True)
 
@@ -2050,11 +2077,15 @@ class TireNipDockWidget(QDockWidget):
         self._meri_penceresi = meri_aktar_penceresi_ac(self.iface, self.iface.mainWindow() if self.iface else self)
 
     def _on_mpyy_adalar(self):
+        from .core.arayuz import hata_goster
         from .maptools.mpyy_road_tool import adalari_uret
         try:
             sonuc = adalari_uret()
-        except Exception as exc:  # öğrenciye açık mesaj
+        except (ValueError, RuntimeError) as exc:  # öğrenciye açık mesaj (ör. katman bulunamadı)
             QMessageBox.warning(self, "İmar adaları", str(exc))
+            return
+        except Exception as exc:  # beklenmeyen hata: kısa ileti, iz günlüğe
+            hata_goster(self, "İmar adaları", exc)
             return
         kapsam = (f"seçili {sonuc['secili_kenar']} ada kenarına değen" if sonuc.get("secili_kenar")
                   else "yollarla çevrili bütün")
@@ -2825,25 +2856,36 @@ class TireNipDockWidget(QDockWidget):
         return ref.source().split("|")[0] if ref is not None else self.txt_db_path.text().strip()
 
     def _on_eplan_denetim(self, *_):
+        from .core.arayuz import hata_goster
         from .core.eplan_denetim import eplan_on_denetim
         try:
             sonuc = eplan_on_denetim()
-        except Exception as exc:  # öğrenciye açık mesaj
+        except (ValueError, RuntimeError) as exc:  # öğrenciye açık mesaj (ör. veritabanı bulunamadı)
             QMessageBox.warning(self, "e-Plan ön denetimi", str(exc))
+            return None
+        except Exception as exc:  # beklenmeyen hata: kısa ileti, iz günlüğe
+            hata_goster(self, "e-Plan ön denetimi", exc)
             return None
         return self._denetim_penceresini_ac(sonuc, eplan_on_denetim, "e-Plan ön denetimi")
 
     def _on_birlesik_aktar(self):
+        from .algorithms.alg_birlesik_disa_aktar import dosyadan_katmanlar, kaydedilmemis_metni
         from .core.nip_workspace import detect_nip_schema
         gpkg = self._nip_gpkg()
         if not gpkg or not os.path.exists(gpkg) or detect_nip_schema(gpkg) != SCHEMA_BIRLESIK:
             QMessageBox.warning(self, "Resmî MPYY'ye aktar", "Yüklü bir birleşik MPYY NİP veritabanı bulunamadı.")
             return
+        # Aktarım diskteki kaydı okur: kaydedilmemiş düzenleme sessizce dışarıda kalmasın.
+        degisen = [k for k in dosyadan_katmanlar(QgsProject.instance(), gpkg)
+                   if isinstance(k, QgsVectorLayer) and k.isModified()]
+        if degisen:
+            QMessageBox.warning(self, "Resmî MPYY'ye aktar", kaydedilmemis_metni(degisen))
         hedef = os.path.splitext(gpkg)[0] + "_eplan_mpyy117.gpkg"
         with self._tam_stille():  # e-Plan aktarımı tam stille (pencere kapanınca sade görünüme dönülür)
             processing.execAlgorithmDialog("pln3113:nip_birlesik_disa_aktar", {"INPUT": gpkg, "OUTPUT": hedef})
 
     def _on_run_nip_audit(self):
+        from .core.arayuz import islem_calistir, uyari_metni
         from .core.nip_birlesik import birlesik_katman
         ref = find_mpyy_layer("GelismeKonut") or find_mpyy_layer("PlanSiniri") or birlesik_katman("alan")
         gpkg = ref.source().split("|")[0] if ref is not None else self.txt_db_path.text().strip()
@@ -2858,30 +2900,26 @@ class TireNipDockWidget(QDockWidget):
                 self, "NİP Denetimi",
                 "Denetim kayıtlı veriyi okur; şu katmanlarda kaydedilmemiş düzenleme var:\n- "
                 + "\n- ".join(unsaved[:10]) + "\n\nSonuç bu düzenlemeleri içermeyecek.")
+        self.btn_nip_audit.setEnabled(False)
         try:
-            self.btn_nip_audit.setEnabled(False)
-            res = processing.run("pln3113:nip_mpyy_denetim", {"INPUT": gpkg, "OUTPUT": "TEMPORARY_OUTPUT"})
-        except Exception as exc:
-            QMessageBox.critical(self, "NİP Denetimi", f"Denetim çalıştırılamadı:\n{exc}")
-            return
+            # İlerleme ve İptal; hata kısa iletiyle gösterilir, iz günlüğe; önceki bulgu katmanının yerine geçer.
+            ok, res, uyarilar = islem_calistir(
+                self, "pln3113:nip_mpyy_denetim", {"INPUT": gpkg, "OUTPUT": "TEMPORARY_OUTPUT"},
+                baslik="NİP Denetimi", katmanlar={"OUTPUT": "NİP Denetim Bulguları"},
+                hazirla=lambda _anahtar, katman: style_nip_denetim(katman))
         finally:
             self.btn_nip_audit.setEnabled(True)
-        out = res.get("OUTPUT")
-        if isinstance(out, str):
-            out = QgsVectorLayer(out, "NİP Denetim Bulguları", "ogr")
-        for old in project.mapLayersByName("NİP Denetim Bulguları"):
-            project.removeMapLayer(old.id())
-        out.setName("NİP Denetim Bulguları")
-        style_nip_denetim(out)
-        project.addMapLayer(out)
+        if not ok:
+            return
         count = int(res.get("BULGU_SAYISI") or 0)
         if count:
             QMessageBox.information(
                 self, "NİP Denetimi",
                 f"{count} bulgu 'NİP Denetim Bulguları' katmanına eklendi.\n"
-                "Katmanın öznitelik tablosunda bir satırı seçip 'Seçili nesneye yakınlaştır' ile yerine gidebilirsiniz.")
+                "Katmanın öznitelik tablosunda bir satırı seçip 'Seçili nesneye yakınlaştır' ile yerine gidebilirsiniz."
+                + uyari_metni(uyarilar))
         else:
-            QMessageBox.information(self, "NİP Denetimi", "Bulgu yok: çizim denetimden geçti.")
+            QMessageBox.information(self, "NİP Denetimi", "Bulgu yok: çizim denetimden geçti." + uyari_metni(uyarilar))
 
     def _on_road_layer_changed(self):
         if not hasattr(self, "cmb_road_width_field"):
@@ -2898,10 +2936,27 @@ class TireNipDockWidget(QDockWidget):
                     self.cmb_road_width_field.setCurrentIndex(idx)
                     break
 
+    def _yol_asamasi(self, dugme, algoritma, params, baslik, ad, stil):
+        """Eski yol araçlarının bir aşamasını İptal düğmeli ilerleme penceresiyle koşar; çıktı aynı adlı
+        önceki katmanın yerine geçer. Dönüş: (eklenen katman ya da None, uyarılar)."""
+        from .core.arayuz import IPTAL_METNI, islem_calistir
+        dugme.setEnabled(False)
+        try:
+            ok, res, uyarilar = islem_calistir(self, algoritma, params, baslik=baslik, katmanlar={"OUTPUT": ad},
+                                               hazirla=lambda _anahtar, katman: stil(katman))
+        finally:
+            dugme.setEnabled(True)
+        if not ok:
+            if IPTAL_METNI in uyarilar and self.iface:
+                self.iface.messageBar().pushInfo(baslik, IPTAL_METNI)
+            return None, uyarilar
+        return res.get("OUTPUT"), uyarilar
+
     def _on_run_road_platform(self):
+        from .core.arayuz import sayi, uyari_metni
         layer = self.cmb_road_layer.currentLayer()
         if not layer or not isinstance(layer, QgsVectorLayer):
-            QMessageBox.warning(self, "Uyarı", "Lütfen geçerli bir yol orta çizgi katmanı seçin!")
+            QMessageBox.warning(self, "Yol platformu", "Yol orta çizgisi katmanını seçin.")
             return
 
         width_field = self.cmb_road_width_field.currentData() or ""
@@ -2915,34 +2970,24 @@ class TireNipDockWidget(QDockWidget):
             'DEFAULT_REFUJ': self.spn_median_width.value(),
             'OUTPUT': 'TEMPORARY_OUTPUT'
         }
-
-        try:
-            self.btn_run_platform.setEnabled(False)
-            res = processing.run("pln3113:nip_yol_platform_uretici", params)
-            out_layer = res.get('OUTPUT')
-            if out_layer:
-                if isinstance(out_layer, str):
-                    out_layer = QgsVectorLayer(out_layer, f"Yol Platformu ({layer.name()})", "ogr")
-                else:
-                    out_layer.setName(f"Yol Platformu ({layer.name()})")
-                style_road_platform(out_layer)
-                QgsProject.instance().addMapLayer(out_layer)
-                self.cmb_kavsak_layer.setLayer(out_layer)
-                QMessageBox.information(
-                    self, "Başarılı",
-                    f"Yol platformu, refüj ve bordür çizgileri başarıyla üretildi!\n"
-                    f"Üretilen Katman: {out_layer.name()}\n"
-                    f"Öğe Sayısı: {out_layer.featureCount()}"
-                )
-        except Exception as e:
-            QMessageBox.critical(self, "Hata", f"Yol platformu üretilirken hata:\n{str(e)}")
-        finally:
-            self.btn_run_platform.setEnabled(True)
+        out_layer, uyarilar = self._yol_asamasi(self.btn_run_platform, "pln3113:nip_yol_platform_uretici", params,
+                                                "Yol platformu", f"Yol Platformu ({layer.name()})",
+                                                style_road_platform)
+        if out_layer is None:
+            return
+        self.cmb_kavsak_layer.setLayer(out_layer)
+        QMessageBox.information(
+            self, "Yol platformu",
+            f"Yol platformu, refüj ve bordür çizgileri üretildi.\n"
+            f"Katman: {out_layer.name()}\n"
+            f"Nesne sayısı: {sayi(out_layer.featureCount())}" + uyari_metni(uyarilar)
+        )
 
     def _on_run_kavsak_trim(self):
+        from .core.arayuz import sayi, uyari_metni
         layer = self.cmb_kavsak_layer.currentLayer()
         if not layer or not isinstance(layer, QgsVectorLayer):
-            QMessageBox.warning(self, "Uyarı", "Lütfen geçerli bir yol platform katmanı seçin!")
+            QMessageBox.warning(self, "Kavşak kırpma", "Yol platformu çizgilerini (1. aşama çıktısı) seçin.")
             return
 
         params = {
@@ -2950,39 +2995,29 @@ class TireNipDockWidget(QDockWidget):
             'RADIUS': self.spn_kavsak_trim.value(),
             'OUTPUT': 'TEMPORARY_OUTPUT'
         }
-
-        try:
-            self.btn_run_kavsak.setEnabled(False)
-            res = processing.run("pln3113:nip_yol_kavsak_trim", params)
-            out_layer = res.get('OUTPUT')
-            if out_layer:
-                if isinstance(out_layer, str):
-                    out_layer = QgsVectorLayer(out_layer, f"Kavşak Trim ({layer.name()})", "ogr")
-                else:
-                    out_layer.setName(f"Kavşak Trim ({layer.name()})")
-                style_road_junctions(out_layer)
-                QgsProject.instance().addMapLayer(out_layer)
-                self.cmb_poly_road_layer.setLayer(out_layer)
-                QMessageBox.information(
-                    self, "Başarılı",
-                    f"Kavşak içindeki çizgiler silindi, köşeler yuvarlandı!\n"
-                    f"Üretilen Katman: {out_layer.name()}\n"
-                    f"Öğe Sayısı: {out_layer.featureCount()}"
-                )
-        except Exception as e:
-            QMessageBox.critical(self, "Hata", f"Kavşak kırpma işleminde hata:\n{str(e)}")
-        finally:
-            self.btn_run_kavsak.setEnabled(True)
+        out_layer, uyarilar = self._yol_asamasi(self.btn_run_kavsak, "pln3113:nip_yol_kavsak_trim", params,
+                                                "Kavşak kırpma", f"Kavşak Trim ({layer.name()})",
+                                                style_road_junctions)
+        if out_layer is None:
+            return
+        self.cmb_poly_road_layer.setLayer(out_layer)
+        QMessageBox.information(
+            self, "Kavşak kırpma",
+            f"Kavşak içindeki çizgiler silindi, köşeler yuvarlandı.\n"
+            f"Katman: {out_layer.name()}\n"
+            f"Nesne sayısı: {sayi(out_layer.featureCount())}" + uyari_metni(uyarilar)
+        )
 
     def _on_run_road_polygonize(self):
+        from .core.arayuz import sayi, uyari_metni
         road_layer = self.cmb_poly_road_layer.currentLayer()
         if not road_layer or not isinstance(road_layer, QgsVectorLayer):
-            QMessageBox.warning(self, "Uyarı", "Lütfen kapanmış yol dış sınır çizgileri katmanını seçin!")
+            QMessageBox.warning(self, "Poligonlaştırma", "Kapanmış yol dış sınır çizgileri katmanını seçin.")
             return
 
         plan_layer = self.cmb_poly_plan_layer.currentLayer()
         if not plan_layer or not isinstance(plan_layer, QgsVectorLayer):
-            QMessageBox.warning(self, "Uyarı", "Lütfen referans NİP plan kullanım poligonları katmanını seçin!")
+            QMessageBox.warning(self, "Poligonlaştırma", "Referans NİP plan kullanım poligonları katmanını seçin.")
             return
 
         params = {
@@ -2991,28 +3026,18 @@ class TireNipDockWidget(QDockWidget):
             'INCLUDE_MANUAL': True,
             'OUTPUT': 'TEMPORARY_OUTPUT'
         }
-
-        try:
-            self.btn_run_poly.setEnabled(False)
-            res = processing.run("pln3113:nip_yol_poligonlasma_esleme", params)
-            out_layer = res.get('OUTPUT')
-            if out_layer:
-                if isinstance(out_layer, str):
-                    out_layer = QgsVectorLayer(out_layer, f"Poligonlaşan Yollar/Adalar ({road_layer.name()})", "ogr")
-                else:
-                    out_layer.setName(f"Poligonlaşan Yollar/Adalar ({road_layer.name()})")
-                style_road_polygons(out_layer)
-                QgsProject.instance().addMapLayer(out_layer)
-                QMessageBox.information(
-                    self, "Başarılı",
-                    f"Yol sınırları poligonlaştırıldı ve plan fonksiyonları eşleştirildi!\n"
-                    f"Üretilen Poligon Katmanı: {out_layer.name()}\n"
-                    f"Poligon Sayısı: {out_layer.featureCount()}"
-                )
-        except Exception as e:
-            QMessageBox.critical(self, "Hata", f"Poligonlaştırma işleminde hata:\n{str(e)}")
-        finally:
-            self.btn_run_poly.setEnabled(True)
+        out_layer, uyarilar = self._yol_asamasi(self.btn_run_poly, "pln3113:nip_yol_poligonlasma_esleme", params,
+                                                "Poligonlaştırma",
+                                                f"Poligonlaşan Yollar/Adalar ({road_layer.name()})",
+                                                style_road_polygons)
+        if out_layer is None:
+            return
+        QMessageBox.information(
+            self, "Poligonlaştırma",
+            f"Yol sınırları poligonlaştırıldı ve plan fonksiyonları eşleştirildi.\n"
+            f"Katman: {out_layer.name()}\n"
+            f"Poligon sayısı: {sayi(out_layer.featureCount())}" + uyari_metni(uyarilar)
+        )
 
     # -----------------------------------------------------------------
     # SEKME 4: NİP PLAN NÜFUSU, DONATI, KAMU-ÖZEL & DOP ANALİZİ
@@ -5099,9 +5124,27 @@ class TireNipDockWidget(QDockWidget):
         self.cmb_ada_layer.setFilters(katman_suzgeci("poligon"))
         f_layout.addRow("Kadastro / saha adaları:", self.cmb_ada_layer)
 
+        self.cmb_field_fonk = QgsFieldComboBox()
+        self.cmb_field_fonk.setToolTip(
+            "Adanın kullanımını (fonksiyonunu) yazan sütun. Nüfus yalnız konut ve karma (ticaret + konut) "
+            "adalarında hesaplanır; sütun ada katmanında aranır, bulunamazsa siz seçin.")
+        f_layout.addRow("Kullanım sütunu:", self.cmb_field_fonk)
+
+        # Bina katmanı boş başlar: iki kutu aynı (ilk) poligon katmanına düşünce TAKS 1,000 çıkıyordu.
         self.cmb_bina_layer = QgsMapLayerComboBox()
         self.cmb_bina_layer.setFilters(katman_suzgeci("poligon"))
+        self.cmb_bina_layer.setAllowEmptyLayer(True)
+        self.cmb_bina_layer.setLayer(self._saha_bina_tahmini())
         f_layout.addRow("Bina katmanı:", self.cmb_bina_layer)
+
+        self.cmb_field_kat = QgsFieldComboBox()
+        self.cmb_field_kat.setAllowEmptyFieldName(True)
+        self.cmb_field_kat.setToolTip("Binanın kat sayısı sütunu; seçilmezse her bina 1 kat sayılır ve uyarılır.")
+        f_layout.addRow("Kat sayısı sütunu:", self.cmb_field_kat)
+
+        self.cmb_ada_layer.layerChanged.connect(self._saha_katmani_degisti)
+        self.cmb_bina_layer.layerChanged.connect(self._saha_katmani_degisti)
+        self._saha_sutunlarini_yenile()
 
         self.spn_hh = QDoubleSpinBox()
         self.spn_hh.setRange(1.0, 8.0)
@@ -5201,135 +5244,141 @@ class TireNipDockWidget(QDockWidget):
         layout.addStretch()
         return tab
 
+    def _saha_bina_tahmini(self, haric=None):
+        """Projede adı bina katmanı gibi olan ilk poligon katmanı (bina, yapı, building); yoksa None."""
+        from .core.arayuz import katla
+        for katman in QgsProject.instance().mapLayers().values():
+            if (isinstance(katman, QgsVectorLayer) and katman is not haric
+                    and katman.geometryType() == QgsWkbTypes.GeometryType.PolygonGeometry
+                    and any(k in katla(katman.name()) for k in ("bina", "yapi", "building"))):
+                return katman
+        return None
+
+    def _saha_katmani_degisti(self, _layer=None) -> None:
+        self._deferred(self._saha_sutunlarini_yenile)
+
+    def _saha_sutunlarini_yenile(self) -> None:
+        """Kullanım ve kat sütunu kutuları seçili katmanlardan ortak tahminle (Türkçe harf ve büyük-küçük
+        harf duyarsız: "KULLANIM", "KAT" de bulunur); bina katmanı boşsa adından tahmin edilir."""
+        from .core.field_estimator import FONKSIYON_ADAYLARI, KAT_ADAYLARI
+        ada = self.cmb_ada_layer.currentLayer()
+        if self.cmb_bina_layer.currentLayer() is None:
+            tahmin = self._saha_bina_tahmini(haric=ada)
+            if tahmin is not None:
+                self.cmb_bina_layer.setLayer(tahmin)
+        bina = self.cmb_bina_layer.currentLayer()
+        if isinstance(ada, QgsVectorLayer):
+            sutun_kutusunu_ayarla(self.cmb_field_fonk, ada, FONKSIYON_ADAYLARI, tur="metin")
+        else:
+            self.cmb_field_fonk.setLayer(None)
+        if isinstance(bina, QgsVectorLayer):
+            sutun_kutusunu_ayarla(self.cmb_field_kat, bina, KAT_ADAYLARI)
+        else:
+            self.cmb_field_kat.setLayer(None)
+
+    def _saha_cikti_hazirla(self, _anahtar, katman) -> None:
+        self.last_field_out_layer = katman
+        self._apply_style_pop()
+
     def _run_field_analysis(self):
+        """Saha/Yapı: Processing algoritmasını (tire_saha_bina_nufus) İptal düğmeli ilerleme penceresiyle
+        koşar; KRS denetimi, elipsoit üzerinde alan ve algoritmanın uyarıları panelde de aynıdır."""
+        from .algorithms.alg_saha_bina_analysis import AYNI_KATMAN, OZET_CIKTILARI, metre_krs_iletisi
+        from .core.arayuz import IPTAL_METNI, islem_calistir, sayi, uyari_metni, yuzde
+        from .core.field_estimator import FONKSIYON_ADAYLARI, FONKSIYON_SUTUNU_YOK
+        from .core.nip_calculator import metre_birimli_mi
+        baslik = "Saha/Yapı fiili nüfus"
         ada_layer = self.cmb_ada_layer.currentLayer()
         bina_layer = self.cmb_bina_layer.currentLayer()
         hh = self.spn_hh.value()
         daire_m2 = self.spn_daire_m2.value()
         net_oran = self.spn_net_oran.value()
 
-        if not ada_layer or not bina_layer:
-            QMessageBox.warning(self, "Uyarı", "Lütfen hem ada hem de bina katmanını seçin!")
+        if not isinstance(ada_layer, QgsVectorLayer) or not isinstance(bina_layer, QgsVectorLayer):
+            QMessageBox.warning(self, baslik, "Ada katmanını ve bina katmanını seçin.")
+            return
+        if ada_layer.id() == bina_layer.id():
+            QMessageBox.warning(self, baslik, AYNI_KATMAN)
+            return
+        if not metre_birimli_mi(ada_layer.crs()):
+            QMessageBox.warning(self, baslik, metre_krs_iletisi(ada_layer.crs()))
+            return
+        fonk = self.cmb_field_fonk.currentField()
+        if not fonk:
+            QMessageBox.warning(self, baslik, FONKSIYON_SUTUNU_YOK.format(aranan=", ".join(FONKSIYON_ADAYLARI)))
             return
 
+        params = {
+            "ADA_LAYER": ada_layer,
+            "FONKSIYON_ALANI": fonk,
+            "BINA_LAYER": bina_layer,
+            "KAT_ALANI": self.cmb_field_kat.currentField() or None,
+            "HANEHALKI": hh,
+            "DAIRE_M2": daire_m2,
+            "NET_ORAN": net_oran,
+            "OUTPUT_ADA": "TEMPORARY_OUTPUT",
+            "OUTPUT_OZET": "TEMPORARY_OUTPUT",
+        }
+        # Önceki çıktı üzerinde yeniden koşu: çıktı aynı adı alır ve önceki çıktının yerine geçer.
+        ad = ada_layer.name() if ada_layer.name().endswith("_FIILI_NUFUS") else f"{ada_layer.name()}_FIILI_NUFUS"
+
         self.btn_run_field.setEnabled(False)
-        self.field_progress.setVisible(True)
-        self.field_progress.setRange(0, 0)
         self.txt_field_results.clear()
-        self.txt_field_results.append("<i>Binalar adalarla mekânsal eşleştiriliyor, morfolojik metrikler ve fiili nüfus modelleniyor...</i>")
-
+        self.txt_field_results.append("<i>Binalar adalarla eşleştiriliyor, fiili nüfus ve yapılaşma "
+                                      "ölçüleri hesaplanıyor...</i>")
         try:
-            result_items, stats = FieldEstimatorEngine.estimate_ada_population(
-                ada_layer, bina_layer, hh, daire_m2, net_oran
-            )
-
-            # Çıktı Katmanı
-            uri = f"MultiPolygon?crs={ada_layer.crs().authid()}"
-            out_layer = QgsVectorLayer(uri, f"{ada_layer.name()}_FIILI_NUFUS", "memory")
-            out_prov = out_layer.dataProvider()
-
-            out_fields = QgsFields(ada_layer.fields())
-            out_fields.append(QgsField('FIILI_BINA_SAYISI', FIELD_INT))
-            out_fields.append(QgsField('FIILI_KONUT_SAYISI', FIELD_INT))
-            out_fields.append(QgsField('FIILI_TAHMINI_NUFUS', FIELD_INT))
-            out_fields.append(QgsField('FIILI_BRUT_YOGUNLUK_HA', FIELD_DOUBLE))
-            out_fields.append(QgsField('FIILI_TAKS', FIELD_DOUBLE))
-            out_fields.append(QgsField('FIILI_KAKS', FIELD_DOUBLE))
-            out_fields.append(QgsField('ORT_KAT', FIELD_DOUBLE))
-            out_fields.append(QgsField('ACIK_ALAN_YUZDE', FIELD_DOUBLE))
-            out_fields.append(QgsField('SPACEMATRIX_OSR', FIELD_DOUBLE))
-            out_fields.append(QgsField('BINA_YOGUNLUK_HA', FIELD_DOUBLE))
-            out_fields.append(QgsField('ORT_KOMPAKLIK_IPQ', FIELD_DOUBLE))
-            out_fields.append(QgsField('YAPI_NIZAMI', FIELD_STRING))
-            out_fields.append(QgsField('MAX_BITISIK_DIZI', FIELD_INT))
-            out_fields.append(QgsField('DOKU_TIPI', FIELD_STRING))
-            out_fields.append(QgsField('FIILI_ISTIHDAM', FIELD_INT))
-            out_fields.append(QgsField('FIILI_ARAC_YOLCULUK', FIELD_INT))
-            out_fields.append(QgsField('FIILI_YAYA_YOLCULUK', FIELD_INT))
-
-            out_prov.addAttributes(out_fields)
-            out_layer.updateFields()
-
-            new_feats = []
-            for item in result_items:
-                feat = item["feat"]
-                nf = QgsFeature(out_fields)
-                nf.setGeometry(item["geom"])
-                attrs = feat.attributes()
-                attrs.extend([
-                    item["bina_sayisi"],
-                    item["konut_birim_sayisi"],
-                    item["tahmini_nufus"],
-                    item["fiili_brut_yogunluk_ha"],
-                    item.get("fiili_taks", 0.0),
-                    item.get("fiili_kaks", 0.0),
-                    item.get("ort_kat", 0.0),
-                    item.get("acik_alan_yuzde", 0.0),
-                    item.get("spacematrix_osr", 0.0),
-                    item.get("bina_yogunluk_ha", 0.0),
-                    item.get("ort_kompaklik_ipq", 0.0),
-                    str(item.get("yapi_nizami", "")),
-                    item.get("max_bitisik_dizi", 0),
-                    str(item.get("doku_tipi", "")),
-                    item["istihdam"],
-                    item["gunluk_arac"],
-                    item["gunluk_yaya"]
-                ])
-                nf.setAttributes(attrs)
-                new_feats.append(nf)
-
-            out_prov.addFeatures(new_feats)
-            out_layer.updateExtents()
-
-            self.last_field_out_layer = out_layer
-            self._apply_style_pop()
-
-            QgsProject.instance().addMapLayer(out_layer)
-            self.box_field_styles.setVisible(True)
-
-            # Raporlama
-            report_text = f"""
-            <h3>🏠 MEVCUT DURUM FİİLİ NÜFUS VE MORFOLOJİ RAPORU</h3>
-            <table border="1" cellpadding="4" style="border-collapse:collapse; width:100%; margin-bottom:8px;">
-                <tr style="background:{self._c['accent_amber']}; color:{self._c['on_amber']};"><th colspan="2">1. Demografi & Yapılaşma Kapasitesi</th></tr>
-                <tr><td><b>Toplam İncelenen Kadastro Adası</b></td><td>{stats['toplam_ada_sayisi']:,} Adet</td></tr>
-                <tr><td><b>Eşleşen Toplam Bina Sayısı</b></td><td>{stats['toplam_eslesen_bina']:,} Adet</td></tr>
-                <tr><td><b>Tahmini Konut Birim Sayısı</b></td><td>{stats['toplam_konut_birimi']:,} Bağımsız Bölüm</td></tr>
-                <tr><td><b>Tahmini Fiili Yaşayan Nüfus</b></td><td style="color:{self._c['warn']}; font-weight:bold; font-size:13px;">{stats['toplam_fiili_nufus']:,} Kişi</td></tr>
-                <tr><td><b>Tahmini Fiili İstihdam</b></td><td><b>{stats['toplam_fiili_istihdam']:,}</b> Çalışan</td></tr>
-                <tr><td><b>Ortalama Hanehalkı Büyüklüğü</b></td><td>{stats['ortalama_hanehalki']} Kişi/Hane (Daire: {stats['ortalama_daire_m2']} m²)</td></tr>
-            </table>
-
-            <table border="1" cellpadding="4" style="border-collapse:collapse; width:100%;">
-                <tr style="background:{self._c['primary']}; color:{self._c['on_accent']};"><th colspan="2">2. Kentsel Morfoloji, TAKS / KAKS ve Spacematrix Göstergeleri</th></tr>
-                <tr><td><b>Toplam Bina Taban Alanı (m²)</b></td><td>{stats['toplam_taban_m2']:,.1f} m²</td></tr>
-                <tr><td><b>Toplam İnşaat Alanı (m²)</b></td><td>{stats['toplam_insaat_m2']:,.1f} m²</td></tr>
-                <tr><td><b>Ortalama Fiili TAKS (GSI)</b></td><td style="font-weight:bold; color:{self._c['accent']};">{stats['ortalama_taks']:.3f}</td></tr>
-                <tr><td><b>Ortalama Fiili KAKS (Emsal / FSI)</b></td><td style="font-weight:bold; color:{self._c['accent']};">{stats['ortalama_kaks']:.3f}</td></tr>
-                <tr><td><b>Ortalama Kat Adedi (L)</b></td><td><b>{stats['ortalama_kat']:.1f}</b> Kat</td></tr>
-                <tr><td><b>Ortalama Açık Alan Oranı (%)</b></td><td><b>%{stats['ortalama_acik_alan_yuzde']:.1f}</b></td></tr>
-            </table>
-            <div style="font-size:10px; color:{self._c['subtle']}; margin-top:6px;">
-                <i>* PlanX kentsel morfoloji motoru ve Spacematrix (Berghauser Pont & Haupt) analitik kütüphanesi ile hesaplanmıştır. Yukarıdaki 1-tıkla stil butonlarıyla tematik analiz haritaları üretebilirsiniz.</i>
-            </div>
-            """
-            self.txt_field_results.setHtml(report_text)
-
-            QMessageBox.information(
-                self, "Mevcut Durum Analizi Tamamlandı",
-                f"Tahmini Fiili Yaşayan Nüfus: {stats['toplam_fiili_nufus']:,} Kişi\n"
-                f"Ortalama TAKS: {stats['ortalama_taks']:.3f} | KAKS: {stats['ortalama_kaks']:.3f}\n"
-                f"Tahmini İstihdam: {stats['toplam_fiili_istihdam']:,} Çalışan\n\n"
-                f"Fiili nüfus ve ada morfolojisi katmanı haritanıza eklendi. "
-                f"Arayüzdeki butonlarla tematik harita görünümlerini anında değiştirebilirsiniz."
-            )
-
-        except Exception as e:
-            QMessageBox.critical(self, "Hata", f"Mevcut Durum Analizi sırasında hata: {str(e)}")
-            self.txt_field_results.append(f"<span style='color:{self._c['bad']};'>Hata: {html.escape(str(e))}</span>")
+            ok, sonuc, uyarilar = islem_calistir(self, "pln3113:tire_saha_bina_nufus", params, baslik=baslik,
+                                                 katmanlar={"OUTPUT_ADA": ad}, hazirla=self._saha_cikti_hazirla)
         finally:
             self.btn_run_field.setEnabled(True)
-            self.field_progress.setVisible(False)
+        if not ok:
+            neden = IPTAL_METNI if IPTAL_METNI in uyarilar else (uyarilar[-1] if uyarilar else "Hesap yapılamadı.")
+            self.txt_field_results.setHtml(f"<span style='color:{self._c['bad']};'>{html.escape(neden)}</span>")
+            return
+        out_layer = sonuc.get("OUTPUT_ADA")
+        if out_layer is None:
+            return
+        self.last_field_out_layer = out_layer
+        self.box_field_styles.setVisible(True)
+        stats = {anahtar: sonuc.get(ad_) for ad_, _aciklama, anahtar in OZET_CIKTILARI}
+        uyari_html = "".join(f"<li>{html.escape(u)}</li>" for u in uyarilar)
+
+        # Raporlama
+        report_text = f"""
+        <h3>Mevcut durum fiili nüfus ve yapılaşma</h3>
+        <table border="1" cellpadding="4" style="border-collapse:collapse; width:100%; margin-bottom:8px;">
+            <tr style="background:{self._c['accent_amber']}; color:{self._c['on_amber']};"><th colspan="2">1. Nüfus ve yapılaşma kapasitesi</th></tr>
+            <tr><td>İncelenen ada</td><td>{sayi(stats['toplam_ada_sayisi'])}</td></tr>
+            <tr><td>Eşleşen bina</td><td>{sayi(stats['toplam_eslesen_bina'])}</td></tr>
+            <tr><td>Tahmini konut (bağımsız bölüm)</td><td>{sayi(stats['toplam_konut_birimi'])}</td></tr>
+            <tr><td>Tahmini fiili nüfus</td><td style="color:{self._c['warn']}; font-weight:bold;">{sayi(stats['toplam_fiili_nufus'])} kişi</td></tr>
+            <tr><td>Tahmini fiili istihdam</td><td>{sayi(stats['toplam_fiili_istihdam'])} çalışan</td></tr>
+            <tr><td>Ortalama hanehalkı büyüklüğü</td><td>{sayi(hh, 2)} kişi/hane (daire: {sayi(daire_m2)} m²)</td></tr>
+        </table>
+
+        <table border="1" cellpadding="4" style="border-collapse:collapse; width:100%;">
+            <tr style="background:{self._c['primary']}; color:{self._c['on_accent']};"><th colspan="2">2. Yapılaşma (TAKS, KAKS, Spacematrix)</th></tr>
+            <tr><td>Toplam bina taban alanı</td><td>{sayi(stats['toplam_taban_m2'], 1)} m²</td></tr>
+            <tr><td>Toplam brüt inşaat alanı</td><td>{sayi(stats['toplam_insaat_m2'], 1)} m²</td></tr>
+            <tr><td>Ortalama TAKS</td><td style="font-weight:bold; color:{self._c['accent']};">{sayi(stats['ortalama_taks'], 3)}</td></tr>
+            <tr><td>Ortalama KAKS (emsal)</td><td style="font-weight:bold; color:{self._c['accent']};">{sayi(stats['ortalama_kaks'], 3)}</td></tr>
+            <tr><td>Ortalama kat (brüt inşaat / taban)</td><td>{sayi(stats['ortalama_kat'], 1)} kat</td></tr>
+            <tr><td>Ortalama açık alan</td><td>{yuzde(stats['ortalama_acik_alan_yuzde'], 1)}</td></tr>
+        </table>
+        {f'<p>Uyarılar:</p><ul>{uyari_html}</ul>' if uyari_html else ''}
+        <div style="font-size:10px; color:{self._c['subtle']}; margin-top:6px;">
+            <i>KAKS ve ortalama kat brüt inşaat alanından (taban × kat); konut sayısı ve istihdam net alandan. Tematik stil düğmeleriyle haritayı renklendirebilirsiniz.</i>
+        </div>
+        """
+        self.txt_field_results.setHtml(report_text)
+
+        QMessageBox.information(
+            self, baslik,
+            f"Tahmini fiili nüfus: {sayi(stats['toplam_fiili_nufus'])} kişi\n"
+            f"Ortalama TAKS: {sayi(stats['ortalama_taks'], 3)} | KAKS: {sayi(stats['ortalama_kaks'], 3)}\n"
+            f"Tahmini istihdam: {sayi(stats['toplam_fiili_istihdam'])} çalışan\n\n"
+            f"Ada katmanı '{out_layer.name()}' haritaya eklendi." + uyari_metni(uyarilar)
+        )
 
     def _apply_style_pop(self):
         if not self.last_field_out_layer or not self.last_field_out_layer.isValid():
