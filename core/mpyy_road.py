@@ -2603,7 +2603,7 @@ def koseleri_yuvarla(noktalar: list, yaricap: float, adim: float = 2.0) -> list:
             continue
         u1x, u1y, u2x, u2y = u1x / l1, u1y / l1, u2x / l2, u2y / l2
         aci = math.acos(max(-1.0, min(1.0, u1x * u2x + u1y * u2y)))  # köşenin iç açısı
-        if aci > math.pi - 1e-3:  # düz devam
+        if aci > math.pi - 1e-3 or aci < 1e-6:  # düz devam; ya da aynı doğrultuda geri dönüş (yuvarlanamaz)
             out.append(QgsPointXY(b))
             continue
         tan_yarim = math.tan(aci / 2.0)

@@ -76,6 +76,7 @@ from qgis.core import (
 )
 from qgis.gui import QgsFieldComboBox, QgsMapLayerComboBox, QgsProjectionSelectionWidget
 
+from .core.compat import nokta_poligon_suzgeci
 from .core.cleaner import GeometryCleanerEngine
 from .core.field_estimator import FieldEstimatorEngine
 from .core.nip_calculator import (
@@ -2242,7 +2243,9 @@ class TireNipDockWidget(QDockWidget):
             return
         canvas = self.iface.mapCanvas()
         mevcut = getattr(self, "_plan_araci", None)
-        if mevcut is not None and canvas.mapTool() is mevcut and mevcut.kod == kod and mevcut.palet == palet:
+        # Açık araç kavşak çözümü de olabilir (aynı yuvayı paylaşırlar); onda kod ve palet yoktur.
+        if (isinstance(mevcut, PlanAraci) and canvas.mapTool() is mevcut and mevcut.kod == kod
+                and mevcut.palet == palet):
             canvas.unsetMapTool(mevcut)
             return
         for k, d in self._plan_dugmeleri.items():
@@ -2255,7 +2258,7 @@ class TireNipDockWidget(QDockWidget):
 
     def _plan_olcusu(self) -> float:
         arac = getattr(self, "_plan_araci", None)
-        if arac is not None:
+        if arac is not None and hasattr(arac, "kod"):
             if not hasattr(self, "_plan_olculeri"):
                 self._plan_olculeri = {}
             self._plan_olculeri[arac.kod] = self.spn_plan_olcu.value()
@@ -5595,7 +5598,7 @@ class TireNipDockWidget(QDockWidget):
         f_iso = QFormLayout()
 
         self.cmb_iso_facilities = QgsMapLayerComboBox()
-        self.cmb_iso_facilities.setFilters(QgsMapLayerProxyModel.Filter.PointLayer | QgsMapLayerProxyModel.Filter.PolygonLayer)
+        self.cmb_iso_facilities.setFilters(nokta_poligon_suzgeci())
         f_iso.addRow("Donatı katmanı:", self.cmb_iso_facilities)
 
         self.cmb_iso_roads = QgsMapLayerComboBox()
@@ -5635,7 +5638,7 @@ class TireNipDockWidget(QDockWidget):
         f_fca = QFormLayout()
 
         self.cmb_fca_facilities = QgsMapLayerComboBox()
-        self.cmb_fca_facilities.setFilters(QgsMapLayerProxyModel.Filter.PointLayer | QgsMapLayerProxyModel.Filter.PolygonLayer)
+        self.cmb_fca_facilities.setFilters(nokta_poligon_suzgeci())
         f_fca.addRow("Donatı katmanı:", self.cmb_fca_facilities)
 
         self.cmb_fca_id_field = QgsFieldComboBox()
@@ -5653,7 +5656,7 @@ class TireNipDockWidget(QDockWidget):
         f_fca.addRow("Varsayılan kapasite:", self.spn_fca_default_cap)
 
         self.cmb_fca_demand = QgsMapLayerComboBox()
-        self.cmb_fca_demand.setFilters(QgsMapLayerProxyModel.Filter.PointLayer | QgsMapLayerProxyModel.Filter.PolygonLayer)
+        self.cmb_fca_demand.setFilters(nokta_poligon_suzgeci())
         f_fca.addRow("Talep (nüfus) katmanı:", self.cmb_fca_demand)
 
         self.cmb_fca_pop_field = QgsFieldComboBox()

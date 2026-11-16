@@ -34,6 +34,7 @@ from qgis.PyQt.QtCore import QBuffer, QByteArray, QIODevice
 from qgis.PyQt.QtGui import QImage
 from qgis.PyQt.QtXml import QDomDocument
 
+from .compat import stili_veritabanina_yaz
 from .nip_checks import apply_checks
 from .secim_vurgusu import vurgu_uygula
 
@@ -642,7 +643,7 @@ def create_mpyy_117_workspace(output_path: str, crs="EPSG:5253", ek_alanlar: boo
         if ft["geometry"]:
             apply_checks(lyr, ft, name_refs, caption)
         with contextlib.suppress(Exception):
-            lyr.saveStyleToDatabase("MPYY 1.1.7", "MPYY 1.1.7 NİP Şablon Formu", True, "")
+            stili_veritabanina_yaz(lyr, "MPYY 1.1.7", "MPYY 1.1.7 NİP Şablon Formu")
         del lyr
 
     return str(output)

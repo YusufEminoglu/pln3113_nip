@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.14.2] - 2026-11-16
+
+### Düzeltildi
+- Kavşak çözümü aracı açıkken bir çizim yardımcısı ya da palet düğmesine basılınca Python hatası çıkıyor ve araç açılmıyordu (v1.12'den beri).
+- Köşeleri yuvarlatılmış yol çizilirken imleç son parçanın doğrultusunda geri dönünce önizleme sıfıra bölme hatası veriyordu (v1.12'den beri).
+- Henüz oluşturulmamış kavşak çözümü ve ada hafızası tabloları her yol işleminde aranırken QGIS günlüğüne "Cannot find layer" uyarısı yazılıyordu; artık tablo yoksa açılmaya çalışılmaz.
+- Kavşak çözümü tablosu, kavşak adası alanı, katman seçici süzgeçleri ve stil kaydı QGIS 3.44'te kullanımdan kalkmış yöntemlerle yazılıyordu; günlükteki uyarılar giderildi.
+
 ## [1.14.1] - 2026-11-16
 
 ### Değişti

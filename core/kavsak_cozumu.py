@@ -91,6 +91,9 @@ def cozum_katmani(project=None, olustur: bool = False, yolorta=None):
     gpkg = yolorta.source().split("|")[0]
     if not gpkg.lower().endswith(".gpkg"):
         return None
+    from .ada_hafizasi import gpkg_tablosu_var
+    if not olustur and not gpkg_tablosu_var(gpkg, TABLO):
+        return None  # henüz çözüm yok: açmayı denemek QGIS günlüğüne "Cannot find layer" yazar
     katman = QgsVectorLayer(f"{gpkg}|layername={TABLO}", KATMAN_ADI, "ogr")
     if not katman.isValid():
         if not olustur:
@@ -108,11 +111,12 @@ def cozum_katmani(project=None, olustur: bool = False, yolorta=None):
 
 def _tablo_ac(gpkg: str, crs) -> bool:
     from qgis.core import QgsCoordinateTransformContext, QgsField, QgsFields, QgsVectorFileWriter, QgsWkbTypes
-    from qgis.PyQt.QtCore import QVariant
+
+    from .compat import FIELD_STRING
     alanlar = QgsFields()
-    alanlar.append(QgsField("Tip", QVariant.String, len=40))
-    alanlar.append(QgsField("Aciklama", QVariant.String, len=120))
-    alanlar.append(QgsField("Olculer", QVariant.String))
+    alanlar.append(QgsField("Tip", FIELD_STRING, len=40))
+    alanlar.append(QgsField("Aciklama", FIELD_STRING, len=120))
+    alanlar.append(QgsField("Olculer", FIELD_STRING))
     secenek = QgsVectorFileWriter.SaveVectorOptions()
     secenek.driverName = "GPKG"
     secenek.layerName = TABLO

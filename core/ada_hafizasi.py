@@ -136,6 +136,8 @@ class AdaHafizasi:
     def _tablo(self, olustur: bool = False):
         if self._katman is not None and self._katman.isValid():
             return self._katman
+        if not olustur and not gpkg_tablosu_var(self.gpkg, TABLO):
+            return None  # tablo henüz yok: açmayı denemek QGIS günlüğüne "Cannot find layer" yazar
         katman = QgsVectorLayer(f"{self.gpkg}|layername={TABLO}", TABLO, "ogr")
         if not katman.isValid():
             if not olustur or not self._tablo_ac():

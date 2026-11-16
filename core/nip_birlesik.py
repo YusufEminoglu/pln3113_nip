@@ -44,6 +44,7 @@ from qgis.core import (
 )
 from qgis.PyQt.QtCore import QTimer
 
+from .compat import stili_veritabanina_yaz
 from .hizli_cizim import OZELLIK as HIZLI_CIZIM, RENDERER_OZELLIGI as HIZLI_CIZIM_STILI
 from .hizli_cizim import _renderer_yukle as _stil_yukle
 from .mpyy_road import _TOPLU  # yol motorunun toplu yazım sayacı: bir kez bağlanır, yuvada içe aktarılmaz
@@ -458,7 +459,7 @@ def create_birlesik_workspace(output_path: str, crs="EPSG:5253") -> str:
             continue
         configure_birlesik_layer(lyr, sinif, tablolar, _expr_string(KATALOG), refs, tam_stil=True)
         with contextlib.suppress(Exception):
-            lyr.saveStyleToDatabase("MPYY 1.1.7 Birleşik", "MPYY 1.1.7 Birleşik NİP formu ve stili", True, "")
+            stili_veritabanina_yaz(lyr, "MPYY 1.1.7 Birleşik", "MPYY 1.1.7 Birleşik NİP formu ve stili")
     return str(output)
 
 

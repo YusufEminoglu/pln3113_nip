@@ -160,11 +160,12 @@ def stil_uygula(stil: dict, katman, fid, project=None) -> dict:
 def kavsak_alani_tamamla(katman) -> bool:
     """Katmanda KavsakTuru alanı yoksa ekler (eski veritabanı). Eklendiyse True."""
     from qgis.core import QgsField
-    from qgis.PyQt.QtCore import QVariant
+
+    from .compat import FIELD_STRING
     if katman is None or katman.fields().indexOf(KAVSAK_ALANI) >= 0:
         return False
     try:
-        if katman.dataProvider().addAttributes([QgsField(KAVSAK_ALANI, QVariant.String)]):
+        if katman.dataProvider().addAttributes([QgsField(KAVSAK_ALANI, FIELD_STRING)]):
             katman.updateFields()
             return True
     except Exception:  # salt okunur dosya: kavşak bilgisi yazılamaz, ada yine eklenir

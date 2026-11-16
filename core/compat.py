@@ -31,3 +31,19 @@ if hasattr(Qgis, "EndCapStyle"):
     CAP_FLAT = Qgis.EndCapStyle.Flat
 else:
     CAP_FLAT = QgsGeometry.EndCapStyle.CapFlat
+
+
+def nokta_poligon_suzgeci():
+    """QgsMapLayerComboBox.setFilters için nokta + poligon. 3.34+ eski bayrak birleşimini kullanımdan kalkmış sayar."""
+    if hasattr(Qgis, "LayerFilters"):
+        return Qgis.LayerFilters(Qgis.LayerFilter.PointLayer | Qgis.LayerFilter.PolygonLayer)
+    from qgis.core import QgsMapLayerProxyModel
+    return QgsMapLayerProxyModel.Filter.PointLayer | QgsMapLayerProxyModel.Filter.PolygonLayer
+
+
+def stili_veritabanina_yaz(katman, ad: str, aciklama: str) -> None:
+    """Stili GeoPackage'a varsayılan olarak yazar (3.42+ saveStyleToDatabaseV2, öncesi eski yöntem)."""
+    if hasattr(katman, "saveStyleToDatabaseV2"):
+        katman.saveStyleToDatabaseV2(ad, aciklama, True, "")
+    else:
+        katman.saveStyleToDatabase(ad, aciklama, True, "")
