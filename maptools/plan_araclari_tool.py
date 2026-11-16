@@ -9,7 +9,9 @@ kaynak); Backspace: son noktayı geri al; Esc: aracı kapat.
 """
 from __future__ import annotations
 
-from qgis.core import QgsCoordinateTransform, QgsGeometry, QgsPointXY, QgsProject, QgsWkbTypes
+from contextlib import suppress
+
+from qgis.core import QgsCoordinateTransform, QgsFeatureRequest, QgsGeometry, QgsPointXY, QgsProject, QgsWkbTypes
 from qgis.gui import QgsMapTool, QgsRubberBand
 from qgis.PyQt.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
@@ -176,6 +178,10 @@ class PlanAraci(QgsMapTool):
             self.ipucu = "Boyanacak adalara tıklayın. Esc: kapat."
         self.rb = None
         self.rb_secim = None
+        # Araç etkinken plan KRS'si ve dönüşümler önbellekte (her harekette her köşe için katmanlar aranmaz);
+        # proje katmanları, tuvalin ya da yol katmanının KRS'si değişince unutulur.
+        self._krs_onb = None  # (tuval KRS, plan KRS, tuval -> plan, plan -> tuval, yol katmanı)
+        self._baglar = []
         self.setCursor(Qt.CursorShape.CrossCursor)
 
     # -- yaşam döngüsü ---------------------------------------------------
@@ -190,9 +196,20 @@ class PlanAraci(QgsMapTool):
         self.rb_secim.setColor(QColor(217, 119, 6))
         self.rb_secim.setFillColor(QColor(217, 119, 6, 50))
         self.rb_secim.setWidth(2)
+        self._krs_unut()
+        proje = QgsProject.instance()
+        for sinyal in (self.canvas.destinationCrsChanged, proje.layersAdded, proje.layersRemoved,
+                       proje.transformContextChanged):
+            sinyal.connect(self._krs_unut)
+            self._baglar.append((sinyal, self._krs_unut))
         self.mesaj.emit(f"{self.ad}: {self.ipucu}")
 
     def deactivate(self):
+        for sinyal, yuva in self._baglar:
+            with suppress(TypeError, RuntimeError):
+                sinyal.disconnect(yuva)
+        self._baglar = []
+        self._krs_unut()
         for rb in (self.rb, self.rb_secim):
             if rb is not None:
                 self.canvas.scene().removeItem(rb)
@@ -208,23 +225,45 @@ class PlanAraci(QgsMapTool):
             raise ValueError("Projede bulunamayan katman: " + ", ".join(eksik))
         return katmanlar
 
-    def _plan_krs(self):
+    def _krs_unut(self, *_):
+        onb, self._krs_onb = self._krs_onb, None
+        if onb is not None and onb[4] is not None:
+            with suppress(TypeError, RuntimeError):
+                onb[4].crsChanged.disconnect(self._krs_unut)
+
+    def _krs(self):
+        """(tuval KRS, plan KRS, tuval -> plan, plan -> tuval, yol katmanı); araç etkinken önbellekte."""
+        if self._krs_onb is not None:
+            return self._krs_onb
+        tuval = self.canvas.mapSettings().destinationCrs()
+        yol = None
         try:
-            return self._yollar()["Yolorta"].crs()
+            yolorta = self._yollar()["Yolorta"]
+            plan, yol = yolorta.crs(), getattr(yolorta, "layer", yolorta)
         except ValueError:
-            return self.canvas.mapSettings().destinationCrs()
+            plan = tuval
+        onb = (tuval, plan, QgsCoordinateTransform(tuval, plan, QgsProject.instance()),
+               QgsCoordinateTransform(plan, tuval, QgsProject.instance()), yol)
+        if self._baglar:  # yalnız araç etkinken (sinyaller bağlıyken) saklanır
+            self._krs_onb = onb
+            if yol is not None:
+                yol.crsChanged.connect(self._krs_unut)
+        return onb
+
+    def _plan_krs(self):
+        return self._krs()[1]
 
     def _plana(self, p: QgsPointXY) -> QgsPointXY:
-        tuval, plan = self.canvas.mapSettings().destinationCrs(), self._plan_krs()
+        tuval, plan, ileri, _geri, _yol = self._krs()
         if tuval == plan:
             return QgsPointXY(p)
-        return QgsCoordinateTransform(tuval, plan, QgsProject.instance()).transform(p)
+        return ileri.transform(p)
 
     def _tuvale(self, g: QgsGeometry) -> QgsGeometry:
-        tuval, plan = self.canvas.mapSettings().destinationCrs(), self._plan_krs()
+        tuval, plan, _ileri, geri, _yol = self._krs()
         g = QgsGeometry(g)
         if tuval != plan:
-            g.transform(QgsCoordinateTransform(plan, tuval, QgsProject.instance()))
+            g.transform(geri)
         return g
 
     def _tol(self) -> float:
@@ -257,6 +296,16 @@ class PlanAraci(QgsMapTool):
         except ValueError:
             yari = 0.0
         return {f.id(): (QgsGeometry(f.geometry()), yari)}
+
+    @staticmethod
+    def _enkesitli(katman, fid, ek=()):
+        """Aks parçası yalnız enkesit alanlarıyla (ve ``ek`` alanlarla): bütün sütunlar Kontrol sanal alanını
+        hesaplatır (yol aksında platform oranı, büyük planda nesne başına yüzlerce ms)."""
+        from ..core.mpyy_road import ENKESIT_ALANLARI
+        adlar = [a for a in (*ENKESIT_ALANLARI, *ek) if katman.fields().indexOf(a) >= 0]
+        istek = QgsFeatureRequest(fid).setSubsetOfAttributes(adlar, katman.fields())
+        f = next(katman.getFeatures(istek), None)
+        return f if f is not None else katman.getFeature(fid)
 
     # -- olaylar -----------------------------------------------------------
     def keyPressEvent(self, e):
@@ -320,6 +369,8 @@ class PlanAraci(QgsMapTool):
         self.rb.show()
         self.rb.updatePosition()
         self.rb.update()
+        if self.kod not in ("mesafe", "alan"):
+            return  # canlı ölçü yalnız ölçme araçlarında; köşeler plan KRS'sine boşuna dönüştürülmez
         pts = [self._plana(n) for n in self.noktalar + ([imlec] if imlec is not None else [])]
         if self.kod == "mesafe" and len(pts) >= 2:
             from ..core.plan_araclari import olcum_metni
@@ -472,25 +523,28 @@ class PlanAraci(QgsMapTool):
             self.mesaj.emit("Paralel yol: yeni yolun gideceği yana tıklayın.")
         elif self.kod == "enkesit":
             if self.kaynak is None:
-                self.kaynak = pa.enkesit_al(_alt(yolorta), _alt(yolorta).getFeature(f.id()))
+                self.kaynak = pa.enkesit_al(_alt(yolorta), self._enkesitli(_alt(yolorta), f.id(),
+                                                                         ("fonksiyon", "ust_grup", "alt_sinif")))
                 self._vurgula([f.geometry()])
                 self.mesaj.emit("Enkesit aktar: enkesitini alacak yollara tıklayın; sağ tık yeni kaynak.")
                 return
-            eski = self._eski(_alt(yolorta).getFeature(f.id()))
+            eski = self._eski(self._enkesitli(_alt(yolorta), f.id()))
             with izleme_disi():
                 pa.enkesit_uygula(yolorta, f.id(), self.kaynak)
             self._ag_guncelle(eski)
             self._bildir("Enkesit aktarıldı.")
         elif self.kod == "yol_sil":
-            eski = self._eski(_alt(yolorta).getFeature(f.id()))
+            eski = self._eski(self._enkesitli(_alt(yolorta), f.id()))
             with izleme_disi():
                 pa.yol_sil(yolorta, f.id())
             self._ag_guncelle(eski)
             self._bildir("Yol silindi; ağ güncellendi.")
         elif self.kod == "uzat":
-            akslar = [g.geometry() for g in yolorta.getFeatures() if g.id() != f.id() and g.hasGeometry()]
+            # Akslar yalnız geometriyle okunur (bütün sütunlar her aksın Kontrol'ünü hesaplatırdı).
+            akslar = [g.geometry() for g in yolorta.getFeatures(QgsFeatureRequest().setNoAttributes())
+                      if g.id() != f.id() and g.hasGeometry()]
             yeni, islem, metre = pa.aks_uzat_kirp(f.geometry(), akslar, p, self.olcu())
-            eski = self._eski(_alt(yolorta).getFeature(f.id()))
+            eski = self._eski(self._enkesitli(_alt(yolorta), f.id()))
             from ..maptools.mpyy_road_tool import _duzenle
             from ..core.mpyy_road import _single_like
             alt = _alt(yolorta)

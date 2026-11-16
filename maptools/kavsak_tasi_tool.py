@@ -5,8 +5,13 @@ Bir kavşağa tıklayıp sürükleyince oradan geçen bütün Yolorta aksları o
 kayar; aksın başka bir yerine tıklayıp sürükleyince o noktaya düğüm eklenir ve aks
 oradan bükülür. Bırakınca yalnız değişen aksların çevresi yeniden kurulur: platform,
 kavşaklar, ada kenarları ve adalar yeni şekle uyar. Esc sürüklemeyi iptal eder.
+
+İmleç gezinirken tutulacak yer, araç açıkken bir kez kurulan aks dizininden bulunur (her harekette
+katman sorgulanmaz); yol katmanı değişince dizin yeniden kurulur. Tıklama katmanın kendisinden okur.
 """
 from __future__ import annotations
+
+from contextlib import suppress
 
 from qgis.core import QgsCoordinateTransform, QgsFeatureRequest, QgsGeometry, QgsPointXY, QgsProject, QgsWkbTypes
 from qgis.gui import QgsMapTool, QgsRubberBand
@@ -14,6 +19,7 @@ from qgis.PyQt.QtCore import Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor
 
 from ..core.mpyy_road import hedefleri_tasi, profil_alanlardan, tasima_hedefleri, yari_genislik
+from .kavsak_cozumu_tool import KatmanIzi
 
 TUTMA_PIKSEL = 12
 
@@ -29,6 +35,9 @@ class KavsakTasimaAraci(QgsMapTool):
         self.rb_aks = None
         self.rb_tutamak = None
         self._hedef = None  # (tutulan nokta, tür, hedefler, eski geometriler)
+        self._dizin = None  # gezinme için aks dizini: (fid -> geometri, uzamsal dizin)
+        self._donusumler = None  # (harita -> katman, katman -> harita)
+        self._iz = KatmanIzi(self._unut)
 
     # -- yaşam döngüsü -------------------------------------------------
     def activate(self):
@@ -48,25 +57,45 @@ class KavsakTasimaAraci(QgsMapTool):
         self.rb_tutamak.setColor(QColor(220, 38, 38))
         self.rb_tutamak.setIconSize(12)
         self.rb_tutamak.setWidth(3)
+        # Aks dizini ve dönüşümler yol katmanı, proje ya da tuvalin KRS'si değişince unutulur.
+        self._iz.bagla(getattr(self.yolorta, "layer", self.yolorta))
+        self.canvas.destinationCrsChanged.connect(self._unut)
+        self._unut()
         self.mesaj.emit("✥ Kavşağa ya da aksın bir yerine tıklayıp sürükleyin; bırakınca ağ güncellenir. "
                         "Esc: iptal")
 
     def deactivate(self):
         self._hedef = None
+        self._iz.coz()
+        with suppress(TypeError, RuntimeError):
+            self.canvas.destinationCrsChanged.disconnect(self._unut)
+        self._unut()
         for rb in (self.rb_aks, self.rb_tutamak):
             if rb is not None:
                 self.canvas.scene().removeItem(rb)
         self.rb_aks = self.rb_tutamak = None
         super().deactivate()
 
+    def _unut(self, *_):
+        self._dizin = None
+        self._donusumler = None
+
     # -- koordinatlar ----------------------------------------------------
+    def _donusum_cifti(self):
+        if self._donusumler is not None:
+            return self._donusumler
+        harita, katman = self.canvas.mapSettings().destinationCrs(), self.yolorta.crs()
+        cift = (QgsCoordinateTransform(harita, katman, QgsProject.instance()),
+                QgsCoordinateTransform(katman, harita, QgsProject.instance()))
+        if self._iz.katman is not None:  # yalnız araç etkinken (sinyaller bağlıyken) saklanır
+            self._donusumler = cift
+        return cift
+
     def _katmana(self):
-        return QgsCoordinateTransform(self.canvas.mapSettings().destinationCrs(), self.yolorta.crs(),
-                                      QgsProject.instance())
+        return self._donusum_cifti()[0]
 
     def _haritaya(self):
-        return QgsCoordinateTransform(self.yolorta.crs(), self.canvas.mapSettings().destinationCrs(),
-                                      QgsProject.instance())
+        return self._donusum_cifti()[1]
 
     def _nokta_ve_tolerans(self, event):
         harita = self.toMapCoordinates(event.pos())
@@ -80,13 +109,30 @@ class KavsakTasimaAraci(QgsMapTool):
         istek = QgsFeatureRequest().setFilterRect(kutu).setSubsetOfAttributes([])
         return {f.id(): f.geometry() for f in self.yolorta.getFeatures(istek) if f.hasGeometry()}
 
+    def _yakin_akslar_dizinden(self, nokta, tol):
+        """_yakin_akslar ile aynı aks kümesi (kutuya değen akslar), araç açıkken bir kez kurulan dizinden."""
+        if self._dizin is None:
+            from qgis.core import QgsSpatialIndex
+            geometriler = {f.id(): QgsGeometry(f.geometry()) for f in self.yolorta.getFeatures(
+                QgsFeatureRequest().setNoAttributes()) if f.hasGeometry()}
+            dizin = QgsSpatialIndex()
+            for fid, g in geometriler.items():
+                dizin.addFeature(fid, g.boundingBox())
+            if self._iz.katman is None:  # araç etkin değil: dizin saklanmaz
+                return {fid: geometriler[fid] for fid in sorted(dizin.intersects(
+                    QgsGeometry.fromPointXY(nokta).buffer(tol, 4).boundingBox()))}
+            self._dizin = (geometriler, dizin)
+        geometriler, dizin = self._dizin
+        kutu = QgsGeometry.fromPointXY(nokta).buffer(tol, 4).boundingBox()
+        return {fid: geometriler[fid] for fid in sorted(dizin.intersects(kutu))}
+
     # -- olaylar -------------------------------------------------------
     def canvasMoveEvent(self, event):
         if self.rb_aks is None:
             return
         nokta, tol = self._nokta_ve_tolerans(event)
         if self._hedef is None:
-            tutamak, _tur, hedefler = tasima_hedefleri(self._yakin_akslar(nokta, tol), nokta, tol)
+            tutamak, _tur, hedefler = tasima_hedefleri(self._yakin_akslar_dizinden(nokta, tol), nokta, tol)
             self.rb_tutamak.reset(QgsWkbTypes.GeometryType.PointGeometry)
             if tutamak is not None and hedefler:
                 self.rb_tutamak.addPoint(self._haritaya().transform(tutamak))
@@ -138,9 +184,12 @@ class KavsakTasimaAraci(QgsMapTool):
     def uygula(self, hedef, yeni: QgsPointXY) -> dict:
         """Aksları taşır ve değişen aksların çevresini yeniden kurar (tek düzenleme adımı)."""
         from .yol_agi_izleyici import izleme_disi, yol_agini_guncelle
+        from ..core.mpyy_road import ENKESIT_ALANLARI
         _tutamak, tur, hedefler, eski_geometriler = hedef
         katman = getattr(self.yolorta, "layer", self.yolorta)
-        istek = QgsFeatureRequest().setFilterFids(list(eski_geometriler))
+        # Yalnız enkesit alanları okunur: bütün sütunlar Kontrol sanal alanını hesaplatır.
+        adlar = [a for a in ENKESIT_ALANLARI if katman.fields().indexOf(a) >= 0]
+        istek = QgsFeatureRequest().setFilterFids(list(eski_geometriler)).setSubsetOfAttributes(adlar, katman.fields())
         eski = {}
         for f in self.yolorta.getFeatures(istek):
             try:
