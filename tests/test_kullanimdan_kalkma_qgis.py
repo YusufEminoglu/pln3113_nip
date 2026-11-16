@@ -49,12 +49,9 @@ CRS = "EPSG:5253"
 X0, Y0 = 500000.0, 4200000.0
 _SONUCLAR = []
 
-# Koşulmayan algoritmalar ve nedeni: yalnız parametre tanımları denetlenir.
-YALNIZ_TANIM = {
-    "nip_birlesik_disa_aktar": "birleşik NİP veritabanı ister (test_birlesik_qgis koşar)",
-    "nip_mpyy_yol_platform": "dolu MPYY Yolorta/Ada katmanları ister (test_yol_motoru koşar)",
-    "meri_plan_aktar": "meri plan aktarımı ağır (test_meri_aktar_qgis koşar)",
-}
+# Koşulmayan algoritmalar ve nedeni (yalnız parametre tanımları denetlenir). Bugün hepsi koşuyor;
+# pahalı bir algoritma eklenirse buraya gerekçesiyle yazılır.
+YALNIZ_TANIM: dict = {}
 
 
 def _ok(ad, kosul, ayrinti=""):
@@ -110,11 +107,16 @@ def _yol_haci():
         (_cizgi((450, 300), (450, 700)), [3]), (_cizgi((550, 300), (550, 700)), [4])])
 
 
+_KOSULAN = set()
+
+
 def _kos(alg, params):
     import processing
     ctx = QgsProcessingContext()
     ctx.setProject(QgsProject.instance())
-    return processing.run(f"{P}:{alg}", params, context=ctx, feedback=QgsProcessingFeedback())
+    sonuc = processing.run(f"{P}:{alg}", params, context=ctx, feedback=QgsProcessingFeedback())
+    _KOSULAN.add(alg)
+    return sonuc
 
 
 def _dene(ad, islev):
@@ -269,6 +271,19 @@ def test_kosular(tmpdir):
     _dene("nip_workspace_generator (klasik şablon) koşar", lambda: _kos("nip_workspace_generator", {
         "OUTPUT_GPKG": os.path.join(tmpdir, "nip_klasik.gpkg"), "SCHEMA_TYPE": 1, "CRS": CRS,
         "LOAD_LAYERS": False}))
+    from pln3113_nip.core.nip_birlesik import create_birlesik_workspace
+    birlesik = _dene("birleşik NİP veritabanı kurulur", lambda: create_birlesik_workspace(
+        os.path.join(tmpdir, "birlesik.gpkg"), CRS))
+    if birlesik:
+        _dene("nip_birlesik_disa_aktar boş birleşik veritabanında koşar", lambda: _kos(
+            "nip_birlesik_disa_aktar", {"INPUT": birlesik, "OUTPUT": os.path.join(tmpdir, "eplan.gpkg")}))
+        cizgi = QgsVectorLayer(f"{birlesik}|layername=nip_cizgi", "cizgi", "ogr")
+        alan = QgsVectorLayer(f"{birlesik}|layername=nip_alan", "alan", "ogr")
+        _dene("nip_mpyy_yol_platform boş birleşik katmanlarda koşar", lambda: _kos(
+            "nip_mpyy_yol_platform", {"YOLORTA": cizgi, "DIGER": alan, "ADA": cizgi}))
+    _dene("meri_plan_aktar koşar", lambda: _kos("meri_plan_aktar", {
+        "ADA": adalar, "FONKSIYON": "fonksiyon", "CIKTI": os.path.join(tmpdir, "meri.gpkg"),
+        "YUKLE": False}))
     bir = _dene("nip_yol_platform_uretici koşar", lambda: _kos("nip_yol_platform_uretici", {
         "INPUT": yol, "DEFAULT_GENISLIK": 15.0, "DEFAULT_KALDIRIM": 2.0, "DEFAULT_REFUJ": 0.0,
         "OUTPUT": hafiza}))
@@ -344,9 +359,11 @@ def run_all(tmpdir):
     test_compat()
     kimlikler = test_tanimlar()
     test_kosular(tmpdir)
-    kosulan = {k.split(":", 1)[1] for k in kimlikler} - set(YALNIZ_TANIM)
-    print(f"  [INFO] koşulan {len(kosulan)} algoritma; yalnız tanımı denetlenen: "
-          + ", ".join(f"{k} ({n})" for k, n in YALNIZ_TANIM.items()))
+    hepsi = {k.split(":", 1)[1] for k in kimlikler}
+    eksik = sorted(hepsi - _KOSULAN - set(YALNIZ_TANIM))
+    _ok(f"her algoritma uyarısız koşar ({len(_KOSULAN & hepsi)}/{len(hepsi)}"
+        + (f"; yalnız tanımı denetlenen {len(YALNIZ_TANIM)}" if YALNIZ_TANIM else "") + ")",
+        not eksik, "koşmayan: " + ", ".join(eksik) if eksik else "")
     test_panel()
     gecen = sum(_SONUCLAR)
     print("-" * 60)
