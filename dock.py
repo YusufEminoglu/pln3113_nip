@@ -75,6 +75,7 @@ from qgis.core import (
 )
 from qgis.gui import QgsFieldComboBox, QgsMapLayerComboBox, QgsProjectionSelectionWidget
 
+from .core.arayuz import sutun_kutusunu_ayarla
 from .core.compat import FIELD_DOUBLE, FIELD_INT, FIELD_STRING, katman_suzgeci
 from .core.cleaner import GeometryCleanerEngine
 from .core.field_estimator import FieldEstimatorEngine
@@ -4805,16 +4806,15 @@ class TireNipDockWidget(QDockWidget):
         if getattr(self, "chk_ek2_gelismis", None) is not None and self.chk_ek2_gelismis.isChecked():
             self._on_ek2_degerleri_oku()
 
+    EK2_KULLANIM_ADAYLARI = ("fonksiyon", "Ort_Detay", "Ort__Detay", "nipfonksiyon", "kullanim", "fonk")
+
     @staticmethod
     def _ek2_sutun_sec(layer, combo):
-        """Katman seçilince kullanım sütununu tahmin eder (fonksiyon, Ort_Detay, kullanim ...)."""
-        if layer is None:
-            return
-        adlar = [f.name() for f in layer.fields()]
-        for aday in ("fonksiyon", "Ort_Detay", "Ort__Detay", "nipfonksiyon", "kullanim", "KULLANIM", "fonk"):
-            if aday in adlar:
-                combo.setField(aday)
-                return
+        """Katman seçilince kullanım sütununu ortak tahminle seçer (core.arayuz.sutun_tahmin).
+
+        Büyük-küçük harf ve Türkçe harf duyarsızdır ("FONKSİYON", "Kullanım"), yalnız metin sütunu
+        seçer; uygun sütun yoksa kutu boş kalır ve hesap "kullanım sütununu seçin" der."""
+        sutun_kutusunu_ayarla(combo, layer, TireNipDockWidget.EK2_KULLANIM_ADAYLARI, tur="metin")
 
     def _ek2_eslesmeleri(self) -> dict:
         import json
