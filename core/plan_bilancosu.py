@@ -172,7 +172,7 @@ def _alan_imzasi(katman, project) -> tuple:
 
 def _bolge_imzasi(bolgeler) -> tuple:
     """Planlama birimlerinin (kimlik, geometri) özeti: birim katmanı değişince birim atamaları düşer."""
-    ozet = hashlib.sha1()
+    ozet = hashlib.blake2b(digest_size=20)
     for anahtar, bg in bolgeler:
         ozet.update(repr(anahtar).encode("utf-8"))
         ozet.update(bytes(bg.asWkb()))
