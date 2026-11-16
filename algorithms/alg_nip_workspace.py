@@ -6,6 +6,7 @@ PLN3113 - NİP Analiz Stüdyosu
 from __future__ import annotations
 
 from qgis.core import (
+    Qgis,
     QgsCoordinateReferenceSystem,
     QgsProcessingAlgorithm,
     QgsProcessingException,
@@ -17,6 +18,7 @@ from qgis.core import (
 )
 
 from ..core.nip_workspace import (
+    SCHEMA_BIRLESIK,
     SCHEMA_MPYY_117,
     SCHEMA_YEREL_NIP,
     create_nip_workspace,
@@ -24,6 +26,9 @@ from ..core.nip_workspace import (
     create_nip_drawing_workspace,
     load_nip_drawing_layers
 )
+
+NO_THREADING = (Qgis.ProcessingAlgorithmFlag.NoThreading if hasattr(Qgis, "ProcessingAlgorithmFlag")
+                else QgsProcessingAlgorithm.Flag.FlagNoThreading)
 
 
 class NipWorkspaceAlgorithm(QgsProcessingAlgorithm):
@@ -33,10 +38,14 @@ class NipWorkspaceAlgorithm(QgsProcessingAlgorithm):
     LOAD_LAYERS = 'LOAD_LAYERS'
     RESULT_PATH = 'RESULT_PATH'
 
+    # Sıra kayıtlı modeller için korunur: 0 resmî, 1 yerel; birleşik sonradan eklendi (2).
     SCHEMA_OPTIONS = [
         'Mekânsal Planlar Yapım Yönetmeliği (MPYY 1.1.7 Resmî XSD Şeması - 87 Katman & e-Plan SLD)',
-        'PLN3113 Stüdyo Yerel / Klasik NİP Şablonu (MpyyNipDB 1/5000 - Alanlar/Çizgiler/İlişkiler)'
+        'PLN3113 Stüdyo Yerel / Klasik NİP Şablonu (MpyyNipDB 1/5000 - Alanlar/Çizgiler/İlişkiler)',
+        'Birleşik MPYY 1.1.7 (alan, çizgi, nokta: Plan Çiz bu şemayla çalışır)'
     ]
+    SCHEMA_TYPES = (SCHEMA_MPYY_117, SCHEMA_YEREL_NIP, SCHEMA_BIRLESIK)
+    SCHEMA_NAMES = ("Resmî MPYY 1.1.7 XSD", "Yerel / Klasik NİP (1/5000)", "Birleşik MPYY 1.1.7")
 
     def name(self):
         return 'nip_workspace_generator'
@@ -50,9 +59,13 @@ class NipWorkspaceAlgorithm(QgsProcessingAlgorithm):
     def groupId(self):
         return '02_nip_cizim_sablonu'
 
+    def flags(self):
+        # Katmanlar projeye yüklenir: ana iş parçacığında çalışır.
+        return super().flags() | NO_THREADING
+
     def shortHelpString(self):
         return (
-            "1/5000 Nazım İmar Planı (NİP) çizim veritabanını (GeoPackage) iki farklı standartta üretir:\n\n"
+            "1/5000 Nazım İmar Planı (NİP) çizim veritabanını (GeoPackage) üç farklı şemada üretir:\n\n"
             "1. Resmî MPYY 1.1.7 XSD Şeması:\n"
             "• Çevre, Şehircilik ve İklim Değişikliği Bakanlığı resmî nip.V.1.1.7.xsd standardı\n"
             "• 87 adet plan nesnesi tipi (58 Alan, 23 Çizgi, 6 Nokta)\n"
@@ -62,7 +75,11 @@ class NipWorkspaceAlgorithm(QgsProcessingAlgorithm):
             "• alanlar-5000, cizgiler_5000_v2, yollar_ve_adalar_icin_cizgiler, 5000_revizyon_planonama_snr, yolgenisliksembol\n"
             "• fonksiyonlar-5000_tablo ve 1-N ilişkisel form (RelationReference) kurgusu\n"
             "• Hazır QML lejant stilleri ve öznitelik form kuralları\n\n"
-            "Varsayılan Koordinat Referans Sistemi: EPSG:5253 (TUREF / 3-derece Dilim 9)."
+            "3. Birleşik MPYY 1.1.7: bütün plan üç katmanda (nip_alan, nip_cizgi, nip_nokta); her nesneye Ek-1e "
+            "plan fonksiyonu seçilir. Plan Çiz sayfası bu şemayla çalışır; e-Plan teslimi için 'Birleşik NİP'i "
+            "Resmî MPYY 1.1.7'ye Aktar' kullanılır.\n\n"
+            "Koordinat sistemi metre birimli olmalıdır (varsayılan EPSG:5253, TUREF / TM27); coğrafi KRS "
+            "(derece) reddedilir. Özel (kullanıcı tanımlı) KRS tanımıyla yazılır."
         )
 
     def initAlgorithm(self, config=None):
@@ -114,17 +131,20 @@ class NipWorkspaceAlgorithm(QgsProcessingAlgorithm):
         if not crs or not crs.isValid():
             crs = QgsCoordinateReferenceSystem("EPSG:5253")
 
-        schema_type = SCHEMA_YEREL_NIP if schema_idx == 1 else SCHEMA_MPYY_117
-        schema_name = "Yerel / Klasik NİP (1/5000)" if schema_idx == 1 else "Resmî MPYY 1.1.7 XSD"
+        schema_idx = schema_idx if 0 <= schema_idx < len(self.SCHEMA_TYPES) else 0
+        schema_type = self.SCHEMA_TYPES[schema_idx]
+        schema_name = self.SCHEMA_NAMES[schema_idx]
 
         feedback.pushInfo(f"NİP Çizim Veritabanı üretiliyor: {output_file}")
-        feedback.pushInfo(f"Şablon Türü: {schema_name} | KRS: {crs.authid()}...")
+        feedback.pushInfo(f"Şablon Türü: {schema_name} | KRS: {crs.authid() or crs.description()}...")
 
         try:
             created_path = create_nip_workspace(output_file, crs=crs, schema_type=schema_type)
-            feedback.pushInfo("Veritabanı, lookup tabloları ve stiller başarıyla yazıldı.")
-        except Exception as e:
-            raise QgsProcessingException(f"Veritabanı oluşturulurken hata oluştu: {str(e)}")
+        except (ValueError, FileExistsError) as e:  # coğrafi KRS, var olan dosya: ileti olduğu gibi
+            raise QgsProcessingException(str(e)) from e
+        except (RuntimeError, OSError) as e:
+            raise QgsProcessingException(f"Veritabanı oluşturulamadı: {e}") from e
+        feedback.pushInfo("Veritabanı, lookup tabloları ve stiller başarıyla yazıldı.")
 
         if load_layers and context.project():
             feedback.pushInfo("Katmanlar ve nitelik ilişkileri QGIS projesine yükleniyor...")
