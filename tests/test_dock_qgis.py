@@ -520,7 +520,8 @@ def check_projection_fills_target(rig_factory):
     problems = []
     try:
         dock = rig.dock
-        boxes = [b for b in dock.findChildren(QGroupBox) if "Nüfus Projeksiyonu" in b.title()]
+        # v1.15: başlıklar cümle düzeninde ("1. Nüfus projeksiyonu"); büyük-küçük harf aranmaz.
+        boxes = [b for b in dock.findChildren(QGroupBox) if "nüfus projeksiyonu" in b.title().casefold()]
         check(boxes, "no “Nüfus Projeksiyonu” section in the dock")
         for name in ("tbl_proj_input", "cmb_proj_method", "spn_proj_target_year", "btn_proj_run",
                      "lbl_proj_result", "btn_proj_apply", "spn_proj_nufus"):
