@@ -340,15 +340,17 @@ def _ara(a, b, t):
     return QgsPointXY(a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t)
 
 
-def sinir_noktalari(geom) -> list:
-    """Ada sınırının köşeleri ve ``ERISIM_ADIMI`` m aralıklı noktaları (en çok ``EN_COK_ERISIM``)."""
+def sinir_noktalari(geom, adim: float = ERISIM_ADIMI) -> list:
+    """Ada sınırının köşeleri ve ``adim`` aralıklı noktaları (en çok ``EN_COK_ERISIM``).
+
+    ``adim`` katman birimindedir (varsayılan ``ERISIM_ADIMI`` m; ölçekli KRS'de çağıran çevirir)."""
     from qgis.core import QgsGeometry, QgsPointXY
     sinir = QgsGeometry(geom.constGet().boundary()) if geom.constGet() is not None else QgsGeometry()
     if sinir.isEmpty() or sinir.length() <= 0:
         return [geom.pointOnSurface().asPoint()]
     koseler = [QgsPointXY(v.x(), v.y()) for v in sinir.vertices()]
     uzunluk = sinir.length()
-    n = max(4, int(uzunluk / ERISIM_ADIMI))
+    n = max(4, int(uzunluk / max(adim, 1e-9)))
     araliklar = [sinir.interpolate(uzunluk * i / n).asPoint() for i in range(n)]
     out, gorulen = [], set()
     for p in koseler + araliklar:

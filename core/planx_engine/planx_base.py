@@ -24,10 +24,11 @@ from qgis.core import (
     QgsGraduatedSymbolRenderer,
     QgsRendererRange,
     QgsSymbol,
+    QgsWkbTypes,
 )
 
 from ..compat import FIELD_DOUBLE, FIELD_INT, FIELD_LONG, FIELD_STRING
-from . import graphs
+from . import baglanti, graphs
 
 # Alan türleri compat'tan: 3.38+ QMetaType, öncesi QVariant (QgsField'ın QVariant kurucusu
 # 3.38'den beri kullanımdan kalkmıştır).
@@ -51,6 +52,17 @@ GLOBAL_TOKENS = ("n", "rn", "global", "inf")
 #: PlanX "Ağı hazırla" aracının yazdığı hazır ağ sütunları (standart adlar; ``cost_fwd_2`` gibi
 #: numaralı kopyalar da tanınır).
 HAZIR_SUTUNLAR = ("cost_fwd", "cost_rev", "dir_code", "node_from", "node_to", "length_m")
+
+#: Bu mesafeden (yer metresi) uzak nokta yol ağına bağlanmaz, ağ dışı sayılır (v1.15, B1.2).
+BAGLANMA_SINIRI_M = 150.0
+INF_DIST = float("inf")
+
+
+def ag_disi_uyarisi(sayisi, ad, limit_m=None) -> str:
+    """"4 donatı yol ağına 150 m'den uzak; ağ dışı sayıldı." biçiminde uyarı."""
+    from ..arayuz import sayi
+    limit = BAGLANMA_SINIRI_M if limit_m is None else limit_m
+    return f"{sayi(sayisi)} {ad} yol ağına {sayi(limit)} m'den uzak; ağ dışı sayıldı."
 
 
 def _kat_metni(oran: float) -> str:
@@ -362,7 +374,7 @@ class PlanXBaseAlgorithm(QgsProcessingAlgorithm):
 
     @classmethod
     def network_graph(cls, source, cost_field="", feedback=None,
-                      min_length: float = 1e-6, use_prepared_costs=True):
+                      min_length: float = 1e-6, use_prepared_costs=True, node_crossings=True):
         """Yol katmanından Primal NodeGraph oluşturur.
 
         ``cost_field``: açıkça seçilen maliyet sütunu. ``use_prepared_costs=False`` (metreyle
@@ -371,16 +383,26 @@ class PlanXBaseAlgorithm(QgsProcessingAlgorithm):
         Hazır sütunlar varsa geometriyle tutarlılıkları denetlenir (``hazir_sutunlari_denetle``);
         eskimişlerse ``feedback``e Türkçe uyarı yazılır ve aynı hazırlığın ``dir_code`` sütunu da
         kullanılmaz.
+
+        ``node_crossings`` (v1.15): ortak köşesi olmayan kesişmeler düğümlenir
+        (baglanti.node_crossings); bölünen çizginin parçaları maliyetini uzunlukla orantılı, yönünü
+        ve özniteliklerini olduğu gibi alır. Döndürülen çizgiler ve nesneler grafın kenarlarıyla
+        hizalıdır (bölünmeyen ağda girdinin kendisi).
         """
         polylines, features = cls.source_polylines(source, feedback, min_length)
-        graph, _rapor = cls._network_graph_from(source, polylines, features, cost_field, feedback,
-                                                use_prepared_costs)
-        return graph, polylines, features
+        graph, _rapor, pieces, owner = cls._network_graph_from(
+            source, polylines, features, cost_field, feedback, use_prepared_costs, node_crossings)
+        if owner is not None:
+            features = [features[int(o)] for o in owner]
+        return graph, pieces, features
 
     @classmethod
     def _network_graph_from(cls, source, polylines, features, cost_field, feedback,
-                            use_prepared_costs):
-        """``network_graph`` gövdesi: (graf, hazır sütun raporu ya da None)."""
+                            use_prepared_costs, node_crossings=False):
+        """``network_graph`` gövdesi: (graf, hazır sütun raporu, kenar çizgileri, kaynak dizini).
+
+        Kaynak dizini (her kenarın girdi çizgisi) yalnız düğümleme çizgi böldüyse verilir, yoksa
+        None."""
         names = {field.name().lower(): field.name() for field in source.fields()}
 
         def standard_name(field_name):
@@ -432,8 +454,7 @@ class PlanXBaseAlgorithm(QgsProcessingAlgorithm):
         rapor = None
         hazir = {name: standard_name(name) for name in HAZIR_SUTUNLAR}
         if any(hazir.values()):
-            lengths = np.fromiter((graphs.polyline_length(p) for p in polylines),
-                                  dtype=np.float64, count=len(polylines))
+            lengths = baglanti.polyline_lengths(polylines)
             prepared = values("cost_fwd", standardized=True, missing=math.nan)
             rapor = hazir_sutunlari_denetle(
                 lengths, costs=prepared,
@@ -478,10 +499,26 @@ class PlanXBaseAlgorithm(QgsProcessingAlgorithm):
             costs = reverse = None
         if costs is not None or reverse is not None:
             cls._refuse_unusable_costs(features, costs, reverse, directions, cost_names)
+        pieces, owner = polylines, None
+        if node_crossings:
+            pieces, piece_owner, bolunen = baglanti.node_crossings(polylines)
+            if bolunen:
+                owner = piece_owner
+                if feedback is not None:
+                    feedback.pushInfo(
+                        f"{bolunen} yol çizgisi ortak köşesi olmayan kesişmelerde bölündü (düğümlendi).")
+                oran = baglanti.polyline_lengths(pieces) / np.maximum(
+                    baglanti.polyline_lengths(polylines)[owner], 1e-300)
+                if costs is not None:
+                    costs = np.asarray(costs, dtype=np.float64)[owner] * oran
+                if reverse is not None:
+                    reverse = np.asarray(reverse, dtype=np.float64)[owner] * oran
+                if directions is not None:
+                    directions = np.asarray(directions, dtype=np.int8)[owner]
         graph = graphs.build_node_graph(
-            polylines, costs=costs, reverse_costs=reverse,
+            pieces, costs=costs, reverse_costs=reverse,
             directions=directions)
-        return graph, rapor
+        return graph, rapor, pieces, owner
 
     @staticmethod
     def _refuse_unusable_costs(features, costs, reverse, directions, cost_names):
@@ -518,6 +555,89 @@ class PlanXBaseAlgorithm(QgsProcessingAlgorithm):
                 "tahmin etmez - yerine segment uzunluğunu koymak harita birimlerini "
                 "maliyete karıştırır. Değerleri doldurun (Alan Hesaplayıcı) ya da "
                 "uzunlukla yönlendirmek için maliyet alanını boş bırakın.")
+
+    @staticmethod
+    def source_access_points(source, target_crs, transform_context, step=None):
+        """Her nesnenin ağa bağlanacak noktaları (v1.15, B1.2).
+
+        Nokta: kendisi; çizgi: pointOnSurface; poligon: sınır noktaları (core.erisim.sinir_noktalari:
+        köşeler ve ``step`` katman birimi aralıklı noktalar, en çok 64). Poligon donatıya sınırından
+        erişilir: tek bir iç nokta büyük bir parkı yoldan yüzlerce metre uzağa koyuyordu.
+        Döndürür ([(k, 2) dizi], nesneler, poligon mu).
+        """
+        from ..erisim import ERISIM_ADIMI, sinir_noktalari
+        xform = None
+        if target_crs is not None and source.sourceCrs() != target_crs:
+            xform = QgsCoordinateTransform(source.sourceCrs(), target_crs, transform_context)
+        is_poly = QgsWkbTypes.geometryType(source.wkbType()) == QgsWkbTypes.GeometryType.PolygonGeometry
+        sets, feats = [], []
+        for f in source.getFeatures():
+            g = f.geometry()
+            if g is None or g.isEmpty():
+                continue
+            g = QgsGeometry(g)
+            if xform is not None:
+                g.transform(xform)
+            if is_poly:
+                pts = sinir_noktalari(g, step or ERISIM_ADIMI)
+            elif QgsWkbTypes.geometryType(g.wkbType()) == QgsWkbTypes.GeometryType.PointGeometry:
+                pts = [QgsPointXY(v.x(), v.y()) for v in g.vertices()]
+            else:
+                pts = [g.pointOnSurface().asPoint()]
+            sets.append(np.asarray([(p.x(), p.y()) for p in pts], dtype=np.float64).reshape(-1, 2))
+            feats.append(f)
+        return sets, feats, is_poly
+
+    @staticmethod
+    def connect_to_network(index, point_sets, unit, length_mode=True, limit_m=None):
+        """Erişim noktalarını en yakın kenara oturtur (baglanti.EdgeIndex).
+
+        Döndürür ``(erisim, uzak, en_yakin)``: ``erisim[i]`` nesnenin sınır içindeki noktaları için
+        [(kenar, kesir, bağlanma maliyeti)] (uzunlukla yönlendirmede bağlanma mesafesi eklenir,
+        maliyet sütunuyla 0), boşsa nesne ağ dışıdır; ``uzak`` ağ dışı nesnelerin dizinleri;
+        ``en_yakin[i]`` nesnenin ağa en kısa bağlanma mesafesi (katman birimi).
+        """
+        limit = (BAGLANMA_SINIRI_M if limit_m is None else limit_m) * unit
+        counts = [len(p) for p in point_sets]
+        flat = np.concatenate(point_sets) if point_sets else np.zeros((0, 2))
+        edge, frac, dist, _proj = index.nearest(flat)
+        erisim, uzak, en_yakin = [], [], []
+        pos = 0
+        for i, k in enumerate(counts):
+            items = []
+            best = INF_DIST
+            for j in range(pos, pos + k):
+                best = min(best, float(dist[j]))
+                if edge[j] >= 0 and dist[j] <= limit:
+                    items.append((int(edge[j]), float(frac[j]), float(dist[j]) if length_mode else 0.0))
+            pos += k
+            erisim.append(items)
+            en_yakin.append(best)
+            if not items:
+                uzak.append(i)
+        return erisim, uzak, en_yakin
+
+    @staticmethod
+    def main_network_report(graph, groups):
+        """Yol ağı birden çok parçaysa ana ağ dışında kalan nesneler için uyarı metni (yoksa None).
+
+        ``groups``: [(ad, erişim listesi)], ör. [("talep noktası", erisim_talep), ("donatı", ...)];
+        ağ dışı (boş erişimli) nesneler sayılmaz. "Yol ağı 3 parça; 12 talep noktası ana ağ dışında."
+        """
+        from ..arayuz import sayi
+        labels, count, main = baglanti.component_labels(graph)
+        if count <= 1:
+            return None
+        parts = []
+        for name, access in groups:
+            outside = sum(1 for items in access
+                          if items and all(labels[int(graph.edge_from[e])] != main for e, _f, _c in items))
+            if outside:
+                parts.append(f"{sayi(outside)} {name} ana ağ dışında")
+        if not parts:
+            return None
+        return (f"Yol ağı {sayi(count)} parça; " + "; ".join(parts)
+                + ". Kopuk parçalardaki noktalar yalnız kendi parçalarındaki donatılara ulaşır.")
 
     @staticmethod
     def source_points(source, target_crs, transform_context):
