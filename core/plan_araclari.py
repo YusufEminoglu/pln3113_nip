@@ -278,18 +278,32 @@ def donel_kavsak_adasi(yolorta, nokta: QgsPointXY, yaricap: float, tol: float = 
 # ---------------------------------------------------------------------------
 # Yol araçları
 # ---------------------------------------------------------------------------
+def _sutunlar(katman) -> list:
+    """Katmanın Kontrol sanal alanı dışındaki sütunları (Kontrol nesne başına pahalıdır)."""
+    return [i for i in range(katman.fields().count()) if katman.fields().at(i).name() != "Kontrol"]
+
+
+def _geometri(katman, fid) -> QgsGeometry:
+    """Nesnenin yalnız geometrisi (bütün sütunlarla okumak Kontrol sanal alanını hesaplatır)."""
+    f = next(katman.getFeatures(QgsFeatureRequest(fid).setNoAttributes()), None)
+    return QgsGeometry(f.geometry()) if f is not None else QgsGeometry()
+
+
 def en_yakin_aks(yolorta, nokta: QgsPointXY, tol: float):
-    """(nesne, uzaklık) ya da (None, None)."""
+    """(nesne, uzaklık) ya da (None, None). Adaylar yalnız geometriyle okunur; seçilen aks Kontrol dışındaki
+    bütün sütunlarıyla döner."""
     p = QgsGeometry.fromPointXY(nokta)
     kutu = p.boundingBox()
     kutu.grow(tol)
-    adaylar = [(f.geometry().distance(p), f) for f in yolorta.getFeatures(QgsFeatureRequest().setFilterRect(kutu))
-               if f.hasGeometry()]
+    adaylar = [(f.geometry().distance(p), f) for f in yolorta.getFeatures(
+        QgsFeatureRequest().setFilterRect(kutu).setNoAttributes()) if f.hasGeometry()]
     adaylar = [t for t in adaylar if t[0] <= tol]
     if not adaylar:
         return None, None
     d, f = min(adaylar, key=lambda t: t[0])
-    return f, d
+    alt = getattr(yolorta, "layer", yolorta)
+    tam = next(alt.getFeatures(QgsFeatureRequest(f.id()).setSubsetOfAttributes(_sutunlar(alt))), None)
+    return (tam if tam is not None else f), d
 
 
 def paralel_aks(aks: QgsGeometry, yan_nokta: QgsPointXY, mesafe: float) -> QgsGeometry:
@@ -535,7 +549,7 @@ def ada_bol(katman, fid, cizgi: QgsGeometry) -> int:
     from ..maptools.mpyy_road_tool import _duzenle
     from .mpyy_road import _alt, _parcalara_yaz
     alt = _alt(katman)
-    g = QgsGeometry(alt.getFeature(fid).geometry())
+    g = _geometri(alt, fid)
     # Ada sınırı ve kesme çizgisi düğümlenip poligonlaştırılır: parçalar adayı tam olarak bölüşür.
     halkalar = [QgsGeometry(p.constGet().boundary()) for p in g.asGeometryCollection()]
     yuzler = QgsGeometry.polygonize([QgsGeometry.unaryUnion(halkalar + [cizgi])]).asGeometryCollection()
@@ -625,7 +639,7 @@ def ada_esit_bol(katman, fid, n: int, dogrultu: tuple | None = None) -> list:
     from ..maptools.mpyy_road_tool import _duzenle
     from .mpyy_road import _alt, _parcalara_yaz
     alt = _alt(katman)
-    parcalar = esit_parcalar(QgsGeometry(alt.getFeature(fid).geometry()), n, dogrultu)
+    parcalar = esit_parcalar(_geometri(alt, fid), n, dogrultu)
     _duzenle(alt, f"Adayı {int(n)} eşit parçaya böl", lambda: _parcalara_yaz(katman, fid, parcalar))
     return [p.area() for p in parcalar]
 
@@ -637,7 +651,7 @@ def ada_birlestir(katman, fidler: list) -> QgsGeometry:
     alt = _alt(katman)
     if len(fidler) < 2:
         raise ValueError("Birleştirmek için en az iki ada seçin.")
-    geomlar = [alt.getFeature(fid).geometry() for fid in fidler]
+    geomlar = [_geometri(alt, fid) for fid in fidler]
     birlesik = _polygonal(QgsGeometry.unaryUnion(geomlar).buffer(0.01, 2).buffer(-0.01, 2))
     if birlesik is None:
         raise ValueError("Adalar birleştirilemedi.")
@@ -662,7 +676,7 @@ def yesil_serit(katman, fid, genislik: float, project=None) -> dict:
     if genislik <= 0:
         raise ValueError("Şerit genişliği 0'dan büyük olmalı.")
     alt = _alt(katman)
-    g = QgsGeometry(alt.getFeature(fid).geometry())
+    g = _geometri(alt, fid)
     ic = _polygonal(g.buffer(-genislik, 8, CAP_FLAT, JOIN_MITER, 3.0))
     if ic is None or ic.area() < 1.0:
         raise ValueError("Şerit adanın tamamını kaplıyor; daha dar bir şerit verin.")

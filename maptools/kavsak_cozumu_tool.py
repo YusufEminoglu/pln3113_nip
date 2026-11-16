@@ -1,6 +1,13 @@
 # -*- coding: utf-8 -*-
-"""Kavşak çözümü aracı: bir düğüme tıklayıp kavşak tipini uygular ya da kaldırır."""
+"""Kavşak çözümü aracı: bir düğüme tıklayıp kavşak tipini uygular ya da kaldırır.
+
+Araç etkinken ağın kavşak düğümleri bir kez bulunur ve uzamsal dizinde tutulur; imleç hareket ettikçe
+yalnız en yakın düğüm aranır. Yol katmanı değişince (aks eklenir, taşınır, silinir, enkesiti değişir,
+geri alınır, kaydedilir) düğümler bir sonraki harekette yeniden bulunur.
+"""
 from __future__ import annotations
+
+from contextlib import suppress
 
 from qgis.core import QgsCoordinateTransform, QgsProject
 from qgis.gui import QgsMapTool, QgsVertexMarker
@@ -8,6 +15,46 @@ from qgis.PyQt.QtCore import Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor
 
 KALDIR = "KALDIR"  # araç kipi: düğümdeki çözümü kaldır, varsayılan tam erişimli kavşağa dön
+
+# Önbelleği geçersiz kılan katman sinyalleri (kavşak düğümleri ve Kavşak / Aks Taşı'nın aks dizini).
+_DEGISIM_SINYALLERI = ("featureAdded", "featureDeleted", "geometryChanged", "attributeValueChanged", "dataChanged",
+                       "afterRollBack", "afterCommitChanges", "updatedFields", "subsetStringChanged")
+
+
+class KatmanIzi:
+    """Bir katmanın değişim sinyallerine bağlanıp ``unut`` işlevini çağırır; ``coz`` bütün bağları çözer.
+    Proje katman ekleyip çıkarınca da (başka plan yüklendi) ``unut`` çağrılır; katman silinirken bağ çözülür."""
+
+    def __init__(self, unut):
+        self._unut = unut
+        self._baglar = []
+        self.katman = None
+
+    def bagla(self, katman) -> None:
+        self.coz()
+        self.katman = katman
+        proje = QgsProject.instance()
+        sinyaller = [getattr(katman, ad, None) for ad in _DEGISIM_SINYALLERI]
+        for sinyal in [s for s in sinyaller if s is not None] + [proje.layersAdded, proje.layersRemoved,
+                                                                  proje.transformContextChanged]:
+            sinyal.connect(self._degisti)
+            self._baglar.append((sinyal, self._degisti))
+        katman.willBeDeleted.connect(self._siliniyor)
+        self._baglar.append((katman.willBeDeleted, self._siliniyor))
+
+    def _degisti(self, *_):
+        self._unut()
+
+    def _siliniyor(self, *_):
+        self.coz()
+        self._unut()
+
+    def coz(self) -> None:
+        for sinyal, yuva in self._baglar:
+            with suppress(TypeError, RuntimeError):
+                sinyal.disconnect(yuva)
+        self._baglar = []
+        self.katman = None
 
 
 class KavsakCozumuAraci(QgsMapTool):
@@ -21,6 +68,12 @@ class KavsakCozumuAraci(QgsMapTool):
         self.olculer = olculer or {}
         self.isaret = None
         self.setCursor(Qt.CursorShape.CrossCursor)
+        # Araç etkinken önbellek: Yolorta katmanı, kavşak düğümleri ve dizini, KRS dönüşümleri.
+        self._etkin = False
+        self._yolorta_onb = None
+        self._dugumler = None  # (düğümler, uzamsal dizin)
+        self._donusumler = {}
+        self._iz = KatmanIzi(self._unut)
 
     def ad(self) -> str:
         from ..core.kavsak_cozumu import TIPLER
@@ -34,32 +87,88 @@ class KavsakCozumuAraci(QgsMapTool):
         self.isaret.setIconSize(18)
         self.isaret.setPenWidth(3)
         self.isaret.hide()
+        self._etkin = True
+        self.canvas.destinationCrsChanged.connect(self._donusumleri_unut)
+        with suppress(Exception):  # düğümler araç açılırken bir kez bulunur; olmazsa ilk harekette
+            yolorta = self._yolorta()
+            if yolorta is not None:
+                self._dugum_dizini(yolorta)
         self.mesaj.emit(f"{self.ad()}: kavşak düğümüne tıklayın. Esc: kapat.")
 
     def deactivate(self):
+        self._etkin = False
+        with suppress(TypeError, RuntimeError):
+            self.canvas.destinationCrsChanged.disconnect(self._donusumleri_unut)
+        self._iz.coz()
+        self._unut()
         if self.isaret is not None:
             self.canvas.scene().removeItem(self.isaret)
             self.isaret = None
         super().deactivate()
 
+    def _unut(self) -> None:
+        """Yol katmanı ya da proje değişti: katman, düğümler ve dönüşümler bir sonraki kullanımda yeniden bulunur."""
+        self._yolorta_onb = None
+        self._dugumler = None
+        self._donusumler = {}
+
+    def _donusumleri_unut(self, *_):
+        self._donusumler = {}
+
     def _yolorta(self):
+        if self._yolorta_onb is not None:
+            return self._yolorta_onb
         from .mpyy_road_tool import MpyyYolCizimAraci
         katmanlar, eksik = MpyyYolCizimAraci.katmanlari_bul()
-        return None if eksik else katmanlar["Yolorta"]
+        yolorta = None if eksik else katmanlar["Yolorta"]
+        if yolorta is not None and self._etkin:
+            self._yolorta_onb = yolorta
+            self._iz.bagla(getattr(yolorta, "layer", yolorta))
+        return yolorta
 
     def _donusum(self, yolorta, ters=False):
+        if ters in self._donusumler:
+            return self._donusumler[ters]
         harita = self.canvas.mapSettings().destinationCrs()
         a, b = (yolorta.crs(), harita) if ters else (harita, yolorta.crs())
-        return QgsCoordinateTransform(a, b, QgsProject.instance())
+        donusum = QgsCoordinateTransform(a, b, QgsProject.instance())
+        if self._etkin:
+            self._donusumler[ters] = donusum
+        return donusum
+
+    def _dugum_dizini(self, yolorta):
+        """Ağın kavşak düğümleri (kavsak_cozumu.dugumler ile aynı liste ve sıra) ve noktalarının uzamsal dizini."""
+        if self._dugumler is not None:
+            return self._dugumler
+        from qgis.core import QgsFeature, QgsGeometry, QgsSpatialIndex
+        from ..core.kavsak_cozumu import _ag_akslari, dugumler
+        liste = dugumler([(g, p) for _f, g, p in _ag_akslari(yolorta)])
+        dizin = QgsSpatialIndex()
+        for i, n in enumerate(liste):
+            f = QgsFeature(i)
+            f.setGeometry(QgsGeometry.fromPointXY(n))
+            dizin.addFeature(f)
+        sonuc = (liste, dizin)
+        if self._etkin:
+            self._dugumler = sonuc
+        return sonuc
+
+    def _en_yakin_dugum(self, yolorta, nokta, tolerans):
+        """kavsak_cozumu.dugum_bul ile aynı seçim: tolerans içindeki en yakın düğüm; eşit uzaklıkta listedeki ilki."""
+        from qgis.core import QgsRectangle
+        liste, dizin = self._dugum_dizini(yolorta)
+        kutu = QgsRectangle(nokta.x() - tolerans, nokta.y() - tolerans, nokta.x() + tolerans, nokta.y() + tolerans)
+        adaylar = [(liste[i].sqrDist(nokta), i) for i in dizin.intersects(kutu)]
+        adaylar = [a for a in adaylar if a[0] <= tolerans * tolerans]
+        return liste[min(adaylar)[1]] if adaylar else None
 
     def _dugum(self, nokta_harita):
-        from ..core.kavsak_cozumu import dugum_bul
         yolorta = self._yolorta()
         if yolorta is None:
             return None, None
         nokta = self._donusum(yolorta).transform(nokta_harita)
         tolerans = max(15.0, self.canvas.mapUnitsPerPixel() * 12)
-        return yolorta, dugum_bul(yolorta, nokta, tolerans)
+        return yolorta, self._en_yakin_dugum(yolorta, nokta, tolerans)
 
     def canvasMoveEvent(self, e):
         if self.isaret is None:
