@@ -146,15 +146,24 @@ C4. Rehber: sayfa düğmeleri ilgili bölüme açılır; çıktı adları, düğ
 Nüfus ve Yollar sayfalarına adım adım bölüm; matematik KaTeX.
 Kabul: rehberdeki her düğme adı dock'ta vardır.
 
-## Karar bekleyenler (mevzuat yorumu)
+## Kararlar (mevzuat yorumu, 16 Kasım 2026)
 
-K1. DOP'a giren kullanımlar: MİA, lojistik, toplu işyerleri, yükseköğretim, terminal, plaj bugün
-varsayılan olarak DOP (kamu kesintisi) sayılıyor.
-K2. Açık-yeşil göstergesi: "%75 açık-yeşil" hangi kurala dayanmalı (PAİY md. 9 mu, MPYY Ek-2 açıklama 9
-mu), yoksa kaldırılmalı mı.
-K3. Ek-1e'de açık uçlu yoğunluk kademeleri (seyrek 50 altı, çok yüksek 401 üstü) için alt ve üst nüfus
-hesabında hangi sınır kullanılmalı (bugün uydurma 25 ve 600/900).
-K4. Ek-2 nüfus grubu için ilçe projeksiyon nüfusu girdisi (varsayılan hedef + kırsal) doğru mu.
+K1. MİA, lojistik, toplu işyerleri, yükseköğretim, terminal ve plaj DOP (kamu kesintisi) sayılmaz; 3194
+md. 18'deki umumi hizmet listesinde değiller. Bütün sayfalarda aynı (B2.2).
+Kabul: MİA'lı düzenekte DOP %40 (bugün %50).
+
+K2. NİP & DOP'taki "%75 açık-yeşil" göstergesi Ek-2 standardına göre açık-yeşil yeterliliğini gösterir;
+uydurma %75 eşiği, otoparkın park sayılması ve "mevzuat açısından zorunludur" metni kalkar.
+Kabul: Ek-2'ye uyan düzenekte gösterge yeterli (%100) ve "zorunludur" yok.
+
+K3. Ek-1e'nin açık uçlu kademelerinde (seyrek 50 altı, çok yüksek 401 üstü) alt-üst nüfus için
+YogunlukDeger kullanılır; boşsa uyarılır ve kademenin bilinen sınırı alınır (seyrek 0–50, çok yüksek 401).
+Uydurma 25 ve 600/900 sınırları kalkar (test_pure_logic.py'deki 900 kilidi de).
+Kabul: YogunlukDeger'siz çok yüksek ada uyarı verir ve 401 ile hesaplanır.
+
+K4. Ek-2 standart grubu tek bir "İlçe projeksiyon nüfusu" girdisiyle seçilir; varsayılanı hedef + kırsal
+nüfustur (Ek-2 açıklama 1). NİP, Ek-2 Kıyas ve bilanço aynı grubu kullanır (B2.5).
+Kabul: 65.000 + 26.000 "75.001-150.000" grubuna düşer; üç sayfa aynı grubu gösterir.
 
 ## Bu sette olmayanlar
 - dock.py'nin sayfa modüllerine bölünmesi (v1.16; gerekçe yukarıda).
