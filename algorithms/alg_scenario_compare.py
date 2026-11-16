@@ -22,11 +22,13 @@ from qgis.core import (
     QgsProcessingParameterFeatureSource,
     QgsProcessingParameterField,
     QgsProcessingParameterNumber,
+    QgsRectangle,
     QgsSpatialIndex,
     QgsWkbTypes,
 )
 
-from ..core.planx_engine import graphs, paths, syntax
+from ..core.erisim import ERISIM_ADIMI
+from ..core.planx_engine import baglanti, graphs, isochrone, syntax
 from ..core.planx_engine.planx_base import (
     CANCELLED_MESSAGE,
     DOUBLE,
@@ -81,6 +83,54 @@ DECISION_UPGRADE = "Ulaşım Kademelenmesi Revizyonu"
 DECISION_CALM = "Yayalaştırma / Trafik Sakinleştirme"
 
 
+def true_midpoint(coords):
+    """Çizginin uzunluğunun yarısındaki nokta (1.14 orta köşeyi alıyordu: iki köşeli aksta uç)."""
+    return isochrone.point_at(coords, 0.5)
+
+
+def match_segments(polys_a, polys_b, tolerance):
+    """B akslarını A akslarına bire bir eşler: {B dizini: A dizini}.
+
+    Aday: gerçek orta noktaları ``tolerance`` içinde ve Hausdorff uzaklığı ``tolerance``ı aşmayan
+    (boylu boyunca örtüşen) çift. Çiftler Hausdorff, sonra orta nokta uzaklığına göre sıralanır;
+    her A ve B aksı en çok bir kez eşlenir. Aynı ağ (A == B) her aksı kendisiyle eşler.
+    """
+    if not polys_a or not polys_b:
+        return {}
+    mid_a = np.asarray([true_midpoint(p) for p in polys_a])
+    mid_b = np.asarray([true_midpoint(p) for p in polys_b])
+    index = QgsSpatialIndex()
+    for i, (x, y) in enumerate(mid_a):
+        f = QgsFeature(i)
+        f.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(float(x), float(y))))
+        index.addFeature(f)
+    geoms_a, geoms_b = {}, {}
+
+    def geom(cache, polys, k):
+        if k not in cache:
+            cache[k] = QgsGeometry.fromPolylineXY([QgsPointXY(float(x), float(y)) for x, y in polys[k]])
+        return cache[k]
+
+    pairs = []
+    for j, (x, y) in enumerate(mid_b):
+        rect = QgsRectangle(x - tolerance, y - tolerance, x + tolerance, y + tolerance)
+        for i in index.intersects(rect):
+            d_mid = float(np.hypot(*(mid_a[i] - mid_b[j])))
+            if d_mid > tolerance:
+                continue
+            haus = geom(geoms_a, polys_a, i).hausdorffDistance(geom(geoms_b, polys_b, j))
+            if haus <= tolerance:
+                pairs.append((haus, d_mid, j, i))
+    pairs.sort()
+    used_a, out = set(), {}
+    for _h, _d, j, i in pairs:
+        if j in out or i in used_a:
+            continue
+        out[j] = i
+        used_a.add(i)
+    return out
+
+
 def classify_matched(d_nach, d_nain):
     """Eşleşen bir aksın (durum, plan kararı) sınıfı."""
     if d_nach > DELTA_NACH_THRESHOLD or d_nain > DELTA_NAIN_THRESHOLD:
@@ -130,7 +180,10 @@ class ScenarioCompareAlgorithm(PlanXBaseAlgorithm):
             "Eşikler (PlanX 4.23.0 ölçeği; R = 800 m referans ağlarında aynı yüzdelikle türetildi): "
             f"|dNACH| > {DELTA_NACH_THRESHOLD}, |dNAIN| > {DELTA_NAIN_THRESHOLD}; yeni yol işlemiyor: "
             f"NACH < {NEW_ROAD_NACH_THRESHOLD} ve NAIN < {NEW_ROAD_NAIN_THRESHOLD}. "
-            "1.1.6 sonuçlarıyla karşılaştırılamaz. Yarıçap yer metresidir. İptal edilen koşu çıktı yazmaz."
+            "1.1.6 sonuçlarıyla karşılaştırılamaz. Yarıçap yer metresidir. A ve B aksları bire bir eşlenir: "
+            "gerçek orta noktaları (uzunluğun yarısı) 20 m içinde ve boylu boyunca örtüşen (Hausdorff "
+            "<= 20 m) çiftler; aynı ağ iki kez verilirse bütün akslar değişmez çıkar. İptal edilen koşu "
+            "çıktı yazmaz."
         )
 
     def initAlgorithm(self, config=None):
@@ -205,16 +258,10 @@ class ScenarioCompareAlgorithm(PlanXBaseAlgorithm):
         check_cancel(feedback)
         per_metre_b = layer_units_per_metre(crs, source_b.sourceExtent(), context.transformContext())
 
-        # Spatial Index on Network A polylines (midpoints)
-        sp_index_a = QgsSpatialIndex()
-        midpoints_a = []
-        for i, arr in enumerate(polys_a):
-            mid_idx = len(arr) // 2
-            pt = QgsPointXY(float(arr[mid_idx][0]), float(arr[mid_idx][1]))
-            midpoints_a.append(pt)
-            f = QgsFeature(i)
-            f.setGeometry(QgsGeometry.fromPointXY(pt))
-            sp_index_a.addFeature(f)
+        # A ve B aksları bire bir eşlenir: gerçek orta noktaları (uzunluğun yarısı) 20 m içinde ve iki
+        # aks boylu boyunca örtüşen (Hausdorff <= 20 m) çiftler, en iyi örtüşmeden başlayarak.
+        snap_tol = SNAP_TOLERANCE_M * per_metre_b  # yer metresi -> katman birimi
+        match_of_b = match_segments(polys_a, polys_b, snap_tol)
 
         diff_fields = self.make_fields(
             ("aks_id", STRING),
@@ -232,8 +279,7 @@ class ScenarioCompareAlgorithm(PlanXBaseAlgorithm):
             parameters, self.DIFF_NETWORK, context, diff_fields,
             QgsWkbTypes.Type.LineString, crs)
 
-        matched_a = set()
-        snap_tol = SNAP_TOLERANCE_M * per_metre_b  # yer metresi -> katman birimi
+        matched_a = set(match_of_b.values())
 
         count_new = 0
         count_upgrade = 0
@@ -242,17 +288,12 @@ class ScenarioCompareAlgorithm(PlanXBaseAlgorithm):
 
         for j, arr in enumerate(polys_b):
             check_cancel(feedback)
-            mid_idx = len(arr) // 2
-            pt_b = QgsPointXY(float(arr[mid_idx][0]), float(arr[mid_idx][1]))
-            cand_a = sp_index_a.nearestNeighbor(pt_b, 1)
-
             val_nach_b = float(nach_b[j])
             val_nain_b = float(nain_b[j])
             length_b = float(np.sum(np.hypot(np.diff(arr[:, 0]), np.diff(arr[:, 1])))) / per_metre_b
 
-            if cand_a and midpoints_a[cand_a[0]].distance(pt_b) <= snap_tol:
-                idx_a = cand_a[0]
-                matched_a.add(idx_a)
+            if j in match_of_b:
+                idx_a = match_of_b[j]
                 val_nach_a = float(nach_a[idx_a])
                 val_nain_a = float(nain_a[idx_a])
                 d_nach = val_nach_b - val_nach_a
@@ -336,23 +377,23 @@ class ScenarioCompareAlgorithm(PlanXBaseAlgorithm):
         if facilities is not None and demand is not None:
             # Erişim eşiği metre cinsindendir: hazır maliyet sütunları (dakika
             # olabilir) değil uzunluk kullanılır.
-            graph_a, _, _ = self.network_graph(source_a, use_prepared_costs=False)
-            graph_b, _, _ = self.network_graph(source_b, use_prepared_costs=False)
+            tc = context.transformContext()
             cutoff_u = COVERAGE_CUTOFF_M * per_metre_b
-            d_xy, d_feats = self.source_points(demand, crs, context.transformContext())
-            f_xy, _ = self.source_points(facilities, crs, context.transformContext())
-            if len(d_xy) > 0 and len(f_xy) > 0:
-                d_nodes_a = graphs.nearest_nodes(graph_a, d_xy)
-                f_nodes_a = graphs.nearest_nodes(graph_a, f_xy)
-                dist_a, _ = paths.multi_source(graph_a.indptr, graph_a.adj_node, graph_a.adj_cost,
-                                               graph_a.num_nodes, f_nodes_a, cutoff=cutoff_u)
-                cov_a = float(np.sum(np.isfinite(dist_a[d_nodes_a])))
-
-                d_nodes_b = graphs.nearest_nodes(graph_b, d_xy)
-                f_nodes_b = graphs.nearest_nodes(graph_b, f_xy)
-                dist_b, _ = paths.multi_source(graph_b.indptr, graph_b.adj_node, graph_b.adj_cost,
-                                               graph_b.num_nodes, f_nodes_b, cutoff=cutoff_u)
-                cov_b = float(np.sum(np.isfinite(dist_b[d_nodes_b])))
+            d_xy, d_feats = self.source_points(demand, crs, tc)
+            f_sets, _ff, _fp = self.source_access_points(facilities, crs, tc,
+                                                         step=ERISIM_ADIMI * per_metre_b)
+            if len(d_xy) > 0 and len(f_sets) > 0:
+                kapsanan = []
+                for source in (source_a, source_b):
+                    graph, pieces, _ = self.network_graph(source, use_prepared_costs=False)
+                    index = baglanti.EdgeIndex(pieces)
+                    d_access, _d_far = self.connect_interior_points(index, demand, d_xy, crs, tc, per_metre_b)
+                    f_access, _f_far, _e = self.connect_to_network(index, f_sets, per_metre_b)
+                    targets = [items[0] if items else (-1, 0.0, 0.0) for items in d_access]
+                    dist = baglanti.source_target_costs(graph, graph.adj_cost, f_access, targets,
+                                                        cutoff=cutoff_u)
+                    kapsanan.append(float(np.sum(np.isfinite(dist).any(axis=0))))
+                cov_a, cov_b = kapsanan
 
                 total_dem = len(d_xy)
                 pct_a = (cov_a / total_dem) * 100.0
