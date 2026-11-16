@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.14.0] - 2026-11-16
 
 ### Eklendi
 - Plan Çiz'e "Hızlı çizim" anahtarı eklendi. Açıkken plan katmanları taramasız, simgesiz ve yazısız sade bir görünümle çizilir; 150-500 ha planda ekran çizimi yaklaşık beş kat hızlanır. Pafta, düzen, e-Plan aktarımı, sürüm kaydı ve proje kaydı her zaman tam stille yapılır; hızlı çizim açıkken ilk kez çizilen kullanım türleri de tam stile girer.
