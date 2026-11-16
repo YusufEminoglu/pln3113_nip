@@ -16,6 +16,7 @@ from qgis.core import (
     QgsField,
     QgsFields,
     QgsGeometry,
+    QgsLineString,
     QgsPointXY,
     QgsProcessing,
     QgsProcessingException,
@@ -26,17 +27,19 @@ from qgis.core import (
     QgsProcessingParameterField,
     QgsProcessingParameterNumber,
     QgsProcessingParameterString,
-    QgsSpatialIndex,
     QgsWkbTypes,
 )
 
-from ..core.planx_engine import graphs, isochrone, paths
+from ..core.erisim import ERISIM_ADIMI
+from ..core.planx_engine import baglanti, isochrone, paths
 from ..core.planx_engine.planx_base import (
     DOUBLE,
     GROUP_NETWORK,
     INT,
     STRING,
+    BAGLANMA_SINIRI_M,
     PlanXBaseAlgorithm,
+    ag_disi_uyarisi,
     check_cancel,
     layer_units_per_metre,
     parse_number_list,
@@ -141,27 +144,6 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
             type=QgsProcessing.SourceType.TypeVector))
 
     @staticmethod
-    def _snap_to_edge(pt_xy, polylines, edge_geoms, index):
-        pt = QgsPointXY(float(pt_xy[0]), float(pt_xy[1]))
-        cand = index.nearestNeighbor(pt, 5)
-        if not cand:
-            cand = range(len(edge_geoms))
-        best = (None, 0.0, float("inf"))
-        for e in cand:
-            sqr_d, min_pt, after, _ = edge_geoms[e].closestSegmentWithContext(pt)
-            if sqr_d < best[2]:
-                coords = polylines[e]
-                seg = np.diff(coords, axis=0)
-                cum = np.concatenate([[0.0], np.cumsum(np.hypot(seg[:, 0], seg[:, 1]))])
-                total = cum[-1]
-                arc = cum[max(after - 1, 0)] + float(
-                    np.hypot(min_pt.x() - coords[max(after - 1, 0)][0],
-                             min_pt.y() - coords[max(after - 1, 0)][1]))
-                t = 0.0 if total <= 0 else min(max(arc / total, 0.0), 1.0)
-                best = (int(e), float(t), float(sqr_d))
-        return best[0], best[1], float(np.sqrt(best[2]))
-
-    @staticmethod
     def _hull(points_xy, method, detail, buffer_w=25.0):
         if not points_xy:
             return None
@@ -247,14 +229,21 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
             seen.setdefault(lab, 1)
             labels.append(lab)
 
-        edge_geoms = []
-        sp_index = QgsSpatialIndex()
-        for e, arr in enumerate(polylines):
-            g = QgsGeometry.fromPolylineXY([QgsPointXY(x, y) for x, y in arr])
-            edge_geoms.append(g)
-            qf = QgsFeature(e)
-            qf.setGeometry(g)
-            sp_index.addFeature(qf)
+        # Donatı en yakın yol kenarına bağlanır (poligon donatı sınır noktalarından: köşeler ve 40 m
+        # aralık); bağlanma mesafesi yürümeye eklenir. Yola 150 m'den uzak donatı ağ dışıdır.
+        f_sets, _ff, _fp = self.source_access_points(
+            facilities, crs, context.transformContext(), step=ERISIM_ADIMI * unit)
+        index = baglanti.EdgeIndex(polylines)
+        f_access, f_far, _en = self.connect_to_network(index, f_sets, unit)
+        if len(f_far) == n_fac:
+            raise QgsProcessingException(
+                f"Bütün donatılar yol ağına {BAGLANMA_SINIRI_M:g} m'den uzak; izokron çizilemez. "
+                "Donatı ve yol katmanlarının aynı yerde olduğunu denetleyin.")
+        if f_far:
+            feedback.pushWarning(ag_disi_uyarisi(len(f_far), "donatı") + " Bu donatıların izokronu yok.")
+        parca = self.main_network_report(graph, [("donatı", f_access)])
+        if parca:
+            feedback.pushWarning(parca)
 
         max_break = breaks[-1] * unit
         entries = []
@@ -262,24 +251,19 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
         node_off = []
         source_owner = []
         per_sources = []
+        per_entries = []
         for i in range(n_fac):
-            e, t, snap = self._snap_to_edge(f_xy[i], polylines, edge_geoms, sp_index)
-            if e is None:
-                raise QgsProcessingException("Donatılar yol ağına oturtulamadı.")
-            snap_cost = snap
-            entries.append((e, t, snap_cost))
             sources_i, offsets_i = [], []
-            direction = int(graph.edge_direction[e])
-            if direction <= 0:
-                sources_i.append(int(graph.edge_from[e]))
-                offsets_i.append(snap_cost + t * float(graph.edge_rev_cost[e]))
-            if direction >= 0:
-                sources_i.append(int(graph.edge_to[e]))
-                offsets_i.append(snap_cost + (1.0 - t) * float(graph.edge_cost[e]))
+            for e, t, snap_cost in f_access[i]:
+                entries.append((e, t, snap_cost))
+                for node, off in baglanti.access_entries(graph, e, t, snap_cost):
+                    sources_i.append(node)
+                    offsets_i.append(off)
             node_src.extend(sources_i)
             node_off.extend(offsets_i)
             source_owner.extend([i] * len(sources_i))
             per_sources.append((sources_i, offsets_i))
+            per_entries.append(list(f_access[i]))
 
         node_src_a = np.asarray(node_src, dtype=np.int64)
         node_off_a = np.asarray(node_off, dtype=np.float64)
@@ -299,7 +283,7 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
                     np.asarray(s_i, dtype=np.int64),
                     np.asarray(o_i, dtype=np.float64),
                     cutoff=max_break)
-                scopes.append((labels[i], d_i, [entries[i]], i))
+                scopes.append((labels[i], d_i, per_entries[i], i))
 
         reach = {}
         for si, (lab, dist, ent, _fi) in enumerate(scopes):
@@ -316,8 +300,7 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
                 for lo, hi in iv:
                     arr = isochrone.cut_polyline(polylines[e], lo, hi)
                     if arr is not None:
-                        out.append(QgsGeometry.fromPolylineXY(
-                            [QgsPointXY(x, y) for x, y in arr]))
+                        out.append(QgsGeometry(QgsLineString(arr[:, 0].tolist(), arr[:, 1].tolist())))
             return out
 
         def street_len(lab, brk):
@@ -351,8 +334,7 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
                     win = label_all[graph.edge_from[e] if da <= db else graph.edge_to[e]]
                     fac_lab = labels[source_owner[int(win)]] if win >= 0 and int(win) < len(source_owner) else ""
                     out = QgsFeature(edge_fields)
-                    out.setGeometry(QgsGeometry.fromPolylineXY(
-                        [QgsPointXY(x, y) for x, y in arr]))
+                    out.setGeometry(QgsGeometry(QgsLineString(arr[:, 0].tolist(), arr[:, 1].tolist())))
                     sure = round(float(brk) / (4800.0 / 60.0), 1)
                     out.setAttributes([fac_lab, float(brk), sure, round(piece_len, 3)])
                     edge_sink.addFeature(out, QgsFeatureSink.Flag.FastInsert)
