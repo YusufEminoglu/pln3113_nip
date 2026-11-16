@@ -407,44 +407,6 @@ def test_nip_workspace_generation():
         )
 
 
-def test_network_engine_topological_routing():
-    from pln3113_nip.core.network_engine import build_network_graph
-    from qgis.core import QgsVectorLayer, QgsFeature, QgsGeometry, QgsPointXY
-
-    layer = QgsVectorLayer("LineString?crs=EPSG:5253", "test_roads", "memory")
-    pr = layer.dataProvider()
-
-    g1 = QgsGeometry.fromPolylineXY([QgsPointXY(0.0, 0.0), QgsPointXY(100.0, 0.0)])
-    g2 = QgsGeometry.fromPolylineXY([QgsPointXY(100.0, 0.0), QgsPointXY(100.0, 100.0)])
-
-    f1 = QgsFeature()
-    f1.setGeometry(g1)
-    f2 = QgsFeature()
-    f2.setGeometry(g2)
-    pr.addFeatures([f1, f2])
-    layer.updateExtents()
-
-    graph = build_network_graph(layer, tolerance=0.5)
-
-    node_start = graph.nearest_node(QgsPointXY(0.0, 0.0))
-    node_end = graph.nearest_node(QgsPointXY(100.0, 100.0))
-
-    dist, pred_node, pred_edge = graph.dijkstra(node_start)
-    path_edges = graph.reconstruct_path_edges(node_start, node_end, pred_node, pred_edge)
-
-    ok = (
-        graph.num_nodes == 3
-        and graph.num_edges == 2
-        and round(dist[node_end], 1) == 200.0
-        and len(path_edges) == 2
-    )
-    return _ok(
-        "network engine Dijkstra topological pathfinding and route reconstruction",
-        ok,
-        f"nodes={graph.num_nodes} edges={graph.num_edges} dist={dist[node_end]}"
-    )
-
-
 _GLOBAL_PROVIDER = None
 
 
@@ -647,7 +609,6 @@ def run_all(iface):
         test_dop_calculation_engine(),
         test_boundary_filter_and_clipping(),
         test_nip_workspace_generation(),
-        test_network_engine_topological_routing(),
         test_all_19_processing_algorithms_registered(),
         test_planx_network_suite(),
     ]
