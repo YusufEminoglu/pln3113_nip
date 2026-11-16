@@ -88,12 +88,60 @@ def true_midpoint(coords):
     return isochrone.point_at(coords, 0.5)
 
 
-def match_segments(polys_a, polys_b, tolerance):
-    """B akslarını A akslarına bire bir eşler: {B dizini: A dizini}.
+#: Bölünmüş/birleşmiş sokak eşlemesi: parça ana aksa en çok bu açıyla (derece) doğrusal sayılır ve
+#: parçalar ana aksın en az bu payını örtmelidir.
+ALONG_ANGLE_DEG = 20.0
+COVER_SHARE = 0.9
 
-    Aday: gerçek orta noktaları ``tolerance`` içinde ve Hausdorff uzaklığı ``tolerance``ı aşmayan
-    (boylu boyunca örtüşen) çift. Çiftler Hausdorff, sonra orta nokta uzaklığına göre sıralanır;
-    her A ve B aksı en çok bir kez eşlenir. Aynı ağ (A == B) her aksı kendisiyle eşler.
+
+def _length(coords):
+    return float(np.hypot(*np.diff(np.asarray(coords, dtype=np.float64), axis=0).T).sum())
+
+
+def _along(p, q, tolerance):
+    """``p`` çizgisi ``q`` boyunca mı: p'nin her noktası q'ya ``tolerance`` içinde (yönlü Hausdorff) ve
+    p'nin doğrultusu q'nun o kesimdeki doğrultusuyla en çok ``ALONG_ANGLE_DEG`` derece ayrı.
+
+    Döndürür yönlü Hausdorff uzaklığı ya da None (boyunca değil).
+    """
+    p = np.asarray(p, dtype=np.float64)
+    q = np.asarray(q, dtype=np.float64)
+    total = _length(p)
+    if total <= 0 or len(q) < 2:
+        return None
+    adim = max(tolerance / 2.0, total / 200.0)
+    pts = [isochrone.point_at(p, t) for t in np.linspace(0.0, 1.0, max(2, int(np.ceil(total / adim)) + 1))]
+    pts = np.vstack([np.asarray(pts), p])
+    a, d = q[:-1], np.diff(q, axis=0)
+    l2 = np.maximum((d * d).sum(axis=1), 1e-300)
+    t = np.clip((((pts[:, None, :] - a[None, :, :]) * d[None, :, :]).sum(axis=2)) / l2[None, :], 0.0, 1.0)
+    proj = a[None, :, :] + d[None, :, :] * t[:, :, None]
+    dist = np.hypot(*(proj - pts[:, None, :]).transpose(2, 0, 1))
+    yonlu = float(dist.min(axis=1).max())
+    if yonlu > tolerance:
+        return None
+    mid = isochrone.point_at(p, 0.5)
+    k = int(np.argmin(np.hypot(*(a + d * np.clip(((mid - a) * d).sum(axis=1) / l2, 0.0, 1.0)[:, None] - mid).T)))
+    ucu = p[-1] - p[0]
+    if np.hypot(*ucu) <= 0:
+        return None
+    aci = abs(np.degrees(np.arctan2(ucu[1], ucu[0]) - np.arctan2(d[k][1], d[k][0]))) % 180.0
+    if min(aci, 180.0 - aci) > ALONG_ANGLE_DEG:
+        return None
+    return yonlu
+
+
+def match_segments(polys_a, polys_b, tolerance):
+    """B akslarını A akslarına eşler: {B dizini: [A dizinleri]}.
+
+    1. Bire bir: gerçek orta noktaları ``tolerance`` içinde ve Hausdorff uzaklığı ``tolerance``ı aşmayan
+       (boylu boyunca örtüşen) çiftler, en iyi örtüşmeden başlayarak; her aks en çok bir kez. Aynı ağ
+       (A == B) her aksı kendisiyle eşler.
+    2. Bölünen sokak: eşleşmeyen B parçası bir A aksı boyunca uzanıyorsa (yönlü Hausdorff ve doğrultu)
+       o aksa bağlanır; A aksının en az %90'ını örten parçalar birlikte eşlenir (sokak değişmemiş okunur,
+       'Yol Kapatma' ve iki 'Yeni Bağlantı' değil).
+    3. Birleşen sokak: eşleşmeyen A parçaları bir B aksı boyunca uzanıp onun %90'ını örtüyorsa o B aksı
+       bu A parçalarıyla eşlenir (A değerleri uzunlukla ağırlıklanır).
     """
     if not polys_a or not polys_b:
         return {}
@@ -126,8 +174,64 @@ def match_segments(polys_a, polys_b, tolerance):
     for _h, _d, j, i in pairs:
         if j in out or i in used_a:
             continue
-        out[j] = i
+        out[j] = [i]
         used_a.add(i)
+
+    def box_index(polys):
+        idx = QgsSpatialIndex()
+        for k, coords in enumerate(polys):
+            f = QgsFeature(k)
+            f.setGeometry(geom(geoms_a if polys is polys_a else geoms_b, polys, k))
+            idx.addFeature(f)
+        return idx
+
+    def candidates(idx, coords):
+        c = np.asarray(coords, dtype=np.float64)
+        rect = QgsRectangle(float(c[:, 0].min()) - tolerance, float(c[:, 1].min()) - tolerance,
+                            float(c[:, 0].max()) + tolerance, float(c[:, 1].max()) + tolerance)
+        return idx.intersects(rect)
+
+    len_a = [_length(c) for c in polys_a]
+    len_b = [_length(c) for c in polys_b]
+    # 2. Bölünen sokak: B parçaları -> tek A aksı.
+    serbest_b = [j for j in range(len(polys_b)) if j not in out]
+    if serbest_b:
+        idx_a = box_index(polys_a)
+        grup = {}
+        for j in serbest_b:
+            en_iyi = None
+            for i in candidates(idx_a, polys_b[j]):
+                d = _along(polys_b[j], polys_a[i], tolerance)
+                if d is not None and (en_iyi is None or d < en_iyi[0]):
+                    en_iyi = (d, i)
+            if en_iyi is not None:
+                grup.setdefault(en_iyi[1], []).append(j)
+        for i, parcalar in grup.items():
+            onceki = [j for j, eslesen in out.items() if i in eslesen]
+            ortu = sum(len_b[j] for j in parcalar + onceki)
+            if ortu >= COVER_SHARE * len_a[i]:
+                for j in parcalar:
+                    out[j] = [i]
+                used_a.add(i)
+    # 3. Birleşen sokak: A parçaları -> tek B aksı.
+    serbest_a = [i for i in range(len(polys_a)) if i not in used_a]
+    if serbest_a:
+        idx_b = box_index(polys_b)
+        grup = {}
+        for i in serbest_a:
+            en_iyi = None
+            for j in candidates(idx_b, polys_a[i]):
+                d = _along(polys_a[i], polys_b[j], tolerance)
+                if d is not None and (en_iyi is None or d < en_iyi[0]):
+                    en_iyi = (d, j)
+            if en_iyi is not None:
+                grup.setdefault(en_iyi[1], []).append(i)
+        for j, parcalar in grup.items():
+            onceki = out.get(j, [])
+            ortu = sum(len_a[i] for i in parcalar + onceki)
+            if ortu >= COVER_SHARE * len_b[j]:
+                out[j] = onceki + parcalar
+                used_a.update(parcalar)
     return out
 
 
@@ -182,7 +286,10 @@ class ScenarioCompareAlgorithm(PlanXBaseAlgorithm):
             f"NACH < {NEW_ROAD_NACH_THRESHOLD} ve NAIN < {NEW_ROAD_NAIN_THRESHOLD}. "
             "1.1.6 sonuçlarıyla karşılaştırılamaz. Yarıçap yer metresidir. A ve B aksları bire bir eşlenir: "
             "gerçek orta noktaları (uzunluğun yarısı) 20 m içinde ve boylu boyunca örtüşen (Hausdorff "
-            "<= 20 m) çiftler; aynı ağ iki kez verilirse bütün akslar değişmez çıkar. İptal edilen koşu "
+            "<= 20 m) çiftler; aynı ağ iki kez verilirse bütün akslar değişmez çıkar. B bir A sokağını "
+            "yalnız bölüyorsa (parçalar sokak boyunca ve onun en az %90'ını örtüyor) parçalar o sokakla "
+            "eşlenir, sokak kapatılmış ya da yeni okunmaz; birleşen parçalar da aynı biçimde eşlenir. "
+            "Kapsama satırı 800 m yürüme mesafesidir, tek yön sütunu uygulanmaz. İptal edilen koşu "
             "çıktı yazmaz."
         )
 
@@ -279,7 +386,8 @@ class ScenarioCompareAlgorithm(PlanXBaseAlgorithm):
             parameters, self.DIFF_NETWORK, context, diff_fields,
             QgsWkbTypes.Type.LineString, crs)
 
-        matched_a = set(match_of_b.values())
+        matched_a = {i for eslesen in match_of_b.values() for i in eslesen}
+        len_a = [_length(c) for c in polys_a]
 
         count_new = 0
         count_upgrade = 0
@@ -293,9 +401,12 @@ class ScenarioCompareAlgorithm(PlanXBaseAlgorithm):
             length_b = float(np.sum(np.hypot(np.diff(arr[:, 0]), np.diff(arr[:, 1])))) / per_metre_b
 
             if j in match_of_b:
-                idx_a = match_of_b[j]
-                val_nach_a = float(nach_a[idx_a])
-                val_nain_a = float(nain_a[idx_a])
+                # Birleşen sokakta A değerleri parça uzunluklarıyla ağırlıklanır.
+                eslesen = match_of_b[j]
+                agirlik = np.asarray([len_a[i] for i in eslesen], dtype=np.float64)
+                agirlik = agirlik / agirlik.sum() if agirlik.sum() > 0 else np.full(len(eslesen), 1.0 / len(eslesen))
+                val_nach_a = float(np.dot(agirlik, [nach_a[i] for i in eslesen]))
+                val_nain_a = float(np.dot(agirlik, [nain_a[i] for i in eslesen]))
                 d_nach = val_nach_b - val_nach_a
                 d_nain = val_nain_b - val_nain_a
 
@@ -385,7 +496,9 @@ class ScenarioCompareAlgorithm(PlanXBaseAlgorithm):
             if len(d_xy) > 0 and len(f_sets) > 0:
                 kapsanan = []
                 for source in (source_a, source_b):
-                    graph, pieces, _ = self.network_graph(source, use_prepared_costs=False)
+                    # 800 m yürüme kapsaması: tek yön (dir_code) uygulanmaz.
+                    graph, pieces, _ = self.network_graph(source, use_prepared_costs=False,
+                                                          use_directions=False)
                     index = baglanti.EdgeIndex(pieces)
                     d_access, _d_far = self.connect_interior_points(index, demand, d_xy, crs, tc, per_metre_b)
                     f_access, _f_far, _e = self.connect_to_network(index, f_sets, per_metre_b)
