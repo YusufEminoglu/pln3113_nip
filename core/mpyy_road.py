@@ -343,6 +343,19 @@ def _alt(katman):
 _TOPLU = [0]
 
 
+def _varsayilanlari_yaz(katman, tanimlar) -> None:
+    """Varsayılan tanımlarını sinyalsiz yazar: her tanım updatedFields yayar, açık öznitelik tablosu ve form
+    yeniden kurulurdu (toplu yazım tanımları işlemin başında kapatıp sonunda geri açar)."""
+    if not tanimlar:
+        return
+    eski = katman.blockSignals(True)
+    try:
+        for i, tanim in tanimlar:
+            katman.setDefaultValueDefinition(i, tanim)
+    finally:
+        katman.blockSignals(eski)
+
+
 class toplu_duzenleme:
     """Yol motorunun toplu yazımı: Kontrol hesapları askıda, "güncellemede uygula"
     varsayılanları kapalı.
@@ -372,11 +385,13 @@ class toplu_duzenleme:
         self._baglar = []
         from qgis.core import QgsDefaultValue
         for k in self.katmanlar:
+            kapat = []
             for i in range(k.fields().count()):
                 d = k.defaultValueDefinition(i)
                 if d.isValid() and d.applyOnUpdate():
                     self._eski.append((k, i, d))
-                    k.setDefaultValueDefinition(i, QgsDefaultValue(d.expression(), False))
+                    kapat.append((i, QgsDefaultValue(d.expression(), False)))
+            _varsayilanlari_yaz(k, kapat)
             kume = self._degisen[id(k)]
             for sinyal in (k.geometryChanged, k.featureAdded):
                 yuva = (lambda fid, *_a, kume=kume: kume.add(fid))
@@ -409,8 +424,8 @@ class toplu_duzenleme:
                 k.changeAttributeValue(fid, i, simdi)
             if adim:
                 k.endEditCommand()
-        for k, i, d in self._eski:
-            k.setDefaultValueDefinition(i, d)
+        for k in self.katmanlar:
+            _varsayilanlari_yaz(k, [(i, d) for k_, i, d in self._eski if k_ is k])
         self._askida.__exit__(None, None, None)
         return False
 

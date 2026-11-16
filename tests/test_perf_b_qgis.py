@@ -113,10 +113,21 @@ def test_okumalar(tmpdir):
     print("Okumalar: yerel kurma Yolorta'yı bir kez okur, Kontrol hesaplatmaz")
     alan, cizgi, _ = _ag(tmpdir, "okuma", 4)
     k, eski = _buk(cizgi)
+    alan_yenilenme = []
+    for katman in (alan, cizgi):
+        katman.updatedFields.connect(lambda katman=katman: alan_yenilenme.append(katman.name()))
+    varsayilan_once = [(katman.name(), i, katman.defaultValueDefinition(i).applyOnUpdate())
+                       for katman in (alan, cizgi) for i in range(katman.fields().count())]
     with _Okumalar() as o:
         s = yol_agini_guncelle(eski=eski)
     _ok("yerel kurma (çözümler, kurma, düğümlerde bölme): Yolorta katmanı bir kez baştan okunur",
         s.get("yerel") and o.tam(cizgi) == 1, f"{o.tam(cizgi)} tam okuma, yerel {s.get('yerel')}")
+    varsayilan_sonra = [(katman.name(), i, katman.defaultValueDefinition(i).applyOnUpdate())
+                        for katman in (alan, cizgi) for i in range(katman.fields().count())]
+    _ok("toplu yazım varsayılanları sinyalsiz kapatıp açar: alan listesi yenilenmez (açık tablo ve form kurulmaz), "
+        "güncellemede uygula tanımları geri gelir",
+        not alan_yenilenme and varsayilan_once == varsayilan_sonra and any(a for _k, _i, a in varsayilan_once),
+        f"{len(alan_yenilenme)} updatedFields")
     _ok("yerel kurmada Kontrol sanal alanını hesaplatan (bütün sütunlu) okuma yok", o.kontrollu() == 0,
         str(o.kontrollu()))
     with _Okumalar() as o:
