@@ -6,6 +6,7 @@ import csv
 
 from qgis.core import QgsCoordinateTransform, QgsDistanceArea, QgsFeatureRequest, QgsGeometry, QgsProject
 
+from .arayuz import sayi
 from .ek2_kiyas import KAPASITE, Senaryo, ayrintili_tablo, nip_tablosu
 from .tire_constants import EK2_NUFUS_GRUPLARI
 
@@ -135,14 +136,17 @@ def excel_yaz(yol: str, senaryolar: list, eslesmeler: dict | None = None) -> str
     kunye.append(["Ek-2 kıyas tablosu (Mekânsal Planlar Yapım Yönetmeliği EK-2, RG 17.05.2017/30069)"])
     kunye["A1"].font = Font(bold=True, size=13)
     kunye.append([])
-    kunye.append(["Senaryo", "Esas sınır", "Sınır alanı (ha)", "Nüfus", "Ek-2 nüfus grubu"])
+    kunye.append(["Senaryo", "Esas sınır", "Sınır alanı (ha)", "Nüfus", "Ek-2 nüfus grubu",
+                  "Grubu seçen nüfus"])
     for c in kunye[3]:
         c.font = kalin
     for s in senaryolar:
         kunye.append([s.ad, s.sinir_adi or "—",
                       round(s.sinir_alani_m2 / 10000.0, 2) if s.sinir_alani_m2 else None,
-                      s.nufus, EK2_NUFUS_GRUPLARI[s.grup][1]])
-    for i, w in enumerate((26, 34, 16, 12, 18), 1):
+                      s.nufus, EK2_NUFUS_GRUPLARI[s.grup][1],
+                      f"{sayi(s.grup_nufusu)} (ilçe projeksiyon nüfusu)" if s.grup_nufusu
+                      else f"{sayi(s.nufus)} (senaryo nüfusu)"])
+    for i, w in enumerate((26, 34, 16, 12, 18, 30), 1):
         kunye.column_dimensions[get_column_letter(i)].width = w
 
     def sayfa(baslik, satirlar, sutunlar, std_basliklari, degerler):
@@ -220,8 +224,12 @@ def _csv_yaz(yol, senaryolar, ayr, nip):
     return yol
 
 
-def senaryo_olustur(kimlik, ad, layer, sutun, sinir_layer, nufus, project=None):
-    """Panelden: katmanı okuyup Senaryo üretir. Dönüş: (Senaryo, uyarılar)."""
+def senaryo_olustur(kimlik, ad, layer, sutun, sinir_layer, nufus, project=None, grup_nufusu=None):
+    """Panelden: katmanı okuyup Senaryo üretir. Dönüş: (Senaryo, uyarılar).
+
+    ``grup_nufusu``: Ek-2 nüfus grubunu seçen ilçe projeksiyon nüfusu (karar K4; üç senaryo aynı grubu
+    kullanır). Verilmezse grup senaryonun nüfusundan seçilir."""
     alanlar, sinir_alani, uyarilar = senaryo_alanlari(layer, sutun, sinir_layer, project)
     sinir_adi = sinir_layer.name() if sinir_layer is not None else f"{layer.name()} (bütün katman)"
-    return Senaryo(kimlik, ad, int(nufus), alanlar, sinir_adi, sinir_alani), uyarilar
+    return Senaryo(kimlik, ad, int(nufus), alanlar, sinir_adi, sinir_alani,
+                   grup_nufusu=int(grup_nufusu) if grup_nufusu else None), uyarilar

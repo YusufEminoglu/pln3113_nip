@@ -470,14 +470,20 @@ def plan_bilancosu(project=None, bolge_katmani=None, ic_yol_siniflari=IC_YOL_SIN
     return b
 
 
-def ek2_ozeti(b: Bilanco, nufus: int | None = None, eslesmeler=None) -> list:
-    """Planın NİP kademesi Ek-2 tablosu (üst nüfusla): [(kategori adı, alan, ihtiyaç, fark)]."""
-    from .ek2_kiyas import Senaryo, nip_tablosu
+def ek2_ozeti(b: Bilanco, nufus: int | None = None, eslesmeler=None, grup_nufusu: int | None = None) -> list:
+    """Planın NİP kademesi Ek-2 tablosu (üst nüfusla): [(kategori adı, alan, ihtiyaç, fark)].
+
+    Ek-2 nüfus grubu ilçe projeksiyon nüfusundan seçilir (EK-2 Açıklama 1, karar K4; NİP & DOP ve Ek-2
+    Kıyas ile aynı grup): ``grup_nufusu`` verilmezse projede saklanan ilçe projeksiyon nüfusu, o da
+    girilmemişse plan nüfusu."""
+    from .ek2_kiyas import Senaryo, ilce_projeksiyon_nufusu, nip_tablosu
     nufus = int(round(nufus if nufus is not None else b.ust_nufus))
+    if grup_nufusu is None:
+        grup_nufusu = ilce_projeksiyon_nufusu()
     alanlar = []
     for fonksiyon, (alan, _adet) in b.kullanim.items():
         alanlar.append((fonksiyon, alan))
-    s = Senaryo("plan", "Plan", nufus, alanlar)
+    s = Senaryo("plan", "Plan", nufus, alanlar, grup_nufusu=grup_nufusu)
     out = []
     for r in nip_tablosu([s], eslesmeler):
         if r["tur"] == "toplam" or "hucreler" not in r:

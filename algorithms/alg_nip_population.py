@@ -25,9 +25,12 @@ from qgis.core import (
 
 from ..core.compat import FIELD_DOUBLE, FIELD_INT, FIELD_STRING
 from ..core.nip_calculator import (
+    ASGARI_TANINAN_PAY,
+    FonksiyonSutunuHatasi,
     NipCalculatorEngine,
     HesapIptalEdildi,
     build_distance_area,
+    ic_yol_orani,
     measure_road_polygons,
     yol_kirilim_satirlari,
     prepare_boundary_and_roads,
@@ -52,6 +55,7 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
     YOL_POLIGON_LAYER = 'YOL_POLIGON_LAYER'
     PROJ_NUFUS = 'PROJ_NUFUS'
     KIRSAL_NUFUS = 'KIRSAL_NUFUS'
+    ILCE_NUFUS = 'ILCE_NUFUS'
     KIYAS_REFERANSI = 'KIYAS_REFERANSI'
     TAHMINI_YOL_PAYI = 'TAHMINI_YOL_PAYI'
     OUTPUT_LAYER = 'OUTPUT_LAYER'
@@ -150,6 +154,16 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
             )
         )
         self.addParameter(
+            QgsProcessingParameterNumber(
+                self.ILCE_NUFUS,
+                'İlçe Projeksiyon Nüfusu (Ek-2 nüfus grubunu seçer; 0 = hedef + kırsal nüfus)',
+                QgsProcessingParameterNumber.Type.Integer,
+                defaultValue=0,
+                minValue=0,
+                optional=True
+            )
+        )
+        self.addParameter(
             QgsProcessingParameterEnum(
                 self.KIYAS_REFERANSI,
                 'Tarihsel Nüfus Kıyas Referansları',
@@ -230,11 +244,16 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
 
         if not layer:
             raise QgsProcessingException("Girdi katmanı bulunamadı!")
+        if sinir_layer is not None and sinir_layer.id() == layer.id():
+            raise QgsProcessingException("Plan onama sınırı olarak analiz katmanı seçili. Sınır için plan "
+                                         "onama sınırı poligonunu seçin ya da boş bırakın.")
 
         analysis_mode = "TUCBS" if mode_idx == 1 else "NIP"
         secondary_fonk_col = sec_col.strip() if sec_col and sec_col.strip() else None
 
         kirsal_nufus = self.parameterAsInt(parameters, self.KIRSAL_NUFUS, context) if self.KIRSAL_NUFUS in parameters else 0
+        ilce_nufus = (self.parameterAsInt(parameters, self.ILCE_NUFUS, context)
+                      if parameters.get(self.ILCE_NUFUS) not in (None, "") else 0)
         kiyas_idx = self.parameterAsEnum(parameters, self.KIYAS_REFERANSI, context) if self.KIYAS_REFERANSI in parameters else 0
         kiyas_key = KIYAS_SECENEKLERI[kiyas_idx][0] if 0 <= kiyas_idx < len(KIYAS_SECENEKLERI) else "yok"
         yol_payi = (self.parameterAsDouble(parameters, self.TAHMINI_YOL_PAYI, context)
@@ -262,6 +281,13 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
                 feedback.pushInfo(u)
             feedback.pushInfo(f"Yol platformu: {adet} poligon, {yol_alani_m2:,.0f} m².")
 
+        # Brüt yapı alanı: çizilmiş yolların iç yol (ikinci derece) payı aksların tip ve genişliğinden
+        oran, tipsiz = ic_yol_orani(yol_layer)
+        if tipsiz:
+            feedback.pushInfo(f"{tipsiz} yol aksının tipi boş; ikinci derece (iç yol) sayıldı.")
+        from ..core.nip_workspace import MPYY_TYPE_PROPERTY
+        katman_turu = layer.customProperty(MPYY_TYPE_PROPERTY)
+
         feedback.pushInfo(f"Analiz Başlatılıyor ({analysis_mode}): Sütun={fonk_col}, İkincil={secondary_fonk_col}...")
 
         feats = []
@@ -282,10 +308,16 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
                 tahmini_yol_payi=yol_payi,
                 yol_alani_m2=yol_alani_m2,
                 yol_kirilim_m2=yol_kirilim,
-                feedback=feedback
+                feedback=feedback,
+                ek2_nufus=ilce_nufus or None,
+                ic_yol_orani=oran,
+                katman_turu=katman_turu,
+                asgari_taninan_pay=ASGARI_TANINAN_PAY,
             )
         except HesapIptalEdildi:
             raise QgsProcessingException("İşlem kullanıcı tarafından iptal edildi; çıktı yazılmadı.")
+        except FonksiyonSutunuHatasi as exc:
+            raise QgsProcessingException(str(exc)) from None
         if feedback.isCanceled():
             raise QgsProcessingException("İşlem kullanıcı tarafından iptal edildi; çıktı yazılmadı.")
 
@@ -321,6 +353,7 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
         out_fields.append(QgsField('DOP_DURUMU', FIELD_STRING))
         out_fields.append(QgsField('DOP_TURU', FIELD_STRING))
         out_fields.append(QgsField('DONATI_KATEGORI', FIELD_STRING))
+        out_fields.append(QgsField('BRUT_HA', FIELD_DOUBLE))
 
         (sink_layer, dest_layer_id) = self.parameterAsSink(
             parameters,
@@ -349,7 +382,8 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
                 it["gunluk_yaya"],
                 it["dop_durumu"],
                 it["dop_turu"],
-                it["donati_kategori"] or ""
+                it["donati_kategori"] or "",
+                round(it["brut_m2"] / 10000.0, 4) if it.get("brut_m2") else NULL
             ])
             new_f.setAttributes(attrs)
             sink_layer.addFeature(new_f, QgsFeatureSink.Flag.FastInsert)

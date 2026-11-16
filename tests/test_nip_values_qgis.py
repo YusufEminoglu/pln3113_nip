@@ -236,10 +236,13 @@ class TestEstimatedDop(unittest.TestCase):
         da.setSourceCrs(lyr.crs(), QgsCoordinateTransformContext())
         da.setEllipsoid("EPSG:7019")
         items, s = E.calculate(list(lyr.getFeatures()), lyr.fields(), "fonk", 65000, da)
-        self.assertEqual((s["toplam_alt_nufus"], s["toplam_ust_nufus"]), (121, 250))
+        # Nüfus plan bilançosuyla aynı (Ek-1e açıklama 1): brüt yapı alanı = 1 ha konut + 1 ha park
+        # (yerel donatı) = 2 ha; 2 ha x 121-250 kişi/ha = 242-500 kişi.
+        self.assertEqual((s["toplam_alt_nufus"], s["toplam_ust_nufus"]), (242, 500))
         konut = [i for i in items if i["fonk_raw"] == KONUT][0]
-        self.assertAlmostEqual(konut["alt_nufus"], 121.0, delta=0.1)
-        self.assertAlmostEqual(konut["ust_nufus"], 250.0, delta=0.1)
+        self.assertAlmostEqual(konut["alt_nufus"], 242.0, delta=0.1)
+        self.assertAlmostEqual(konut["ust_nufus"], 500.0, delta=0.1)
+        self.assertAlmostEqual(konut["brut_m2"], 20000.0, delta=2.0)
         d = s["dop_ozet"]
         # yol = 0,18 x 40000 = 7200; esas = 47200 - 10000 = 37200; (10000 + 7200)/37200 = %46,24
         self.assertAlmostEqual(d["hesaplanan_yol_m2"], 7200.0, delta=1.0)
@@ -251,9 +254,9 @@ class TestEstimatedDop(unittest.TestCase):
         ek2 = {r["kategori_id"]: r for r in s["ek2_rapor"]}
         # Ek-2 eğitim 6,5 m²/kişi x 65.000 = 422.500 m² gerekli (eğitim alanı yok)
         self.assertEqual(ek2["EGITIM"]["fark_proj"], -422500.0)
-        # yeşil: 10000 m² / 121 kişi = 82,64 m²/kişi; gerekli 1210 -> fark 8790
-        self.assertAlmostEqual(ek2["YESIL_ALAN"]["kb_alt"], 82.64, delta=0.01)
-        self.assertAlmostEqual(ek2["YESIL_ALAN"]["fark_alt"], 8790.0, delta=1.0)
+        # yeşil: 10000 m² / 242 kişi = 41,32 m²/kişi; gerekli 2420 -> fark 7580
+        self.assertAlmostEqual(ek2["YESIL_ALAN"]["kb_alt"], 41.32, delta=0.01)
+        self.assertAlmostEqual(ek2["YESIL_ALAN"]["fark_alt"], 7580.0, delta=1.0)
         # 65.000 kişi -> MPYY EK-2 "0-75.000" grubu; park kamuya ait ve DOP'a tabi: pay %100
         self.assertEqual(s["ek2_nufus_grubu"], "0-75.000")
         self.assertEqual(ek2["SOSYAL_KULTUREL"]["standart_m2"], 0.75)
@@ -341,7 +344,7 @@ class TestEstimatedDop(unittest.TestCase):
         self.assertTrue(ok, fb.errors)
         rows = [(f["kapsam"], f["ilce_geneli"]) for f in L["OUTPUT_KIYAS"].getFeatures()]
         self.assertEqual(len(rows), 5)
-        self.assertEqual(rows[-1][1], "30.121 - 30.250")
+        self.assertEqual(rows[-1][1], "30.242 - 30.500")  # brüt: konut + park 2 ha x 121-250
 
 
 class TestRoadPolygons(unittest.TestCase):
@@ -376,8 +379,8 @@ class TestRoadPolygons(unittest.TestCase):
         satir = {r[0].strip(): r for r in yol_kirilim_satirlari(d, 1000)}
         self.assertEqual(sorted(satir), ["Kaldırım", "Refüj", "Taşıt yolu"])
         self.assertAlmostEqual(satir["Taşıt yolu"][3], 3000.0 / 43500.0 * 100.0, delta=0.01)  # plan alanına %
-        self.assertIn("%14.3", satir["Kaldırım"][4])  # yol platformunun payı
-        self.assertIn("kişi başı 0.50 m²", satir["Kaldırım"][4])
+        self.assertIn("%14,3", satir["Kaldırım"][4])  # yol platformunun payı (Türkçe sayı biçimi)
+        self.assertIn("kişi başı 0,50 m²", satir["Kaldırım"][4])
 
     def test_separate_road_layer_with_boundary(self):
         from pln3113_nip.core.nip_calculator import measure_road_polygons

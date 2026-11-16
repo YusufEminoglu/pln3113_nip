@@ -19,11 +19,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .kullanim_sinifi import EK2_DISI_SOZCUKLER, ek2_esle
 from .tire_constants import (
     MPYY_DONATI_STANDARTLARI,
     ek2_nufus_grubu,
-    identify_facility_category,
-    norm_tr,
 )
 
 KAPASITE = "kapasite"  # asgarisi alan değil kapasite (ünit, yatak) ile tanımlı
@@ -127,53 +126,69 @@ def kategori_en_kucuk_asgari(kategori: str, grup: int):
     return min(degerler) if degerler else None
 
 
-ESLE_DISI = ("MAKİNE PARKI", "GARAJ", "ENDÜSTRİYEL", "ÇÖP", "ENERJİ ÜRETİM", "YENİLENEBİLİR ENERJİ")
+# Adda geçince Ek-2 donatısı sayılmayan sözcükler (tek sınıflamadan, eski adıyla)
+ESLE_DISI = EK2_DISI_SOZCUKLER
 
 
-def esle(ad: str):
+def esle(ad: str, tur=None):
     """Kullanım adı -> (kategori, alt kullanım adı) ya da Ek-2 dışıysa None.
 
-    Ana kategori NİP & DOP hesabıyla aynı kurallarla bulunur (identify_facility_category);
-    alt tür, adda geçen sözcüklerden. Alt türü anlaşılamayan ad (kategori, BELIRSIZ) olur.
+    Tek sınıflama (kullanim_sinifi.ek2_esle): NİP & DOP'un Ek-2 tablosu, plan bilançosunun yerel donatısı
+    ve erişim aynı sonucu alır. Alt türü adından anlaşılamayan ad (kategori, BELIRSIZ) olur. ``tur``:
+    biliniyorsa MPYY türü (mpyy_tur).
     """
-    from .statu import statu_mu
-    if statu_mu(ad):  # sağlıklaştırma alanı sınırı, milli park, sit ... statüdür, donatı değil
+    return ek2_esle(ad, tur)
+
+
+# ---------------------------------------------------------------------------
+# Ek-2 nüfus grubu: ilçe projeksiyon nüfusu (karar K4)
+# ---------------------------------------------------------------------------
+# EK-2 Açıklama 1: nüfus grubu ilçe projeksiyon nüfusuna göre seçilir. Tek girdi NİP & DOP ve Ek-2 Kıyas
+# sayfalarında; varsayılanı hedef + kırsal nüfus. Değer projeyle saklanır, plan bilançosu da okur.
+ILCE_NUFUSU_OZELLIGI = ("pln3113", "ilce_projeksiyon_nufusu")
+
+
+def ilce_projeksiyon_nufusu(project=None):
+    """Projede saklanan ilçe projeksiyon nüfusu (kişi) ya da girilmemişse None. QGIS yoksa None."""
+    try:
+        from qgis.core import QgsProject
+    except ImportError:
         return None
-    upper = " " + norm_tr(ad) + " "
-    # Sözcük çakışmaları: makine parkı (PARK), endüstriyel bölge (ENDÜSTRİ meslek lisesi), çöp alanı
-    # rehabilitasyonu (REHABİLİTASYON) ve enerji üretim tesisleri donatı değildir.
-    if any(norm_tr(k) in upper for k in ESLE_DISI):
-        return None
-    kategori = identify_facility_category(ad)
-    if kategori is None:
-        # "İlköğretim", "ortaöğretim" gibi adlarda "eğitim" sözcüğü geçmez. Yalnız eğitimin alt
-        # türlerine bakılır: "otopark"taki PARK ya da "acil toplanma"daki ACİL eşleşmesin.
-        egitim = next(s for k, _b, s in KATEGORILER if k == "EGITIM")
-        if not any(a and a in upper for *_x, anahtarlar in egitim for a in anahtarlar):
-            return None
-        kategori = "EGITIM"
-    for kat, _baslik, satirlar in KATEGORILER:
-        if kat != kategori:
-            continue
-        for alt, _std, _asgari, _not, anahtarlar in satirlar:
-            if any(a == "" or a in upper for a in anahtarlar):
-                return kat, alt
-    return kategori, BELIRSIZ
+    project = project or QgsProject.instance()
+    deger, ok = project.readNumEntry(*ILCE_NUFUSU_OZELLIGI, 0)
+    return int(deger) if ok and deger and int(deger) > 0 else None
+
+
+def ilce_projeksiyon_nufusu_yaz(nufus, project=None) -> None:
+    """İlçe projeksiyon nüfusunu projeye yazar (0 ya da boş: girilmedi)."""
+    from qgis.core import QgsProject
+    project = project or QgsProject.instance()
+    deger = int(nufus or 0)
+    if deger > 0:
+        project.writeEntry(ILCE_NUFUSU_OZELLIGI[0], ILCE_NUFUSU_OZELLIGI[1], deger)
+    else:
+        project.removeEntry(*ILCE_NUFUSU_OZELLIGI)
 
 
 @dataclass
 class Senaryo:
-    """Bir senaryonun girdisi: ad, nüfus ve (kullanım adı, alan m²) listesi."""
+    """Bir senaryonun girdisi: ad, nüfus ve (kullanım adı, alan m²) listesi.
+
+    ``nufus`` ihtiyacı (nüfus x standart) ve kişi başı alanı verir. ``grup_nufusu`` Ek-2 nüfus grubunu
+    seçen ilçe projeksiyon nüfusudur (EK-2 Açıklama 1; karar K4: üç senaryo ve NİP & DOP aynı grubu
+    kullanır); verilmezse grup senaryonun kendi nüfusundan seçilir.
+    """
     kimlik: str
     ad: str
     nufus: int
     alanlar: list = field(default_factory=list)  # [(kullanım adı, alan m²)]
     sinir_adi: str = ""
     sinir_alani_m2: float | None = None
+    grup_nufusu: int | None = None
 
     @property
     def grup(self) -> int:
-        return ek2_nufus_grubu(self.nufus)
+        return ek2_nufus_grubu(self.grup_nufusu if self.grup_nufusu else self.nufus)
 
 
 def senaryo_dagilimi(senaryo: Senaryo, eslesmeler: dict | None = None) -> dict:

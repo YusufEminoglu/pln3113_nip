@@ -8,7 +8,11 @@ Yöntemler
 ---------
 ``aritmetik``      P(t) = P_son + k (t - t_son),  k = (P_son - P_ilk)/(t_son - t_ilk)
 ``geometrik``      P(t) = P_son (P_son/P_ilk)^((t - t_son)/(t_son - t_ilk))
-``iller_bankasi``  Geometrik hız, yıllık %1 - %3 aralığına sınırlanır (sınırlanınca uyarı).
+``iller_bankasi``  Çoğalma katsayısı Ç = [(P_son/P_ilk)^(1/(t_son - t_ilk)) - 1]·100, serinin İLK ve
+                   SON gözlemiyle (İller Bankası İçmesuyu Tesisleri Etüt, Fizibilite ve Projelerinin
+                   Hazırlanmasına Ait Teknik Şartname, Ek-1: N_E ilk, N_S son nüfus sayım değeri;
+                   N_G = N_S (1 + Ç/100)^n). "Son iki sayım" değildir. Ç yıllık %1 - %3 aralığına
+                   sınırlanır (sınırlanınca uyarı).
 ``regresyon``      En küçük kareler doğrusu P = a + b t (tüm gözlemler).
 ``polinom``        2. derece en küçük kareler eğrisi (en az 3 gözlem).
 ``lojistik``       P = K / (1 + exp(a + b (t - t_ilk))). K verilmezse SSE'yi en
@@ -24,6 +28,7 @@ kurulur; son yılın kestirim hatası yüzde olarak verilir (+ fazla, - eksik).
 from __future__ import annotations
 
 import math
+import re
 
 METHODS = ("aritmetik", "geometrik", "iller_bankasi", "regresyon", "polinom", "lojistik")
 
@@ -109,6 +114,50 @@ def parse_number_list(text, allow_thousands=True):
             token = token.replace(".", "")
         out.append(_as_float(token, "Değer"))
     return out
+
+
+_TAM_SAYI = re.compile(r"^\+?\d+$")
+_TR_BINLIK = re.compile(r"^\+?[1-9]\d{0,2}(\.\d{3})+$")  # 87.571, 1.234.567
+
+
+def nufus_degeri(metin):
+    """Nüfus hücresi -> sayı. Nüfus tam sayıdır: 87571, Türkçe binlikli 87.571 ya da boşluklu 87 571.
+
+    Noktası ya da virgülü binlik ayracı olarak okunamayan yazım (87571.0, 87,571, 8757,1) belirsizdir:
+    nokta silinseydi 87571.0 -> 875.710 olurdu, virgül ondalık sayılsaydı 87,571 -> 87,571 kişi. Böyle
+    hücre ProjectionError verir; iletide doğru yazım önerilir.
+    """
+    ham = "" if metin is None else str(metin)
+    t = ham.strip().replace(" ", "").replace(" ", "")
+    if not t:
+        raise ProjectionError("nüfus boş.")
+    if _TAM_SAYI.match(t):
+        return float(t)
+    if _TR_BINLIK.match(t):
+        return float(t.replace(".", ""))
+    rakam = re.sub(r"[.,]\d{1,2}$", "", t)  # 87571.0 -> 87571 (ondalık kısım)
+    rakam = re.sub(r"\D", "", rakam)
+    oneri = f"{_fmt(int(rakam))} ya da {rakam}" if rakam and int(rakam) > 0 else "nüfusu rakamla"
+    raise ProjectionError(f"'{ham.strip()}' anlaşılmadı: {oneri} yazın.")
+
+
+ASIRI_YILLIK_DEGISIM = 0.10
+
+
+def asiri_degisim_uyarilari(years, populations, esik=ASIRI_YILLIK_DEGISIM) -> list:
+    """Ardışık gözlemler arasında yıllık bileşik değişim ±%10'u aşıyorsa uyarı (yanlış yazılmış nüfus:
+    binlik noktası silinmiş, fazladan sıfır ...). Kentsel nüfus yılda %10'dan hızlı değişmez."""
+    from .arayuz import sayi, yuzde
+    uyarilar = []
+    for (y1, p1), (y2, p2) in zip(zip(years, populations), list(zip(years, populations))[1:]):
+        if y2 <= y1 or p1 <= 0 or p2 <= 0:
+            continue
+        r = (p2 / p1) ** (1.0 / (y2 - y1)) - 1.0
+        if abs(r) > esik:
+            uyarilar.append(
+                f"{y1:g}-{y2:g} arasında nüfus yılda {yuzde(r * 100.0, 1)} değişiyor ({sayi(p1)} -> {sayi(p2)}); "
+                f"±{yuzde(esik * 100.0, 0)} üstü değişim olağan değil, nüfus girişini denetleyin.")
+    return uyarilar
 
 
 # ---------------------------------------------------------------------------
@@ -372,7 +421,7 @@ def project_trend(years, populations, method, target_year, ib_lower=1.0, ib_uppe
     opts = {"ib_lower": ib_lower, "ib_upper": ib_upper, "saturation": saturation,
             "pearl_reed": pearl_reed, "k_search_max": k_search_max}
     predict, params, text, warnings = _fit(ys, ps, method, opts)
-    warnings = list(warnings)
+    warnings = asiri_degisim_uyarilari(ys, ps) + list(warnings)
     if target < ys[-1]:
         warnings.append(f"Hedef yıl ({target:g}) son gözlemden ({ys[-1]:g}) önce; değer "
                         "projeksiyon değil model kestirimidir.")
