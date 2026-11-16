@@ -7,12 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Eklendi
+- Plan Çiz'e "Hızlı çizim" anahtarı eklendi. Açıkken plan katmanları taramasız, simgesiz ve yazısız sade bir görünümle çizilir; 150-500 ha planda ekran çizimi yaklaşık beş kat hızlanır. Pafta, düzen, e-Plan aktarımı, sürüm kaydı ve proje kaydı her zaman tam stille yapılır; hızlı çizim açıkken ilk kez çizilen kullanım türleri de tam stile girer.
+
 ### Değişti
+- Büyük planlarda (140 ha ve üstü) çizim sırasındaki donmalar giderildi. Plan büyüdükçe her düzenlemeden sonra bütün plan yeniden okunuyor ve her nesnenin Kontrol denetimi yeniden hesaplanıyordu; 150 ha'lık bir planda açılış dört dakikayı, yol düzenlemesinden sonraki donma üç dakikayı bulabiliyordu. Aşağıdaki değişikliklerin hiçbiri plan çıktısını (platform, ada, kavşak adası, öznitelik, lejant, Kontrol yazısı, bilanço) değiştirmez.
+- Lejant daraltma yalnız tür ve kod sütunlarını okur ve kullanılan kurallar değişmediyse stile dokunmaz; plan açılışı, kaydetme ve düzenleme sonrasındaki bekleme ortadan kalktı.
+- Alan katmanının stili kavşak adası türünü doğrudan okur; harita çizilirken adaların Kontrol denetimi hesaplanmaz. Fonksiyonu verilmiş adalara da her planda yakalanılabilir.
+- Kontrol alanı artımlı bir dizinle hesaplanır: düzenlenen nesne yalnız kendisi yeniden okunur; yol platformu, plan sınırı ve fonksiyon kataloğu bir kez hazırlanır. Yol aksının platform oranı artık bütün platform birleştirilmeden, yalnız aksın değdiği parçalarla bulunur.
+- Yol Çiz bir yol ekleyince yeni adalar bütün planda değil yolun çevresinde aranır; sonuç bütün planın taranmasıyla aynıdır. Yoldan sonra yalnız bu penceredeki fonksiyonsuz adalar seçili gelir; planın başka yerinde eksik kalmış bir adayı "Adaları oluştur" düğmesi üretir.
+- Yol ağı bir aks, enkesit ya da kavşak çözümü değişince daha hızlı güncellenir: akslar işlem başına bir kez okunur, kavşak düğümleri yalnız değişen yerin çevresinde hesaplanır.
+- Canlı izleyici Yol Çiz çizgisinden ve kendi kurduğu yolların kaydından sonra ağı ikinci kez kurmaz; uzun süren bir kurmadan sonra art arda yapılan aks düzenlemelerini tek kurmada birleştirir. Yol motoru çalışırken açık öznitelik tablosu ve form yeniden kurulmaz.
+- Kavşak çözümü ve Kavşak / Aks Taşı araçlarında ve Plan Çiz yardımcılarında imleç hareketi katmanları sorgulamaz; Yol Çiz aracı büyük planda da anında açılır.
+- Plan bilançosu son kayıttan 3 saniye sonra ve yalnız Plan Çiz sayfası açıkken yenilenir; değişmeyen adaların alanı yeniden ölçülmez.
+- Yol genişlik sembolü ve yazıları 1:15.000'den uzak ölçeklerde çizilmez; 1:10.000 ve daha yakında (1:5000 pafta dahil) görünüm aynıdır.
+- Yol ağı uyarısı yalnız planın yol katmanı yüklenince denetlenir; analiz sonuç katmanları eklenince yol ağı yeniden okunmaz.
 - Varsayılan kavşak köşe yarıçapı 8 m'den 3 m'ye indi (Yol Çiz profili, yeni Yolorta'nın `KoseYaricapi` alanı, yol ağını kurma ve Processing "MPYY yol platformu"). Onaylı 1/1000 uygulama imar planlarında ada köşesi yaylarının ortancası 2-3 m; 8 m plan pratiğinin üst ondalığındaydı. Yolorta'sında `KoseYaricapi` yazılı planlar değişmez.
 - Köşe dolgusu kabulü artık kesin bir kurala dayanır: dolgu kavşak bölgesindeki bir adanın %95'ini örterse (ada yok olur, iç yarıçap < R) ya da adayı ikiye bölerse reddedilir, köşe sivri kalır. Alan sınırı (6,5 R²) ikincil sınır olarak kaldı. Böyle bir köşe olunca yol ağı kurma uyarısı köşe sayısını ve yok olacak adalarda güvenli yarıçapı söyler.
 - Yerel yeniden kurma (aks düzenlenince yalnız çevresi) düz devam eşleşmesi değişen zincirleri bütünüyle pencereye alır ve pencereyi iki kat payla bir kez daha kurup karşılaştırır; içi farklıysa bütün ağı kurar. Yerel kurma bu denetim yüzünden biraz yavaşladı.
 
 ### Düzeltildi
+- Seçili plan alanları yeniden QGIS'in klasik sarısıyla görünür. e-Plan taramaları seçim rengini örtüyordu; QGIS 3.34 ve sonrasında taramalı alanlara proje seçim renginde dolgu (plan onama sınırı gibi yalnız sınırla çizilenlere sarı kenar) kurulur, üstteki katmanların örttüğü seçim (resmî şemada ada kenarı gibi) haritada en üste çizilir. Seçimsiz çizim, pafta ve e-Plan çıktısı değişmez.
+- Yalnız birkaç sütun okuması gereken istekler (lejant, Yol Çiz, canlı izleyici, ada üretimi, Ek-2 değer listesi, planlama birimi, e-Plan ön denetimi) geometrisiz okuma bayrağı sonradan verildiği için bütün sütunları okuyup Kontrol'ü hesaplatıyordu.
+- Geometrisi boş bir alan nesnesi Kontrol hesaplanırken QGIS'i kapatmaz.
+- Düzenleme sırasında fonksiyonu değiştirilen nesnenin komşularındaki çakışma uyarısı kaydetmeyi beklemeden güncellenir.
+- Kavşak çözümü ve Kavşak / Aks Taşı araçları açıkken yol katmanının KRS'si değişirse tıklama ve imleç yeni KRS'ye göre çalışır.
 - Düz devam eden yol parçaları kendini kesen ya da bir düğüme geri dönen tek aksa birleşebiliyordu (Balat'ta 592 m); bu aksın platformu yarım kalıyor, yol eksik çıkıyordu. Zincir artık yalnız yalın çizgi olarak büyür.
 - Platformu aksı örtmeyen yol sessizce yarım yazılıyordu: artık yazılmaz, yol ağı kurma uyarısında "platform aksın … m'sini örtmüyor" olarak bildirilir; kurma sonunda her aksın örtüldüğü ayrıca denetlenir; Processing algoritmaları böyle bir aksı atlayıp uyarır, işlemi kesmez.
 - Yerel yeniden kurma, düzenleme pencere dışındaki bir zincirin üyeliğini değiştirdiğinde tam kurmadan yüzlerce m² farklı platform ve ada veriyordu (Antalya, Balat örnekleri regresyon testinde).
