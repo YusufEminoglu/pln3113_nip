@@ -35,6 +35,7 @@ from qgis.core import (
 
 from .compat import CAP_FLAT, JOIN_MITER, SIDE_LEFT, SIDE_RIGHT
 
+
 # Tek adımda geri alma: bir işlemin (yol çizme, ağ kurma, düğümlerde bölme) bütün katmanlardaki
 # düzenleme adımları aynı etiketi taşır ("⟨ağ 12⟩"); canlı izleyici bir Ctrl+Z ile hepsini, ağ
 # kurmayı tetikleyen aks düzenlemesiyle birlikte geri alır (maptools/yol_agi_izleyici.py).
@@ -726,6 +727,15 @@ def _new_feature(layer, geometry, attributes):
     gercek = _alt(layer)
     fields = gercek.fields()
     degerler = {fields.indexOf(ad): deger for ad, deger in attributes.items() if fields.indexOf(ad) >= 0}
+    if gercek.customProperty(_GECICI):
+        # Pencere kurmasının bellek katmanı: varsayılanı ve kısıtı yok, createFeature'ın vereceği nesne budur
+        # (verilen nitelikler ve geometri). Proje ve katman ifade bağlamı her nesne için yeniden kurulmaz.
+        feature = QgsFeature(fields)
+        feature.setValid(True)
+        feature.setGeometry(geometry)
+        for i, deger in degerler.items():
+            feature.setAttribute(i, deger)
+        return feature
     feature = QgsVectorLayerUtils.createFeature(gercek, geometry, degerler)
     fid = fields.indexOf("fid")
     if fid >= 0 and fid not in degerler:
@@ -1153,6 +1163,7 @@ def _cikmaz_uclar(center: QgsGeometry, yolorta=None) -> list:
 
 
 _AKS_KAYNAGI = [None]  # yol ağı kurulurken bütün akslar [(geometri, profil)]; Yolorta katmanı yerine
+_AKS_IZLERI = [None]  # yol ağı kurulurken aksların yarı genişlikli izleri: id(geometri) -> tampon (_bolge_adalari)
 
 
 def kavsak_olculeri(kavsak: QgsGeometry, profil: YolProfili, yolorta=None) -> tuple:
@@ -1224,9 +1235,15 @@ def _bolge_adalari(bolge: QgsGeometry, platform: QgsGeometry, bolge_siniri) -> l
     if _AKS_KAYNAGI[0] is not None:
         kutu = bolge.boundingBox()
         izler = []
+        tampon = _AKS_IZLERI[0]  # aksın izi kurma boyunca bir kez tamponlanır (uzun aks her kavşakta yeniden)
         for g, p in _AKS_KAYNAGI[0]:
             if g.boundingBox().intersects(kutu):
-                iz = _kirp(g.buffer(yari_genislik(p), _SEGMENTS, CAP_FLAT, JOIN_MITER, _MITER_LIMIT), kutu)
+                tam = tampon.get(id(g)) if tampon is not None else None
+                if tam is None:
+                    tam = g.buffer(yari_genislik(p), _SEGMENTS, CAP_FLAT, JOIN_MITER, _MITER_LIMIT)
+                    if tampon is not None:
+                        tampon[id(g)] = tam
+                iz = _kirp(tam, kutu)
                 if iz is not None:
                     izler.append(iz)
         engel = _union([platform] + izler) or platform
@@ -1356,8 +1373,10 @@ def kavsak_yuvarla(diger, ada_kenari, kavsak: QgsGeometry, kose_yaricapi: float,
     # Hesap bölgenin çevresinde (alan kutusu) yapılır: kapanış bölge içinde kutu kenarından en
     # az 2 rc uzaktaki geometriye bakar, sonuç kutunun tamamıyla aynıdır.
     # Refüj taşıt yoluyla birlikte kapanır; yoksa bölünmüş yolda refüj boşluğu dolardı.
-    yol_ici = _union([_kirp(f.geometry(), alan) for f in feats if f.attribute(tip_index) in (TASIT_YOLU, REFUJ)])
-    tum = _union([_kirp(f.geometry(), alan) for f in feats])
+    # Her nesne kutuya bir kez kırpılır: yol içi ve bütün platform aynı kırpılmış parçalardan birleşir.
+    kirpik = [_kirp(f.geometry(), alan) for f in feats]
+    yol_ici = _union([k for f, k in zip(feats, kirpik) if f.attribute(tip_index) in (TASIT_YOLU, REFUJ)])
+    tum = _union(kirpik)
     if yol_ici is None or tum is None:
         return sonuc
     tum_once = tum
@@ -1483,6 +1502,7 @@ def _kavsakta_birlestir(diger, feats, tip_index, bolge) -> int:
         if len(grup) < 2:
             continue
         birlesim = QgsGeometry.unaryUnion([f.geometry() for f in grup])
+        degismedi = True  # bu türde henüz birleşen yok: grubun geometrileri birlesim'i kuranlarla aynı
         for parca in birlesim.asGeometryCollection():
             # Kutusu parçanınkine değmeyen nesnenin parçayla ortak alanı olamaz. Ağ boyunca tek nesneye
             # birleşmiş taşıt yolu ya da kaldırım her parçada değil, yalnız yanında başka aday bulunan
@@ -1503,11 +1523,16 @@ def _kavsakta_birlestir(diger, feats, tip_index, bolge) -> int:
             # Üyeler bu parçanın içindeyse birleşimleri parçanın kendisidir.
             if hepsi_icinde:
                 birlesen = _polygonal(parca)
+            elif degismedi and len(uyeler) == len(grup):
+                # Üyeler grubun kendisi (aynı sıra, değişmemiş geometriler): birleşimleri az önce kurulan
+                # birlesim'dir. Ağ boyunca birleşmiş dev parça ikinci kez birleştirilmez.
+                birlesen = _polygonal(birlesim)
             else:
                 birlesen = _polygonal(QgsGeometry.unaryUnion([f.geometry() for f in uyeler]))
             yeni = _catlaksiz(birlesen)
             if yeni is None:
                 continue
+            degismedi = False
             diger.changeGeometry(uyeler[0].id(), yeni)
             uyeler[0].setGeometry(yeni)
             for f in uyeler[1:]:
@@ -1650,8 +1675,37 @@ def _kirintisiz(geometry, en_az=50.0):
     return out
 
 
+def _ilgili_adaylar(adaylar, ilgili, pay: float = 1.0) -> set:
+    """adalari_olustur'un ``ilgili`` dikdörtgenleri için işlenecek adayların sıraları.
+
+    Bir adaydan çıkan ada adayın 5 cm tamponunun içindedir (gönye sınırıyla en çok 20 cm): kutusu ``pay``
+    kadar büyütülmüş aday kutusunun dışına taşmaz. Dikdörtgenlere değen kutular ve onlara zincirle değen
+    kutular alınır: aynı adayı ikinci kez bulmayı eleyen karşılaştırma (ekle) yalnız kutusu değen adaylar
+    arasındadır, alınan adayların sonucu bütün adaylar işlenince alınacak sonuçla aynıdır."""
+    from qgis.core import QgsRectangle, QgsSpatialIndex
+    dizin = QgsSpatialIndex()
+    kutular = []
+    for no, aday in enumerate(adaylar):
+        kutu = QgsRectangle(aday.boundingBox())
+        kutu.grow(pay)
+        kutular.append(kutu)
+        dizin.addFeature(no, kutu)
+    alinan, bekleyen = set(), []
+    for dikdortgen in ilgili:
+        for no in dizin.intersects(dikdortgen):
+            if no not in alinan:
+                alinan.add(no)
+                bekleyen.append(no)
+    while bekleyen:
+        for no in dizin.intersects(kutular[bekleyen.pop()]):
+            if no not in alinan:
+                alinan.add(no)
+                bekleyen.append(no)
+    return alinan
+
+
 def adalari_olustur(ada_kenari, diger, sinir: QgsGeometry | None = None, mevcut: QgsGeometry | None = None,
-                    secili: QgsGeometry | None = None, kutu=None) -> dict:
+                    secili: QgsGeometry | None = None, kutu=None, ilgili=None) -> dict:
     """Ada kenarlarının çevrelediği alanları imar adası poligonu olarak döndürür.
 
     Ada kenarları (varsa plan onama sınırının kenarıyla birlikte) düğümlenip
@@ -1666,6 +1720,11 @@ def adalari_olustur(ada_kenari, diger, sinir: QgsGeometry | None = None, mevcut:
 
     ``kutu``: verilirse yalnız tamamı bu dikdörtgenin içinde kalan adalar aranır (yerel
     yeniden kurma); kenarlar ve platform kutuya kırpılır.
+
+    ``ilgili``: dikdörtgenler; verilirse çağıran yalnız bunlara değen adaları kullanır. Ancak onlara değebilecek
+    adaylar ve (aynı adanın iki kez bulunmasını eleyen karşılaştırma için) kutuları bunlara zincirle değen
+    adaylar işlenir: dönen listenin dikdörtgenlere değen adaları, sırası ve şekilleriyle, ``ilgili``
+    verilmeden dönenlerle aynıdır; öbürleri eksik olabilir, "yol" ve "mevcut" sayıları da kısmidir.
 
     Dönüş: {"adalar": [poligon], "yol": atılan yol parçası, "mevcut": atlanan ada}
     """
@@ -1713,8 +1772,10 @@ def adalari_olustur(ada_kenari, diger, sinir: QgsGeometry | None = None, mevcut:
                 return
         sonuc["adalar"].append(aday)
 
+    # Adaylar işlenme sırasıyla: önce platformun delikleri, sonra ada kenarlarının çevrelediği yüzler.
     # 1. Yollarla tamamen çevrili adalar: platformun içindeki delikler. Ada kenarı halkasının
     # kusursuz birleşmesine bağlı değildir; ada platformla aynı sınırı paylaşır.
+    delikler = []
     if platform is not None:
         kapali = platform.buffer(0.05, 2, CAP_FLAT, JOIN_MITER, 4.0).buffer(-0.05, 2, CAP_FLAT, JOIN_MITER, 4.0)
         for parca in kapali.asGeometryCollection():
@@ -1723,27 +1784,45 @@ def adalari_olustur(ada_kenari, diger, sinir: QgsGeometry | None = None, mevcut:
             halkalar = parca.asPolygon()
             for halka in halkalar[1:]:
                 delik = QgsGeometry.fromPolygonXY([halka])
-                if delik.area() < 1.0:
-                    continue
-                aday = hassas_fark(delik.buffer(0.05, 2, CAP_FLAT, JOIN_MITER, 4.0), platform)
-                if sinir is not None and not sinir.isEmpty():
-                    if not sinir.buffer(0.05, 2).contains(delik.pointOnSurface()):
-                        continue
-                    aday = hassas_kesisim(aday, sinir)
-                aday = _kirintisiz(_polygonal(aday))
-                if aday is not None:
-                    ekle(aday)
-    if sinir is not None and not sinir.isEmpty():
+                if delik.area() >= 1.0:
+                    delikler.append(delik)
+    sinirli = sinir is not None and not sinir.isEmpty()
+    if sinirli:
         for parca in sinir.asGeometryCollection():
             if parca.type() == QgsWkbTypes.GeometryType.PolygonGeometry:
-                cizgiler.append(QgsGeometry(parca.constGet().boundary()))
+                halka = QgsGeometry(parca.constGet().boundary())
+                if kutu is None:
+                    cizgiler.append(halka)
+                    continue
+                # Kenarlar gibi plan sınırı da kutuya kırpılır (kayan noktada: kutunun içindeki köşeler aynı kalır).
+                # Kırpılmamış sınır, kutunun dışında kenar kalmadığı için planın bütününü çevreleyen dev bir yüz
+                # kapatıyordu (150 ha: 1,42 km²); kutuda yalnız tamamı kutunun içinde kalan adalar aranır.
+                cizgiler += [QgsGeometry(p) for p in halka.intersection(dikdortgen).asGeometryCollection()
+                             if p.type() == QgsWkbTypes.GeometryType.LineGeometry]
     # 2. Ada kenarı ve plan sınırının çevrelediği adalar (yol ağının kenarı sınırla kapanır).
+    yuzler = []
+    if cizgiler:
+        dugumlu = QgsGeometry.unaryUnion(cizgiler)
+        yuzler = [QgsGeometry(p) for p in QgsGeometry.polygonize([dugumlu]).asGeometryCollection()]
+    islenecek = _ilgili_adaylar(delikler + yuzler, ilgili) if ilgili is not None else None
+    ic_sinir = sinir.buffer(0.05, 2) if sinirli else None  # delikte de aynı tampon: bir kez
+
+    for no, delik in enumerate(delikler):
+        if islenecek is not None and no not in islenecek:
+            continue
+        aday = hassas_fark(delik.buffer(0.05, 2, CAP_FLAT, JOIN_MITER, 4.0), platform)
+        if sinirli:
+            if not ic_sinir.contains(delik.pointOnSurface()):
+                continue
+            aday = hassas_kesisim(aday, sinir)
+        aday = _kirintisiz(_polygonal(aday))
+        if aday is not None:
+            ekle(aday)
     if not cizgiler:
         return sonuc
-    dugumlu = QgsGeometry.unaryUnion(cizgiler)
-    ic_sinir = sinir.buffer(0.05, 2) if sinir is not None and not sinir.isEmpty() else None
-    for parca in QgsGeometry.polygonize([dugumlu]).asGeometryCollection():
-        aday = QgsGeometry(parca)
+    for no, aday in enumerate(yuzler, len(delikler)):
+        if islenecek is not None and no not in islenecek:
+            continue
         alan = aday.area()
         if alan < 1.0:
             continue
@@ -1816,7 +1895,9 @@ def _adalari_bagla(adalar, ada_suzgeci, ada_kenari, diger, sinir, pencere=None):
         for _anahtar, g in adaylar:
             kutu.combineExtentWith(g.boundingBox())
         kutu.grow(10.0)
-    eski_bloklar = adalari_olustur(ada_kenari, diger, sinir, kutu=kutu)["adalar"] if adaylar else []
+    # Yalnız adaylara değen bloklar eşleşebilir (ortüşmesi 0 olan blok seçilmez): öbürleri işlenmez.
+    ilgili = [g.boundingBox() for _a, g in adaylar] if pencere is not None else None
+    eski_bloklar = adalari_olustur(ada_kenari, diger, sinir, kutu=kutu, ilgili=ilgili)["adalar"] if adaylar else []
     for anahtar, g in adaylar:
         en_iyi = max(eski_bloklar, key=lambda b: _ortusme(g, b), default=None)
         if en_iyi is not None and _ortusme(g, en_iyi) > 0.9:
@@ -1850,6 +1931,12 @@ def _duzenlenecek_ada_katmanlari(adalar, bagli, kesilecek, hafiza=None, pencere=
     return [k for no, k in enumerate(katmanlar) if no in nolar]
 
 
+# Ada yeni bloğu, eski bloğuyla en az bu kadar örtüşüyorsa (kesişim / birleşim) alır. Yalnız 5 cm'lik tamponla değen
+# komşu blok ya da kutunun dışına taşan dev yüz (oran 0,01'den az) adayı alamaz; yol silinince birleşen bloklar,
+# yolun böldüğü parçalar ve daralan blok bunun çok üstündedir.
+ADA_ESLESME_ORANI = 0.1
+
+
 def _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, pencere=None, kutu=None,
                    ada_hedefi=None, ada_suzgeci=None, hafiza=None) -> None:
     """Adalar yeni bloklara uyar; yeni kapanan ya da yolun böldüğü bloklar fonksiyonsuz ada
@@ -1867,7 +1954,9 @@ def _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, pe
     if hafiza is None and katmanlar:
         from .ada_hafizasi import plan_hafizasi
         hafiza = plan_hafizasi(ada_kenari)
-    yeni_bloklar = adalari_olustur(ada_kenari, diger, sinir, kutu=kutu)["adalar"]
+    # Pencerede yalnız ona değen bloklar kullanılır: öbürleri işlenmez (değenler aynı çıkar).
+    ilgili = [pencere.boundingBox()] if pencere is not None else None
+    yeni_bloklar = adalari_olustur(ada_kenari, diger, sinir, kutu=kutu, ilgili=ilgili)["adalar"]
     if pencere is not None:
         yeni_bloklar = [b for b in yeni_bloklar if b.intersects(pencere)]
     kullanilan = set()
@@ -1877,7 +1966,7 @@ def _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, pe
     for (no, fid), eski in sorted(bagli.items(), key=lambda t: -t[1].area()):
         adaylar = [(i, _ortusme(eski, b)) for i, b in enumerate(yeni_bloklar) if i not in kullanilan]
         i, oran = max(adaylar, key=lambda t: t[1]) if adaylar else (None, 0.0)
-        if i is None or oran <= 0.0:
+        if i is None or oran < ADA_ESLESME_ORANI:
             # Bloğu başka bir ada aldıysa (birleşen bloklar): bu ada kendi parçasını korur, sahibinden çıkar.
             ev = next((j for j in sahip if yeni_bloklar[j].intersects(eski)
                        and hassas_kesisim(yeni_bloklar[j], eski).area() > 0.5 * eski.area()), None)
@@ -1937,8 +2026,23 @@ def _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, pe
             if ada_suzgeci:
                 istek.setFilterExpression(ada_suzgeci)
             var_olan += [f.geometry() for f in katman.getFeatures(istek) if f.hasGeometry()]
-        yeni = [b for b in yeni if sum(hassas_kesisim(g, b).area() for g in var_olan
-                                       if g.intersects(b)) < 0.5 * b.area()]
+        kalan = []
+        for b in yeni:
+            kesitler = [hassas_kesisim(g, b) for g in var_olan if g.intersects(b)]
+            if sum(k.area() for k in kesitler) >= 0.5 * b.area():
+                continue
+            # Blokta duran adalar (ör. bloğu eşleşme oranının altında kalan dar ada) bloktan çıkarılır, bloğu alan
+            # adadaki gibi: yeni ada onların üstüne binmez, 50 m²'den küçük kırıntı ada olmaz, kalan her parça ayrı
+            # ada olur. Önce dar ada yerinde kalıyor, birleşen blok bütünüyle üstüne yeni ada olarak yazılıyordu
+            # (inceleme: 1.104 m² çakışma).
+            dolu = [k for k in (_polygonal(k_) for k_ in kesitler) if k is not None and k.area() > 0.01]
+            if not dolu:
+                kalan.append(b)
+                continue
+            b = _kirintisiz(_polygonal(hassas_fark(b, QgsGeometry.unaryUnion(dolu))))
+            if b is not None:
+                kalan += [QgsGeometry(p) for p in b.asGeometryCollection()]
+        yeni = kalan
     if yeni:
         from qgis.core import QgsVectorLayerUtils
         # Hafızadaki bir adaya uyan blok o adanın katmanına, nitelikleriyle (AdaNo boşsa) geri gelir.
@@ -2240,6 +2344,7 @@ def _yollari_kur(akslar, diger, ada_kenari, sayac, birlestir: bool = True, serit
     _ERTELENEN[0] = []
     seritler = seritlere_birlestir(akslar) if seritle else akslar
     _AKS_KAYNAGI[0] = [(geom, profil) for _f, geom, profil in seritler]
+    _AKS_IZLERI[0] = {}
     _BOS_UCLAR[0] = cikmazlar if cikmazlar is not None else bos_uclar([g for _f, g, _p in seritler])
     try:
         for i, (fid, geom, profil) in enumerate(seritler):
@@ -2255,6 +2360,7 @@ def _yollari_kur(akslar, diger, ada_kenari, sayac, birlestir: bool = True, serit
     finally:
         _ERTELENEN[0] = None
         _AKS_KAYNAGI[0] = None
+        _AKS_IZLERI[0] = None
         _BOS_UCLAR[0] = None
     if birlestir:
         _ilerle(0.7, "Kavşaklar birleştiriliyor")
@@ -2674,23 +2780,42 @@ def _bolgelerle_genislet(pencere, ak, cozumler):
     return pencere
 
 
-def _uyeligi_degisen_zincirler(akslar, eski: dict, kose: float, yeni_z=None) -> list:
+def _eski_hal(v, kaldirim: float = 0.0, refuj: float = 0.0, kose: float = VARSAYILAN_KOSE_YARICAPI) -> tuple:
+    """Yerel kurmanın ``eski[fid]`` değeri -> (eski geometri, eski yarı genişlik, eski profil ya da None).
+
+    Değer (geometri, yarı genişlik) ya da (geometri, yarı genişlik, aksın düzenlemeden önceki nesnesi) olabilir;
+    canlı izleyici nesneyi de verir. Profil o nesnenin enkesit alanlarından kurmanın varsayılanlarıyla okunur;
+    okunamazsa None (eski enkesit bilinmiyor)."""
+    profil = None
+    if len(v) > 2 and v[2] is not None:
+        with contextlib.suppress(ValueError):
+            profil = profil_alanlardan(v[2], kaldirim, refuj, kose)
+    return v[0], v[1], profil
+
+
+def _uyeligi_degisen_zincirler(akslar, eski: dict, kose: float, yeni_z=None, kaldirim: float = 0.0,
+                               refuj: float = 0.0) -> list:
     """Düzenlemenin zincir üyeliğini değiştirdiği zincirler (eski ve yeni halleri):
     [(üye fid'leri, geometri, yarı genişlik, etki yarıçapı)].
 
     Düz devam eşleşmesi (seritlere_birlestir) bir düğümdeki uçlara bakar; düzenleme değişen
     aksın düğümlerinde eşleşmeyi değiştirip pencere dışına uzanan bir zincirin üyeliğini,
-    dolayısıyla platformunu değiştirebilir. Eski ağ değişen aksların eski geometrisiyle
-    kurulur; eski enkesiti bilinmeyen aksın (silinen ya da enkesiti değişen) düğümünden
-    geçen bütün yeni zincirler de değişmiş sayılır. ``yeni_z``: zincir_uyeleri(akslar), çağıran
-    hesapladıysa (yerel kurma aynı zincirleri kurmada da kullanır)."""
+    dolayısıyla platformunu değiştirebilir. Eski ağ değişen aksların eski geometrisi ve eski
+    enkesitiyle kurulur (``eski`` aksın eski nesnesini de veriyorsa, bkz. _eski_hal). Eski enkesiti
+    bilinmeyen aksın (silinen ya da enkesiti değişen) düğümünden geçen bütün yeni zincirler de değişmiş
+    sayılır. ``yeni_z``: zincir_uyeleri(akslar), çağıran hesapladıysa (yerel kurma aynı zincirleri kurmada da
+    kullanır)."""
     simdi = {fid: (g, p) for fid, g, p in akslar}
     eski_ag, belirsiz = [], []
     for fid, g, p in akslar:
         if fid not in eski:
             eski_ag.append((fid, g, p))
             continue
-        eski_geom, eski_yari = eski[fid]
+        eski_geom, eski_yari, eski_p = _eski_hal(eski[fid], kaldirim, refuj, kose)
+        if eski_p is not None:  # eski enkesit biliniyor: eski ağ kesin, belirsiz düğüm yok
+            if eski_geom is not None and not eski_geom.isEmpty():
+                eski_ag.append((fid, eski_geom, eski_p))
+            continue
         enkesit_degisti = abs(eski_yari - yari_genislik(p)) > 1e-6
         if eski_geom is not None and not eski_geom.isEmpty():
             eski_ag.append((fid, eski_geom, p))
@@ -2698,8 +2823,12 @@ def _uyeligi_degisen_zincirler(akslar, eski: dict, kose: float, yeni_z=None) -> 
                 belirsiz.append(eski_geom)
         if enkesit_degisti:
             belirsiz.append(g)
-    for fid, (eski_geom, _y) in eski.items():
+    for fid, v in eski.items():
+        eski_geom, _y, eski_p = _eski_hal(v, kaldirim, refuj, kose)
         if fid not in simdi and eski_geom is not None and not eski_geom.isEmpty():
+            if eski_p is not None:
+                eski_ag.append((fid, eski_geom, eski_p))
+                continue
             eski_ag.append((fid, eski_geom, YolProfili(kose_yaricapi=kose)))
             belirsiz.append(eski_geom)
     eski_z = zincir_uyeleri(eski_ag)
@@ -2725,6 +2854,14 @@ def _pencere_kurulumu(seritler, kirpma, cikmazlar, diger, ada_kenari, sayac, ken
 
     ``kenarsiz``: ada kenarları kurulmaz (geçici kenar katmanı None). Platform ada kenarını hiç okumaz
     (kenarlar yalnız yazılır), bu yüzden platform aynı çıkar; eşitlik denetiminin kurması yalnız platforma bakar."""
+    kirpik = _kirpilmis(seritler, kirpma)
+    gecici_d, gecici_k = _gecici_katmanlar(diger, None if kenarsiz else ada_kenari)
+    _yollari_kur(kirpik, gecici_d, gecici_k, sayac, birlestir=False, seritle=False, cikmazlar=cikmazlar)
+    return gecici_d, gecici_k, kirpik
+
+
+def _kirpilmis(seritler, kirpma) -> list:
+    """Kırpma bölgesine değen zincirlerin içerideki parçaları (1 m'den kısalar atılır), zincir sırasıyla."""
     kirpik = []
     for fid, geom, p in seritler:
         if not geom.boundingBox().intersects(kirpma.boundingBox()) or not geom.intersects(kirpma):
@@ -2732,28 +2869,39 @@ def _pencere_kurulumu(seritler, kirpma, cikmazlar, diger, ada_kenari, sayac, ken
         for parca in _line_parts(hassas_kesisim(geom, kirpma)):
             if parca.length() > 1.0:
                 kirpik.append((fid, parca, p))
-    gecici_d, gecici_k = _gecici_katmanlar(diger, None if kenarsiz else ada_kenari)
-    _yollari_kur(kirpik, gecici_d, gecici_k, sayac, birlestir=False, seritle=False, cikmazlar=cikmazlar)
-    return gecici_d, gecici_k, kirpik
+    return kirpik
 
 
 # Yerel kurmanın kabulü: pencerenin içi daha geniş kırpmayla kurulanla bu kadar (m², tür başına toplam) örtüşmeli.
 YEREL_DENETIM_TOL = 0.05
 
 
-def _pencere_farki(a, b, pencere) -> float:
-    """İki bellek platformunun pencere içindeki tür başına simetrik fark alanlarının toplamı (m²).
-    Yalnız kutusu pencereninkine değen parçalar okunur (öbürlerinin pencerede payı yoktur)."""
-    kutu = pencere.boundingBox()
+def _pencere_turleri(katman, pencere) -> dict:
+    """Bellek platformunun pencere içindeki tür başına birleşimi. Yalnız kutusu pencereninkine değen parçalar
+    okunur (öbürlerinin pencerede payı yoktur)."""
+    out = {}
+    for f in katman.getFeatures(QgsFeatureRequest().setFilterRect(pencere.boundingBox())):
+        ic = _polygonal(hassas_kesisim(f.geometry(), pencere))
+        if ic is not None:
+            out.setdefault(f[NESNE_TIP_ALANI], []).append(ic)
+    return {t: QgsGeometry.unaryUnion(v) for t, v in out.items()}
 
-    def turler(katman):
-        out = {}
-        for f in katman.getFeatures(QgsFeatureRequest().setFilterRect(kutu)):
-            ic = _polygonal(hassas_kesisim(f.geometry(), pencere))
-            if ic is not None:
-                out.setdefault(f[NESNE_TIP_ALANI], []).append(ic)
-        return {t: QgsGeometry.unaryUnion(v) for t, v in out.items()}
-    ta, tb = turler(a), turler(b)
+
+def _tek_turlu(turler: dict) -> dict:
+    """Tür başına geometrilerde türlerin çakıştığı yer tek türe iner: yol içi önce (taşıt yolu, refüj, kaldırım),
+    sonra öbür türler adlarına göre. Dönüşte her nokta en çok bir türdedir."""
+    sira = [t for t in _TUR_ONCELIGI if t in turler] + sorted((t for t in turler if t not in _TUR_ONCELIGI), key=str)
+    out, dolu = {}, None
+    for t in sira:
+        g = turler[t]
+        kalan = _polygonal(hassas_fark(g, dolu)) if dolu is not None else _polygonal(g)
+        if kalan is not None:
+            out[t] = kalan
+        dolu = QgsGeometry(g) if dolu is None else QgsGeometry.unaryUnion([dolu, g])
+    return out
+
+
+def _turler_farki(ta: dict, tb: dict) -> float:
     toplam = 0.0
     for t in set(ta) | set(tb):
         ga, gb = ta.get(t), tb.get(t)
@@ -2764,20 +2912,129 @@ def _pencere_farki(a, b, pencere) -> float:
     return toplam
 
 
+def _pencere_farki(a, b, pencere, tek_tur: bool = False) -> float:
+    """İki bellek platformunun pencere içindeki tür başına simetrik fark alanlarının toplamı (m²).
+
+    ``tek_tur``: iki yanda da türlerin çakıştığı yer önce tek türe iner (_tek_turlu). Tür kayması düzeltmesinden
+    sonraki denetim böyle bakar: düzeltme çakışma bırakmaz, geniş kurmanın kendi çakışması fark sayılmaz."""
+    ta, tb = _pencere_turleri(a, pencere), _pencere_turleri(b, pencere)
+    if tek_tur:
+        ta, tb = _tek_turlu(ta), _tek_turlu(tb)
+    return _turler_farki(ta, tb)
+
+
+_GECICI = "pln3113/gecici_kurma"  # pencere kurmasının bellek katmanı (varsayılanı, kısıtı, projesi yok)
+
+
+# Denetimde tür kayması: iki kurmanın platformu türsüz aynıysa, türü ayrılan her parça en çok TUR_KAYMASI_PARCA m²,
+# parçalar birlikte en çok TUR_KAYMASI_TOPLAM m² ve en çok TUR_KAYMASI_SAYI taneyse parçalar geniş kurmanın türlerini
+# alır; düzeltilen kurma geniş kurmayla yeniden karşılaştırılır, fark YEREL_DENETIM_TOL içindeyse kabul edilir.
+TUR_KAYMASI_PARCA = 1.0
+TUR_KAYMASI_TOPLAM = 2.0
+TUR_KAYMASI_SAYI = 10
+_TUR_ONCELIGI = (TASIT_YOLU, REFUJ, KALDIRIM)  # geniş kurmada bir yer birden çok türdeyse yol içi önce
+
+
+def _tur_kaymasi(a, b, pencere) -> list | None:
+    """Pencerenin kurması (a) ile geniş kurma (b) pencerede yalnız türde mi ayrılıyor?
+
+    Türsüz platformları aynıysa (simetrik fark <= YEREL_DENETIM_TOL) ve tür başına farkların birleşimindeki parçalar
+    sınırlar içindeyse (her biri <= TUR_KAYMASI_PARCA m², toplam <= TUR_KAYMASI_TOPLAM m², en çok TUR_KAYMASI_SAYI
+    parça) [(parça, {tür: geniş kurmanın parçadaki o türü})] döner, değilse None. Parçanın her yeri geniş kurmadaki
+    türünü alır (üç türe bölünmüş ya da yarı yarıya iki türlü parça da); geniş kurmada türler çakışmışsa yol içi
+    önce gelir: taşıt yolu, refüj, kaldırım.
+
+    Görülen durum (300 ha, düğüm taşıma): bir zincir pencerede 504 m, geniş kurmada 731 m kırpılır; geniş
+    kurmada 256 m ötedeki bir kavşağın bordür dolgusu zincirin taşıt yoluna katılınca bütün poligonun 1 cm'lik
+    kapanışı (_catlaksiz) pencerenin içindeki bir köşede 1 cm x 10 m'lik kaldırım boşluğunu taşıt yoluna katar.
+    Pencerenin kurması o kavşağı kurmaz; iki kurma 0,10 m²'lik parçanın türünde ayrılır."""
+    ta, tb = _pencere_turleri(a, pencere), _pencere_turleri(b, pencere)
+    if not ta or not tb:
+        return None
+    tum_a, tum_b = QgsGeometry.unaryUnion(list(ta.values())), QgsGeometry.unaryUnion(list(tb.values()))
+    if tum_a.symDifference(tum_b).area() > YEREL_DENETIM_TOL:
+        return None
+    farklar = []
+    for t in set(ta) | set(tb):
+        ga, gb = ta.get(t), tb.get(t)
+        d = ga.symDifference(gb) if ga is not None and gb is not None else (ga or gb)
+        if d is not None and not d.isEmpty():
+            farklar.append(d)
+    bolge = _polygonal(QgsGeometry.unaryUnion(farklar)) if farklar else None
+    if bolge is None:
+        return None
+    parcalar = [QgsGeometry(p) for p in bolge.asGeometryCollection()]
+    if (len(parcalar) > TUR_KAYMASI_SAYI or any(p.area() > TUR_KAYMASI_PARCA for p in parcalar)
+            or sum(p.area() for p in parcalar) > TUR_KAYMASI_TOPLAM):
+        return None
+    tek = _tek_turlu(tb)
+    out = []
+    for parca in parcalar:
+        turler = {}
+        for t, g in tek.items():
+            ic = _polygonal(hassas_kesisim(g, parca))
+            if ic is not None:
+                turler[t] = ic
+        out.append((parca, turler))
+    return out
+
+
+def _tur_kaymasini_duzelt(katman, parcalar) -> None:
+    """Pencerenin bellek platformunda tür kayan parçalara geniş kurmanın türlerini verir: parçanın geniş kurmanın
+    örttüğü yeri pencerenin nesnelerinden çıkarılır, geniş kurmadaki türleriyle eklenir. Geniş kurmanın örtmediği
+    yer pencerenin türünde kalır; iki kurmanın da örttüğü alan silinmez, türler çakışmaz."""
+    katman.startEditing()
+    for _parca, turler in parcalar:
+        if not turler:
+            continue
+        ortu = QgsGeometry.unaryUnion(list(turler.values()))
+        for f in _features_near(katman, ortu.boundingBox(), [NESNE_TIP_ALANI]):
+            if not f.geometry().intersects(ortu):
+                continue
+            kalan = _polygonal(hassas_fark(f.geometry(), ortu))
+            if kalan is None:
+                katman.deleteFeature(f.id())
+            else:
+                katman.changeGeometry(f.id(), _single_like(katman, kalan))
+        for tur, g in turler.items():
+            katman.addFeature(_new_feature(katman, g, {NESNE_TIP_ALANI: tur}))
+    katman.commitChanges()
+
+
+def _tur_kaymasini_bildir(fark: float, parcalar, sonra: float) -> str:
+    from qgis.core import Qgis, QgsMessageLog
+    alanlar = sorted((round(p.area(), 3) for p, _t in parcalar), reverse=True)
+    sonuc = ("pencere yerel kuruldu" if sonra <= YEREL_DENETIM_TOL
+             else f"fark {YEREL_DENETIM_TOL} m²'den büyük kaldı, bütün ağ kuruldu")
+    metin = (f"Yerel kurma denetimi {fark:.3f} m² fark buldu; fark tür kayması ({len(parcalar)} parça, toplam "
+             f"{sum(alanlar):.3f} m², en büyüğü {alanlar[0] if alanlar else 0} m²). Kayan parçalar geniş kurmanın "
+             f"türlerini aldı; düzeltmeden sonra fark {sonra:.3f} m²: {sonuc}.")
+    QgsMessageLog.logMessage(metin, "PLN3113 NİP", Qgis.MessageLevel.Info)
+    return metin
+
+
+def _gecici_katman(tur, crs, alanlar: str, ad: str):
+    from qgis.core import QgsVectorLayer
+    k = QgsVectorLayer(f"{QgsWkbTypes.displayString(tur)}?{alanlar}", ad, "memory")
+    k.setCrs(crs)
+    k.setCustomProperty(_GECICI, True)
+    return k
+
+
+def _gecici_platform(tur, crs):
+    return _gecici_katman(tur, crs, f"field={NESNE_TIP_ALANI}:string(20)", "gecici_platform")
+
+
 def _gecici_katmanlar(diger, ada_kenari):
     """Pencerenin bağımsız kurulduğu bellek katmanları (gerçek katmanlarla aynı geometri tipi); ada_kenari
     None ise kenar katmanı da None."""
-    from qgis.core import QgsVectorLayer
     alt_d = _alt(diger)
-    d = QgsVectorLayer(f"{QgsWkbTypes.displayString(alt_d.wkbType())}?field={NESNE_TIP_ALANI}:string(20)",
-                       "gecici_platform", "memory")
-    d.setCrs(alt_d.crs())
+    d = _gecici_platform(alt_d.wkbType(), alt_d.crs())
     if ada_kenari is None:
         return d, None
     alt_k = _alt(ada_kenari)
-    k = QgsVectorLayer(f"{QgsWkbTypes.displayString(alt_k.wkbType())}"
-                       "?field=AdaKenariCizgiTip:string(20)&field=CizgiKalinligi:double", "gecici_kenar", "memory")
-    k.setCrs(alt_k.crs())
+    k = _gecici_katman(alt_k.wkbType(), alt_k.crs(), "field=AdaKenariCizgiTip:string(20)&field=CizgiKalinligi:double",
+                       "gecici_kenar")
     return d, k
 
 
@@ -2854,22 +3111,26 @@ def yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski: dict, adalar=None, ada
     ag = ag if ag is not None else YolAgiAnligi(yolorta)
     akslar = _akslar(yolorta, kaldirim, refuj, kose, sayac, ag)
     simdi = {fid: (geom, p) for fid, geom, p in akslar}
-    if any(eski_geom is None and fid not in simdi for fid, (eski_geom, _y) in eski.items()):
+    if any(v[0] is None and fid not in simdi for fid, v in eski.items()):
         # Yeni çizilen aks kurulmadan kaydedildi (fid değişti): yeri bilinmiyor, bütün ağ kurulur.
         return yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar, ada_suzgeci, sinir, kaldirim, refuj, kose,
                                      ada_hedefi, sinirda_kes, cozumler, ag=ag)
     degisen = []
-    for fid, (eski_geom, eski_yari) in eski.items():
+    for fid, v in eski.items():
+        eski_geom, eski_yari, eski_p = _eski_hal(v, kaldirim, refuj, kose)
         yeni = simdi.get(fid)
         etki = _etki_yaricapi(yeni[1]) if yeni else _etki_yaricapi(YolProfili(kose_yaricapi=kose))
+        # Eski hal eski enkesitin erişimiyle (biliniyorsa): köşe yarıçapı ya da kaldırım küçülünce eski köşe
+        # dolguları yeni enkesitin kavşak bölgesinden taşabilir.
+        eski_etki = max(etki, _etki_yaricapi(eski_p)) if eski_p is not None else etki
         if eski_geom is not None and not eski_geom.isEmpty():
-            degisen.append((fid, eski_geom, max(eski_yari, yari_genislik(yeni[1]) if yeni else 0.0), etki))
+            degisen.append((fid, eski_geom, max(eski_yari, yari_genislik(yeni[1]) if yeni else 0.0), eski_etki))
         if yeni is not None:
             degisen.append((fid, yeni[0], max(eski_yari, yari_genislik(yeni[1])), etki))
     # Düzenleme düz devam eşleşmesini değiştirdiyse üyeliği değişen zincirler bütünüyle pencereye girer.
     # Ağın zincirleri bir kez kurulur: üyelik karşılaştırması ve pencerenin kurulması aynı zincirleri kullanır.
     yeni_z = zincir_uyeleri(akslar)
-    degisen += _uyeligi_degisen_zincirler(akslar, eski, kose, yeni_z=yeni_z)
+    degisen += _uyeligi_degisen_zincirler(akslar, eski, kose, yeni_z=yeni_z, kaldirim=kaldirim, refuj=refuj)
     pencere = _yerel_pencere(akslar, degisen)
     if pencere is None:
         return sayac
@@ -2905,11 +3166,22 @@ def yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski: dict, adalar=None, ada
         genis_d, _genis_k, _k = _pencere_kurulumu(seritler, pencere.buffer(2.0 * pay, 16), cikmazlar, diger,
                                                   ada_kenari, sayac_d, kenarsiz=True)
         fark = _pencere_farki(gecici_d, genis_d, pencere)
+        # Fark yalnız birkaç küçük parçanın türündeyse (iki kurma türsüz aynı) parçalar geniş kurmanın türlerini
+        # alır ve düzeltilen kurma yeniden denetlenir; bütün ağın kurulması (büyük planda dakikalar) gerekmez.
+        kayma = _tur_kaymasi(gecici_d, genis_d, pencere) if fark > YEREL_DENETIM_TOL else None
+        if kayma:
+            _tur_kaymasini_duzelt(gecici_d, kayma)
+            sonra = _pencere_farki(gecici_d, genis_d, pencere, tek_tur=True)
+            _tur_kaymasini_bildir(fark, kayma, sonra)
+            fark = sonra
         if fark > YEREL_DENETIM_TOL:
             sonuc = yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar, ada_suzgeci, sinir, kaldirim, refuj,
                                           kose, ada_hedefi, sinirda_kes, cozumler, ag=ag)
             sonuc["yerel_denetim_farki"] = round(fark, 3)
             return sonuc
+        if kayma:
+            sayac["tur_kaymasi"] = len(kayma)
+            sayac["tur_kaymasi_alani"] = round(sum(p.area() for p, _t in kayma), 3)
         sayac["yerel_denetim_farki"] = round(fark, 3)
     icteki = [(f, hassas_kesisim(g, pencere), p) for f, g, p in akslar
               if g.boundingBox().intersects(pencere.boundingBox()) and g.intersects(pencere)]
