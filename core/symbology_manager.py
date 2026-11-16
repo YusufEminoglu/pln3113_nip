@@ -308,8 +308,27 @@ def style_space_syntax(layer: QgsVectorLayer, field_name: str = "NACH_800") -> N
 
 
 def style_detour_barrier(layer: QgsVectorLayer) -> None:
-    """Detour ratio > 1.35 olan bariyerli arzu hatlarını vurgular."""
+    """Detour ratio > 1.35 olan bariyerli arzu hatlarını vurgular.
+
+    v1.15: OD çıktısında ``durum`` sütunu varsa onunla çizilir: doğrudan erişim, engel, ağ üzerinden
+    ulaşılamaz ve kesme sınırı ötesi (engel sayılmaz, gri) ayrı renklerdir."""
     if not layer or not layer.isValid():
+        return
+    if layer.fields().indexOf("durum") >= 0:
+        from ..algorithms.alg_od_matrix import (DURUM_DOGRUDAN, DURUM_ENGEL, DURUM_ESIK_OTESI,
+                                                DURUM_ULASILAMAZ)
+        categories = [
+            QgsRendererCategory(DURUM_ENGEL, QgsLineSymbol.createSimple(
+                {"line_color": "#dc2626", "line_width": "0.75", "line_style": "dash"}), "Engel (sapma oranı 1,35 ve üstü)"),
+            QgsRendererCategory(DURUM_ULASILAMAZ, QgsLineSymbol.createSimple(
+                {"line_color": "#7f1d1d", "line_width": "0.60", "line_style": "dot"}), "Ağ üzerinden ulaşılamaz"),
+            QgsRendererCategory(DURUM_DOGRUDAN, QgsLineSymbol.createSimple(
+                {"line_color": "#10b981", "line_width": "0.35", "line_style": "solid"}), "Doğrudan erişim"),
+            QgsRendererCategory(DURUM_ESIK_OTESI, QgsLineSymbol.createSimple(
+                {"line_color": "#94a3b8", "line_width": "0.30", "line_style": "dash"}), "Kesme sınırı ötesi"),
+        ]
+        layer.setRenderer(QgsCategorizedSymbolRenderer("durum", categories))
+        layer.triggerRepaint()
         return
     categories = [
         QgsRendererCategory(
