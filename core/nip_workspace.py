@@ -192,18 +192,31 @@ def _gdal_wkt(crs: QgsCoordinateReferenceSystem) -> str:
     return crs.toWkt(QgsCoordinateReferenceSystem.WktVariant.WKT_PREFERRED_GDAL)
 
 
-def _crs_srs(value):
-    """QgsCoordinateReferenceSystem (önerilen) ya da authid metninden osr.SpatialReference üretir.
+def plan_krs(value=None) -> QgsCoordinateReferenceSystem:
+    """Yeni plan veritabanının KRS'si (panel ve Processing aracı bunu kullanır).
 
-    Kod verilmemiş (boş) KRS varsayılan EPSG:5253 olur. Özel (kullanıcı tanımlı, PROJ ya da WKT ile
-    kurulmuş) KRS tanımıyla yazılır: yalnız authid geçirilince boş kalıp 5253'e düşüyordu. Coğrafi KRS
-    reddedilir: plan çizimi ve bütün ölçüler metredir.
+    Boş ya da geçersiz KRS varsayılan EPSG:5253 olur; coğrafi (derece) KRS ValueError ile reddedilir:
+    plan çizimi ve bütün ölçüler metredir. create_nip_workspace kütüphane işlevi olarak coğrafi KRS'yi
+    yine yazar: dışarıdan gelen ya da eski planlarda denetimlerin (e-Plan ön denetimi, erişim) anlamlı
+    hata verdiği o dosyalarla sınanır.
     """
     crs = value if isinstance(value, QgsCoordinateReferenceSystem) else QgsCoordinateReferenceSystem(str(value or ""))
     if not crs.isValid():
         crs = QgsCoordinateReferenceSystem("EPSG:5253")
     if crs.isGeographic():
         raise ValueError(COGRAFI_KRS_ILETISI)
+    return crs
+
+
+def _crs_srs(value):
+    """QgsCoordinateReferenceSystem (önerilen) ya da authid metninden osr.SpatialReference üretir.
+
+    Kod verilmemiş (boş) KRS varsayılan EPSG:5253 olur. Özel (kullanıcı tanımlı, PROJ ya da WKT ile
+    kurulmuş) KRS tanımıyla yazılır: yalnız authid geçirilince boş kalıp 5253'e düşüyordu.
+    """
+    crs = value if isinstance(value, QgsCoordinateReferenceSystem) else QgsCoordinateReferenceSystem(str(value or ""))
+    if not crs.isValid():
+        crs = QgsCoordinateReferenceSystem("EPSG:5253")
     srs = osr.SpatialReference()
     authid = crs.authid()
     if authid and authid.split(":")[0].upper() in _GDAL_OTORITELERI:

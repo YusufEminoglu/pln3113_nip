@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from qgis.core import (
     Qgis,
-    QgsCoordinateReferenceSystem,
     QgsProcessingAlgorithm,
     QgsProcessingException,
     QgsProcessingParameterBoolean,
@@ -24,7 +23,8 @@ from ..core.nip_workspace import (
     create_nip_workspace,
     load_nip_layers,
     create_nip_drawing_workspace,
-    load_nip_drawing_layers
+    load_nip_drawing_layers,
+    plan_krs,
 )
 
 NO_THREADING = (Qgis.ProcessingAlgorithmFlag.NoThreading if hasattr(Qgis, "ProcessingAlgorithmFlag")
@@ -128,8 +128,10 @@ class NipWorkspaceAlgorithm(QgsProcessingAlgorithm):
         if not output_file:
             raise QgsProcessingException("Lütfen geçerli bir çıktı GeoPackage dosya yolu belirleyin!")
 
-        if not crs or not crs.isValid():
-            crs = QgsCoordinateReferenceSystem("EPSG:5253")
+        try:
+            crs = plan_krs(crs if crs and crs.isValid() else None)  # boşsa EPSG:5253; coğrafi KRS reddedilir
+        except ValueError as e:
+            raise QgsProcessingException(str(e)) from e
 
         schema_idx = schema_idx if 0 <= schema_idx < len(self.SCHEMA_TYPES) else 0
         schema_type = self.SCHEMA_TYPES[schema_idx]

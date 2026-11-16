@@ -1117,13 +1117,13 @@ class TireNipDockWidget(QDockWidget):
             return
 
         from .core.arayuz import hata_goster
-        from .core.nip_workspace import COGRAFI_KRS_ILETISI
+        from .core.nip_workspace import plan_krs
         # KRS nesnesi geçirilir: authid'si olmayan özel KRS adla verilince EPSG:5253'e düşüyordu.
-        crs = self.crs_db_selector.crs()
-        if not crs.isValid():
-            crs = QgsCoordinateReferenceSystem("EPSG:5253")
-        if crs.isGeographic():
-            QMessageBox.warning(self, "Koordinat sistemi", COGRAFI_KRS_ILETISI)
+        # Boşsa EPSG:5253; coğrafi KRS reddedilir (Processing aracıyla aynı ileti).
+        try:
+            crs = plan_krs(self.crs_db_selector.crs())
+        except ValueError as e:
+            QMessageBox.warning(self, "Koordinat sistemi", str(e))
             return
         crs_adi = crs.authid() or crs.description() or "özel KRS"
         schema_type = self.cmb_db_schema.currentData() or SCHEMA_MPYY_117

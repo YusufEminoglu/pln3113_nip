@@ -853,16 +853,16 @@ def test_ozel_krs():
 
 def test_cografi_krs():
     print("12. Coğrafi KRS reddi")
-    from pln3113_nip.core.nip_workspace import COGRAFI_KRS_ILETISI, create_nip_workspace
+    from pln3113_nip.core.nip_workspace import COGRAFI_KRS_ILETISI, plan_krs
     yol = os.path.join(_TMP, "cografi.gpkg")
     try:
-        create_nip_workspace(yol, crs=QgsCoordinateReferenceSystem("EPSG:4326"))
+        plan_krs(QgsCoordinateReferenceSystem("EPSG:4326"))
         mesaj = ""
     except ValueError as exc:
         mesaj = str(exc)
-    _ok("çekirdek: 'Seçilen KRS coğrafi (derece); TM dilimi seçin (ör. EPSG:5253).' ve dosya yok",
+    _ok("plan KRS denetimi: 'Seçilen KRS coğrafi (derece); TM dilimi seçin (ör. EPSG:5253).'; boş KRS 5253",
         mesaj == COGRAFI_KRS_ILETISI == "Seçilen KRS coğrafi (derece); TM dilimi seçin (ör. EPSG:5253)."
-        and not os.path.exists(yol), mesaj)
+        and plan_krs(None).authid() == "EPSG:5253", mesaj)
     _s, ok, fb, _c = _kos("nip_workspace_generator", {"OUTPUT_GPKG": yol, "CRS": "EPSG:4326", "LOAD_LAYERS": False})
     _ok("algoritma aynı iletiyle durur", not ok and COGRAFI_KRS_ILETISI in fb.hatalar and not os.path.exists(yol),
         str(fb.hatalar))
