@@ -10,6 +10,8 @@
   tıklanan nokta, yakalama ve Shift açı kilidi aynı.
 - Kavşak çözümü aracı: düğümler araç açılınca bir kez bulunur, seçim dugum_bul ile aynı, yol değişince yenilenir.
 - Kavşak / Aks Taşı: gezinmede katman sorgusu yok, aks kümesi katman sorgusuyla aynı, düzenlemede dizin yenilenir.
+- İki kavşak aracı: yol katmanının ya da tuvalin KRS'si, dönüşüm bağlamı değişince dönüşümler yenilenir; yol katmanı
+  araç etkinken kaldırılınca hata yok, araç boşta kalır.
 - Plan araçları: imleç hareketinde katmanlar aranmaz.
 
 Çalıştırma (monorepo kökünden, offscreen):
@@ -556,6 +558,84 @@ def test_kavsak_tasi_gezinme(tmpdir):
     _ok("araç bırakılınca katman sinyallerinden çözülür", arac._iz.katman is None and arac._dizin is None)
 
 
+def _hedef_krs(arac, tasi):
+    """Aracın harita -> katman dönüşümünün hedef KRS'si."""
+    return (arac._katmana() if tasi else arac._donusum(arac._yolorta())).destinationCrs()
+
+
+def _kavsak_araci_krs_ve_silme(tmpdir, tasi):
+    from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransformContext
+    from qgis.PyQt import sip
+    from qgis.PyQt.QtCore import Qt
+    from pln3113_nip.core import kavsak_cozumu as kc
+    from pln3113_nip.maptools.kavsak_cozumu_tool import KavsakCozumuAraci
+    from pln3113_nip.maptools.kavsak_tasi_tool import KavsakTasimaAraci
+    ad = "Kavşak / Aks Taşı" if tasi else "Kavşak çözümü"
+    proje = QgsProject.instance()
+    k = _kopya(tmpdir, _sablon(tmpdir, 4))
+    cizgi = k["Yolorta"].layer
+    iface = _iface([cizgi])
+    canvas = iface.mapCanvas()
+    arac = KavsakTasimaAraci(iface) if tasi else KavsakCozumuAraci(iface, kc.SAG_GIRIS_CIKIS)
+    canvas.setMapTool(arac)
+    arac.canvasMoveEvent(_olay(canvas, "hareket", 200, 200))  # önbellekler kurulur
+    eski = cizgi.crs()
+    yeni = QgsCoordinateReferenceSystem("EPSG:5253" if eski.authid() != "EPSG:5253" else "EPSG:5254")
+    once = _hedef_krs(arac, tasi)
+    cizgi.setCrs(yeni)
+    dizin_bos = arac._dizin is None if tasi else arac._dugumler is None
+    _ok(f"{ad}: yol katmanının KRS'si değişince dönüşüm yeni KRS'ye, dizin yeniden kurulur",
+        once == eski and _hedef_krs(arac, tasi) == yeni and dizin_bos,
+        f"{once.authid()} -> {_hedef_krs(arac, tasi).authid()}")
+    cizgi.setCrs(eski)
+    _hedef_krs(arac, tasi)
+    canvas.setDestinationCrs(QgsCoordinateReferenceSystem("EPSG:3857"))
+    unutuldu = (arac._donusumler is None) if tasi else (arac._donusumler == {})
+    kaynak = (arac._katmana() if tasi else arac._donusum(arac._yolorta())).sourceCrs().authid()
+    _ok(f"{ad}: tuvalin KRS'si değişince dönüşümler unutulur, yenisi tuvalin KRS'sinden",
+        unutuldu and kaynak == "EPSG:3857", kaynak)
+    canvas.setDestinationCrs(eski)
+    _hedef_krs(arac, tasi)
+    baglam = proje.transformContext()
+    degisik = QgsCoordinateTransformContext(baglam)
+    degisik.addCoordinateOperation(QgsCoordinateReferenceSystem("EPSG:4326"),
+                                   QgsCoordinateReferenceSystem("EPSG:3857"), "+proj=noop")
+    proje.setTransformContext(degisik)
+    _ok(f"{ad}: projenin dönüşüm bağlamı değişince dönüşümler unutulur",
+        (arac._donusumler is None) if tasi else (arac._donusumler == {}))
+    proje.setTransformContext(baglam)
+    # Yol katmanı araç etkinken kaldırılır (silinir): willBeDeleted yayılırken bağ çözülmez, araç boşta kalır.
+    hatalar = []
+    eski_kanca = sys.excepthook
+    sys.excepthook = lambda _tur, deger, _iz: hatalar.append(deger)
+    try:
+        proje.removeMapLayer(cizgi.id())
+        QgsApplication.processEvents()
+        silindi = sip.isdeleted(cizgi)
+        for i in range(5):
+            arac.canvasMoveEvent(_olay(canvas, "hareket", 200 + i, 200))
+        if tasi:
+            arac.canvasPressEvent(_olay(canvas, "bas", 200, 200, Qt.MouseButton.LeftButton))
+            bos = arac.yolorta is None and arac._hedef is None
+        else:
+            bos = arac._dugum(_p(200, 200)) == (None, None) and not arac.isaret.isVisible()
+        birakildi = arac._iz.katman is None
+        canvas.unsetMapTool(arac)
+    finally:
+        sys.excepthook = eski_kanca
+    _ok(f"{ad}: yol katmanı kaldırılınca hata yok, araç boşta, katman bırakıldı; araç bırakılınca bağlar çözülür",
+        silindi and bos and birakildi and not hatalar and not arac._iz._proje_baglari,
+        f"silindi {silindi}, boşta {bos}, bırakıldı {birakildi}, hatalar {hatalar}")
+
+
+def test_kavsak_araclari_krs_ve_silme(tmpdir):
+    """Kavşak çözümü ve Kavşak / Aks Taşı etkinken yol katmanının ya da tuvalin KRS'si, dönüşüm bağlamı değişince
+    dönüşümler yenilenir; yol katmanı projeden kaldırılınca araç hata vermeden boşta kalır, bırakılınca çözülür."""
+    print("Kavşak araçları: KRS değişince dönüşümler, yol katmanı kaldırılınca bağlar")
+    for tasi in (True, False):
+        _kavsak_araci_krs_ve_silme(tmpdir, tasi)
+
+
 # ---------------------------------------------------------------------------
 # C5: Plan araçları imleç hareketi
 # ---------------------------------------------------------------------------
@@ -608,6 +688,7 @@ def run_all(tmpdir):
     test_yol_ciz_hareket(tmpdir)
     test_kavsak_cozumu_araci(tmpdir)
     test_kavsak_tasi_gezinme(tmpdir)
+    test_kavsak_araclari_krs_ve_silme(tmpdir)
     test_plan_araclari_hareket(tmpdir)
     QgsProject.instance().clear()
     passed = sum(_RESULTS)

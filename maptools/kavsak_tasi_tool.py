@@ -37,7 +37,7 @@ class KavsakTasimaAraci(QgsMapTool):
         self._hedef = None  # (tutulan nokta, tür, hedefler, eski geometriler)
         self._dizin = None  # gezinme için aks dizini: (fid -> geometri, uzamsal dizin)
         self._donusumler = None  # (harita -> katman, katman -> harita)
-        self._iz = KatmanIzi(self._unut)
+        self._iz = KatmanIzi(self._unut, self._yol_silindi)
 
     # -- yaşam döngüsü -------------------------------------------------
     def activate(self):
@@ -57,7 +57,8 @@ class KavsakTasimaAraci(QgsMapTool):
         self.rb_tutamak.setColor(QColor(220, 38, 38))
         self.rb_tutamak.setIconSize(12)
         self.rb_tutamak.setWidth(3)
-        # Aks dizini ve dönüşümler yol katmanı, proje ya da tuvalin KRS'si değişince unutulur.
+        # Aks dizini ve dönüşümler yol katmanı (KRS'si dahil), proje, dönüşüm bağlamı ya da tuvalin KRS'si
+        # değişince unutulur; yol katmanı silinirse araç boşta kalır.
         self._iz.bagla(getattr(self.yolorta, "layer", self.yolorta))
         self.canvas.destinationCrsChanged.connect(self._unut)
         self._unut()
@@ -79,6 +80,12 @@ class KavsakTasimaAraci(QgsMapTool):
     def _unut(self, *_):
         self._dizin = None
         self._donusumler = None
+
+    def _yol_silindi(self):
+        """Yol katmanı projeden kaldırıldı (silindi): tutulan aks bırakılır, araç tıklamaları yok sayar."""
+        self.yolorta = None
+        self._hedef = None
+        self._temizle()
 
     # -- koordinatlar ----------------------------------------------------
     def _donusum_cifti(self):
@@ -128,7 +135,7 @@ class KavsakTasimaAraci(QgsMapTool):
 
     # -- olaylar -------------------------------------------------------
     def canvasMoveEvent(self, event):
-        if self.rb_aks is None:
+        if self.rb_aks is None or self.yolorta is None:
             return
         nokta, tol = self._nokta_ve_tolerans(event)
         if self._hedef is None:
@@ -140,7 +147,7 @@ class KavsakTasimaAraci(QgsMapTool):
         self._onizle(nokta)
 
     def canvasPressEvent(self, event):
-        if self.rb_aks is None or event.button() != Qt.MouseButton.LeftButton:
+        if self.rb_aks is None or self.yolorta is None or event.button() != Qt.MouseButton.LeftButton:
             return
         nokta, tol = self._nokta_ve_tolerans(event)
         akslar = self._yakin_akslar(nokta, tol)
@@ -150,7 +157,7 @@ class KavsakTasimaAraci(QgsMapTool):
         self._hedef = (tutamak, tur, hedefler, {fid: QgsGeometry(akslar[fid]) for fid, _g, _n in hedefler})
 
     def canvasReleaseEvent(self, event):
-        if self._hedef is None or event.button() != Qt.MouseButton.LeftButton:
+        if self._hedef is None or self.yolorta is None or event.button() != Qt.MouseButton.LeftButton:
             return
         nokta, _tol = self._nokta_ve_tolerans(event)
         hedef, self._hedef = self._hedef, None
