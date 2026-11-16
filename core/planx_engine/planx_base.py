@@ -706,30 +706,58 @@ class PlanXBaseAlgorithm(QgsProcessingAlgorithm):
         return fields
 
     @staticmethod
-    def apply_quantile_symbology(layer, field_name: str, colors=None):
-        """Sonuç katmanına 5 sınıflı quantile renklendirme uygular."""
+    def apply_quantile_symbology(layer, field_name: str, colors=None, widths=None, names=None):
+        """Sonuç katmanına eşit dilimli (her sınıfta yaklaşık eşit nesne) renklendirme uygular.
+
+        v1.15: sınır değerleri sıralı değerlerin eşit aralıklı sıralarından alınır, aynı sınırlar
+        birleşir (eşit değerler tek sınıfta kalır), aralıklar boşluksuzdur: her nesne bir sınıfa düşer.
+        Bütün değerler eşitse tek sınıf çizilir. ``widths``: çizgi kalınlıkları (mm) ya da nokta
+        boyları, ``names``: sınıf adları (yanına Türkçe biçimli aralık eklenir). Döndürür: sınıf sayısı
+        (renklendirilemediyse 0).
+        """
+        from ..arayuz import sayi
         if not layer or not layer.isValid():
-            return
+            return 0
         fields = [f.name() for f in layer.fields()]
         if field_name not in fields:
-            return
-        values = [f[field_name] for f in layer.getFeatures() if f[field_name] is not None]
-        try:
-            values = sorted(float(v) for v in values)
-        except (TypeError, ValueError):
-            return
-        if len(values) < 2 or values[0] == values[-1]:
-            return
+            return 0
+        values = []
+        for f in layer.getFeatures():
+            v = f[field_name]
+            try:
+                v = float(v) if v is not None else math.nan
+            except (TypeError, ValueError):
+                v = math.nan
+            if math.isfinite(v):
+                values.append(v)
+        if not values:
+            return 0
+        values.sort()
         if colors is None:
             colors = ("#38bdf8", "#34d399", "#fbbf24", "#f97316", "#dc2626")
+        k = len(colors)
+        n = len(values)
+        bounds = sorted({values[int(round(i * (n - 1) / k))] for i in range(k + 1)})
+        pairs = ([(bounds[0], bounds[0])] if len(bounds) == 1
+                 else [(bounds[i], bounds[i + 1]) for i in range(len(bounds) - 1)])
+        m = len(pairs)
+        basamak = 0 if all(float(b).is_integer() for b in bounds) else (2 if bounds[-1] - bounds[0] >= 1 else 3)
         ranges = []
-        for idx, color in enumerate(colors):
-            lo = values[int(idx * (len(values) - 1) / len(colors))]
-            hi = values[int((idx + 1) * (len(values) - 1) / len(colors))]
+        for idx, (lo, hi) in enumerate(pairs):
+            pick = int(round(idx * (k - 1) / max(1, m - 1))) if m > 1 else k - 1
             symbol = QgsSymbol.defaultSymbol(layer.geometryType())
             if symbol is None:
-                return
-            symbol.setColor(QColor(color))
-            ranges.append(QgsRendererRange(lo, hi, symbol, f"{lo:.3g} - {hi:.3g}"))
+                return 0
+            symbol.setColor(QColor(colors[pick]))
+            if widths is not None:
+                w = float(widths[pick])
+                if layer.geometryType() == QgsWkbTypes.GeometryType.LineGeometry:
+                    symbol.setWidth(w)
+                elif layer.geometryType() == QgsWkbTypes.GeometryType.PointGeometry:
+                    symbol.setSize(w)
+            aralik = f"{sayi(lo, basamak)} - {sayi(hi, basamak)}"
+            label = f"{names[pick]} ({aralik})" if names is not None else aralik
+            ranges.append(QgsRendererRange(lo, hi, symbol, label))
         layer.setRenderer(QgsGraduatedSymbolRenderer(field_name, ranges))
         layer.triggerRepaint()
+        return m
