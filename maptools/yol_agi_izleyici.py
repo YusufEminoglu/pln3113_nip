@@ -90,13 +90,16 @@ def _katmanlar(project=None):
     return katmanlar["Yolorta"], katmanlar["DigerYolNesneleri"], katmanlar["AdaKenari"], adalar, suzgec, sinir
 
 
-def yol_agini_guncelle(project=None, eski: dict | None = None) -> dict:
+def yol_agini_guncelle(project=None, eski: dict | None = None, ag=None) -> dict:
     """Projedeki MPYY yol ağını akslardan yeniden kurar (panel düğmesi ve izleyici).
 
     ``eski`` verilirse (değişen aks fid'i -> (eski geometri, eski yarı genişlik)) yalnız
     değişen aksların çevresi yeniden kurulur; verilmezse bütün ağ.
+
+    Yolorta bir kez okunur (``ag``: çağıranın aynı işlemdeki okuması, core.mpyy_road.YolAgiAnligi):
+    çözümlerin düğümleri, kurma ve düğümlerde bölme bu okumayı kullanır; kurma aksları değiştirmez.
     """
-    from ..core.mpyy_road import yol_agini_yeniden_kur, yol_agini_yerel_kur
+    from ..core.mpyy_road import YolAgiAnligi, yol_agini_yeniden_kur, yol_agini_yerel_kur
     from .mpyy_road_tool import imar_adalari_katmani
     k = _katmanlar(project)
     if k is None:
@@ -106,26 +109,26 @@ def yol_agini_guncelle(project=None, eski: dict | None = None) -> dict:
     hedef = (lambda: imar_adalari_katmani(project, ada_kenari.crs())) if isinstance(adalar, list) else None
     project = project or QgsProject.instance()
     kes = project.readBoolEntry(*SINIRDA_KES_OZELLIGI, False)[0]
-    from ..core.kavsak_cozumu import _ag_akslari, cozum_katmani, cozumleri_dugumlere_tasi, cozumleri_oku
+    from ..core.kavsak_cozumu import cozum_katmani, cozumleri_dugumlere_tasi, cozumleri_oku
+    ag = ag if ag is not None else YolAgiAnligi(yolorta)
     cozum_katmani_ = cozum_katmani(project, yolorta=getattr(yolorta, "layer", yolorta))
     tasinan, bildirim = 0, []
     if cozum_katmani_ is not None and cozum_katmani_.featureCount():
         # Düğümü taşınan kavşak çözümü yeni düğüme gider (Kavşak / Aks Taşı, düğüm aracı).
-        tasinan = cozumleri_dugumlere_tasi(cozum_katmani_, [(g, p) for _f, g, p in _ag_akslari(yolorta)], project,
-                                           bildirim=bildirim)
+        tasinan = cozumleri_dugumlere_tasi(cozum_katmani_, ag.dizin(0.0, 0.0, 8.0), project, bildirim=bildirim)
     cozumler = cozumleri_oku(cozum_katmani_)
     if tasinan:
         eski = None  # taşınan çözümün yeni adaları yerel pencerenin dışında kalabilir: bütün ağ kurulur
     if eski:
         sonuc = yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski, adalar, suzgec, sinir, ada_hedefi=hedef,
-                                    sinirda_kes=kes, cozumler=cozumler)
+                                    sinirda_kes=kes, cozumler=cozumler, ag=ag)
     else:
         sonuc = yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar, suzgec, sinir, ada_hedefi=hedef,
-                                      sinirda_kes=kes, cozumler=cozumler)
+                                      sinirda_kes=kes, cozumler=cozumler, ag=ag)
     # Her kesişim düğüm olur, aks düğümden düğüme parçalanır (platform aynı kalır).
     from ..core.mpyy_road import dugumlerde_bol
     with izleme_disi():
-        sonuc["bolunen_aks"] = dugumlerde_bol(yolorta, list(eski) if eski else None)["bolunen"]
+        sonuc["bolunen_aks"] = dugumlerde_bol(yolorta, list(eski) if eski else None, ag=ag)["bolunen"]
     sonuc["tasinan_cozum"] = tasinan
     if tasinan and bildirim:
         sonuc["hata"] = bildirim + sonuc["hata"]
