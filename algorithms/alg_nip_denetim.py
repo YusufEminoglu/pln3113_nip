@@ -76,7 +76,7 @@ class NipDenetimAlgorithm(QgsProcessingAlgorithm):
         return "02. NİP Çizim Veritabanı ve Şablonu"
 
     def groupId(self):
-        return "02_nip_veritabani"
+        return "02_nip_cizim_sablonu"
 
     def createInstance(self):
         return NipDenetimAlgorithm()

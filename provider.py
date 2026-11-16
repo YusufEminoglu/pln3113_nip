@@ -32,6 +32,39 @@ from .algorithms.alg_kirilganlik_endeksi import KirilganlikEndeksiAlgorithm
 
 PLUGIN_DIR = os.path.dirname(__file__)
 
+# Processing grupları: her grup kimliğinin tek adı, her grup adının tek kimliği vardır. PlanX
+# tabanlı algoritmalar grup adını GROUP ile değiştirip kimliği taban sınıftan (05_...) alıyordu:
+# "04. NİP Nüfus..." ve "06. Plan Raporlama..." adları 05 kimliğine düşüyordu. Kimlik adına göre
+# verilir; sınıf kendi GROUP_ID'sini tanımlıyorsa ona dokunulmaz (B1 dosyalarına taşınabilir).
+GRUP_KIMLIKLERI = {
+    "04. NİP Nüfus, Donatı ve DOP Analizi": "04_nip_nufus_donati_dop",
+    "05. Ulaşım ve Network Analizleri": "05_ulasim_network_analizleri",
+    "06. Plan Raporlama ve Senaryo Analizleri": "06_plan_raporlama_senaryo",
+}
+
+for _sinif in (SpaceSyntaxAlgorithm, NetworkCentralityAlgorithm, ODMatrixAlgorithm, ServiceAreasAlgorithm,
+               FacilityAdequacyAlgorithm, ScenarioCompareAlgorithm):
+    _ad = getattr(_sinif, "GROUP", None)
+    if _ad in GRUP_KIMLIKLERI and "GROUP_ID" not in vars(_sinif):
+        _sinif.GROUP_ID = GRUP_KIMLIKLERI[_ad]
+
+
+def _nip_nufus_yardimi(_self):
+    return (
+        "Nazım imar planının (ya da fiziki mevcut durumun) fonksiyon poligonlarından plan nüfusunu, "
+        "donatı alanlarını, kamu-özel dağılımını ve düzenleme ortaklık payını (DOP) hesaplar.\n\n"
+        "• Nüfus: konut adalarında Ek-1e yoğunluk kademesine göre.\n"
+        "• Donatı: MPYY Ek-2 kişi başı standartlarıyla yeterlilik tablosu.\n"
+        "• DOP: plan onama sınırı verilirse yol alanı sınırdan ölçülür; verilmezse yol payı tahmin edilir "
+        "ve sonuç TAHMİNİ etiketlenir.\n\n"
+        "Birincil fonksiyon sütunu (ör. tucbs_sinifi, Ort__Detay) seçilmelidir; yol aksları ve yol "
+        "platformu poligonları isteğe bağlıdır. Çıktılar: analiz katmanı, DOP özeti, kent karakteri, "
+        "fonksiyon dağılımı, Ek-2 yeterliliği ve nüfus kıyas tabloları.")
+
+
+if "shortHelpString" not in vars(NipPopulationAlgorithm):  # sınıf yardım metni tanımlarsa o geçerlidir
+    NipPopulationAlgorithm.shortHelpString = _nip_nufus_yardimi
+
 
 class NipEklentiProvider(QgsProcessingProvider):
 
