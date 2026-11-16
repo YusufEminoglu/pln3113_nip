@@ -8,7 +8,11 @@ Yöntemler
 ---------
 ``aritmetik``      P(t) = P_son + k (t - t_son),  k = (P_son - P_ilk)/(t_son - t_ilk)
 ``geometrik``      P(t) = P_son (P_son/P_ilk)^((t - t_son)/(t_son - t_ilk))
-``iller_bankasi``  Geometrik hız, yıllık %1 - %3 aralığına sınırlanır (sınırlanınca uyarı).
+``iller_bankasi``  Çoğalma katsayısı Ç = [(P_son/P_ilk)^(1/(t_son - t_ilk)) - 1]·100, serinin İLK ve
+                   SON gözlemiyle (İller Bankası İçmesuyu Tesisleri Etüt, Fizibilite ve Projelerinin
+                   Hazırlanmasına Ait Teknik Şartname, Ek-1: N_E ilk, N_S son nüfus sayım değeri;
+                   N_G = N_S (1 + Ç/100)^n). "Son iki sayım" değildir. Ç yıllık %1 - %3 aralığına
+                   sınırlanır (sınırlanınca uyarı).
 ``regresyon``      En küçük kareler doğrusu P = a + b t (tüm gözlemler).
 ``polinom``        2. derece en küçük kareler eğrisi (en az 3 gözlem).
 ``lojistik``       P = K / (1 + exp(a + b (t - t_ilk))). K verilmezse SSE'yi en
