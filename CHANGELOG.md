@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.14.1] - 2026-11-16
+
+### Değişti
+- Canlı izleyici yolun eski enkesitini hatırlar: enkesit değişince yalnız eşleşmesi gerçekten değişen yollar yeniden kurulur, köşe yarıçapı ya da kaldırım küçülünce eski köşe dolguları da temizlenir. Büyük planlarda enkesit değişikliği yaklaşık iki kat hızlı; yerel kurma tam kurmaya önceki sürümden daha yakın sonuç verir.
+- Büyük planlarda yerel kurma, iki denetim kurması yalnız birkaç küçük parçanın (parça başına en çok 1 m², toplam 2 m²) türünde ayrışırsa bütün ağı yeniden kurmaz; parçalar geniş kurmanın türlerini alır, sonuç yeniden denetlenir ve durum QGIS günlüğüne (PLN3113 NİP) yazılır. 300 ha'lık planda bir dakikayı aşan beklemeler böylece birkaç saniyeye indi.
+- Yol ağının yerel kurması ağ boyu birleşik taşıt yolunu ve kaldırımı bir kez birleştirir, adaları yalnız düzenlenen yerin çevresinde arar; sonuç aynıdır.
+
+### Düzeltildi
+- Canlı izleyici yolun tipi (YolTip) değişince de yol ağını yeniden kurar; fonksiyonu değiştirilen yolun platformu eski yol tipiyle kalmaz.
+- Fonksiyonu yol olmayan bir fonksiyona (ör. demiryolu) çevrilen aksın platformu kaldırılır; aks yola geri çevrilince platform yeniden kurulur.
+- Yerel kurmada ada, plan sınırına uzanan dev bir yüze ya da yalnız kenarından değen komşu bloğa taşınmaz.
+- Yol silinince ya da taşınınca yeni ada olan blok, içinde duran adaların üstüne yazılmaz; bloğun boş kalan kısmı fonksiyonsuz ada olur.
+
 ## [1.14.0] - 2026-11-16
 
 ### Eklendi
