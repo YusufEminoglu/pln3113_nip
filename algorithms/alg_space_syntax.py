@@ -21,6 +21,8 @@ from qgis.core import (
     QgsWkbTypes,
 )
 
+import numpy as np
+
 from ..core.planx_engine.planx_base import (
     CANCELLED_MESSAGE,
     DOUBLE,
@@ -29,11 +31,39 @@ from ..core.planx_engine.planx_base import (
     check_cancel,
     layer_units_per_metre,
     parse_number_list,
+    progress_callback,
 )
 from ..core.planx_engine import graphs, syntax
 
 #: Bu segment sayısından itibaren global yarıçap uzun sürebilir (PlanX 4.23.0).
 SLOW_GLOBAL_SEGMENTS = 5000
+
+
+def parse_radii_text(text):
+    """Panel ve algoritma için yarıçap listesi: [400.0, 800.0, None] ("n" = global)."""
+    return parse_number_list(text, "Analiz yarıçapları", "400, 800, n", allow_global=True,
+                             unit_suffixes=("m",))
+
+
+def sure_tahmini(katman, yaricaplar, transform_context=None, metrik_ornek=64, global_ornek=8):
+    """Space Syntax'ın bu bilgisayardaki süresi: (saniye, segment sayısı).
+
+    Segment grafı kurulur ve her yarıçapta eşit aralıklı birkaç kökende aynı motor çekirdeği
+    ölçülür (syntax.time_per_origin); köken başına süre segment sayısıyla çarpılır. Panel, büyük
+    ağda (5.000 parça üstü) koşudan önce bunu gösterip onay ister. ``katman``: çizgi katmanı.
+    """
+    polylines, _ = PlanXBaseAlgorithm.source_polylines(katman)
+    per_metre = 1.0
+    if any(r is not None for r in yaricaplar):
+        per_metre = layer_units_per_metre(katman.sourceCrs(), katman.sourceExtent(), transform_context)
+    seg_graph = graphs.build_segment_graph(polylines)
+    n = seg_graph.n
+    toplam = 0.0
+    for r in yaricaplar:
+        k = global_ornek if r is None else metrik_ornek
+        origins = np.unique(np.linspace(0, n - 1, max(1, min(k, n))).round().astype(np.int64))
+        toplam += syntax.time_per_origin(seg_graph, None if r is None else r * per_metre, origins) * n
+    return toplam, n
 
 
 class SpaceSyntaxAlgorithm(PlanXBaseAlgorithm):
@@ -93,9 +123,7 @@ class SpaceSyntaxAlgorithm(PlanXBaseAlgorithm):
         if network is None:
             raise QgsProcessingException("Yol ağı katmanı verilmedi.")
         self.require_projected(network, "Yol ağı")
-        radii = parse_number_list(
-            self.parameterAsString(parameters, self.RADII, context),
-            "Analiz yarıçapları", "400, 800, n", allow_global=True, unit_suffixes=("m",))
+        radii = parse_radii_text(self.parameterAsString(parameters, self.RADII, context))
         # Yarıçaplar yer metresidir; segment grafı katmanın kendi biriminde ölçer.
         per_metre = 1.0
         if any(r is not None for r in radii):
@@ -134,7 +162,7 @@ class SpaceSyntaxAlgorithm(PlanXBaseAlgorithm):
             res = syntax.segment_angular_analysis(
                 seg_graph, radius=None if r is None else r * per_metre,
                 cancel=feedback.isCanceled,
-                progress=lambda p, b=base_pct, s=span_pct: feedback.setProgress(int(b + s * p))
+                progress=progress_callback(feedback, base_pct, span_pct)
             )
             if res.get("cancelled"):
                 # Motor yarıda durdu: diziler yalnızca işlenen başlangıçları

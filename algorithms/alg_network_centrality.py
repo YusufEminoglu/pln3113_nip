@@ -16,6 +16,7 @@ from qgis.core import (
     QgsGeometry,
     QgsPointXY,
     QgsProcessing,
+    QgsProcessingException,
     QgsProcessingParameterFeatureSink,
     QgsProcessingParameterFeatureSource,
     QgsProcessingParameterField,
@@ -28,8 +29,45 @@ from ..core.planx_engine.planx_base import (
     INT,
     PlanXBaseAlgorithm,
     check_cancel,
+    layer_units_per_metre,
+    progress_callback,
 )
-from ..core.planx_engine import centrality, graphs
+from ..core.planx_engine import centrality, graphs, paths
+
+#: Bu düğüm sayısının üstünde panel betweenness'ı örneklemle hesaplar (BUYUK_AG_ORNEK kaynak).
+BUYUK_AG_DUGUM = 5000
+BUYUK_AG_ORNEK = 1000
+
+
+def sure_tahmini(katman, yaricap_m=None, ornek=0, transform_context=None, olcum=24):
+    """Merkeziliğin bu bilgisayardaki süresi: (saniye, düğüm sayısı).
+
+    Düğüm grafı kurulur; eşit aralıklı ``olcum`` kaynakta betweenness (yarıçapla budanmış) ve
+    closeness Dijkstra'sı ölçülür, kaynak başına süre kaynak sayısıyla (örneklem ya da bütün
+    düğümler) çarpılır. Panel büyük ağda koşudan önce bunu gösterir.
+    """
+    polylines, _ = PlanXBaseAlgorithm.source_polylines(katman)
+    graph = graphs.build_node_graph(polylines)
+    n = graph.num_nodes
+    weights = graph.adj_cost
+    radius = None
+    if yaricap_m:
+        unit = layer_units_per_metre(katman.sourceCrs(), katman.sourceExtent(), transform_context)
+        weights = graph.adj_cost / unit
+        radius = float(yaricap_m)
+    src = sample_sources(n, olcum)
+    src = np.arange(n, dtype=np.int64) if src is None else src
+    import time
+    t0 = time.perf_counter()
+    centrality.brandes_betweenness(graph.indptr, graph.adj_node, weights, n,
+                                   adj_edge=graph.adj_edge, num_edges=graph.num_edges,
+                                   w_prune=weights if radius else None, radius=radius, sources=src)
+    t_bc = (time.perf_counter() - t0) / len(src)
+    t0 = time.perf_counter()
+    paths.many_to_many(graph.indptr, graph.adj_node, weights, n, src, cutoff=radius)
+    t_cl = (time.perf_counter() - t0) / len(src)
+    kaynak = n if not ornek or ornek >= n else int(ornek)
+    return t_bc * kaynak + t_cl * n, n
 
 
 def sample_sources(n, samples):
@@ -66,11 +104,15 @@ class NetworkCentralityAlgorithm(PlanXBaseAlgorithm):
             "- Closeness (Yakınlık): Ağdaki tüm noktalara olan ortalama erişim kolaylığı (Wasserman-Faust ve Harmonik).\n"
             "- Straightness (Doğrusallık): Ağ rotalarının kuş uçuşu düz çizgilere ne kadar yakın olduğu (Şebeke dolaysızlığı).\n"
             "- Betweenness (Aradalık): En kısa yolların kavşak ve sokaklardan geçme sıklığı (Brandes 2001).\n\n"
-            "Yarıçap (Radius): Analizi yerel bir yürüme (örn: 800m) veya taşıt (örn: 5000m) havzası ile sınırlar. 0 = Global ağ ölçeği. "
-            "Maliyet alanı seçilirse yarıçap o alanın biriminde okunur.\n"
+            "Yarıçap (Radius): Analizi yerel bir yürüme (örn: 800 m) veya taşıt (örn: 5000 m) havzası ile sınırlar. 0 = Global ağ ölçeği. "
+            "Yarıçap closeness'ı da betweenness'ı da sınırlar: yalnız yarıçap içindeki en kısa yollar sayılır. "
+            "Yarıçap yer metresidir (EPSG:3857 gibi ölçekli sistemlerde de doğru); mesafeler metre olarak hesaplanır. "
+            "Maliyet alanı seçilirse yarıçap o alanın biriminde okunur. Maliyet alanı boşsa yol uzunluğu "
+            "kullanılır; hazır cost_fwd/cost_rev sütunları kendiliğinden kullanılmaz, geometriyle "
+            "uyuşmuyorlarsa uyarılır.\n"
             "Maliyet alanında NULL, sıfır ya da negatif değer varsa işlem durur (uzunluk yerine konmaz). "
             "Örneklem kaynakları deterministiktir (eşit aralıklı); iptal edilen koşu çıktı yazmaz.\n"
-            "Hem sokak aksları (Line) hem de kavşak noktaları (Point) üretilir."
+            "Sokak aksları (Line) ve kavşak noktaları (Point) üretilir; ikisi de isteğe bağlıdır, en az biri seçilmelidir."
         )
 
     def initAlgorithm(self, config=None):
@@ -113,7 +155,7 @@ class NetworkCentralityAlgorithm(PlanXBaseAlgorithm):
                 self.EDGES,
                 "Sokak Aksları Merkezilik Katmanı (Lines)",
                 QgsProcessing.SourceType.TypeVectorLine,
-                optional=False
+                optional=True
             )
         )
         self.addParameter(
@@ -131,31 +173,50 @@ class NetworkCentralityAlgorithm(PlanXBaseAlgorithm):
         radius = self.parameterAsDouble(parameters, self.RADIUS, context) or None
         samples = self.parameterAsInt(parameters, self.SAMPLES, context)
         self.require_projected(network, "Yol ağı")
+        want_edges = bool(self.EDGES in parameters and parameters[self.EDGES])
+        want_nodes = bool(self.NODES in parameters and parameters[self.NODES])
+        if not want_edges and not want_nodes:
+            raise QgsProcessingException(
+                "En az bir çıktı seçin: aks merkezilikleri (EDGES) ya da kavşak merkezilikleri (NODES).")
 
-        graph, polylines, line_feats = self.network_graph(network, cost_field)
+        graph, polylines, line_feats = self.network_graph(
+            network, cost_field, feedback=feedback, use_prepared_costs=False)
         n = graph.num_nodes
         feedback.pushInfo(f"Graf inşa edildi: {n} düğüm / {graph.num_edges} kenar.")
+        # Uzunlukla yönlendirmede mesafeler yer metresine çevrilir: yarıçap metre olarak budar,
+        # closeness metreyle ölçülür (EPSG:3857'de de EPSG:5253'teki sonuç).
+        unit = 1.0
+        if not cost_field:
+            unit = layer_units_per_metre(network.sourceCrs(), network.sourceExtent(),
+                                         context.transformContext())
+        weights = graph.adj_cost / unit if unit != 1.0 else graph.adj_cost
+        node_xy = graph.node_xy / unit if unit != 1.0 else graph.node_xy
 
         feedback.pushInfo("Closeness ve Straightness hesaplanıyor...")
         check_cancel(feedback)
         clo = centrality.closeness_straightness(
-            graph.indptr, graph.adj_node, graph.adj_cost, n,
-            node_xy=graph.node_xy, radius=radius,
+            graph.indptr, graph.adj_node, weights, n,
+            node_xy=node_xy, radius=radius,
             cancel=feedback.isCanceled,
-            progress=lambda p: feedback.setProgress(int(45 * p))
+            progress=progress_callback(feedback, 0.0, 45.0)
         )
 
         # Motor iptalde döngüden çıkar; yarım diziler yazılmadan önce durdur.
         check_cancel(feedback)
         feedback.pushInfo("Betweenness (Brandes) hesaplanıyor...")
         sources = sample_sources(n, samples)
+        if sources is not None:
+            feedback.pushInfo(f"Betweenness {len(sources)} eşit aralıklı kaynak düğümle örneklendi "
+                              f"({n} düğüm); değerler düğüm sayısına ölçeklendi.")
 
+        # Yarıçap betweenness'ı da sınırlar: budama mesafesi yönlendirme maliyetidir (1.14'te
+        # w_prune verilmiyordu, R = 150 global sonucu veriyordu).
         node_bc, edge_bc, _ = centrality.brandes_betweenness(
-            graph.indptr, graph.adj_node, graph.adj_cost, n,
+            graph.indptr, graph.adj_node, weights, n,
             adj_edge=graph.adj_edge, num_edges=graph.num_edges,
-            radius=radius, sources=sources,
+            w_prune=weights if radius else None, radius=radius, sources=sources,
             cancel=feedback.isCanceled,
-            progress=lambda p: feedback.setProgress(int(45 + 50 * p))
+            progress=progress_callback(feedback, 45.0, 50.0)
         )
 
         check_cancel(feedback)

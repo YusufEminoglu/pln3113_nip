@@ -238,18 +238,19 @@ def style_od_and_centrality(
         desire_layer.triggerRepaint()
 
     if centrality_layer and centrality_layer.isValid():
-        # Betweenness Merkezilik Kademelendirmesi
-        field_name = "betweenness" if "betweenness" in [f.name() for f in centrality_layer.fields()] else "betw_std"
-        ranges = [
-            QgsRendererRange(0.0, 0.05, QgsLineSymbol.createSimple({"line_color": "#94a3b8", "line_width": "0.25"}), "Çok Düşük Aradalık"),
-            QgsRendererRange(0.05, 0.15, QgsLineSymbol.createSimple({"line_color": "#38bdf8", "line_width": "0.35"}), "Düşük Aradalık"),
-            QgsRendererRange(0.15, 0.35, QgsLineSymbol.createSimple({"line_color": "#eab308", "line_width": "0.50"}), "Orta Aradalık"),
-            QgsRendererRange(0.35, 0.65, QgsLineSymbol.createSimple({"line_color": "#f97316", "line_width": "0.70"}), "Yüksek Aradalık"),
-            QgsRendererRange(0.65, 1.0, QgsLineSymbol.createSimple({"line_color": "#dc2626", "line_width": "0.90"}), "Omurga / Kritik Koridor"),
-        ]
-        renderer = QgsGraduatedSymbolRenderer(field_name, ranges)
-        centrality_layer.setRenderer(renderer)
-        centrality_layer.triggerRepaint()
+        # Betweenness kademelendirmesi (v1.15): 0-1 ölçekli betw_norm, eşit sayıda nesne içeren beş
+        # dilim. 1.14 ham betweenness'ı 0-1 aralıklarıyla sınıflıyordu: hiçbir kenar çizilmiyordu.
+        names = [f.name() for f in centrality_layer.fields()]
+        field_name = next((f for f in ("betw_norm", "betweenness", "betw_std") if f in names), None)
+        if field_name:
+            nokta = centrality_layer.geometryType() == QgsWkbTypes.GeometryType.PointGeometry
+            from .planx_engine.planx_base import PlanXBaseAlgorithm
+            PlanXBaseAlgorithm.apply_quantile_symbology(
+                centrality_layer, field_name,
+                colors=("#94a3b8", "#38bdf8", "#eab308", "#f97316", "#dc2626"),
+                widths=(1.6, 2.0, 2.6, 3.2, 4.0) if nokta else (0.25, 0.35, 0.50, 0.70, 0.90),
+                names=("Çok düşük aradalık", "Düşük aradalık", "Orta aradalık", "Yüksek aradalık",
+                       "Omurga / kritik koridor"))
 
     if slope_layer and slope_layer.isValid():
         # Yol Eğimi Kademelendirmesi
@@ -281,24 +282,29 @@ def style_validity_error_points(layer: QgsVectorLayer) -> None:
     layer.triggerRepaint()
 
 
-def style_space_syntax(layer: QgsVectorLayer, field_name: str = "NACH_R800") -> None:
-    """Space syntax NAIN / NACH metriklerini spektral renk skalasıyla kademelendirir."""
+def style_space_syntax(layer: QgsVectorLayer, field_name: str = "NACH_800") -> None:
+    """Space syntax NACH / NAIN değerini spektral renk skalasında eşit dilimlerle kademelendirir.
+
+    Alan adı algoritmanın yazdığı biçimdir: NACH_<yarıçap> (NACH_800, NACH_n). Alan yoksa ilk NACH_
+    alanı, o da yoksa ilk NAIN_ alanı kullanılır. Dilimler eşit sayıda segment içerir (v1.15): 1.14
+    sabit 0-1,3 aralıkları kullanıyor ve olmayan NACH_R800 alanı yerine NAIN_400'e düşüp bütün
+    segmentleri en üst sınıfa koyuyordu.
+    """
     if not layer or not layer.isValid():
         return
     fields = [f.name() for f in layer.fields()]
     if field_name not in fields:
-        field_name = next((f for f in fields if "NACH" in f or "NAIN" in f), None)
+        field_name = (next((f for f in fields if f.upper().startswith("NACH_")), None)
+                      or next((f for f in fields if f.upper().startswith("NAIN_")), None))
     if not field_name:
         return
-    ranges = [
-        QgsRendererRange(0.0, 0.40, QgsLineSymbol.createSimple({"line_color": "#3b82f6", "line_width": "0.30"}), "Düşük (Arka Plan Ağı)"),
-        QgsRendererRange(0.40, 0.70, QgsLineSymbol.createSimple({"line_color": "#10b981", "line_width": "0.45"}), "Orta-Düşük Akış"),
-        QgsRendererRange(0.70, 1.00, QgsLineSymbol.createSimple({"line_color": "#f59e0b", "line_width": "0.65"}), "Orta-Yüksek Akış"),
-        QgsRendererRange(1.00, 1.30, QgsLineSymbol.createSimple({"line_color": "#f97316", "line_width": "0.85"}), "Yüksek (Ön Plan Koridoru)"),
-        QgsRendererRange(1.30, 999.0, QgsLineSymbol.createSimple({"line_color": "#dc2626", "line_width": "1.10"}), "Kritik Transit Omurga"),
-    ]
-    layer.setRenderer(QgsGraduatedSymbolRenderer(field_name, ranges))
-    layer.triggerRepaint()
+    from .planx_engine.planx_base import PlanXBaseAlgorithm
+    PlanXBaseAlgorithm.apply_quantile_symbology(
+        layer, field_name,
+        colors=("#3b82f6", "#10b981", "#f59e0b", "#f97316", "#dc2626"),
+        widths=(0.30, 0.45, 0.65, 0.85, 1.10),
+        names=("Düşük (arka plan ağı)", "Orta-düşük", "Orta-yüksek", "Yüksek (ön plan koridoru)",
+               "En yüksek (omurga)"))
 
 
 def style_detour_barrier(layer: QgsVectorLayer) -> None:
@@ -424,34 +430,28 @@ def style_isochrone_bands(layer: QgsVectorLayer, custom_breaks: list = None) -> 
 
 
 def style_facility_adequacy_points(layer: QgsVectorLayer) -> None:
-    """2SFCA donatı durumunu (Yeterli, Aşırı Yüklü, Kullanılmayan) renklendirir (Poligon veya Nokta)."""
+    """2SFCA donatı durumunu (Yeterli, Aşırı yüklü, Kullanılmıyor, Ağ dışı) renklendirir (poligon ya da nokta).
+
+    Durum değerleri algoritmadan (alg_facility_adequacy.DURUM_*) alınır."""
     if not layer or not layer.isValid():
         return
+    from ..algorithms.alg_facility_adequacy import (DURUM_AG_DISI, DURUM_ASIRI, DURUM_KULLANILMAYAN,
+                                                    DURUM_YETERLI)
     is_polygon = (QgsWkbTypes.geometryType(layer.wkbType()) == QgsWkbTypes.GeometryType.PolygonGeometry)
-    if is_polygon:
-        categories = [
-            QgsRendererCategory(
-                "Yeterli (Adequate)",
-                QgsFillSymbol.createSimple({"color": "22,163,74,150", "outline_color": "#15803d", "outline_width": "0.5"}),
-                "Yeterli Kapasite"
-            ),
-            QgsRendererCategory(
-                "Aşırı Yüklü (Overloaded)",
-                QgsFillSymbol.createSimple({"color": "220,38,38,160", "outline_color": "#b91c1c", "outline_width": "0.7"}),
-                "Aşırı Yüklü (Kapasite Yetersiz)"
-            ),
-            QgsRendererCategory(
-                "Kullanılmayan (Unused)",
-                QgsFillSymbol.createSimple({"color": "100,116,139,120", "outline_color": "#475569", "outline_width": "0.4"}),
-                "Atıl / Kullanılmayan"
-            ),
-        ]
-    else:
-        categories = [
-            QgsRendererCategory("Yeterli (Adequate)", QgsMarkerSymbol.createSimple({"color": "#16a34a", "outline_color": "#ffffff", "size": "3.5"}), "Yeterli Kapasite"),
-            QgsRendererCategory("Aşırı Yüklü (Overloaded)", QgsMarkerSymbol.createSimple({"color": "#dc2626", "outline_color": "#ffffff", "size": "4.5"}), "Aşırı Yüklü (Kapasite Yetersiz)"),
-            QgsRendererCategory("Kullanılmayan (Unused)", QgsMarkerSymbol.createSimple({"color": "#64748b", "outline_color": "#ffffff", "size": "3.0"}), "Atıl / Kullanılmayan"),
-        ]
+    # (değer, etiket, dolgu, kenar, kenar kalınlığı, nokta rengi, nokta boyu)
+    tanimlar = (
+        (DURUM_YETERLI, "Yeterli kapasite", "22,163,74,150", "#15803d", "0.5", "#16a34a", "3.5"),
+        (DURUM_ASIRI, "Aşırı yüklü (kapasite yetersiz)", "220,38,38,160", "#b91c1c", "0.7", "#dc2626", "4.5"),
+        (DURUM_KULLANILMAYAN, "Kullanılmıyor (atanan talep yok)", "100,116,139,120", "#475569", "0.4", "#64748b", "3.0"),
+        (DURUM_AG_DISI, "Ağ dışı (yola 150 m'den uzak)", "203,213,225,90", "#64748b", "0.4", "#cbd5e1", "3.0"),
+    )
+    categories = []
+    for deger, etiket, dolgu, kenar, kalinlik, renk, boy in tanimlar:
+        if is_polygon:
+            sembol = QgsFillSymbol.createSimple({"color": dolgu, "outline_color": kenar, "outline_width": kalinlik})
+        else:
+            sembol = QgsMarkerSymbol.createSimple({"color": renk, "outline_color": "#ffffff", "size": boy})
+        categories.append(QgsRendererCategory(deger, sembol, etiket))
     layer.setRenderer(QgsCategorizedSymbolRenderer("durum", categories))
     layer.triggerRepaint()
 

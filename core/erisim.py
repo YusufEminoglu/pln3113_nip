@@ -198,6 +198,18 @@ def _metrik_mi(crs) -> bool:
     return crs.mapUnits() == metre
 
 
+def _yer_metresi_olcegi(crs, kapsam, project=None) -> float:
+    """Bir yer metresinin katman birimi karşılığı; ölçülemezse 1 (metre KRS'de 1)."""
+    from qgis.core import QgsProcessingException
+
+    from .planx_engine.planx_base import layer_units_per_metre
+    baglam = project.transformContext() if project is not None else None
+    try:
+        return float(layer_units_per_metre(crs, kapsam, baglam))
+    except QgsProcessingException:  # boş kapsam (henüz yol yok) gibi durumlar: ölçek 1
+        return 1.0
+
+
 def _istek(katman, adlar=None):
     """Hesaplanan Kontrol alanı (pahalı ifade) okunmasın: yalnız gereken alanlar."""
     from qgis.core import QgsFeatureRequest
@@ -246,9 +258,13 @@ def _her_iki_yon():
 
 
 class YayaAgi:
-    """Düğümlenmiş yaya ağı ve ona bağlanan noktalar (QgsGraphBuilder)."""
+    """Düğümlenmiş yaya ağı ve ona bağlanan noktalar (QgsGraphBuilder).
 
-    def __init__(self, akslar: list, crs, noktalar: list):
+    ``olcek``: bir yer metresinin katman birimi karşılığı (planx_base.layer_units_per_metre). Graf
+    katman biriminde ölçer; kenar maliyetleri ve bağlanma mesafeleri metreye çevrilir, böylece
+    EPSG:3857 gibi ölçekli bir KRS'de de mesafeler (500 m eşiği) yer metresidir (v1.15)."""
+
+    def __init__(self, akslar: list, crs, noktalar: list, olcek: float = 1.0):
         from qgis.analysis import QgsGraphBuilder, QgsNetworkDistanceStrategy, QgsVectorLayerDirector
         from qgis.core import QgsFeature, QgsGeometry, QgsVectorLayer
         if not akslar:
@@ -272,12 +288,13 @@ class YayaAgi:
         self.noktalar = list(noktalar)
         self.baglanan = list(yonlendirici.makeGraph(kurucu, self.noktalar))
         self.graf = kurucu.graph()
+        self.olcek = float(olcek) if olcek and olcek > 0 else 1.0
         g = self.graf
         self.xy = [g.vertex(i).point() for i in range(g.vertexCount())]
         self.komsu = [[] for _ in range(g.vertexCount())]
         for e in range(g.edgeCount()):
             kenar = g.edge(e)
-            self.komsu[kenar.fromVertex()].append((kenar.toVertex(), float(kenar.cost(0))))
+            self.komsu[kenar.fromVertex()].append((kenar.toVertex(), float(kenar.cost(0)) / self.olcek))
         self._onbellek = {}
 
     @property
@@ -290,7 +307,7 @@ class YayaAgi:
             return self._onbellek[i]
         p = self.baglanan[i] if i < len(self.baglanan) else None
         v = self.graf.findVertex(p) if p is not None else -1
-        out = (v, self.noktalar[i].distance(p) if v >= 0 else math.inf)
+        out = (v, self.noktalar[i].distance(p) / self.olcek if v >= 0 else math.inf)
         self._onbellek[i] = out
         return out
 
@@ -340,15 +357,17 @@ def _ara(a, b, t):
     return QgsPointXY(a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t)
 
 
-def sinir_noktalari(geom) -> list:
-    """Ada sınırının köşeleri ve ``ERISIM_ADIMI`` m aralıklı noktaları (en çok ``EN_COK_ERISIM``)."""
+def sinir_noktalari(geom, adim: float = ERISIM_ADIMI) -> list:
+    """Ada sınırının köşeleri ve ``adim`` aralıklı noktaları (en çok ``EN_COK_ERISIM``).
+
+    ``adim`` katman birimindedir (varsayılan ``ERISIM_ADIMI`` m; ölçekli KRS'de çağıran çevirir)."""
     from qgis.core import QgsGeometry, QgsPointXY
     sinir = QgsGeometry(geom.constGet().boundary()) if geom.constGet() is not None else QgsGeometry()
     if sinir.isEmpty() or sinir.length() <= 0:
         return [geom.pointOnSurface().asPoint()]
     koseler = [QgsPointXY(v.x(), v.y()) for v in sinir.vertices()]
     uzunluk = sinir.length()
-    n = max(4, int(uzunluk / ERISIM_ADIMI))
+    n = max(4, int(uzunluk / max(adim, 1e-9)))
     araliklar = [sinir.interpolate(uzunluk * i / n).asPoint() for i in range(n)]
     out, gorulen = [], set()
     for p in koseler + araliklar:
@@ -414,6 +433,9 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
     if not _metrik_mi(crs):
         raise ErisimHatasi(f"Yol katmanının KRS'si ({crs.authid() or 'tanımsız'}) metre birimli bir projeksiyon "
                            "değil: ağ mesafesi metre olarak ölçülemez. Planı metrik KRS'de (ör. TM/UTM) çizin.")
+    # EPSG:3857 gibi ölçekli "metre" sistemlerde bir yer metresi birden çok katman birimidir: mesafeler,
+    # cephe payı, örnekleme adımı ve erişim alanı tamponu yer metresine göre çevrilir (v1.15).
+    olcek = _yer_metresi_olcegi(crs, _alt(yolorta).extent(), project)
     d = mesafeleri_oku()
     d.update({k: float(v) for k, v in (mesafeler or {}).items() if k in MESAFELER and v and float(v) > 0})
 
@@ -485,10 +507,10 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
     for liste in tesisler.values():
         for t in liste:
             t["noktalar"] = []
-            for p in sinir_noktalari(t["geometri"]):
+            for p in sinir_noktalari(t["geometri"], ERISIM_ADIMI * olcek):
                 t["noktalar"].append(len(noktalar))
                 noktalar.append(p)
-    ag = YayaAgi(yurunebilir_akslar(yolorta), crs, noktalar)
+    ag = YayaAgi(yurunebilir_akslar(yolorta), crs, noktalar, olcek)
     sonuc.dugum, sonuc.kenar = len(ag.xy), ag.kenar_sayisi
     for a in adalar:
         v, a.kapi_m = ag.dugum(a._nokta)
@@ -547,7 +569,7 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
         if endeksler:
             ks.endeks_en_dusuk, ks.endeks_en_yuksek = min(endeksler), max(endeksler)
             ks.endeks_medyan = _medyan(endeksler)
-        ks.erisim_alani = (QgsGeometry.unaryUnion([p.buffer(ERISIM_ALANI_PAYI, 6) for p in parcalar])
+        ks.erisim_alani = (QgsGeometry.unaryUnion([p.buffer(ERISIM_ALANI_PAYI * olcek, 6) for p in parcalar])
                            if parcalar else QgsGeometry())
         sonuc.kategoriler.append(ks)
         if not liste:

@@ -113,8 +113,21 @@ def point_at(coords, t):
     return coords[i] + u * (coords[i + 1] - coords[i])
 
 
+def _point_at_arc(coords, cum, s):
+    """``point_at`` gövdesi, yay uzunlukları hazır verilmiş hâli."""
+    i = int(np.searchsorted(cum, s, side="right")) - 1
+    i = min(max(i, 0), len(coords) - 2)
+    seg_len = cum[i + 1] - cum[i]
+    u = 0.0 if seg_len <= EPS else (s - cum[i]) / seg_len
+    return coords[i] + u * (coords[i + 1] - coords[i])
+
+
 def cut_polyline(coords, t0, t1):
-    """t0 < t1 yay-uzunluğu kesirleri arasındaki alt çizgiyi (polyline) döndürür."""
+    """t0 < t1 yay-uzunluğu kesirleri arasındaki alt çizgiyi (polyline) döndürür.
+
+    v1.15: yay uzunlukları bir kez hesaplanır, ardışık yinelenen noktalar (EPS) tek geçişte
+    ayıklanır; sonuç önceki sürümle aynıdır (öğrenci verisinde izokronun yarı süresi buradaydı).
+    """
     coords = np.asarray(coords, dtype=np.float64)
     cum = _cumlen(coords)
     total = cum[-1]
@@ -122,13 +135,13 @@ def cut_polyline(coords, t0, t1):
     if total <= EPS or t1 - t0 <= EPS:
         return None
     s0, s1 = t0 * total, t1 * total
-    pts = [point_at(coords, t0)]
     inside = (cum > s0 + EPS) & (cum < s1 - EPS)
-    for i in np.nonzero(inside)[0]:
-        pts.append(coords[i])
-    pts.append(point_at(coords, t1))
-    out = np.asarray(pts, dtype=np.float64)
-    keep = [0]
+    out = np.vstack([_point_at_arc(coords, cum, s0), coords[inside], _point_at_arc(coords, cum, s1)])
+    step = np.diff(out, axis=0)
+    far = np.hypot(step[:, 0], step[:, 1]) > EPS
+    if far.all():
+        return out
+    keep = [0]  # yakın noktalar varsa önceki sürümün ardışık ayıklaması
     for i in range(1, len(out)):
         if np.hypot(*(out[i] - out[keep[-1]])) > EPS:
             keep.append(i)
