@@ -914,6 +914,108 @@ def test_eski_enkesit(tmpdir):
         _alan.commitChanges()
 
 
+def _bellek_platformu(parcalar):
+    """[(tür, WKT)] -> geçici kurma katmanı gibi bellek platformu."""
+    from pln3113_nip.core import mpyy_road as mr
+    katman = mr._gecici_platform(QgsWkbTypes.Type.MultiPolygon, QgsProject.instance().crs())
+    katman.startEditing()
+    for tur, wkt in parcalar:
+        katman.addFeature(mr._new_feature(katman, QgsGeometry.fromWkt(wkt), {mr.NESNE_TIP_ALANI: tur}))
+    katman.commitChanges()
+    return katman
+
+
+def _cakisma(katman) -> float:
+    """Bellek platformunda farklı türlerin ortak alanı (m²)."""
+    from pln3113_nip.core import mpyy_road as mr
+    turler = {}
+    for f in katman.getFeatures():
+        turler.setdefault(f[mr.NESNE_TIP_ALANI], []).append(f.geometry())
+    birlesik = {t: QgsGeometry.unaryUnion(v) for t, v in turler.items()}
+    adlar = sorted(birlesik)
+    return sum(birlesik[x].intersection(birlesik[y]).area() for i, x in enumerate(adlar) for y in adlar[i + 1:])
+
+
+def test_tur_kaymasi(tmpdir):
+    """Madde 3: iki kurma pencerede yalnız küçük parçaların türünde ayrılıyorsa pencerenin kurması kabul edilir,
+    parçalar geniş kurmanın türünü alır, türler çakışmaz; tetiklenince QGIS günlüğüne yazılır."""
+    from pln3113_nip.core import mpyy_road as mr
+    from pln3113_nip.tests.test_yol_agi_qgis import _anlik
+
+    print("Yerel kurma denetimi: yalnız tür kayması kabul edilir, parçalar geniş kurmanın türünü alır, çakışma yok")
+    pencere = QgsGeometry.fromWkt("POLYGON((0 0,100 0,100 100,0 100,0 0))")
+    tasit = "POLYGON((0 40,100 40,100 60,0 60,0 40))"
+    kaldirim = "POLYGON((0 60,100 60,100 64,0 64,0 60))"
+    # W2: kaldırımın 1 x 0,4 m'lik ucu taşıt yolunda da var (çakışan türler), W1'de yalnız kaldırım.
+    sliver = "POLYGON((50 60,51 60,51 60.4,50 60.4,50 60))"
+    w1 = _bellek_platformu([(mr.TASIT_YOLU, tasit), (mr.KALDIRIM, kaldirim)])
+    w2 = _bellek_platformu([(mr.TASIT_YOLU, tasit), (mr.TASIT_YOLU, sliver), (mr.KALDIRIM, kaldirim)])
+    kayma = mr._tur_kaymasi(w1, w2, pencere)
+    if kayma:
+        mr._tur_kaymasini_duzelt(w1, kayma)
+    turler = mr._pencere_turleri(w1, pencere)
+    _ok("tür kayması bulunur, parça geniş kurmanın yol içi türünü alır, türler çakışmaz, türsüz platform aynı",
+        kayma is not None and len(kayma) == 1 and kayma[0][1] == mr.TASIT_YOLU and _cakisma(w1) < 1e-6
+        and abs(turler[mr.TASIT_YOLU].area() - 2000.4) < 1e-6 and abs(turler[mr.KALDIRIM].area() - 399.6) < 1e-6,
+        f"{[(round(p.area(), 3), t) for p, t in kayma or []]}, çakışma {_cakisma(w1):.6f}")
+    buyuk = "POLYGON((50 60,52 60,52 60.6,50 60.6,50 60))"  # 1,2 m²: tür kayması sayılmaz
+    w1b = _bellek_platformu([(mr.TASIT_YOLU, tasit), (mr.KALDIRIM, kaldirim)])
+    w2b = _bellek_platformu([(mr.TASIT_YOLU, tasit), (mr.TASIT_YOLU, buyuk), (mr.KALDIRIM, kaldirim)])
+    w2c = _bellek_platformu([(mr.TASIT_YOLU, tasit), (mr.KALDIRIM, kaldirim),
+                             (mr.KALDIRIM, "POLYGON((0 64,1 64,1 64.5,0 64.5,0 64))")])  # türsüz platform farklı
+    _ok("1 m²'den büyük parça ya da türsüz platform farkı tür kayması sayılmaz (tam kurma)",
+        mr._tur_kaymasi(w1b, w2b, pencere) is None and mr._tur_kaymasi(w1b, w2c, pencere) is None)
+
+    # Yerel kurmanın içinde: geniş kurmaya küçük bir tür kayması verilir; yerel kurma bütün ağı kurmaz, günlüğe yazar.
+    from qgis.core import QgsMessageLog
+    alan, cizgi, _ = _ag(tmpdir, "tur_kaymasi", 4)
+    k, eski = _buk(cizgi)
+    asil = mr._pencere_kurulumu
+    gunluk = []
+
+    def kurulum(seritler, kirpma, cikmazlar, diger, ada_kenari, sayac, kenarsiz=False):
+        d, kk, kirpik = asil(seritler, kirpma, cikmazlar, diger, ada_kenari, sayac, kenarsiz)
+        if kenarsiz:  # geniş kurma: pencerenin içinde bir kaldırım parçasının 0,5 m²'si taşıt yoluna da yazılır
+            f = next(f for f in d.getFeatures() if f[mr.NESNE_TIP_ALANI] == mr.KALDIRIM
+                     and f.geometry().intersects(pencere_[0]))
+            n = mr._polygonal(f.geometry().intersection(pencere_[0])).pointOnSurface().asPoint()
+            kare = QgsGeometry.fromPointXY(n).buffer(0.4, 1)
+            parca = mr._polygonal(kare.intersection(f.geometry()))
+            d.startEditing()
+            d.addFeature(mr._new_feature(d, parca, {mr.NESNE_TIP_ALANI: mr.TASIT_YOLU}))
+            d.commitChanges()
+        return d, kk, kirpik
+    pencere_ = []
+    asil_bg = mr._bolgelerle_genislet
+
+    def bg(p, ak, cozumler):
+        out = asil_bg(p, ak, cozumler)
+        pencere_.append(out)
+        return out
+    # Günlük iletisi yakalanır, asıl günlüğe de gider. (messageReceived sinyalinin Qt 6'da varsayılan aşırı yüklemesi
+    # ileti metnini taşımıyor; doğrudan logMessage yakalanır.)
+    asil_log = vars(QgsMessageLog)["logMessage"]
+
+    def log(mesaj, etiket="", *a_, **k_):
+        if etiket == "PLN3113 NİP":
+            gunluk.append(mesaj)
+        asil_log.__get__(None, QgsMessageLog)(mesaj, etiket, *a_, **k_)
+    QgsMessageLog.logMessage = staticmethod(log)
+    mr._pencere_kurulumu, mr._bolgelerle_genislet = kurulum, bg
+    try:
+        s = mr.yol_agini_yerel_kur(k[0], k[1], k[2], eski, k[3], k[4], k[5])
+    finally:
+        mr._pencere_kurulumu, mr._bolgelerle_genislet = asil, asil_bg
+        QgsMessageLog.logMessage = asil_log
+    tur, _kenar, _ada = _anlik(alan, cizgi)
+    cakisma = sum(tur[x].intersection(tur[y]).area() for i, x in enumerate(sorted(tur)) for y in sorted(tur)[i + 1:])
+    _ok("yerel kurmada tür kayması: bütün ağ kurulmaz, kayma sayılır ve QGIS günlüğüne yazılır, platformda çakışma yok",
+        s.get("yerel") and s.get("tur_kaymasi", 0) >= 1 and s.get("yerel_denetim_farki", 0) > mr.YEREL_DENETIM_TOL
+        and any("tür kayması" in g for g in gunluk) and cakisma < 0.01,
+        f"yerel {s.get('yerel')}, kayma {s.get('tur_kaymasi')} ({s.get('tur_kaymasi_alani')} m²), "
+        f"denetim farkı {s.get('yerel_denetim_farki')}, günlük {len(gunluk)}, çakışma {cakisma:.4f}")
+
+
 def run_all(tmpdir):
     test_okumalar(tmpdir)
     test_kavsak_dizini(tmpdir)
@@ -928,6 +1030,7 @@ def run_all(tmpdir):
     test_uyarlanir_gecikme()
     test_islem_icinde_kurmaz(tmpdir)
     test_eski_enkesit(tmpdir)
+    test_tur_kaymasi(tmpdir)
     QgsProject.instance().clear()
     passed = sum(_RESULTS)
     print("-" * 60)
