@@ -16,44 +16,57 @@ from qgis.PyQt.QtGui import QColor
 
 KALDIR = "KALDIR"  # araç kipi: düğümdeki çözümü kaldır, varsayılan tam erişimli kavşağa dön
 
-# Önbelleği geçersiz kılan katman sinyalleri (kavşak düğümleri ve Kavşak / Aks Taşı'nın aks dizini).
+# Önbelleği geçersiz kılan katman sinyalleri (kavşak düğümleri, Kavşak / Aks Taşı'nın aks dizini ve KRS
+# dönüşümleri): nesne ve nitelik değişiklikleri, geri alma, kayıt, alanlar, süzgeç ve katmanın KRS'si.
 _DEGISIM_SINYALLERI = ("featureAdded", "featureDeleted", "geometryChanged", "attributeValueChanged", "dataChanged",
-                       "afterRollBack", "afterCommitChanges", "updatedFields", "subsetStringChanged")
+                       "afterRollBack", "afterCommitChanges", "updatedFields", "subsetStringChanged", "crsChanged")
 
 
 class KatmanIzi:
     """Bir katmanın değişim sinyallerine bağlanıp ``unut`` işlevini çağırır; ``coz`` bütün bağları çözer.
-    Proje katman ekleyip çıkarınca da (başka plan yüklendi) ``unut`` çağrılır; katman silinirken bağ çözülür."""
+    Proje katman ekleyip çıkarınca ya da dönüşüm bağlamı değişince de ``unut`` çağrılır. Katman silinirken
+    ``unut`` ve (verilmişse) ``silindi`` çağrılır; katmanın bağları o anda çözülmez (bkz. ``_siliniyor``)."""
 
-    def __init__(self, unut):
+    def __init__(self, unut, silindi=None):
         self._unut = unut
-        self._baglar = []
+        self._silindi = silindi
+        self._katman_baglari = []
+        self._proje_baglari = []
         self.katman = None
 
     def bagla(self, katman) -> None:
         self.coz()
         self.katman = katman
-        proje = QgsProject.instance()
-        sinyaller = [getattr(katman, ad, None) for ad in _DEGISIM_SINYALLERI]
-        for sinyal in [s for s in sinyaller if s is not None] + [proje.layersAdded, proje.layersRemoved,
-                                                                  proje.transformContextChanged]:
-            sinyal.connect(self._degisti)
-            self._baglar.append((sinyal, self._degisti))
+        for sinyal in [getattr(katman, ad, None) for ad in _DEGISIM_SINYALLERI]:
+            if sinyal is not None:
+                sinyal.connect(self._degisti)
+                self._katman_baglari.append((sinyal, self._degisti))
         katman.willBeDeleted.connect(self._siliniyor)
-        self._baglar.append((katman.willBeDeleted, self._siliniyor))
+        self._katman_baglari.append((katman.willBeDeleted, self._siliniyor))
+        proje = QgsProject.instance()
+        for sinyal in (proje.layersAdded, proje.layersRemoved, proje.transformContextChanged):
+            sinyal.connect(self._degisti)
+            self._proje_baglari.append((sinyal, self._degisti))
 
     def _degisti(self, *_):
         self._unut()
 
     def _siliniyor(self, *_):
-        self.coz()
+        """Katman siliniyor: yalnız başvurular bırakılır. willBeDeleted yayılırken bağ çözmek PyQt'de yuvanın
+        vekilini siler ve QGIS çöker (bkz. yol_agi_izleyici.AgGeriAlma._katman_gidiyor); katman yok olunca Qt
+        onun bağlarını kendisi kaldırır. Proje bağları ``coz``'da (araç bırakılınca) çözülür."""
+        self._katman_baglari = []
+        self.katman = None
         self._unut()
+        if self._silindi is not None:
+            self._silindi()
 
     def coz(self) -> None:
-        for sinyal, yuva in self._baglar:
+        for sinyal, yuva in self._katman_baglari + self._proje_baglari:
             with suppress(TypeError, RuntimeError):
                 sinyal.disconnect(yuva)
-        self._baglar = []
+        self._katman_baglari = []
+        self._proje_baglari = []
         self.katman = None
 
 
