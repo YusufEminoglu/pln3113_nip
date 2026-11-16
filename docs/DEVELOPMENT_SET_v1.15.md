@@ -1,0 +1,161 @@
+# pln3113_nip — Geliştirme seti v1.15
+
+Kaynak: Plan Çiz dışındaki dokuz sayfanın dört bağımsız denetimi (16 Kasım 2026): ağ ve erişim, nüfus /
+NİP & DOP / Ek-2, veri hazırlama ve kod sağlığı, öğrenci deneyimi. Bulguların çoğu offscreen QGIS'te
+yeniden üretildi (öğrencinin 2SFCA verisi dahil).
+
+Hedef: bütün eklentiyi Plan Çiz'in düzeyine çıkarmak. Bu düzeyin ölçütü:
+- her araç sayı ve geometri doğrulayan değer testleriyle korunur (yüklenmesi yetmez);
+- öğrencinin yanlış katman ya da sütun seçmesi sessiz ve inandırıcı görünen yanlış sonuç üretmez, Türkçe
+  ve açık bir uyarıyla durur ya da sorunu söyler;
+- uzun işlerde ilerleme ve iptal vardır, iptal yarım çıktı bırakmaz;
+- sayfalar aynı düzeni, birimleri, sayı biçimini ve sade Türkçeyi kullanır; rehber araçların yaptığını
+  birebir anlatır;
+- kullanımdan kalkmış QGIS yöntemi kalmaz; Hub güvenlik ve Qt6 taramaları temiz kalır.
+
+Set bitince `pf verify pln3113_nip` iki QGIS sürümünde geçer; yeni değer testleri plugins.toml'a kayıtlıdır.
+
+## Aşamalar ve dosya sahipliği
+
+- A. Ortak temel (tek ajan, önce): sütun tahmini, işlem çalıştırıcı (ilerleme, iptal, uyarılar), sayı biçimi,
+  hata yardımcısı, kullanımdan kalkmış alan oluşturma taraması. Yeni modül core/arayuz.py ve core/compat.py.
+  Bu aşama birleşince B dalları ondan açılır.
+- B. Paralel (ayrık dosyalar; dock.py'de her ajan yalnız kendi sayfasının yöntemlerine dokunur):
+  - B1 ağ ve erişim: core/planx_engine/*, ağ algoritmaları, core/erisim.py, Network sayfası.
+  - B2 nüfus, NİP & DOP, Ek-2: core/nip_calculator.py, cohort.py, projection.py, allocation.py,
+    vulnerability.py, tire_constants.py, ek2_kiyas*.py, nip_dashboard_builder.py, ilgili algoritmalar,
+    Nüfus / NİP & DOP / Ek-2 sayfaları.
+  - B3 veri hazırlama: cleaner.py, field_estimator.py, nip_workspace.py, yol algoritmaları (aşama 1-2,
+    toplu platform), alg_birlesik_disa_aktar.py, Geometri / Veritabanı / Yollar / Saha sayfaları,
+    provider.py grupları.
+- C. Arayüz, metin ve rehber (B birleşince): sayfa düzeni, ipuçları, birimler, Türkçe metin, rehber.
+- D. Bağımsız inceleme, iki sürümde tam test, öğrenci verisinde ölçüm, v1.15.0 yayını.
+
+`dock.py`'nin sayfa modüllerine bölünmesi bu sette yok (v1.16): her sayfa bu turda değiştiği için bölme
+şimdi büyük birleştirme çakışması getirir; denetim, B ve C bitince bölmenin güvenli olduğunu gösterdi.
+
+## A. Ortak temel
+
+A1. Sütun tahmini. Bugün her sayfa kendi tahminini yapıyor, büyük-küçük harfe ve Türkçe karaktere duyarlı;
+2SFCA kapasite için `alan_m2`, NİP fonksiyon için `id`, Ek-2 için `alan_m2` seçiliyor. Tek işlev:
+önce tam ad, sonra casefold ile Türkçe eşleşme; sütun türüne bakar (metin istenen yerde sayı seçmez);
+kapasite ve nüfus için alan/m2/area sütunu asla kendiliğinden seçilmez.
+Kabul: `kapasite`, `KAPASİTE`, `NÜFUS`, `Fonksiyon`, `plan_fonksiyon` doğru seçilir; `alan_m2` kapasite ve
+nüfus için seçilmez; sayısal sütun fonksiyon için seçilmez.
+
+A2. İşlem çalıştırıcı. 11 `processing.run` çağrısı arayüzü dondurur, iptal edilemez ve algoritmanın
+uyarılarını öğrenciye göstermez. Ortak yardımcı: ilerleme penceresi (İptal), uyarıları toplayıp sonuç
+penceresine ekler, iptalde katman eklemez, önceki çıktıyı adıyla değiştirir.
+Kabul: NULL kapasiteli koşuda sonuç metni "kapasite değeri boş" içerir; iptalde projeye katman eklenmez;
+iki koşu aynı sayıda katman bırakır.
+
+A3. Sayı biçimi ve hata yardımcısı. Türkçe sayı (%36,44; 12.345; 0,068) tek işlevden; dock'taki 42
+işleyicinin ham hata metni yerine Türkçe ileti + QgsMessageLog'a iz.
+Kabul: zorlanmış bir hatada günlükte iz vardır; sonuç pencerelerinde `\d\.\d` ondalık yoktur.
+
+A4. Kullanımdan kalkmış yöntemler. 138 `QgsField(…, QVariant.X)`, eski filtre ve enum yazımları compat
+yardımcılarına; `hub_qt6_scan -v` uyarıları sıfıra iner.
+Kabul: bütün algoritmalar DeprecationWarning hata sayılarak çalışır; tarama 0 uyarı.
+
+## B1. Ağ ve erişim
+
+B1.1 Eski hazır maliyet sütunları (öğrenci vakası). Metre ile çalışan araçlar (2SFCA, izokron, OD,
+merkezilik) maliyet sütunu açıkça seçilmedikçe uzunluğu kullanır; hazır sütunlar varsa geometriyle
+tutarlılığı denetlenir (maliyet/uzunluk oranı, tek tekrar eden değer, ortak düğüm numarası) ve uyarılır.
+Kabul: öğrenci verisi olduğu gibi verildiğinde sonuç sütunsuz yolla aynıdır (804/1447 ada) ve uyarı çıkar.
+
+B1.2 Ağa bağlanma ve kopukluk. Talep ve donatı en yakın kenara bağlanır, bağlanma mesafesi eklenir;
+ortak köşesi olmayan kesişmeler düğümlenir; poligon donatıya sınırından erişilir; ağdan uzak nokta ve
+ana ağ dışı parça sayılarıyla uyarılır.
+Kabul: yoldan 600 m uzak donatı 400 m'de kapsanmaz; tek akıştaki 700 m'lik nokta 700±1 m okunur;
+düğümsüz kesişme 1000±1 m okunur.
+
+B1.3 Uzun işler. Space Syntax öğrenci verisinde ~23 dk, merkezilik ~44 dk sürüyor. A2 çalıştırıcısı,
+5.000 parça üstünde süre tahmini ve onay, 5.000 düğüm üstünde örneklem varsayılanı; OD için kaynak başına
+tek en kısa yol ağacı.
+Kabul: 1.447×7 OD 30 s altında; iptal katman eklemez.
+
+B1.4 Hesap hataları: betweenness yarıçapı (R=150'de ızgara testi), "Aks merkezilikleri" kapalıyken hata,
+ön cephe (nesne kimliğiyle gruplama, mesafe sınırı, coğrafi KRS reddi), OD (i==j yalnız tek katmanda
+atlanır, ulaşılamayan çift yazılır), A/B karşılaştırmada orta nokta (A==B hiçbir değişiklik vermez),
+2SFCA'da iptal, aynı yerdeki iki donatı (yük kapasiteye göre paylaşılır), EPSG:3857 ölçeklemesi, stiller
+(betw_norm, NACH_<yarıçap>, eşit dilimler).
+Kabul: her biri için denetimdeki sayısal test (tests/test_ag_degerleri_qgis.py).
+
+## B2. Nüfus, NİP & DOP, Ek-2
+
+B2.1 Tek nüfus hesabı. NİP & DOP net ada × yoğunluk, plan bilançosu Ek-1e açıklama 1'e göre brüt yapı
+alanı kullanıyor (aynı planda 2.500 ve 3.750 kişi). İki sayfa da `kademe()`/`dagit()` kullanır,
+YogunlukDeger okunur, "Ç" katlanır ("Çok Yüksek" 401 üstü).
+Kabul: iki sayfada aynı toplam.
+
+B2.2 Tek kullanım sınıflaması. DOP, Ek-2 ve Ek-2 Kıyas sayfaları kullanım sınıfını ayrı ayrı ve alt dize
+eşleşmesiyle buluyor; "TIR, KAMYON, MAKİNE PARKI" yeşil alan, "İLKÖĞRETİM" eğitim dışı sayılıyor.
+Tek sınıflama işlevi `mpyy_tur`'a göre çalışır.
+Kabul: katalogdaki 199 adın hepsi bütün sayfalarda aynı sınıfı alır.
+(DOP'a girip girmeyeceği kararı aşağıda "Karar bekleyenler"de.)
+
+B2.3 Sessiz yanlış sonuçlar: sınır kutusunun ada katmanını kendiliğinden seçmesi (DOP "yasal uygun"
+görünür), sınırdan büyük ada toplamı (yol 0, paylar %117), kesişmede düşen poligon parçası, nüfus
+girişinde noktanın silinmesi ("87571.0" → 875.710), göç oranı 1 kabulü, hedef 0, kural kutusunun açılınca
+yaya katsayısını değiştirmesi, EPSG:3857'de kırılganlık mesafeleri.
+Kabul: her biri ileti verir ya da reddeder; kutu açık/kapalı aynı özet.
+
+B2.4 Kohort 75-79 hayatta kalma (80+ 2045'te %20 düşük). Kabul: durağan girdide 80+ ±%0,1 korunur.
+
+B2.5 Ek-2 nüfus grubu: tek "İlçe projeksiyon nüfusu" girdisi (varsayılan hedef + kırsal).
+Kabul: 65.000 + 26.000 "75.001-150.000" grubuna düşer.
+
+B2.6 Çıktılar: tekrar koşuda katman çoğalması, CSV yerine xlsx, panoda kimlik ve renk, ham anahtar adları.
+
+## B3. Veri hazırlama
+
+B3.1 Saha/Yapı: KAKS ve ortalama kat brüt inşaat alanından; iş sayısı ada başına yuvarlanır; kullanım
+sınıfı ortak tablodan; büyük-küçük harfsiz sütun; metre KRS denetimi; aynı katman ada ve bina olamaz;
+önceki çıktı üzerinde tekrar koşu eski değerleri bırakmaz; uyarılar gösterilir.
+Kabul: denetimdeki altı düzenek (3 katlı blok 3,0 ve 0,12; 30 dükkân 25 iş; KULLANIM; EPSG:4326 ...).
+
+B3.2 Geometri onarımı onarılan poligonu düşürmez; kopya ayıklama öznitelikleri farklı kopyayı silmez,
+benzemeyen poligonu kopya saymaz.
+Kabul: [diken, sıfır alan, geçerli] → 2 nesne; yalnız öznitelikleri aynı kopya silinir.
+
+B3.3 Yollar: aşama 1'de sol ve sağ kaldırım yer değiştiriyor (işaret); aşama 2 ve toplu platform Plan Çiz
+motoruna (`_yollari_kur`) bağlanır (312 parça 92 s → 10 s altı), tek geri alma adımı, iptal geri alır;
+genişlikte "12,5" ve "20 m" okunur, okunamayan uyarılır.
+
+B3.4 Veritabanı ve dışa aktarım: özel KRS korunur, coğrafi KRS reddedilir, e-Plan aktarımı büyük-küçük
+harf farklı yolda kendi girdisini silmez, kaydedilmemiş düzenleme uyarılır.
+
+B3.5 Processing: grup kimliği ve adı birebir, yardım metni boş araç kalmaz; ölü kod (~400 satır) çıkar.
+
+## C. Arayüz, metin ve rehber
+
+C1. Her sayfa Plan Çiz düzeninde: üstte kısa tanım kartı, numaralı adımlar, ana düğme girdilerin hemen
+altında, sonuçlar çalıştırınca açılır; açılış sayfası Plan Çiz.
+Kabul: her sayfada tanım kartı var; ana düğme 1366×728'de kaydırmadan görünür.
+
+C2. Tutarlılık: her girdinin ipucu var; birim yazımı tek ("m"); Türkçe sayı biçimi; "Yeterli (Adequate)"
+gibi karışık etiketler Türkçe.
+
+C3. Türkçe metin Plan Çiz'in diliyle: kalın etiketli satır başları, ünlemler, "Tebrikler!" ve abartılı
+ifadeler kalkar.
+Kabul: arayüzde `<b>…:</b>` etiketi ve "!" ile biten metin yok.
+
+C4. Rehber: sayfa düğmeleri ilgili bölüme açılır; çıktı adları, düğme adları, yöntemler (çürüme işlevi,
+İller Bankası yöntemi, kat varsayımı, kopya ayıklama) kodla aynı; olmayan araç (DEM eğim) anlatılmaz;
+Nüfus ve Yollar sayfalarına adım adım bölüm; matematik KaTeX.
+Kabul: rehberdeki her düğme adı dock'ta vardır.
+
+## Karar bekleyenler (mevzuat yorumu)
+
+K1. DOP'a giren kullanımlar: MİA, lojistik, toplu işyerleri, yükseköğretim, terminal, plaj bugün
+varsayılan olarak DOP (kamu kesintisi) sayılıyor.
+K2. Açık-yeşil göstergesi: "%75 açık-yeşil" hangi kurala dayanmalı (PAİY md. 9 mu, MPYY Ek-2 açıklama 9
+mu), yoksa kaldırılmalı mı.
+K3. Ek-1e'de açık uçlu yoğunluk kademeleri (seyrek 50 altı, çok yüksek 401 üstü) için alt ve üst nüfus
+hesabında hangi sınır kullanılmalı (bugün uydurma 25 ve 600/900).
+K4. Ek-2 nüfus grubu için ilçe projeksiyon nüfusu girdisi (varsayılan hedef + kırsal) doğru mu.
+
+## Bu sette olmayanlar
+- dock.py'nin sayfa modüllerine bölünmesi (v1.16; gerekçe yukarıda).
+- Plan Çiz ve yol motoru (v1.14 serisinde tamamlandı).
