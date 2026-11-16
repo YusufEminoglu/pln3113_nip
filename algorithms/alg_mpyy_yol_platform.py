@@ -15,7 +15,15 @@ from qgis.core import (
     QgsProcessingParameterVectorLayer,
 )
 
-from ..core.mpyy_road import TurluKatman, profil_alanlardan, seritlere_birlestir, yol_ekle
+from ..core.mpyy_road import (
+    IslemIptal,
+    TurluKatman,
+    YolYazmaHatasi,
+    bos_uclar,
+    koruma_uyarisi,
+    profil_alanlardan,
+)
+from ..core.yol_toplu import yol_agini_kur
 
 NUM_DOUBLE = (Qgis.ProcessingNumberParameterType.Double if hasattr(Qgis, "ProcessingNumberParameterType")
               else QgsProcessingParameterNumber.Type.Double)
@@ -61,7 +69,10 @@ class MpyyYolPlatformAlgorithm(QgsProcessingAlgorithm):
             "taşıt yolu = YolGenisligi − 2 × kaldırım − refüj. Birleşik şemada çizgi ve alan katmanı seçilir. "
             "YolGenisligi boş ya da buna "
             "yetmeyen akslar atlanır ve uyarı verilir. Varsayılan olarak yalnız platformu "
-            "olmayan akslar işlenir.\n"
+            "olmayan akslar işlenir.\n\n"
+            "Platform Plan Çiz'in yol ağı kurucusuyla üretilir ve bütün yollar tek düzenleme olarak yazılır: "
+            "katmanlar düzenleme kipinde değilse sonda bir kez kaydedilir, düzenleme kipindeyse tek geri alma "
+            "adımı olur. İptal edilirse katmanlar değişmez.\n"
             "Yeni yolu haritada çizerek üretmek için paneldeki 'MPYY Yol Çiz' aracını kullanın."
         )
 
@@ -105,7 +116,7 @@ class MpyyYolPlatformAlgorithm(QgsProcessingAlgorithm):
         hedef_ada = TurluKatman(ada, "AdaKenari", "cizgi") if birlesik else ada
         kaynak = TurluKatman(yolorta, "Yolorta", "cizgi") if birlesik else yolorta
         akslar = [f for f in kaynak.getFeatures() if f.hasGeometry()]
-        uretilen = atlanan = 0
+        atlanan = 0
         kurulacak = []
         for feature in akslar:
             geom = feature.geometry()
@@ -116,22 +127,38 @@ class MpyyYolPlatformAlgorithm(QgsProcessingAlgorithm):
                     on = geom.intersection(QgsGeometry.unaryUnion(platform)).length()
                     if on >= 0.9 * geom.length():
                         continue
+            if geom.isMultipart():
+                parcalar = geom.asGeometryCollection()
+                if len(parcalar) != 1:
+                    feedback.pushWarning(f"Yolorta #{feature.id()} atlandı: Orta aks tek parça çizgi olmalı.")
+                    atlanan += 1
+                    continue
+                geom = QgsGeometry(parcalar[0])
             try:
                 kurulacak.append((feature.id(), geom, profil_alanlardan(feature, kaldirim, refuj, kose)))
             except (TypeError, ValueError) as exc:
                 feedback.pushWarning(f"Yolorta #{feature.id()} atlandı: {exc}")
                 atlanan += 1
-        # Düğümden düğüme parçalar düz devam ettikleri yerde tek aks olarak kurulur.
-        yollar = seritlere_birlestir(kurulacak)
-        for i, (fid, geom, profil) in enumerate(yollar):
-            if feedback.isCanceled():
-                break
-            feedback.setProgress(100.0 * i / max(1, len(yollar)))
-            try:
-                yol_ekle(geom, profil, None, hedef_diger, hedef_ada, yolorta_yaz=False)
-                uretilen += 1
-            except (TypeError, ValueError) as exc:
-                feedback.pushWarning(f"Yolorta #{fid} atlandı: {exc}")
-                atlanan += 1
+        if not kurulacak:
+            feedback.pushInfo(f"Platformu üretilecek aks yok; atlanan: {atlanan}")
+            return {"URETILEN": 0, "ATLANAN": atlanan}
+        # Plan Çiz'in ağ kurucusu: düğümden düğüme parçalar düz devam ettikleri yerde tek aks olarak
+        # kurulur, kavşaklar sonda bir kez birleştirilir; bütün yazım tek düzenleme adımıdır. Çıkmaz
+        # uçlar bütün ağdan (yalnız platformsuz akslardan değil) bulunur.
+        cikmazlar = bos_uclar([f.geometry() for f in akslar])
+        try:
+            sayac = yol_agini_kur(kurulacak, hedef_diger, hedef_ada, feedback, "Yolorta'dan yol platformu",
+                                  cikmazlar=cikmazlar)
+        except IslemIptal as exc:
+            raise QgsProcessingException("İşlem iptal edildi; katmanlar değiştirilmedi.") from exc
+        except YolYazmaHatasi as exc:
+            raise QgsProcessingException(str(exc)) from exc
+        for hata in sayac["hata"]:
+            feedback.pushWarning(f"{hata} (atlandı)")
+        uyari = koruma_uyarisi(sayac)
+        if uyari:
+            feedback.pushWarning(uyari)
+        uretilen = sayac["yol"]
+        atlanan += len(sayac["hata"])
         feedback.pushInfo(f"Platformu üretilen aks: {uretilen}, atlanan: {atlanan}")
         return {"URETILEN": uretilen, "ATLANAN": atlanan}

@@ -31,6 +31,34 @@ def _bos(v):
     return v is None or (hasattr(v, "isNull") and v.isNull()) or str(v).strip() == ""
 
 
+def ayni_dosya(a: str, b: str) -> bool:
+    """İki yol aynı dosya mı. Windows'ta büyük-küçük harf ve ayraç farkı (C:/x/Plan.gpkg ile
+    c:\\X\\plan.gpkg) aynı dosyadır; ikisi de varsa işletim sistemine de sorulur."""
+    if not a or not b:
+        return False
+    if os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b)):
+        return True
+    if os.path.exists(a) and os.path.exists(b):
+        try:
+            return os.path.samefile(a, b)
+        except OSError:
+            return False
+    return False
+
+
+def dosyadan_katmanlar(proje, yol: str) -> list:
+    """Projede kaynağı verilen dosya olan katmanlar."""
+    if proje is None or not yol:
+        return []
+    return [k for k in proje.mapLayers().values() if ayni_dosya(k.source().split("|")[0], yol)]
+
+
+def kaydedilmemis_metni(katmanlar) -> str:
+    """Kaynak veritabanında kaydedilmemiş düzenleme uyarısı (algoritma ve panel aynı metni kullanır)."""
+    adlar = ", ".join(k.name() for k in katmanlar[:6]) + (" …" if len(katmanlar) > 6 else "")
+    return f"Kaydedilmemiş düzenleme var: {adlar}; aktarım diskteki kaydı kullanır."
+
+
 class BirlesikDisaAktarAlgorithm(QgsProcessingAlgorithm):
     INPUT = "INPUT"
     OUTPUT = "OUTPUT"
@@ -45,7 +73,7 @@ class BirlesikDisaAktarAlgorithm(QgsProcessingAlgorithm):
         return "02. NİP Çizim Veritabanı ve Şablonu"
 
     def groupId(self):
-        return "02_nip_veritabani"
+        return "02_nip_cizim_sablonu"
 
     def createInstance(self):
         return BirlesikDisaAktarAlgorithm()
@@ -68,17 +96,41 @@ class BirlesikDisaAktarAlgorithm(QgsProcessingAlgorithm):
         self.addOutput(QgsProcessingOutputNumber("AKTARILAN", "Aktarılan nesne"))
         self.addOutput(QgsProcessingOutputNumber("ATLANAN", "Türü belirsiz, aktarılmayan nesne"))
 
+    @staticmethod
+    def _hedef(hedef: str) -> str:
+        return hedef if hedef.lower().endswith(".gpkg") else hedef + ".gpkg"
+
+    def prepareAlgorithm(self, parameters, context, feedback):
+        # Ana iş parçacığında: projedeki katmanlar burada okunur (işlem arka planda koşabilir).
+        kaynak = self.parameterAsFile(parameters, self.INPUT, context)
+        hedef = self._hedef(self.parameterAsFileOutput(parameters, self.OUTPUT, context))
+        proje = context.project() or QgsProject.instance()
+        if ayni_dosya(hedef, kaynak):
+            raise QgsProcessingException("Çıktı girdiyle aynı dosya olamaz.")
+        acik = dosyadan_katmanlar(proje, hedef)
+        if acik:
+            raise QgsProcessingException(
+                f"Çıktı dosyası projede açık ({', '.join(k.name() for k in acik[:4])}"
+                f"{' …' if len(acik) > 4 else ''}); başka bir ad seçin ya da bu katmanları projeden kaldırın.")
+        degisen = [k for k in dosyadan_katmanlar(proje, kaynak) if isinstance(k, QgsVectorLayer) and k.isModified()]
+        if degisen and feedback is not None:
+            feedback.pushWarning(kaydedilmemis_metni(degisen))
+        return True
+
     def processAlgorithm(self, parameters, context, feedback):
         kaynak = self.parameterAsFile(parameters, self.INPUT, context)
-        hedef = self.parameterAsFileOutput(parameters, self.OUTPUT, context)
+        hedef = self._hedef(self.parameterAsFileOutput(parameters, self.OUTPUT, context))
         if detect_nip_schema(kaynak) != SCHEMA_BIRLESIK:
             raise QgsProcessingException("Girdi birleşik MPYY NİP veritabanı değil (nip_alan / nip_cizgi / nip_nokta yok).")
-        if not hedef.lower().endswith(".gpkg"):
-            hedef += ".gpkg"
-        if os.path.abspath(hedef) == os.path.abspath(kaynak):
+        if ayni_dosya(hedef, kaynak):
             raise QgsProcessingException("Çıktı girdiyle aynı dosya olamaz.")
         if os.path.exists(hedef):
-            os.remove(hedef)
+            try:
+                os.remove(hedef)
+            except OSError as exc:
+                raise QgsProcessingException(
+                    f"Var olan çıktı dosyası silinemedi ({exc.strerror}); dosya başka bir programda açık olabilir."
+                ) from exc
 
         katmanlar = {s: _stilsiz(f"{kaynak}|layername={spec['tablo']}") for s, spec in SINIFLAR.items()}
         crs = katmanlar["alan"].crs()

@@ -34,7 +34,7 @@ from qgis.PyQt.QtCore import QBuffer, QByteArray, QIODevice
 from qgis.PyQt.QtGui import QImage
 from qgis.PyQt.QtXml import QDomDocument
 
-from .compat import FIELD_DOUBLE, FIELD_INT, FIELD_STRING, stili_veritabanina_yaz
+from .compat import FIELD_DOUBLE, FIELD_INT, FIELD_STRING
 from .nip_checks import apply_checks
 from .secim_vurgusu import vurgu_uygula
 
@@ -182,15 +182,70 @@ def caption(code: str) -> str:
     return re.sub(r"(?<=[A-Za-z])(?=[0-9])|(?<=[0-9])(?=[A-Za-z])", " ", text).strip()
 
 
+COGRAFI_KRS_ILETISI = "Seçilen KRS coğrafi (derece); TM dilimi seçin (ör. EPSG:5253)."
+_GDAL_OTORITELERI = ("EPSG", "ESRI", "IAU_2015", "IGNF")
+
+
+def _gdal_wkt(crs: QgsCoordinateReferenceSystem) -> str:
+    if hasattr(Qgis, "CrsWktVariant"):
+        return crs.toWkt(Qgis.CrsWktVariant.PreferredGdal)
+    return crs.toWkt(QgsCoordinateReferenceSystem.WktVariant.WKT_PREFERRED_GDAL)
+
+
+def plan_krs(value=None) -> QgsCoordinateReferenceSystem:
+    """Yeni plan veritabanının KRS'si (panel ve Processing aracı bunu kullanır).
+
+    Boş ya da geçersiz KRS varsayılan EPSG:5253 olur; coğrafi (derece) KRS ValueError ile reddedilir:
+    plan çizimi ve bütün ölçüler metredir. create_nip_workspace kütüphane işlevi olarak coğrafi KRS'yi
+    yine yazar: dışarıdan gelen ya da eski planlarda denetimlerin (e-Plan ön denetimi, erişim) anlamlı
+    hata verdiği o dosyalarla sınanır.
+    """
+    crs = value if isinstance(value, QgsCoordinateReferenceSystem) else QgsCoordinateReferenceSystem(str(value or ""))
+    if not crs.isValid():
+        crs = QgsCoordinateReferenceSystem("EPSG:5253")
+    if crs.isGeographic():
+        raise ValueError(COGRAFI_KRS_ILETISI)
+    return crs
+
+
 def _crs_srs(value):
-    """QgsCoordinateReferenceSystem veya authid stringinden osr.SpatialReference üretir."""
-    crs = value if isinstance(value, QgsCoordinateReferenceSystem) else QgsCoordinateReferenceSystem(str(value))
+    """QgsCoordinateReferenceSystem (önerilen) ya da authid metninden osr.SpatialReference üretir.
+
+    Kod verilmemiş (boş) KRS varsayılan EPSG:5253 olur. Özel (kullanıcı tanımlı, PROJ ya da WKT ile
+    kurulmuş) KRS tanımıyla yazılır: yalnız authid geçirilince boş kalıp 5253'e düşüyordu.
+    """
+    crs = value if isinstance(value, QgsCoordinateReferenceSystem) else QgsCoordinateReferenceSystem(str(value or ""))
     if not crs.isValid():
         crs = QgsCoordinateReferenceSystem("EPSG:5253")
     srs = osr.SpatialReference()
-    if srs.SetFromUserInput(crs.authid() or crs.toWkt()) != 0:
-        raise ValueError("GDAL seçilen KRS'yi okuyamıyor")
+    authid = crs.authid()
+    if authid and authid.split(":")[0].upper() in _GDAL_OTORITELERI:
+        try:
+            if srs.SetFromUserInput(authid) == 0:
+                return srs
+        except RuntimeError:  # gdal.UseExceptions: GDAL kodu tanımıyor, tanımla denenir
+            srs = osr.SpatialReference()
+    try:
+        okundu = srs.SetFromUserInput(_gdal_wkt(crs)) == 0
+    except RuntimeError:
+        okundu = False
+    if not okundu:
+        raise ValueError(f"GDAL seçilen KRS'yi okuyamıyor ({authid or crs.description() or 'tanımsız'}).")
     return srs
+
+
+def stil_kaydet(katman, ad: str, aciklama: str) -> str:
+    """Stili GeoPackage'a varsayılan olarak yazar; hata metnini döndürür (başarıda boş).
+
+    compat.stili_veritabanina_yaz ile aynı çağrı (3.42+ saveStyleToDatabaseV2, öncesi eski yöntem),
+    ama sonucu okunur: yazılamayan stil sessiz kalmaz. (Ortaklaştırılabilir: compat'a taşınabilir.)
+    """
+    if hasattr(katman, "saveStyleToDatabaseV2"):
+        sonuc = katman.saveStyleToDatabaseV2(ad, aciklama, True, "")
+    else:
+        sonuc = katman.saveStyleToDatabase(ad, aciklama, True, "")
+    hata = sonuc[-1] if isinstance(sonuc, tuple) else sonuc
+    return str(hata or "").strip()
 
 
 def get_nip_schema() -> dict:
@@ -447,37 +502,6 @@ def yedek_sembol(geometri: str):
     return QgsFillSymbol.createSimple({"color": "0,0,0,0", "outline_color": "#374151", "outline_width": "0.4"})
 
 
-def yolorta_etiketi(layer: QgsVectorLayer, filtre: str = "") -> None:
-    """Yolorta aksına genişlik etiketi ("12 m"), e-Plan gösterimindeki gibi aks üzerinde."""
-    from qgis.core import QgsPalLayerSettings, QgsTextBufferSettings, QgsTextFormat, QgsVectorLayerSimpleLabeling
-    from qgis.PyQt.QtGui import QColor, QFont
-    ayar = QgsPalLayerSettings()
-    kosul = f"{filtre} AND " if filtre else ""
-    ayar.fieldName = f"CASE WHEN {kosul}\"YolGenisligi\" IS NOT NULL THEN format_number(\"YolGenisligi\", 0) || ' m' END"
-    ayar.isExpression = True
-    if hasattr(Qgis, "LabelPlacement"):
-        ayar.placement = Qgis.LabelPlacement.Line
-    else:
-        ayar.placement = QgsPalLayerSettings.Placement.Line
-    # Pafta ölçüsü (8 punto yazı, 0,8 mm tampon) 1:5000'de zemin metresine: yazı aksla birlikte ölçeklenir.
-    carpan = PLAN_OLCEGI / 1000.0
-    fmt = QgsTextFormat()
-    # Aile açıkça verilir: e-Plan sembol yazı tipleri yüklüyken varsayılan aile rakamları işarete çevirebilir.
-    fmt.setFont(QFont("Arial"))
-    fmt.setSizeUnit(Qgis.RenderUnit.MetersInMapUnits)
-    fmt.setSize(8 * 25.4 / 72.0 * carpan)
-    fmt.setColor(QColor("#111827"))
-    buf = QgsTextBufferSettings()
-    buf.setEnabled(True)
-    buf.setSizeUnit(Qgis.RenderUnit.MetersInMapUnits)
-    buf.setSize(0.8 * carpan)
-    buf.setColor(QColor("white"))
-    fmt.setBuffer(buf)
-    ayar.setFormat(fmt)
-    layer.setLabeling(QgsVectorLayerSimpleLabeling(ayar))
-    layer.setLabelsEnabled(True)
-
-
 def sqlite_artiklarini_temizle(output) -> None:
     """Silinmiş bir GeoPackage'tan kalan -wal ve -shm dosyalarını siler.
 
@@ -625,6 +649,7 @@ def create_mpyy_117_workspace(output_path: str, crs="EPSG:5253", ek_alanlar: boo
     # eklentisiz açıldığında da kontroller çalışır. load_mpyy_117_layers
     # başvuruları katman kimlikleriyle yeniler (katman adı değişse de çalışır).
     name_refs = {ft["name"]: _expr_string(caption(ft["name"])) for ft in schema["feature_types"] if ft["geometry"]}
+    stil_hatalari = []
     for ft in schema["feature_types"]:
         tname = ft["name"]
         lyr = QgsVectorLayer(f"{output}|layername={tname}", tname, "ogr")
@@ -641,9 +666,16 @@ def create_mpyy_117_workspace(output_path: str, crs="EPSG:5253", ek_alanlar: boo
         sinir_yazilari(lyr, kayitli_sinir_yazilari(lyr))
         if ft["geometry"]:
             apply_checks(lyr, ft, name_refs, caption)
-        with contextlib.suppress(Exception):
-            stili_veritabanina_yaz(lyr, "MPYY 1.1.7", "MPYY 1.1.7 NİP Şablon Formu")
+        hata = stil_kaydet(lyr, "MPYY 1.1.7", "MPYY 1.1.7 NİP Şablon Formu")
+        if hata:
+            stil_hatalari.append(f"{tname}: {hata}")
         del lyr
+    if stil_hatalari:
+        from qgis.core import QgsMessageLog
+        from .arayuz import GUNLUK_ETIKETI
+        QgsMessageLog.logMessage(
+            f"{len(stil_hatalari)} katmanın stili veritabanına yazılamadı (katmanlar varsayılan stille açılır): "
+            + "; ".join(stil_hatalari[:10]), GUNLUK_ETIKETI, Qgis.MessageLevel.Warning)
 
     return str(output)
 
@@ -732,8 +764,12 @@ def create_yerel_nip_workspace(output_path: str, crs="EPSG:5253") -> str:
                         feature.SetFieldNull(column)
                     else:
                         feature.SetField(column, value)
-                with contextlib.suppress(Exception):
-                    layer.CreateFeature(feature)
+                try:
+                    yazildi = layer.CreateFeature(feature) == 0
+                except RuntimeError as exc:  # gdal.UseExceptions
+                    raise RuntimeError(f"{table} sözlük satırı yazılamadı: {exc}") from exc
+                if not yazildi:
+                    raise RuntimeError(f"{table} sözlük satırı yazılamadı.")
         source = None
 
         con = sqlite3.connect(staged)

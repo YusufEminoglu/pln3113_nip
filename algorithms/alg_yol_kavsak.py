@@ -14,6 +14,7 @@ ada halkaları oluşturur; 3. aşama (poligonlaştırma) bunları doğrudan kull
 from __future__ import annotations
 
 from qgis.core import (
+    Qgis,
     QgsFeature,
     QgsFeatureSink,
     QgsField,
@@ -30,8 +31,11 @@ from qgis.core import (
 )
 
 from ..core.compat import FIELD_DOUBLE, FIELD_LONG, FIELD_STRING
+from ..core.yol_toplu import yol_agini_kur
 
 _KALDIRIM_SINIRI = 0.0  # 1. aşamada kaldırım sütunu yoksa bordür çizgisi yoktur
+NO_THREADING = (Qgis.ProcessingAlgorithmFlag.NoThreading if hasattr(Qgis, "ProcessingAlgorithmFlag")
+                else QgsProcessingAlgorithm.Flag.FlagNoThreading)
 
 
 def _deger(feature, ad, varsayilan=None):
@@ -101,6 +105,10 @@ class YolKavsakTrimAlgorithm(QgsProcessingAlgorithm):
     def groupId(self):
         return '03_yol_geometri_uretimi'
 
+    def flags(self):
+        # Plan Çiz yol kurucusu modül düzeyinde durum tutar: ana iş parçacığında çalışır.
+        return super().flags() | NO_THREADING
+
     def shortHelpString(self):
         return (
             "1. aşamanın (Yol Platformu, Kaldırım ve Refüj Çizgileri) çıktısını alır. Her yol aksı, "
@@ -165,7 +173,8 @@ class YolKavsakTrimAlgorithm(QgsProcessingAlgorithm):
         return {k: y for k, y in yollar.items() if y["aks"] is not None}
 
     def processAlgorithm(self, parameters, context, feedback):
-        from ..core.mpyy_road import NESNE_TIP_ALANI, REFUJ, TASIT_YOLU, YolProfili, yol_ekle
+        from ..core import mpyy_road as mr
+        from ..core.mpyy_road import NESNE_TIP_ALANI, REFUJ, TASIT_YOLU, YolProfili
 
         source = self.parameterAsSource(parameters, self.INPUT, context)
         if not source:
@@ -185,19 +194,8 @@ class YolKavsakTrimAlgorithm(QgsProcessingAlgorithm):
 
         yollar = self._yollar(source, feedback)
         feedback.pushInfo(f"{len(yollar)} yol aksı bulundu.")
-        authid = crs.authid() or "EPSG:5253"
-        diger = QgsVectorLayer(f"MultiPolygon?crs={authid}&field={NESNE_TIP_ALANI}:string", "platform", "memory")
-        ada = QgsVectorLayer(f"LineString?crs={authid}&field=AdaKenariCizgiTip:string&field=CizgiKalinligi:double",
-                             "ada_kenari", "memory")
-        diger.setCrs(crs)
-        ada.setCrs(crs)
-        diger.startEditing()
-        ada.startEditing()
-
-        kavsak = 0
-        for i, (anahtar, yol) in enumerate(yollar.items()):
-            if feedback.isCanceled():
-                break
+        akslar = []
+        for anahtar, yol in yollar.items():
             refuj, sol, sag = max(0.0, yol["refuj"]), max(0.0, yol["sol"]), max(0.0, yol["sag"])
             tasit = yol["genislik"] - refuj - sol - sag
             if tasit <= 0.5:
@@ -205,17 +203,29 @@ class YolKavsakTrimAlgorithm(QgsProcessingAlgorithm):
                 continue
             profil = YolProfili(serit_sayisi=1, serit_genisligi=tasit / 2.0, refuj=refuj,
                                 sol_kaldirim=sol, sag_kaldirim=sag, kose_yaricapi=radius)
-            for parca in _cizgiler(yol["aks"]):
-                try:
-                    sonuc = yol_ekle(parca, profil, None, diger, ada, yolorta_yaz=False)
-                except ValueError as e:
-                    feedback.pushWarning(f"Yol {anahtar}: {e}")
-                    continue
-                kavsak += sonuc.get("kavsak", 0)
-            feedback.setProgress(int((i + 1) / max(1, len(yollar)) * 90))
-        diger.commitChanges()
-        ada.commitChanges()
-        feedback.pushInfo(f"{kavsak} kavşak çözüldü.")
+            akslar += [(anahtar, parca, profil) for parca in _cizgiler(yol["aks"])]
+
+        # Ara katmanlar: platform ve ada kenarı Plan Çiz'in yol motoruyla (aynı kurucu) kurulur.
+        authid = crs.authid() or "EPSG:5253"
+        diger = QgsVectorLayer(f"MultiPolygon?crs={authid}&field={NESNE_TIP_ALANI}:string", "platform", "memory")
+        ada = QgsVectorLayer(f"LineString?crs={authid}&field=AdaKenariCizgiTip:string&field=CizgiKalinligi:double",
+                             "ada_kenari", "memory")
+        diger.setCrs(crs)
+        ada.setCrs(crs)
+        try:
+            # Platform poligonları atılır, yalnız çizgileri yazılır: kavşak parçalarının birleştirilmesi gerekmez.
+            sayac = yol_agini_kur(akslar, diger, ada, feedback, "Kavşak kırpma", geri_alma_zinciri=False,
+                                  birlestir=False)
+        except mr.IslemIptal as exc:
+            raise QgsProcessingException("İşlem iptal edildi; çıktı yazılmadı.") from exc
+        except mr.YolYazmaHatasi as exc:
+            raise QgsProcessingException(str(exc)) from exc
+        for hata in sayac["hata"]:
+            feedback.pushWarning(hata.replace("Yolorta ", "Yol ", 1))
+        feedback.pushInfo(f"{sayac['yol']} yol kuruldu, {sayac['kavsak']} kavşak çözüldü.")
+        uyari = mr.koruma_uyarisi(sayac)
+        if uyari:
+            feedback.pushWarning(uyari)
 
         def yaz(geom, tur, yan, type_link, yol=None, anahtar=None, genislik=None):
             for parca in _cizgiler(geom):
