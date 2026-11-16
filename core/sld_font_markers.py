@@ -234,7 +234,7 @@ def _birimler():
     if hasattr(Qgis, "RenderUnit"):
         return Qgis.RenderUnit.MetersInMapUnits, Qgis.RenderUnit.Millimeters
     from qgis.core import QgsUnitTypes
-    return QgsUnitTypes.RenderMetersInMapUnits, QgsUnitTypes.RenderMillimeters
+    return QgsUnitTypes.RenderUnit.RenderMetersInMapUnits, QgsUnitTypes.RenderUnit.RenderMillimeters
 
 
 def _metre_mm(symbol) -> None:
@@ -260,8 +260,8 @@ def _metreye(deger: float, birim, olcek: float):
         mm_birim, pt_birim, px_birim = Qgis.RenderUnit.Millimeters, Qgis.RenderUnit.Points, Qgis.RenderUnit.Pixels
     else:
         from qgis.core import QgsUnitTypes
-        mm_birim, pt_birim, px_birim = (QgsUnitTypes.RenderMillimeters, QgsUnitTypes.RenderPoints,
-                                        QgsUnitTypes.RenderPixels)
+        mm_birim, pt_birim, px_birim = (QgsUnitTypes.RenderUnit.RenderMillimeters, QgsUnitTypes.RenderUnit.RenderPoints,
+                                        QgsUnitTypes.RenderUnit.RenderPixels)
     if birim == mm_birim:
         return deger * olcek / 1000.0
     if birim == pt_birim:
@@ -472,7 +472,7 @@ def _dizilis_uygula(ust, dizilis, daire) -> None:
         ust.setPlacements(Qgis.MarkerLinePlacement.Interval)
     else:
         from qgis.core import QgsTemplatedLineSymbolLayerBase
-        ust.setPlacement(QgsTemplatedLineSymbolLayerBase.Interval)
+        ust.setPlacement(QgsTemplatedLineSymbolLayerBase.Placement.Interval)
     ust.setInterval(aralik)
     ust.setIntervalUnit(daire.sizeUnit())
     ust.setOffsetAlongLine(kaydirma)

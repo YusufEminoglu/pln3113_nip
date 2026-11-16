@@ -1257,7 +1257,7 @@ def yakalamayi_ac(project: QgsProject) -> bool:
     if hasattr(Qgis, "SnappingType"):
         cfg.setTypeFlag(Qgis.SnappingType.Vertex | Qgis.SnappingType.Segment)
     else:
-        cfg.setTypeFlag(QgsSnappingConfig.SnappingTypes(QgsSnappingConfig.VertexFlag | QgsSnappingConfig.SegmentFlag))
+        cfg.setTypeFlag(QgsSnappingConfig.SnappingTypes(QgsSnappingConfig.SnappingTypes.VertexFlag | QgsSnappingConfig.SnappingTypes.SegmentFlag))
     cfg.setTolerance(12)
     cfg.setUnits(Qgis.MapToolUnit.Pixels if hasattr(Qgis, "MapToolUnit") else QgsTolerance.UnitType.Pixels)
     cfg.setIntersectionSnapping(True)

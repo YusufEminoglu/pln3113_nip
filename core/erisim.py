@@ -194,7 +194,7 @@ def _metrik_mi(crs) -> bool:
     from qgis.core import Qgis, QgsUnitTypes
     if not crs.isValid() or crs.isGeographic():
         return False
-    metre = Qgis.DistanceUnit.Meters if hasattr(Qgis, "DistanceUnit") else QgsUnitTypes.DistanceMeters
+    metre = Qgis.DistanceUnit.Meters if hasattr(Qgis, "DistanceUnit") else QgsUnitTypes.DistanceUnit.DistanceMeters
     return crs.mapUnits() == metre
 
 
@@ -242,7 +242,7 @@ def _her_iki_yon():
     grup = getattr(QgsVectorLayerDirector, "Direction", None)
     if grup is not None and hasattr(grup, "DirectionBoth"):
         return grup.DirectionBoth
-    return QgsVectorLayerDirector.DirectionBoth
+    return QgsVectorLayerDirector.Direction.DirectionBoth
 
 
 class YayaAgi:

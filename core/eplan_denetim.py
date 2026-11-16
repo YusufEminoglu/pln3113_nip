@@ -429,7 +429,7 @@ def _metre_mi(crs) -> bool:
     birim = crs.mapUnits()
     if hasattr(Qgis, "DistanceUnit"):
         return birim == Qgis.DistanceUnit.Meters
-    return birim == QgsUnitTypes.DistanceMeters
+    return birim == QgsUnitTypes.DistanceUnit.DistanceMeters
 
 
 def _krs(katmanlar, ekle) -> bool:
@@ -529,13 +529,13 @@ if hasattr(Qgis, "FieldOrigin"):
     _IFADE_KOKENI = Qgis.FieldOrigin.Expression
 else:
     from qgis.core import QgsFields
-    _IFADE_KOKENI = QgsFields.OriginExpression
+    _IFADE_KOKENI = QgsFields.FieldOrigin.OriginExpression
 
 
 def _geometrisiz():
     if hasattr(Qgis, "FeatureRequestFlag"):
         return Qgis.FeatureRequestFlag.NoGeometry
-    return QgsFeatureRequest.NoGeometry
+    return QgsFeatureRequest.Flag.NoGeometry
 
 
 # ---------------------------------------------------------------------------

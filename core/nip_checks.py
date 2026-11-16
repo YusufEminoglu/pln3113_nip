@@ -196,7 +196,7 @@ def _is_expression_origin(origin) -> bool:
     with suppress(AttributeError):
         candidates.append(Qgis.FieldOrigin.Expression)
     with suppress(AttributeError):
-        candidates.append(QgsFields.OriginExpression)
+        candidates.append(QgsFields.FieldOrigin.OriginExpression)
     return any(origin == c for c in candidates)
 
 
@@ -289,12 +289,12 @@ _PLATFORM_ORANI = 0.9  # aksın bundan azı platform üzerindeyse "yol platformu
 if hasattr(Qgis, "FeatureRequestFlag"):
     _GEOMETRISIZ = Qgis.FeatureRequestFlag.NoGeometry
 else:  # QGIS 3.22 - 3.34
-    _GEOMETRISIZ = QgsFeatureRequest.NoGeometry
+    _GEOMETRISIZ = QgsFeatureRequest.Flag.NoGeometry
 if hasattr(Qgis, "GeometryType"):
     _POLIGON = Qgis.GeometryType.Polygon
 else:  # QGIS 3.22 - 3.28
     from qgis.core import QgsWkbTypes
-    _POLIGON = QgsWkbTypes.PolygonGeometry
+    _POLIGON = QgsWkbTypes.GeometryType.PolygonGeometry
 
 
 def _geometrisiz(istek):
