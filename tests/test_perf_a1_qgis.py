@@ -401,6 +401,15 @@ def test_varsayilanlar(tmpdir):
     fa = alan.getFeature(a)
     _ok("fonksiyon silinince tür boşalır, QGIS yoluyla aynı", _bos(fa["mpyy_tur"]) and degerler(a) == degerler(b),
         str(fa["mpyy_tur"]))
+    # Adım iptali (destroyEditCommand): değişiklikler geri alınır, geri alınırken varsayılan yazılmaz
+    oncesi = degerler(a)
+    tarih = alan.getFeature(a)["son_tarih"]
+    alan.beginEditCommand("İptal")
+    tasi(a, QgsGeometry(alan.getFeature(a).geometry()))
+    alan.changeAttributeValue(a, alan.fields().indexOf("fonksiyon"), "EĞİTİM ALANI")
+    alan.destroyEditCommand()
+    _ok("adım iptal edilince değerler ve tarih eski, varsayılanlar açık", degerler(a) == oncesi
+        and alan.getFeature(a)["son_tarih"] == tarih and _guncellenen(alan) == guncellenen)
     alan.rollBack()
     _ok("rollBack sonrası varsayılanlar açık", _guncellenen(alan) == guncellenen)
     project.clear()

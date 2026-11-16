@@ -1170,7 +1170,10 @@ def varsayilanlari_adimda_yaz(layer: QgsVectorLayer) -> None:
     layer.editingStarted.connect(lambda: _adim_bitti(layer, durum))
     layer.geometryChanged.connect(lambda fid, *_a: _adim_degisimi(layer, durum, fid))
     layer.attributeValueChanged.connect(lambda fid, *_a: _adim_degisimi(layer, durum, fid))
-    for sinyal in (layer.editCommandEnded, layer.editCommandDestroyed, layer.editingStopped, layer.afterRollBack):
+    # Geri alma yığınının sırası adım kapanınca (endMacro) değişir: adım iptalinde (destroyEditCommand)
+    # değişiklikler bundan sonra geri alınır; geri alınırken varsayılan yazılmamalı.
+    for sinyal in (layer.undoStack().indexChanged, layer.editCommandEnded, layer.editCommandDestroyed,
+                   layer.editingStopped, layer.afterRollBack):
         sinyal.connect(lambda *_a: _adim_bitti(layer, durum))
     layer.willBeDeleted.connect(lambda lid=lid: _ADIM.pop(lid, None))
 
