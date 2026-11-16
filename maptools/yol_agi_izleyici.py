@@ -751,7 +751,9 @@ class YolAgiIzleyici(QObject):
             self._kirli.add(fid)  # enkesit ya da tür değişmiş olabilir
         if self._kuruluyor or self._yalniz_kayit:
             return
-        if ad in ENKESIT_ALANLARI and self._yol_mu(fid):
+        # Tür değişimi (ör. fonksiyon değişince güncellemede uygulanan varsayılan) aksı ağdan çıkarır ya da ağa
+        # katar: önbellekteki (yol olan) aksın eski hali bilinir, yeni yol olanınki bilinmez (tam kurma).
+        if (ad in ENKESIT_ALANLARI or ad == "mpyy_tur") and self._yol_mu(fid):
             self._degisti(fid)
 
     def _silindi(self, fid):

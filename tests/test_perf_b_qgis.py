@@ -1125,6 +1125,53 @@ def test_yoltip_kurar(tmpdir):
         f"kurma {n2} (yerel {gelen2[0].get('yerel') if gelen2 else None}), fark {fark2}, ada {ada2} {hatalar}")
 
 
+def test_yol_turu_degisimi(tmpdir):
+    """Aksın fonksiyonu yol olmayan bir fonksiyona (demiryolu) değişince türü (mpyy_tur) güncellemede uygulanan
+    varsayılanla değişir, aks ağdan çıkar: izleyici aksın eski haliyle yerel kurar, platformu kalkar. Yola geri
+    dönünce yine kurar (eski hali bilinmez: tam kurma). Önce ikisi de kurulmuyor, platform eski haliyle kalıyordu."""
+    from pln3113_nip.core import mpyy_road as mr
+    from pln3113_nip.maptools import yol_agi_izleyici as yi
+    from pln3113_nip.tests.test_yol_agi_qgis import X0, Y0, _anlik, _orta_dikey
+
+    print("Canlı izleyici: aks yol olmaktan çıkınca ya da yola dönünce ağ kurulur")
+    alan, cizgi, _ = _ag(tmpdir, "yol_turu", 4)
+    hedef, c, y1, y2 = _orta_dikey(cizgi, 1.5)
+    orta = QgsGeometry.fromPointXY(QgsPointXY(X0 + c, Y0 + (y1 + y2) / 2.0))
+    ai = cizgi.fields().indexOf
+    sonuclar = []
+    for fonksiyon in ("DEMİRYOLU", "İKİNCİ DERECE YOL"):
+        izleyici = yi.YolAgiIzleyici(gecikme_ms=50)
+        gelen, hatalar = [], []
+        izleyici.guncellendi.connect(gelen.append)
+        izleyici.hata.connect(hatalar.append)
+        izleyici.etkin(True)
+        try:
+            cizgi.startEditing()
+            cizgi.changeAttributeValue(hedef.id(), ai("fonksiyon"), fonksiyon)
+            _sakin(izleyici)
+            tur = next(cizgi.getFeatures(QgsFeatureRequest(hedef.id())))["mpyy_tur"]
+            cizgi.commitChanges()
+            if alan.isEditable():
+                alan.commitChanges()
+            _sakin(izleyici)
+        finally:
+            izleyici.etkin(False)
+        platform, _k, _a = _anlik(alan, cizgi)
+        ortada = mr.TASIT_YOLU in platform and platform[mr.TASIT_YOLU].intersects(orta)
+        fark, ada = _yerel_tam_farki(alan, cizgi)
+        sonuclar.append((fonksiyon, tur, len(gelen), gelen[0].get("yerel") if gelen else None, ortada, fark, ada,
+                         hatalar))
+    (_f1, tur1, n1, yerel1, orta1, fark1, ada1, h1), (_f2, tur2, n2, yerel2, orta2, fark2, ada2, h2) = sonuclar
+    _ok("yol demiryolu olunca (tür güncellemede değişir) izleyici aksın eski haliyle yerel kurar, platformu kalkar",
+        tur1 == "Demiryolu" and n1 == 1 and yerel1 and not orta1 and not h1
+        and all(v < 0.05 for v in fark1.values()) and ada1 < 0.05,
+        f"tür {tur1}, kurma {n1} (yerel {yerel1}), platform ortada {orta1}, tam kurmayla fark {fark1}, ada {ada1} {h1}")
+    _ok("yola dönünce izleyici kurar (eski hali bilinmez: tam kurma), platform geri gelir",
+        tur2 == "Yolorta" and n2 == 1 and yerel2 is False and orta2 and not h2
+        and all(v < 0.05 for v in fark2.values()) and ada2 < 0.05,
+        f"tür {tur2}, kurma {n2} (yerel {yerel2}), platform ortada {orta2}, tam kurmayla fark {fark2}, ada {ada2} {h2}")
+
+
 def run_all(tmpdir):
     test_okumalar(tmpdir)
     test_kavsak_dizini(tmpdir)
@@ -1141,6 +1188,7 @@ def run_all(tmpdir):
     test_eski_enkesit(tmpdir)
     test_tur_kaymasi(tmpdir)
     test_yoltip_kurar(tmpdir)
+    test_yol_turu_degisimi(tmpdir)
     QgsProject.instance().clear()
     passed = sum(_RESULTS)
     print("-" * 60)
