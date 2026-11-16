@@ -71,7 +71,11 @@ def _cizgi(kalinlik_mm: float):
 
 
 def genislik_sembolu() -> QgsLineSymbol:
-    """Yolorta parçasına çizilen sembol (geometri üreticileri)."""
+    """Yolorta parçasına çizilen sembol (geometri üreticileri).
+
+    Üreticiler daireyi ayrı ayrı hesaplar: with_variable ve array_filter QGIS'te "bütün öznitelikler"
+    isteği doğurur (çizim her aksın Kontrol sanal alanını hesaplatırdı), bu yüzden ortak değişken
+    kullanılmaz."""
     cizgi, alan = Qgis.SymbolType.Line, Qgis.SymbolType.Fill
     sembol = QgsLineSymbol()
     sembol.deleteSymbolLayer(0)
@@ -95,8 +99,15 @@ def genislik_sembolu() -> QgsLineSymbol:
     return sembol
 
 
+# Sembol (ve yazıları) 1:15.000 ve daha uzak ölçekte çizilmez (QGIS sınırı dışarıda bırakır): orada
+# daire 1,1 mm'den, yazısı 0,5 mm'den küçüktür; çizimi yine her aks için geometri hesaplatırdı.
+# 1:10.000 ve daha yakında (1:5000 pafta dahil) çizim aynıdır.
+EN_UZAK_OLCEK = 15000
+
+
 def sembol_kurali(tur_suzgeci: str = "") -> QgsRuleBasedRenderer.Rule:
-    return QgsRuleBasedRenderer.Rule(genislik_sembolu(), 0, 0, sembol_suzgeci(tur_suzgeci), SEMBOL_ETIKETI)
+    return QgsRuleBasedRenderer.Rule(genislik_sembolu(), 0, EN_UZAK_OLCEK, sembol_suzgeci(tur_suzgeci),
+                                     SEMBOL_ETIKETI)
 
 
 def sembol_kurali_ekle(layer, tur_suzgeci: str = "") -> None:
@@ -176,6 +187,7 @@ def etiket_kurallari(tur_suzgeci: str = ""):
         kural = QgsRuleBasedLabeling.Rule(ayar)
         kural.setFilterExpression(suzgec + ek)
         kural.setDescription(ad)
+        kural.setMinimumScale(EN_UZAK_OLCEK)  # sembolün kendisiyle aynı ölçek sınırı
         out.append(kural)
     return out
 
