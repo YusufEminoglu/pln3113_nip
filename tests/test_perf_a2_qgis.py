@@ -550,6 +550,67 @@ def test_is_parcacigi(project, alan, cizgi, katalog):
         not farklar and any("plan sınırı" in y for d in sonuc.values() for y, _k in d.values()), str(farklar[:3]))
 
 
+def test_alan_dizilimi(tmpdir):
+    """Eski planda Yolorta enkesit alanları yükleyicide sona eklenir: alan sırası yeni plandan farklıdır.
+    Zorunlu alan maddeleri iki plan art arda ya da aynı projede (meri aktar gibi) açılınca da doğru."""
+    from osgeo import ogr
+    from pln3113_nip.core import nip_birlesik as nb
+    from pln3113_nip.core.nip_workspace import YOLORTA_EK_ALANLAR, create_nip_workspace, load_nip_layers
+
+    print("Alan dizilimi farklı iki plan (eski planda Yolorta alanları sonda)")
+    project = QgsProject.instance()
+
+    def plan(ad, eski):
+        gpkg = os.path.join(tmpdir, f"{ad}.gpkg")
+        create_nip_workspace(gpkg, schema_type="mpyy_birlesik")
+        if eski:
+            ds = ogr.Open(gpkg, 1)
+            tablo = ds.GetLayerByName(nb.SINIFLAR["cizgi"]["tablo"])
+            for alan_adi, _tip, _etiket in YOLORTA_EK_ALANLAR:
+                i = tablo.GetLayerDefn().GetFieldIndex(alan_adi)
+                if i >= 0:
+                    tablo.DeleteField(i)
+            ds = None
+        katmanlar = load_nip_layers(gpkg, project=project)
+        sinif = {lyr.customProperty(nb.SINIF_PROPERTY): lyr for lyr in katmanlar.values()}
+        cizgi = sinif["cizgi"]
+        cizgi.startEditing()
+        for k in range(3):
+            cizgi.addFeature(QgsVectorLayerUtils.createFeature(
+                cizgi, _line((0, 50 * k), (200, 50 * k)), {cizgi.fields().indexOf("fonksiyon"): "İKİNCİ DERECE YOL"}))
+        cizgi.commitChanges()
+        return sinif["alan"], cizgi, katmanlar["Ek-1e plan fonksiyonları"]
+
+    def farklar(alan, cizgi, katalog):
+        degerler = _Kehanet(alan, cizgi, katalog).degerler(cizgi)
+        return [(fid, y, e) for fid, (y, e) in degerler.items() if y != e]
+
+    project.clear()
+    yeni = plan("dizilim_yeni", False)
+    once = farklar(*yeni)
+    sira = [yeni[1].fields().indexOf("YolTip")]   # katman project.clear() ile silinmeden önce
+    project.clear()
+    eski = plan("dizilim_eski", True)
+    sonra = farklar(*eski)
+    sira.append(eski[1].fields().indexOf("YolTip"))
+    _ok("yeni plandan sonra açılan eski planda (YolTip başka sırada) Kontrol ilk yöntemle aynı, sahte 'eksik' yok",
+        not once and not sonra and sira[0] != sira[1], f"{sira} {(once + sonra)[:2]}")
+    project.clear()
+    yeni = plan("dizilim_yeni2", False)
+    eski = plan("dizilim_eski2", True)
+    birlikte = farklar(*yeni) + farklar(*eski) + farklar(*yeni)
+    _ok("iki plan aynı projede: sırayla okunurken Kontrol ilk yöntemle aynı", not birlikte, str(birlikte[:2]))
+    cizgi = eski[1]   # aynı katmanda alan silinir: katman aynı, YolTip'ten önceki sütun gider
+    sira = [cizgi.fields().indexOf("YolTip")]
+    silindi = cizgi.dataProvider().deleteAttributes([cizgi.fields().indexOf("cizen")])
+    cizgi.updateFields()
+    sira.append(cizgi.fields().indexOf("YolTip"))
+    kayma = farklar(*eski)
+    _ok("katmandan alan silinince (sütunlar kayar, katman aynı) Kontrol ilk yöntemle aynı",
+        silindi and not kayma and sira[0] == sira[1] + 1, f"{sira} {kayma[:2]}")
+    project.clear()
+
+
 def run_all(tmpdir):
     for f in (nip_test_cakisma_tur, nip_test_platform_orani_tur):
         if not QgsExpression.isFunctionName(f.name()):
@@ -559,6 +620,7 @@ def run_all(tmpdir):
     test_is_parcacigi(project, alan, cizgi, katalog)
     test_sinir_durumlari(project, alan, cizgi, katalog)
     test_esdegerlik(project, alan, cizgi, katalog)
+    test_alan_dizilimi(tmpdir)
     for ad in ("nip_test_cakisma_tur", "nip_test_platform_orani_tur"):
         if QgsExpression.isFunctionName(ad):
             QgsExpression.unregisterFunction(ad)

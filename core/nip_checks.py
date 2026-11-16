@@ -1127,7 +1127,26 @@ def nip_katalog(katalog_id, anahtar, alan, feature, parent, context):
     return None if satir is None else satir.get(str(alan))
 
 
-_EKSIK = threading.local()  # iş parçacığı başına türün zorunlu alan ifadeleri (QgsExpression paylaşılmaz)
+# İş parçacığı başına türün zorunlu alan ifadeleri (QgsExpression iş parçacıkları arasında paylaşılmaz).
+# Hazırlanmış ifade sütun başvurularının alan sırasını saklar; eski planda Yolorta alanları sondadır ve
+# aynı oturumda (ya da aynı projede) yeni ve eski plan birlikte olabilir. Bu yüzden ifade anahtarında
+# alan dizilimi de vardır ve her dizilim için ifade o bağlamla ayrı hazırlanır.
+_EKSIK = threading.local()
+
+
+def _alan_dizilimi(alanlar) -> int:
+    """Alan kümesinin bu iş parçacığındaki dizilim numarası (aynı adlar aynı sırada: aynı numara).
+    Aynı katmanın bağlamları alan kümesini paylaştığından son kümeyle eşitlik hemen döner; adlar yalnız
+    başka katmana geçilince ya da alanlar değişince okunur."""
+    son = getattr(_EKSIK, "son", None)
+    if son is not None and son[0] == alanlar:
+        return son[1]
+    dizilimler = getattr(_EKSIK, "dizilimler", None)
+    if dizilimler is None:
+        dizilimler = _EKSIK.dizilimler = {}
+    no = dizilimler.setdefault(tuple(alanlar.names()), len(dizilimler))
+    _EKSIK.son = (alanlar, no)
+    return no
 
 
 @qgsfunction(args="auto", group="PLN3113 NİP", usesgeometry=False, handlesnull=True)
@@ -1142,12 +1161,18 @@ def nip_eksik_tur(sinif, feature, parent, context):
     ifadeler = getattr(_EKSIK, "ifadeler", None)
     if ifadeler is None:
         ifadeler = _EKSIK.ifadeler = {}
-    anahtar = (str(sinif), tur)
+    alanlar = context.fields() if context is not None else feature.fields()
+    anahtar = (str(sinif), tur, _alan_dizilimi(alanlar))
     e = ifadeler.get(anahtar, _YOK)
     if e is _YOK:
         from .nip_birlesik import _eksik_ifadesi
         metin = _eksik_ifadesi(str(sinif), tur)
-        e = ifadeler[anahtar] = QgsExpression(metin) if metin else None
+        e = None
+        if metin:
+            e = QgsExpression(metin)
+            if context is not None:
+                e.prepare(context)  # sütunlar bu dizilime göre çözülür
+        ifadeler[anahtar] = e
     if e is None:
         return []
     sonuc = e.evaluate(context)
