@@ -21,7 +21,9 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import uuid
+import zlib
 from functools import lru_cache
 from pathlib import Path
 
@@ -42,6 +44,9 @@ from qgis.core import (
 )
 from qgis.PyQt.QtCore import QTimer
 
+from .hizli_cizim import OZELLIK as HIZLI_CIZIM, RENDERER_OZELLIGI as HIZLI_CIZIM_STILI
+from .hizli_cizim import _renderer_yukle as _stil_yukle
+from .mpyy_road import _TOPLU  # yol motorunun toplu yazım sayacı: bir kez bağlanır, yuvada içe aktarılmaz
 from .sld_xml import cocuk, dom, metin, tum
 from .nip_checks import (
     IKINCI_DERECE_REFUJ,
@@ -833,11 +838,9 @@ def _secilmemis_kurali(sinif: str):
     return QgsRuleBasedRenderer.Rule(sembol, 0, 0, SECILMEMIS_SUZGEC, SECILMEMIS_ETIKET)
 
 
-HIZLI_CIZIM = "pln3113/hizli_cizim"  # taslak (hızlı çizim) kipi: katman geçici, sade bir stil taşır
-
-
 def hizli_cizimde(layer) -> bool:
-    """Katman taslak (hızlı çizim) kipinde mi; o sırada lejant daraltılmaz, geçici stile dokunulmaz."""
+    """Katman hızlı çizimde (taslak kipi) mi: geçici sade stil taşır, daraltılmış tam stil
+    HIZLI_CIZIM_STILI özelliğinde saklanır (lejant_daralt onu günceller, sade stile dokunmaz)."""
     deger = layer.customProperty(HIZLI_CIZIM) if layer is not None else None
     if isinstance(deger, str):
         return deger.strip().lower() not in ("", "0", "false", "hayir", "hayır", "no")
@@ -887,10 +890,43 @@ def _suzgec_plani(sinif: str) -> dict:
 
 
 # Katman kimliği -> (stil nesnesinin adresi, lejant imzası). Lejant daraltmanın kurduğu stil o andan
-# beri değişmediyse (lejantta kural kapatma, sembol düzenleme, başka stil, taslak kipi stili değiştirir
+# beri değişmediyse (lejantta kural kapatma, sembol düzenleme, başka stil, hızlı çizim stili değiştirir
 # ve kaydı siler) ve kullanılan kurallar aynıysa stile dokunulmaz.
 _LEJANT_DURUM: dict = {}
 _LEJANT_IZLENEN: set = set()
+_TASLAK_DURUM: dict = {}  # katman kimliği -> (imza, saklanan stilin sağlaması): hızlı çizimde saklanan stil
+_LEJANT_ZAMANLAYICI: dict = {}
+_BAGLAR: list = []  # (sinyal, yuva): eklenti kaldırılırken baglantilari_coz() çözer
+_BU_MODUL = sys.modules.get(__name__)
+
+
+def _bagla(sinyal, yuva) -> None:
+    sinyal.connect(yuva)
+    _BAGLAR.append((sinyal, yuva))
+
+
+def baglantilari_coz() -> None:
+    """Eklenti kaldırılırken: lejant izlemenin katman sinyallerine bağlantıları çözülür, zamanlayıcılar
+    durur, durumlar silinir (katmanlar eklentiden sonra da yaşar)."""
+    while _BAGLAR:
+        sinyal, yuva = _BAGLAR.pop()
+        with contextlib.suppress(TypeError, RuntimeError):
+            sinyal.disconnect(yuva)
+    for zamanlayici in list(_LEJANT_ZAMANLAYICI.values()):
+        with contextlib.suppress(RuntimeError):
+            zamanlayici.stop()
+    for kayit in (_LEJANT_ZAMANLAYICI, _LEJANT_DURUM, _TASLAK_DURUM):
+        kayit.clear()
+    _LEJANT_IZLENEN.clear()
+
+
+def _eklenti_gitti() -> bool:
+    """Eklenti kaldırıldı ya da yeniden yüklendi (bu modül artık sys.modules'ta değil): bağlantılar
+    çözülür, yuva bir şey yapmaz (eski modül paketi diskten yeniden yüklemez)."""
+    if sys.modules.get(__name__) is _BU_MODUL:
+        return False
+    baglantilari_coz()
+    return True
 
 
 def _lejant_durumunu_izle(layer) -> None:
@@ -899,8 +935,9 @@ def _lejant_durumunu_izle(layer) -> None:
         return
     _LEJANT_IZLENEN.add(lid)
     for sinyal in (layer.rendererChanged, layer.styleChanged):
-        sinyal.connect(lambda *_a, lid=lid: _LEJANT_DURUM.pop(lid, None))
-    layer.willBeDeleted.connect(lambda lid=lid: (_LEJANT_DURUM.pop(lid, None), _LEJANT_IZLENEN.discard(lid)))
+        _bagla(sinyal, lambda *_a, lid=lid: _LEJANT_DURUM.pop(lid, None))
+    _bagla(layer.willBeDeleted, lambda lid=lid: (_LEJANT_DURUM.pop(lid, None), _TASLAK_DURUM.pop(lid, None),
+                                                 _LEJANT_IZLENEN.discard(lid)))
 
 
 def _stil_adresi(layer):
@@ -925,20 +962,12 @@ def _lejanti_yenile(layer) -> None:
             iface.layerTreeView().refreshLayerSymbology(layer.id())
 
 
-def lejant_daralt(layer: QgsVectorLayer) -> int:
-    """Stili yalnız katmanda çizilmiş türlere ve kullanılan alt kurallara indirir.
+def _lejant_imzasi(layer, sinif: str) -> tuple:
+    """(imza, tür sayısı). İmza: katmanda çizilmiş türlerin kuralları ve onlarda kullanılan alt kurallar
+    ((tam stildeki tür kuralının sırası, (kullanılan alt kuralların sırası, ...)), ...).
 
-    Tire'de fay sakınım alanı yoksa lejantta görünmez; çizildiği anda eklenir.
     Yalnız kural süzgeçlerinin okuduğu sütunlar okunur (Kontrol ve ölçü sanal alanları, geometri
-    okunmaz); süzgeçler bir kez hazırlanır, aynı değerli nesneler bir kez sınanır. Kullanılan kurallar
-    değişmediyse ve stil bu arada başka yerden değiştirilmediyse stile dokunulmaz: yeniden çizim,
-    yakalama dizini ve lejant yenilenmez. Taslak (hızlı çizim) kipindeki katman atlanır.
-    Döndürür: kalan tür sayısı.
-    """
-    sinif = layer.customProperty(SINIF_PROPERTY)
-    if not sinif or hizli_cizimde(layer):
-        return 0
-    tam = tam_renderer(sinif)
+    okunmaz); süzgeçler bir kez hazırlanır, aynı değerli nesneler bir kez sınanır."""
     plan = _suzgec_plani(sinif)
     fields = layer.fields()
     ti = fields.indexFromName(TUR)
@@ -982,12 +1011,10 @@ def lejant_daralt(layer: QgsVectorLayer) -> int:
                     kullanilan.append(j)
                     break
         imza.append((i, tuple(kullanilan)))
-    imza = tuple(imza)
-    durum = _LEJANT_DURUM.get(layer.id())
-    if durum is not None and durum == (_stil_adresi(layer), imza):
-        if _sayim_gosteriliyor(layer):
-            _lejanti_yenile(layer)  # nesne sayıları değişmiş olabilir
-        return len(var)
+    return tuple(imza), len(var)
+
+
+def _daraltilmis_renderer(tam, imza) -> QgsRuleBasedRenderer:
     root = QgsRuleBasedRenderer.Rule(None)
     for i, kullanilan in imza:
         yeni = tam.rootRule().children()[i].clone()
@@ -995,18 +1022,115 @@ def lejant_daralt(layer: QgsVectorLayer) -> int:
             if alt.filterExpression() and j not in kullanilan:
                 yeni.removeChild(alt)
         root.appendChild(yeni)
-    yeni_renderer = QgsRuleBasedRenderer(root)
-    yeni_renderer.setOrderBy(tam.orderBy())  # yol genişlik sembolü en üstte
-    yeni_renderer.setOrderByEnabled(tam.orderByEnabled())
+    renderer = QgsRuleBasedRenderer(root)
+    renderer.setOrderBy(tam.orderBy())  # yol genişlik sembolü en üstte
+    renderer.setOrderByEnabled(tam.orderByEnabled())
+    return renderer
+
+
+def _renderer_xml(renderer) -> str:
+    """Renderer'ın XML'i (hızlı çizimin sakladığı biçimde)."""
+    from qgis.core import QgsReadWriteContext
+    from qgis.PyQt.QtXml import QDomDocument
+    belge = QDomDocument()
+    belge.appendChild(renderer.save(belge, QgsReadWriteContext()))
+    return belge.toString()
+
+
+def _kural_yapisi(renderer):
+    """Kural tabanlı stilin türleri ve alt kuralları: {(tür süzgeci, alt kural süzgeçleri)}."""
+    if not isinstance(renderer, QgsRuleBasedRenderer):
+        return None
+    return {(ust.filterExpression(), frozenset(c.filterExpression() for c in ust.children()))
+            for ust in renderer.rootRule().children()}
+
+
+def _beklenen_yapi(tam, imza) -> set:
+    kurallar = tam.rootRule().children()
+    return {(kurallar[i].filterExpression(),
+             frozenset(kurallar[i].children()[j].filterExpression() for j in kullanilan)) for i, kullanilan in imza}
+
+
+def _taslak_stilini_sakla(layer, tam, imza) -> None:
+    """Hızlı çizimdeki katmanın daraltılmış tam stili uygulanmaz, saklanır: hızlı çizim kapanınca, proje
+    kaydında ve tam stil gereken işlerde (pafta, e-Plan, sürüm) bu güncel stil kullanılır. Saklanan stil
+    çizilmiş türlerin kurallarını zaten taşıyorsa aynen kalır (yalnız yeni tür ya da alt kural gelince
+    yeniden kurulur)."""
+    lid = layer.id()
+    eski = layer.customProperty(HIZLI_CIZIM_STILI) or ""
+    saglama = zlib.crc32(eski.encode("utf-8"))
+    if _TASLAK_DURUM.get(lid) == (imza, saglama):
+        return
+    _lejant_durumunu_izle(layer)  # katman silinince kayıt da silinir
+    if eski and _kural_yapisi(_stil_yukle(eski)) == _beklenen_yapi(tam, imza):
+        _TASLAK_DURUM[lid] = (imza, saglama)
+        return
+    xml = _renderer_xml(_daraltilmis_renderer(tam, imza))
+    layer.setCustomProperty(HIZLI_CIZIM_STILI, xml)
+    _TASLAK_DURUM[lid] = (imza, zlib.crc32(xml.encode("utf-8")))
+
+
+def taslak_stilini_guncelle(layer) -> None:
+    """Hızlı çizimdeki birleşik katmanın saklanan tam stili o anki nesnelere göre güncellenir (hızlı
+    çizim kapanmadan, proje kaydından ve tam stil gereken işlerden önce hizli_cizim çağırır)."""
+    sinif = layer.customProperty(SINIF_PROPERTY) if layer is not None else None
+    if not sinif or not hizli_cizimde(layer):
+        return
+    imza, _n = _lejant_imzasi(layer, sinif)
+    _taslak_stilini_sakla(layer, tam_renderer(sinif), imza)
+
+
+def lejant_daralt(layer: QgsVectorLayer) -> int:
+    """Stili yalnız katmanda çizilmiş türlere ve kullanılan alt kurallara indirir.
+
+    Tire'de fay sakınım alanı yoksa lejantta görünmez; çizildiği anda eklenir. Kullanılan kurallar
+    değişmediyse ve stil bu arada başka yerden değiştirilmediyse stile dokunulmaz: yeniden çizim,
+    yakalama dizini ve lejant yenilenmez. Hızlı çizimdeki katmanın sade stiline dokunulmaz;
+    daraltılmış tam stil onun yerine katmanın HIZLI_CIZIM_STILI özelliğinde güncellenir.
+    Döndürür: kalan tür sayısı.
+    """
+    sinif = layer.customProperty(SINIF_PROPERTY)
+    if not sinif:
+        return 0
+    tam = tam_renderer(sinif)
+    imza, tur_sayisi = _lejant_imzasi(layer, sinif)
+    if hizli_cizimde(layer):
+        _taslak_stilini_sakla(layer, tam, imza)
+        return tur_sayisi
+    durum = _LEJANT_DURUM.get(layer.id())
+    if durum is not None and durum == (_stil_adresi(layer), imza):
+        if _sayim_gosteriliyor(layer):
+            _lejanti_yenile(layer)  # nesne sayıları değişmiş olabilir
+        return tur_sayisi
     _lejant_durumunu_izle(layer)
-    layer.setRenderer(yeni_renderer)
+    layer.setRenderer(_daraltilmis_renderer(tam, imza))
     layer.triggerRepaint()
     _lejanti_yenile(layer)
     _LEJANT_DURUM[layer.id()] = (_stil_adresi(layer), imza)
-    return len(var)
+    return tur_sayisi
 
 
-_LEJANT_ZAMANLAYICI = {}
+def lejant_eksik_mi(layer) -> bool:
+    """Katmanın kural tabanlı stili, çizilmiş bir türün ya da kullanılan bir alt kuralın kuralını
+    taşımıyor mu (o nesneler çizilmez, lejantta yoktur). Birleşik katman değilse ya da stil kural tabanlı
+    değilse (kullanıcının kendi stili) False."""
+    sinif = layer.customProperty(SINIF_PROPERTY) if layer is not None else None
+    renderer = layer.renderer() if sinif else None
+    if not isinstance(renderer, QgsRuleBasedRenderer):
+        return False
+    mevcut = {}
+    for ust in renderer.rootRule().children():
+        mevcut.setdefault(ust.filterExpression(), set()).update(c.filterExpression() for c in ust.children())
+    tam_kurallar = tam_renderer(sinif).rootRule().children()
+    imza, _n = _lejant_imzasi(layer, sinif)
+    for i, kullanilan in imza:
+        ust = tam_kurallar[i]
+        if ust.filterExpression() not in mevcut:
+            return True
+        altlar = ust.children()
+        if any(altlar[j].filterExpression() not in mevcut[ust.filterExpression()] for j in kullanilan):
+            return True
+    return False
 
 
 def _lejant_alanlari(sinif: str) -> set:
@@ -1022,22 +1146,25 @@ def lejanti_izle(layer: QgsVectorLayer) -> None:
     kural süzgeçlerinin okuduğu kod alanlarının değişmesi, kaydetme, geri alma, veri değişimi. Son
     düzenleme tarihi gibi alanların değişmesi ve (süzgeçler geometriye bakmadığı için) geometri
     değişimi başlatmaz. Yol motorunun toplu yazımı sürerken beklenir, bitince bir kez çalışır.
-    Taslak (hızlı çizim) kipindeki katmana dokunulmaz."""
+    Hızlı çizimdeki katmanda sade stile dokunulmaz, saklanan tam stil güncellenir."""
+    lid = layer.id()
+    if lid in _LEJANT_ZAMANLAYICI:
+        return
     timer = QTimer()
     timer.setSingleShot(True)
     timer.setInterval(500)
-    lid = layer.id()
 
     def calis():
-        lyr = QgsProject.instance().mapLayer(lid)
-        if lyr is None or hizli_cizimde(lyr):
+        if _eklenti_gitti():
             return
-        from .mpyy_road import _TOPLU
+        lyr = QgsProject.instance().mapLayer(lid)
+        if lyr is None:
+            return
         if _TOPLU[0]:  # toplu yazım sürüyor (araya olay döngüsü girdi): bitince bir kez
             timer.start()
             return
         lejant_daralt(lyr)
-    timer.timeout.connect(calis)
+    _bagla(timer.timeout, calis)
     _LEJANT_ZAMANLAYICI[lid] = timer
     sinif = layer.customProperty(SINIF_PROPERTY)
     ilgili = _lejant_alanlari(sinif) if sinif else set()
@@ -1046,14 +1173,30 @@ def lejanti_izle(layer: QgsVectorLayer) -> None:
         alanlar = layer.fields()
         if not ilgili or (0 <= alan_no < alanlar.count() and alanlar.at(alan_no).name() in ilgili):
             timer.start()
-    layer.attributeValueChanged.connect(nitelik)
+    _bagla(layer.attributeValueChanged, nitelik)
     sinyaller = [layer.featureAdded, layer.featureDeleted, layer.afterCommitChanges, layer.afterRollBack,
                  layer.dataChanged]
     if sinif and _suzgec_plani(sinif)["geometri"]:
         sinyaller.append(layer.geometryChanged)
     for sig in sinyaller:
-        sig.connect(lambda *_a, t=timer: t.start())
-    layer.willBeDeleted.connect(lambda lid=lid: _LEJANT_ZAMANLAYICI.pop(lid, None))
+        _bagla(sig, lambda *_a, t=timer: t.start())
+    _bagla(layer.willBeDeleted, lambda lid=lid: _LEJANT_ZAMANLAYICI.pop(lid, None))
+
+
+def birlesik_katmanlarini_izle(project: QgsProject | None = None) -> int:
+    """Proje dosyasından açılan (load_birlesik_layers'tan geçmeyen) birleşik plan katmanları: lejant
+    izlenir; stili çizilmiş bir türü karşılamıyorsa bir kez daraltılır (stili güncel olan katmana
+    dokunulmaz). İzlenen katman sayısı."""
+    project = project or QgsProject.instance()
+    sayi = 0
+    for lyr in list(project.mapLayers().values()):
+        if not isinstance(lyr, QgsVectorLayer) or not lyr.customProperty(SINIF_PROPERTY):
+            continue
+        lejanti_izle(lyr)
+        if not hizli_cizimde(lyr) and lejant_eksik_mi(lyr):
+            lejant_daralt(lyr)
+        sayi += 1
+    return sayi
 
 
 # ---------------------------------------------------------------------------
