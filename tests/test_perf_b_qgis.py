@@ -1365,6 +1365,79 @@ def test_ada_eslesme_orani(tmpdir):
         f"örtüşme {oran:.4f}, ada {sonra[fid].boundingBox().toString(1)}, {len(sonra)} ada, sayaç {sayac}")
 
 
+def test_dar_ada_birlesen_blok(tmpdir):
+    """Tur 6 (inceleme, rc_ada_senaryo bosblok, ara 219): 1.104 m²'lik dar EĞİTİM adası ile adası olmayan büyük
+    blok arasındaki yol silinir. Dar adanın birleşen blokla örtüşmesi eşiğin altında (0,057 < 0,1): ada yerinde
+    kalır. Blok yeni ada olarak eklenmeden önce bloktaki adalar ondan çıkarılır: önce 19.313 m²'lik blok dar adanın
+    üstüne fonksiyonsuz ada olarak yazılıyordu (1.104 m² ada-ada çakışması)."""
+    from pln3113_nip.core import mpyy_road as mr
+    from pln3113_nip.core.mpyy_turleri import MOSAIC_TYPES
+    from pln3113_nip.core.nip_checks import _is_expression_origin
+    from pln3113_nip.maptools import mpyy_road_tool as rt
+    from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
+    from pln3113_nip.tests.test_yol_agi_qgis import X0, Y0, _line
+
+    print("Adalar: eşleşmeyen dar ada yerinde kalır, birleşen bloğun kalanı fonksiyonsuz ada olur, çakışma yok")
+    alan, cizgi, _ = _ag(tmpdir, "dar_ada", 4)
+    ara = 219.0
+    cizgi.startEditing()
+    cizgi.addFeature(QgsVectorLayerUtils.createFeature(cizgi, _line([(ara, 200), (ara, 350)]),
+                                                       {cizgi.fields().indexOf("fonksiyon"): "İKİNCİ DERECE YOL"}))
+    cizgi.commitChanges()
+    yol_agini_guncelle()
+    rt.adalari_uret()
+    alanlar = alan.fields()
+    okunan = [i for i in range(alanlar.count()) if not _is_expression_origin(alanlar.fieldOrigin(i))]
+
+    def adalar():
+        out = {}
+        for f in alan.getFeatures(QgsFeatureRequest().setSubsetOfAttributes(okunan)):
+            t = f["mpyy_tur"]
+            if f.hasGeometry() and ((t in MOSAIC_TYPES and t != "DigerYolNesneleri") or not t):
+                out[f.id()] = (QgsGeometry(f.geometry()), [f.attribute(i) for i in okunan], f["fonksiyon"])
+        return out
+
+    def bul(x, y):
+        n = QgsGeometry.fromPointXY(QgsPointXY(X0 + x, Y0 + y))
+        return next(fid for fid, (g, _n, _f) in adalar().items() if g.contains(n))
+    dar, buyuk = bul((200 + ara) / 2.0, 275), bul(290, 275)
+    rt.adalara_fonksiyon_ver("EĞİTİM ALANI", hedefler=[(alan, [dar])])
+    if alan.isEditable():
+        alan.commitChanges()
+    alan.startEditing()
+    alan.deleteFeature(buyuk)
+    alan.commitChanges()
+    once = adalar()
+    ek = [f for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta"
+          and abs(f.geometry().boundingBox().xMinimum() - X0 - ara) < 1 and f.geometry().boundingBox().width() < 1]
+    eski = {f.id(): (QgsGeometry(f.geometry()), mr.yari_genislik(mr.profil_alanlardan(f)), QgsFeature(f)) for f in ek}
+    cizgi.startEditing()
+    for f in ek:
+        cizgi.deleteFeature(f.id())
+    cizgi.commitChanges()
+    s = yol_agini_guncelle(eski=eski)
+    for k in (alan, cizgi):
+        if k.isEditable():
+            k.commitChanges()
+    sonra = adalar()
+    platform = QgsGeometry.unaryUnion([f.geometry() for f in alan.getFeatures() if f["mpyy_tur"] == "DigerYolNesneleri"])
+    liste = list(sonra.values())
+    ada_ada = sum(liste[i][0].intersection(liste[j][0]).area() for i in range(len(liste)) for j in range(i + 1, len(liste))
+                  if liste[i][0].intersects(liste[j][0]))
+    ada_yol = sum(g.intersection(platform).area() for g, _n, _f in liste)
+    yeniler = [(g, f) for fid, (g, _n, f) in sonra.items() if fid not in once]
+    g_once, n_once, f_once = once[dar]
+    g_sonra, n_sonra, f_sonra = sonra.get(dar, (QgsGeometry(), None, None))
+    birlesen = g_sonra.area() + sum(g.area() for g, _f in yeniler)
+    _ok("dar EĞİTİM adası yerinde (alan ve nitelikler aynı), birleşen bloğun kalanı tek fonksiyonsuz ada, çakışma yok",
+        s.get("yerel") and g_once.area() / birlesen < mr.ADA_ESLESME_ORANI and f_once == "EĞİTİM ALANI"
+        and abs(g_sonra.area() - g_once.area()) < 0.01 and n_sonra == n_once and len(yeniler) == 1
+        and not yeniler[0][1] and ada_ada < 0.01 and ada_yol < 0.01,
+        f"yerel {s.get('yerel')}, dar ada {g_once.area():.1f} -> {g_sonra.area():.1f} m² ({f_sonra}), nitelikler aynı "
+        f"{n_sonra == n_once}, oran {g_once.area() / birlesen:.3f}, yeni {[(round(g.area()), f) for g, f in yeniler]}, "
+        f"ada-ada {ada_ada:.2f} m², ada-yol {ada_yol:.2f} m²")
+
+
 def run_all(tmpdir):
     test_okumalar(tmpdir)
     test_kavsak_dizini(tmpdir)
@@ -1385,6 +1458,7 @@ def run_all(tmpdir):
     test_yol_turu_degisimi(tmpdir)
     test_ada_kutusu_siniri(tmpdir)
     test_ada_eslesme_orani(tmpdir)
+    test_dar_ada_birlesen_blok(tmpdir)
     QgsProject.instance().clear()
     passed = sum(_RESULTS)
     print("-" * 60)

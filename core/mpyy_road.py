@@ -2026,8 +2026,23 @@ def _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, pe
             if ada_suzgeci:
                 istek.setFilterExpression(ada_suzgeci)
             var_olan += [f.geometry() for f in katman.getFeatures(istek) if f.hasGeometry()]
-        yeni = [b for b in yeni if sum(hassas_kesisim(g, b).area() for g in var_olan
-                                       if g.intersects(b)) < 0.5 * b.area()]
+        kalan = []
+        for b in yeni:
+            kesitler = [hassas_kesisim(g, b) for g in var_olan if g.intersects(b)]
+            if sum(k.area() for k in kesitler) >= 0.5 * b.area():
+                continue
+            # Blokta duran adalar (ör. bloğu eşleşme oranının altında kalan dar ada) bloktan çıkarılır, bloğu alan
+            # adadaki gibi: yeni ada onların üstüne binmez, 50 m²'den küçük kırıntı ada olmaz, kalan her parça ayrı
+            # ada olur. Önce dar ada yerinde kalıyor, birleşen blok bütünüyle üstüne yeni ada olarak yazılıyordu
+            # (inceleme: 1.104 m² çakışma).
+            dolu = [k for k in (_polygonal(k_) for k_ in kesitler) if k is not None and k.area() > 0.01]
+            if not dolu:
+                kalan.append(b)
+                continue
+            b = _kirintisiz(_polygonal(hassas_fark(b, QgsGeometry.unaryUnion(dolu))))
+            if b is not None:
+                kalan += [QgsGeometry(p) for p in b.asGeometryCollection()]
+        yeni = kalan
     if yeni:
         from qgis.core import QgsVectorLayerUtils
         # Hafızadaki bir adaya uyan blok o adanın katmanına, nitelikleriyle (AdaNo boşsa) geri gelir.
