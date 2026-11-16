@@ -5,10 +5,13 @@ Sayılar elle hesaplanmış fikstürlerle denetlenir; sayfaların aynı sınıf�
 gerçek panelde de sınanır.
 
 - Tek kullanım sınıflaması: Ek-1e kataloğunun 199 adı NİP & DOP (DOP sınıfı, Ek-2 grubu, kurallar
-  tablosu varsayılanı), Ek-2 Kıyas ve plan bilançosunda aynı sınıfı alır; karar K1: MİA'lı plan DOP %40.
+  tablosu varsayılanı), Ek-2 Kıyas ve plan bilançosunda aynı sınıfı alır; karar K1: MİA'lı plan DOP %40;
+  karar K5: günübirlik tesis, endüstriyel gelişme, tuzla, rafineri, türbin, doğalgaz ve regülatör tahsis,
+  makilik ve korunacak alanlar harice (düzenekte DOP %70 -> %37,5).
 - Tek nüfus hesabı (B2.1): NİP & DOP ile plan bilançosu aynı planda aynı toplamı verir (brüt yapı
   alanı, kademe ve dagit); karar K3: açık uçlu kademe ("Çok Yüksek" 401) ve YogunlukDeger.
-- Karar K4: 65.000 + 26.000 ilçe projeksiyon nüfusu "75.001-150.000" grubunu üç sayfada seçer.
+- Karar K4: 65.000 + 26.000 ilçe projeksiyon nüfusu "75.001-150.000" grubunu üç sayfada ve donatı
+  erişiminde seçer.
 - Sessiz yanlış sonuçlar: sınır kutusu boş başlar, nüfus girişinde belirsiz yazım reddedilir, kurallar
   kutusu açılınca sonuç değişmez, sınır kiplerinde poligon parçası korunur ve sınırı aşan toplam
   uyarılır, göç oranı ve hedef 0 reddedilir, eksik kırılganlık göstergesi nötr puan alır.
@@ -60,6 +63,10 @@ COK_YUKSEK = "GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) ÇOK YÜKSEK (40
 SEYREK = "GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) SEYREK (50 KİŞİ/HA ALTINDA)"
 MIA = "MERKEZİ İŞ ALANI (MİA) (1.DERECE MERKEZ)"
 PARK = "PARK VE YEŞİL ALAN"
+# Karar K5 (17 Kasım 2026): kamu kesintisi sayılmayan katalog adları
+K5_TAHSIS = ("GÜNÜBİRLİK TESİS ALANI", "ENDÜSTRİYEL GELİŞME BÖLGESİ", "TUZLA ALANI", "RAFİNERİ-PETROKİMYA TESİSİ ALANI",
+             "TÜRBİN ALANI", "DOĞALGAZ İLETİM/DAĞITIM TESİSİ ALANI", "REGÜLATÖR ALANI")
+K5_HARICE = ("MAKİLİK- FUNDALIK ALAN", "DOĞAL VE EKOLOJİK YAPISI KORUNACAK ALAN", "EKOLOJİK ÖNEME SAHİP ALAN")
 KAMU = "DOP İÇİ - KAMU (KESİNTİ)"
 OZEL = "DOP İÇİ - ÖZEL (TAHSİS)"
 DISI = "DOP DIŞI (HARİÇ)"
@@ -223,6 +230,54 @@ def test_k1_mia_dop():
         abs(s_eski["dop_ozet"]["dop_orani"] - 50.0) < 0.01, f"%{s_eski['dop_ozet']['dop_orani']}")
 
 
+def test_k5_dop_siniflari():
+    print("K5: günübirlik tesis, endüstriyel gelişme, tuzla, rafineri, türbin, doğalgaz ve regülatör tahsis; "
+          "makilik ve korunacak alanlar harice")
+    from pln3113_nip.core.kullanim_sinifi import dop_turu
+    from pln3113_nip.core.tire_constants import get_default_dop_rule
+    beklenen = {**{ad: OZEL for ad in K5_TAHSIS}, **{ad: DISI for ad in K5_HARICE}}
+    lyr = _katman([(_kare(i * 30, 0, 20, 20), [ad]) for i, ad in enumerate(beklenen)], "k5")
+    items, _s = _hesap(lyr)
+    nip = {it["fonk_raw"]: (it["dop_turu"], it["dop_durumu"]) for it in items}
+    yanlis = {}
+    for ad, sinif in beklenen.items():
+        durum = "DOP DIŞI" if sinif == DISI else "DOP İÇİ"
+        if (nip.get(ad) != (sinif, durum) or dop_turu(ad) != sinif
+                or get_default_dop_rule(ad) != (sinif != DISI, durum, sinif)):
+            yanlis[ad] = (nip.get(ad), get_default_dop_rule(ad))
+    _ok("katalogdaki 10 ad: yedisi tahsis (kesinti dışı), üçü harice; NİP & DOP ve kurallar tablosu varsayılanı aynı",
+        len(items) == 10 and not yanlis, str(yanlis))
+    serbest = {("Makilik", None): DISI, ("Maki", "DogalKarakter"): DISI,
+               ("Tarımsal niteliği korunacak alan", "AraziKullanimiDevamEttirilerekKorunacakAlanlar"): DISI,
+               ("Rüzgar türbini", None): OZEL, ("Doğal gaz regülatörü", None): OZEL,
+               ("Günübirlik alan", None): OZEL, ("Tuzla", None): OZEL,
+               ("İçme suyu regülatörü", None): KAMU, ("Park", None): KAMU}
+    yanlis2 = {k: dop_turu(*k) for k, v in serbest.items() if dop_turu(*k) != v}
+    _ok("serbest metin ve tür: makilik ve korunacak alan türü harice; türbin, doğalgaz, günübirlik ve tuzla tahsis; "
+        "içme suyu regülatörü ve park kamu kalır", not yanlis2, str(yanlis2))
+
+
+def test_k5_dop_degisimi():
+    print("K5: günübirlik tesisli ve makilikli düzenekte DOP %37,5 (bugün %70)")
+    from pln3113_nip.core.tire_constants import norm_tr
+    gunubirlik, makilik = K5_TAHSIS[0], K5_HARICE[0]
+    lyr = _katman([(_kare(0, 0, 30, 100), [ORTA]), (_kare(30, 0, 20, 100), [PARK]),
+                   (_kare(50, 0, 20, 100), [gunubirlik]), (_kare(70, 0, 20, 100), [makilik])])
+    sinir = _kare(0, 0, 100, 100)  # 10.000 m²; adalar 9.000 -> yol 1.000
+    _i, s = _hesap(lyr, sinir_geom=sinir)
+    d = s["dop_ozet"]
+    # makilik 2.000 harice -> DOP esas alanı 8.000; kamu = park 2.000 + yol 1.000 = 3.000 -> %37,5
+    _ok("makilik harice (esas alan 8.000 m²), günübirlik tesis tahsis (konutla 5.000 m²): DOP = 3.000 / 8.000 "
+        "= %37,5, yasal sınırda", abs(d["dop_orani"] - 37.5) < 0.01 and abs(d["dop_disi_alan_m2"] - 2000.0) < 2.0
+        and abs(d["dop_esas_alan_m2"] - 8000.0) < 3.0 and abs(d["toplam_ozel_tahsis_m2"] - 5000.0) < 2.0
+        and "UYGUN" in d["dop_uygunluk"], f"%{d['dop_orani']} {d['dop_uygunluk']}")
+    eski = {"dop": {norm_tr(ad): {"include": True, "dop_turu": KAMU} for ad in (gunubirlik, makilik)}}
+    _i, s_eski = _hesap(lyr, sinir_geom=sinir, rules_config=eski)
+    _ok("eski sınıflama (ikisi de kamu kesintisi) aynı düzenekte %70 verirdi ve yasal sınırı aşardı",
+        abs(s_eski["dop_ozet"]["dop_orani"] - 70.0) < 0.01 and "AŞIYOR" in s_eski["dop_ozet"]["dop_uygunluk"],
+        f"%{s_eski['dop_ozet']['dop_orani']}")
+
+
 # ---------------------------------------------------------------------------
 # B2.1 + K3: tek nüfus hesabı
 # ---------------------------------------------------------------------------
@@ -340,6 +395,58 @@ def test_k4_ek2_grubu():
             str(dock.spn_ilce_nufus.value()))
     finally:
         rig.close()
+        QgsProject.instance().clear()
+
+
+def test_k4_erisim_grubu(tmpdir):
+    print("K4: donatı erişiminin Ek-2 standardı da ilçe projeksiyon nüfusunun grubundan")
+    from pln3113_nip.core import erisim as er
+    from pln3113_nip.core.ek2_kiyas import ilce_projeksiyon_nufusu, ilce_projeksiyon_nufusu_yaz
+    from pln3113_nip.core.plan_bilancosu import ek2_ozeti, plan_bilancosu
+    from pln3113_nip.maptools.erisim_penceresi import ErisimPenceresi
+    from pln3113_nip.tests.test_erisim_qgis import _el_plani
+
+    # 1.000 kişilik el hesabı planı (planın nüfusu 0-75.000 grubunda); eğitim adasına yalnız K2 erişir
+    _alan, _cizgi, fid = _el_plani(tmpdir, "k4_erisim")
+    mesafe = {"acik_yesil": 800.0, "egitim": 500.0}
+
+    def std(s):
+        return {k.anahtar: k.standart_m2_kisi for k in s.kategoriler}
+
+    pencere = None
+    try:
+        ilce_projeksiyon_nufusu_yaz(0)
+        s0 = er.erisim_hesapla(mesafeler=mesafe)
+        _ok("ilçe nüfusu girilmemişse grup planın üst nüfusundan (1.000 -> 0-75.000), uyarıyla",
+            ilce_projeksiyon_nufusu() is None and s0.grup_etiketi == "0-75.000"
+            and std(s0)["sosyal_kulturel"] == 0.75
+            and any("İlçe projeksiyon nüfusu girilmedi" in u for u in s0.uyarilar), s0.grup_etiketi)
+        ilce_projeksiyon_nufusu_yaz(65000 + 26000)  # NİP & DOP ve Ek-2 Kıyas'taki kutunun yazdığı girdi
+        s1 = er.erisim_hesapla(mesafeler=mesafe)
+        b = plan_bilancosu(QgsProject.instance())
+        sosyal = next(r for r in ek2_ozeti(b) if r[0].startswith("SOSYAL"))
+        _ok("65.000 + 26.000: erişim 75.001-150.000 grubunun standardını kullanır (sosyal-kültürel 1,0 m²/kişi); "
+            "plan bilançosunun Ek-2 özeti aynı grup; uyarı yok",
+            s1.grup_etiketi == "75.001-150.000" and s1.grup_nufusu == 91000
+            and std(s1) == {"egitim": 6.5, "saglik": 1.5, "acik_yesil": 10.0, "ibadet": 0.5, "sosyal_kulturel": 1.0}
+            and abs(sosyal[2] - round(b.ust_nufus) * 1.0) < 0.5
+            and not any("İlçe projeksiyon" in u for u in s1.uyarilar), f"{s1.grup_etiketi} {std(s1)} {sosyal}")
+        ilce_projeksiyon_nufusu_yaz(200000)
+        s2 = er.erisim_hesapla(mesafeler=mesafe, nufus="alt")
+        k2 = next(a for a in s2.adalar if a.anahtar[1] == fid["K2"])
+        _ok("200.000: 150.001-500.000 grubu, eğitim standardı 6,6; K2'nin eğitim endeksi 20 / 6,6 (planın nüfusu "
+            "ve nüfus kipi grubu değiştirmez)", s2.grup_etiketi == "150.001-500.000" and std(s2)["egitim"] == 6.6
+            and abs(k2.endeks["egitim"] - 20 / 6.6) < 5e-3, f"{s2.grup_etiketi} {k2.endeks['egitim']:.4f}")
+        pencere = ErisimPenceresi()
+        pencere.hesapla()
+        _ok("erişim penceresi kullandığı Ek-2 grubunu yazar; sayılar Türkçe ('3 konut adası, 1.000 kişi')",
+            "Ek-2 standardı 150.001-500.000 nüfus grubundan" in pencere.durum.text()
+            and pencere.durum.text().startswith("3 konut adası, 1.000 kişi; "), pencere.durum.text()[:200])
+    finally:
+        if pencere is not None:
+            pencere.close()
+            pencere.deleteLater()
+        ilce_projeksiyon_nufusu_yaz(0)
         QgsProject.instance().clear()
 
 
@@ -686,9 +793,12 @@ def test_krs_bagimsiz_nufus():
 def run_all(tmpdir):
     test_katalog_siniflari()
     test_k1_mia_dop()
+    test_k5_dop_siniflari()
+    test_k5_dop_degisimi()
     test_k3_acik_uclu_kademe()
     test_tek_nufus_hesabi(tmpdir)
     test_k4_ek2_grubu()
+    test_k4_erisim_grubu(tmpdir)
     test_sinir_kutusu_bos_baslar()
     test_projeksiyon_girdisi()
     test_kural_kutusu_ayni_sonuc()
