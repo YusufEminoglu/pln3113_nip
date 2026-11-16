@@ -10,6 +10,7 @@ import csv
 import html
 import inspect
 import os
+import time
 try:
     import processing
 except ImportError:
@@ -231,6 +232,8 @@ class TireNipDockWidget(QDockWidget):
         self.last_field_out_layer = None
 
         self._setup_ui()
+        # Plan bilançosu sayfası görünür olunca eskimiş özet hesaplanır (panel açılınca da).
+        self.visibilityChanged.connect(self._bilanco_sayfa_degisti)
 
     def set_page(self, index: int) -> None:
         """Switch current navigation page."""
@@ -342,6 +345,7 @@ class TireNipDockWidget(QDockWidget):
 
         self.nav_list.currentRowChanged.connect(self.main_stack.setCurrentIndex)
         self.main_stack.currentChanged.connect(self._fit_stack_to_page)
+        self.main_stack.currentChanged.connect(self._bilanco_sayfa_degisti)
         self.nav_list.setCurrentRow(self.nip_page_index)  # Varsayılan: NİP & DOP
         self._fit_stack_to_page(self.main_stack.currentIndex())
 
@@ -1157,6 +1161,7 @@ class TireNipDockWidget(QDockWidget):
     def _create_tab_plan(self) -> QWidget:
         """Planı baştan sona çizme: yollar, kavşaklar, adalar ve plan fonksiyonu."""
         tab = QWidget()
+        self._plan_sayfasi = tab  # plan bilançosu yalnız bu sayfa görünürken kendiliğinden yenilenir
         layout = QVBoxLayout(tab)
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(8)
@@ -1242,6 +1247,22 @@ class TireNipDockWidget(QDockWidget):
         self.chk_mpyy_canli.setChecked(True)
         self.chk_mpyy_canli.toggled.connect(self._on_mpyy_canli)
         lay_ciz.addWidget(self.chk_mpyy_canli)
+        # Hızlı çizim: büyük planda plan katmanları sade görünümle çizilir; çıktıda tam stil kendiliğinden.
+        from .core.hizli_cizim import HizliCizim
+        self._hizli_cizim = HizliCizim(self.iface, self)
+        self._hizli_cizim.durumDegisti.connect(self._hizli_cizim_durumu)
+        # Seçim vurgusu: taramalı plan alanlarında seçili nesne sarı (açık plana, açılan projeye, renk değişince);
+        # üstteki alanların örttüğü seçim (resmî şemada ada kenarı gibi) tuval çizilince en üste.
+        from .core.secim_vurgusu import SecimVurgusu
+        self._secim_vurgusu = SecimVurgusu(self, canvas=self.iface.mapCanvas() if self.iface else None)
+        self.chk_hizli_cizim = QCheckBox("Hızlı çizim (sade görünüm)")
+        self.chk_hizli_cizim.setToolTip(
+            "Büyük planda çizerken haritayı hızlandırır: plan katmanları taramasız, sembolsüz ve yazısız, "
+            "kullanımın rengiyle düz dolgu ve ince kenarla çizilir. Yalnız görünüm sadeleşir, plan verisi "
+            "değişmez. Pafta, düzen ve e-Plan çıktısında, sürüm kaydında ve proje kaydedilirken tam stil "
+            "kendiliğinden kullanılır. Kapatınca tam stil ve lejant geri gelir.")
+        self.chk_hizli_cizim.toggled.connect(self._on_hizli_cizim)
+        lay_ciz.addWidget(self.chk_hizli_cizim)
         from .maptools.mpyy_road_tool import ACI_ADIMLARI, aci_adimi
         satir_aci = QHBoxLayout()
         satir_aci.addWidget(QLabel("Shift açı adımı:"))
@@ -1700,7 +1721,8 @@ class TireNipDockWidget(QDockWidget):
         self._ag_durumu_zamanlayici = QTimer(self)
         self._ag_durumu_zamanlayici.setSingleShot(True)
         self._ag_durumu_zamanlayici.setInterval(1500)
-        self._ag_durumu_zamanlayici.timeout.connect(self._ag_durumunu_goster)
+        self._ag_durumu_zamanlayici.timeout.connect(self._ag_durumu_zamani)
+        self._ag_bekleyen = set()
         QgsProject.instance().layersAdded.connect(self._ag_durumu_zamanla)
         from .maptools.yol_agi_izleyici import YolAgiIzleyici
         self._yol_izleyici = YolAgiIzleyici(self)
@@ -2075,6 +2097,36 @@ class TireNipDockWidget(QDockWidget):
     def _on_mpyy_canli(self, acik):
         self._yol_izleyici.etkin(acik)
 
+    def _on_hizli_cizim(self, acik):
+        """Hızlı çizim anahtarı: plan katmanları sade görünüme alınır ya da tam stile döner."""
+        try:
+            sayi = self._hizli_cizim.ac() if acik else self._hizli_cizim.kapat()
+        except Exception as exc:  # öğrenciye açık mesaj; anahtar katmanların durumuna döner
+            QMessageBox.warning(self, "Hızlı çizim", str(exc))
+            self._hizli_cizim_durumu(self._hizli_cizim.istenen)
+            return
+        if acik and not sayi:
+            self._hizli_cizim_durumu(False)
+            if self.iface:
+                self.iface.messageBar().pushInfo("Hızlı çizim", "Projede plan katmanı yok: önce planı yükleyin.")
+            return
+        if self.iface:
+            self.iface.messageBar().pushInfo(
+                "Hızlı çizim", f"{sayi} plan katmanı sade görünümde; pafta ve e-Plan çıktısı tam stille yazılır."
+                if acik else "Plan katmanları tam stile döndü.")
+
+    def _hizli_cizim_durumu(self, acik):
+        """Anahtarı katmanların durumuna getirir (proje kapanınca, açılınca), işlem yapmadan."""
+        self.chk_hizli_cizim.blockSignals(True)
+        self.chk_hizli_cizim.setChecked(bool(acik))
+        self.chk_hizli_cizim.blockSignals(False)
+
+    def _tam_stille(self):
+        """Pafta, e-Plan aktarımı, sürüm kaydı ve ada numarası etiketi tam stille çalışır: hızlı çizim
+        açıksa önce tam stil geri gelir, iş bitince (hata olsa da) sade görünüme dönülür."""
+        yonetici = getattr(self, "_hizli_cizim", None)
+        return yonetici.tam_stille() if yonetici is not None else contextlib.nullcontext()
+
     def _on_yol_agi_guncellendi(self, sonuc):
         if not self.iface:
             return
@@ -2232,8 +2284,10 @@ class TireNipDockWidget(QDockWidget):
             b = self._bilanco()
         except Exception as exc:  # öğrenciye açık mesaj
             self.lbl_bilanco.setText(f"Hesaplanamadı: {exc}")
+            self._bilanco_eski = False  # yeni bir kayda kadar yeniden denenmez
             return None
         self._son_bilanco = b
+        self._bilanco_eski = False
         self._bilancoyu_izle()
         acik = [f"{ad.split(' (')[0]} {self._sayi(fark)} m²" for ad, _a, _i, fark in ek2_ozeti(b) if fark < 0]
         metin = (f"Konut alanı {b.konut_m2 / 10000:.2f} ha, brüt yapı alanı {b.brut_m2 / 10000:.2f} ha "
@@ -2249,15 +2303,20 @@ class TireNipDockWidget(QDockWidget):
         self.lbl_bilanco.setText(metin)
         return b
 
+    # Son kayıttan sonra bekleme: çizim sürerken (kayıtlar art arda) bilanço hesaplanmaz.
+    BILANCO_GECIKMESI_MS = 3000
+
     def _bilancoyu_izle(self):
-        """Hesapla'dan sonra plan katmanları kaydedildikçe özet kendiliğinden yenilenir (1 sn sonra)."""
+        """Hesapla'dan sonra plan katmanları kaydedildikçe özet kendiliğinden yenilenir: son kayıttan 3 sn
+        sonra ve yalnız Plan Çiz sayfası görünürken. Sayfa (ya da panel) gizliyken özet eskimiş sayılır,
+        sayfa açılınca hesaplanır. Değişmeyen adaların alanı önbellekten gelir (plan_bilancosu)."""
         from .core import plan_araclari as pa
         from .maptools.mpyy_road_tool import MpyyYolCizimAraci
         if not hasattr(self, "_bilanco_zamanlayici"):
             self._bilanco_zamanlayici = QTimer(self)
             self._bilanco_zamanlayici.setSingleShot(True)
-            self._bilanco_zamanlayici.setInterval(1000)
-            self._bilanco_zamanlayici.timeout.connect(self._on_bilanco)
+            self._bilanco_zamanlayici.setInterval(self.BILANCO_GECIKMESI_MS)
+            self._bilanco_zamanlayici.timeout.connect(self._bilanco_zamani)
             self._bilanco_izlenen = set()
         katmanlar = list(pa.ada_katmanlari())
         yollar, eksik = MpyyYolCizimAraci.katmanlari_bul()
@@ -2267,7 +2326,29 @@ class TireNipDockWidget(QDockWidget):
             if katman is None or katman.id() in self._bilanco_izlenen:
                 continue
             self._bilanco_izlenen.add(katman.id())
-            katman.afterCommitChanges.connect(self._bilanco_zamanlayici.start)
+            katman.afterCommitChanges.connect(self._bilanco_degisti)
+
+    def _bilanco_gorunur(self) -> bool:
+        """Plan bilançosunun özeti ekranda mı: panel açık ve Plan Çiz sayfası seçili."""
+        return self.isVisible() and self.main_stack.currentWidget() is getattr(self, "_plan_sayfasi", None)
+
+    def _bilanco_degisti(self, *_):
+        """Plan katmanı kaydedildi: özet eskidi. Sayfa görünürse sayaç her kayıtta baştan kurulur."""
+        self._bilanco_eski = True
+        self._bilanco_son_kayit = time.monotonic()
+        if self._bilanco_gorunur():
+            self._bilanco_zamanlayici.start(self.BILANCO_GECIKMESI_MS)
+
+    def _bilanco_zamani(self):
+        if getattr(self, "_bilanco_eski", False) and self._bilanco_gorunur():
+            self._on_bilanco()
+
+    def _bilanco_sayfa_degisti(self, *_):
+        """Sayfa ya da panel görünür oldu: eskimiş özet hesaplanır; son kayıttan 3 sn geçmediyse kalanı beklenir."""
+        if not getattr(self, "_bilanco_eski", False) or not self._bilanco_gorunur():
+            return
+        gecen = (time.monotonic() - getattr(self, "_bilanco_son_kayit", 0.0)) * 1000.0
+        self._bilanco_zamanlayici.start(max(0, int(self.BILANCO_GECIKMESI_MS - gecen)))
 
     def _on_bilanco_rapor(self, *_):
         from .core.plan_bilancosu import ek2_ozeti, rapor_yaz
@@ -2379,7 +2460,8 @@ class TireNipDockWidget(QDockWidget):
     def _on_surum_kaydet(self, *_):
         from .core import plan_surumu as ps
         try:
-            yol = ps.surum_kaydet(QgsProject.instance())
+            with self._tam_stille():
+                yol = ps.surum_kaydet(QgsProject.instance())
         except Exception as exc:  # plan yok ya da gpkg'de değil
             QMessageBox.warning(self, "Sürüm kaydet", str(exc))
             return None
@@ -2464,6 +2546,16 @@ class TireNipDockWidget(QDockWidget):
         if izleyici is not None:
             with contextlib.suppress(RuntimeError):
                 izleyici.etkin(False)
+        hizli = getattr(self, "_hizli_cizim", None)
+        if hizli is not None:  # sade görünüm eklentiyle gider: katmanlar tam stile döner, kancalar çözülür
+            with contextlib.suppress(Exception):  # kaldırma yarıda kalmasın
+                hizli.kapat()
+            with contextlib.suppress(RuntimeError):
+                hizli.coz()
+        vurgu = getattr(self, "_secim_vurgusu", None)
+        if vurgu is not None:
+            with contextlib.suppress(RuntimeError):
+                vurgu.coz()
         with contextlib.suppress(TypeError, RuntimeError):
             QgsProject.instance().layersAdded.disconnect(self._ag_durumu_zamanla)
         if self.iface:
@@ -2546,14 +2638,16 @@ class TireNipDockWidget(QDockWidget):
         from .core.ada_no import etiket_kur, numarala
         from .core.mpyy_road import _alt
         yeniden = bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier)
-        try:
-            s = numarala(onek=self.txt_ada_onek.text().strip(), bolge_katmani=self.cmb_bil_bolge.currentLayer(),
-                         yeniden=yeniden)
-        except Exception as exc:  # öğrenciye açık mesaj
-            QMessageBox.warning(self, "Ada numaraları", str(exc))
-            return
-        for k in pa.ada_katmanlari():
-            etiket_kur(_alt(k))
+        # Numara etiketi tam stilin etiketlemesine eklenir: hızlı çizim açıksa etiket saklanan stile girer.
+        with self._tam_stille():
+            try:
+                s = numarala(onek=self.txt_ada_onek.text().strip(), bolge_katmani=self.cmb_bil_bolge.currentLayer(),
+                             yeniden=yeniden)
+            except Exception as exc:  # öğrenciye açık mesaj
+                QMessageBox.warning(self, "Ada numaraları", str(exc))
+                return
+            for k in pa.ada_katmanlari():
+                etiket_kur(_alt(k))
         if self.iface:
             self.iface.messageBar().pushSuccess(
                 "Ada numaraları", f"{s['numaralanan']} ada numaralandı" + (f", {s['korunan']} numara korundu" if s["korunan"]
@@ -2578,7 +2672,8 @@ class TireNipDockWidget(QDockWidget):
             return
         try:
             kagit, yatay = self.cmb_pafta_kagit.currentData()
-            yazilan = paftalari_yaz(QgsProject.instance(), klasor, olcek=5000, kagit=kagit, yatay=yatay)
+            with self._tam_stille():  # hızlı çizim açıksa pafta yine tam stille
+                yazilan = paftalari_yaz(QgsProject.instance(), klasor, olcek=5000, kagit=kagit, yatay=yatay)
         except Exception as exc:  # öğrenciye açık mesaj
             QMessageBox.warning(self, "Pafta", str(exc))
             return
@@ -2590,13 +2685,30 @@ class TireNipDockWidget(QDockWidget):
         from .maptools.yol_agi_izleyici import SINIRDA_KES_OZELLIGI
         QgsProject.instance().writeEntry(*SINIRDA_KES_OZELLIGI, bool(acik))
 
-    def _ag_durumu_zamanla(self, *_):
+    def _ag_durumu_zamanla(self, katmanlar=None, *_):
         from qgis.PyQt import sip
         if sip.isdeleted(self):  # panel kapandı: proje sinyalinden çıkılır
             with contextlib.suppress(TypeError, RuntimeError):
                 QgsProject.instance().layersAdded.disconnect(self._ag_durumu_zamanla)
             return
+        self._ag_bekleyen |= {k.id() for k in (katmanlar or []) if k is not None}
         self._ag_durumu_zamanlayici.start()
+
+    def _ag_durumu_zamani(self):
+        """Eklenen katmanlar arasında planın yol katmanı varsa ağ denetlenir (bütün akslar okunur). Erişim,
+        sürüm farkı gibi sonuç katmanları eklenince ağ yeniden okunmaz; plan yüklenince ve onarımda okunur.
+        Katman özellikleri yükleyicinin işi bitince bakılır (birleşik şemada sınıf, eklendikten sonra yazılır)."""
+        from .core.nip_birlesik import SINIF_PROPERTY
+        from .core.nip_workspace import MPYY_TYPE_PROPERTY
+        bekleyen, self._ag_bekleyen = self._ag_bekleyen, set()
+        proje = QgsProject.instance()
+
+        def yol_katmani(lyr):
+            return lyr is not None and (lyr.customProperty(SINIF_PROPERTY) in ("alan", "cizgi")
+                                        or lyr.customProperty(MPYY_TYPE_PROPERTY) in ("Yolorta", "DigerYolNesneleri"))
+        if bekleyen and not any(yol_katmani(proje.mapLayer(lid)) for lid in bekleyen):
+            return
+        self._ag_durumunu_goster()
 
     def _ag_durumunu_goster(self):
         """Eski sürümle çizilmiş ya da onarım isteyen ağ için Plan Çiz'de uyarı (bir kez mesaj çubuğunda)."""
@@ -2725,7 +2837,8 @@ class TireNipDockWidget(QDockWidget):
             QMessageBox.warning(self, "Resmî MPYY'ye aktar", "Yüklü bir birleşik MPYY NİP veritabanı bulunamadı.")
             return
         hedef = os.path.splitext(gpkg)[0] + "_eplan_mpyy117.gpkg"
-        processing.execAlgorithmDialog("pln3113:nip_birlesik_disa_aktar", {"INPUT": gpkg, "OUTPUT": hedef})
+        with self._tam_stille():  # e-Plan aktarımı tam stille (pencere kapanınca sade görünüme dönülür)
+            processing.execAlgorithmDialog("pln3113:nip_birlesik_disa_aktar", {"INPUT": gpkg, "OUTPUT": hedef})
 
     def _on_run_nip_audit(self):
         from .core.nip_birlesik import birlesik_katman
@@ -4744,7 +4857,8 @@ class TireNipDockWidget(QDockWidget):
             if katman is None or not sutun or katman.fields().indexOf(sutun) < 0:
                 continue
             i = katman.fields().indexOf(sutun)
-            istek = QgsFeatureRequest().setSubsetOfAttributes([i]).setFlags(QgsFeatureRequest.Flag.NoGeometry)
+            # Önce bayrak, sonra sütun: setFlags bayrakları değiştirir, alt kümeyi silip Kontrol'ü hesaplatırdı.
+            istek = QgsFeatureRequest().setFlags(QgsFeatureRequest.Flag.NoGeometry).setSubsetOfAttributes([i])
             for f in katman.getFeatures(istek):
                 v = f.attribute(i)
                 if v is None or (hasattr(v, "isNull") and v.isNull()) or str(v).strip() in ("", "NULL"):

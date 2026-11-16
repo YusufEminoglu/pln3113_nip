@@ -433,14 +433,16 @@ def test_panel_bilanco():
         _ok("Plan Çiz'de 15 çizim yardımcısı (üç sıra), stil boyacısı, 21 palet düğmesi (5 gelişme, 5 yerleşik konut, "
             "8 Ek-2 donatı, 3 çalışma) ve 5 kavşak çözümü düğmesi (4 tip ve kaldır)", len(PALET) == 21 and len(palet) == 21
             and len(kavsak) == 5 and len(dock._plan_dugmeleri) == 16 + 21 + 5, str(len(dock._plan_dugmeleri)))
-        # Canlı: bir konut adasına YogunlukDeger 400 girilip kaydedilince özet kendiliğinden yenilenir.
+        # Canlı: bir konut adasına YogunlukDeger 400 girilip kaydedilince özet kendiliğinden yenilenir
+        # (Plan Çiz sayfası görünürken, son kayıttan 3 sn sonra).
         from pln3113_nip.core import plan_araclari as pa
+        dock.set_page(dock.main_stack.indexOf(dock._plan_sayfasi))
         alan = pa.ada_katmanlari()[0]
         konut = next(f for f in alan.getFeatures() if f["mpyy_tur"] == "GelismeKonut" and _bos(f["YogunlukDeger"]))
         alan.startEditing()
         alan.changeAttributeValue(konut.id(), alan.fields().indexOf("YogunlukDeger"), 400.0)
         alan.commitChanges()
-        pump(1.5)
+        pump(3.5)
         yeni = f"{plan_bilancosu().ust_nufus:,.0f}".replace(",", ".")
         _ok("canlı özet: plan katmanı kaydedilince nüfus kendiliğinden yenilenir", yeni != ust
             and yeni in dock.lbl_bilanco.text(), f"{ust} -> {yeni}")
