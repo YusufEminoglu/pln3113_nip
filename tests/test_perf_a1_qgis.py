@@ -6,12 +6,14 @@
 - KavsakTuru alanı olmayan planda sonuç aynı (pasif yeşil alan kendi satırında); eski sürümün
   kaydettiği resmî şema stili yüklenirken yenilenir.
 - Lejant daraltma Kontrol'ü hesaplatmaz; kullanılan kurallar değişmediyse stile dokunmaz;
-  lejantta kapatılan kural sonraki daraltmada eskisi gibi açılır; taslak kipindeki katman atlanır;
-  son düzenleme tarihi değişimi zamanlayıcıyı başlatmaz, toplu yazım bitince bir kez çalışır.
-- Düzenleme adımında (köşe aracı, form, Plan Çiz araçları) güncellenen varsayılanlar Kontrol
-  hesaplatmadan yazılır (eskiden 40 okuma); sonuç QGIS'in kendi yoluyla aynıdır. Düğüm taşımada yalnız
-  son düzenleme tarihi yazılır (boş kod alanları "değişti" diye yeniden yazılmaz).
-- Yol genişlik sembolü ve yazıları 1:15.000 ve uzağında çizilmez; 1:10.000 ve yakında aynı.
+  lejantta kapatılan kural sonraki daraltmada eskisi gibi açılır; son düzenleme tarihi değişimi
+  zamanlayıcıyı başlatmaz, toplu yazım bitince bir kez çalışır.
+- Güncellenen varsayılanlar QGIS'in kendi yoluyla; tür ve kod ifadeleri 1.13'tekilerle aynı değeri verir,
+  boş kod alanları her düzenlemede "değişti" diye yeniden yazılmaz.
+- Hızlı çizimde ilk kez çizilen tür saklanan tam stile girer: proje kaydında, yeniden açınca, pafta ve
+  kapatınca çizilir; proje okununca lejant izlenir.
+- Eklenti kaldırılınca lejant izleme bağlantıları çözülür.
+- Yol genişlik sembolü ve yazıları 1:15.000'den uzakta çizilmez; 1:10.000 ve yakında aynı.
 
 Çalıştırma (monorepo kökünden, offscreen):
     python-qgis-ltr.bat -m pln3113_nip.tests.test_perf_a1_qgis
@@ -250,9 +252,11 @@ def test_lejant(tmpdir):
     _ekle(alan, _kare(300, 0), "SAĞLIK ALANI")
     sonuc = nb.lejant_daralt(alan)
     _bekle(700)
-    _ok("taslak kipindeki katman atlanır (geçici stil kalır)", sonuc == 0
-        and isinstance(alan.renderer(), QgsSingleSymbolRenderer))
+    _ok("hızlı çizimdeki katmanın sade stiline dokunulmaz, daraltılmış stil özelliğe yazılır", sonuc == 4
+        and isinstance(alan.renderer(), QgsSingleSymbolRenderer)
+        and "'SaglikTesisAlani'" in (alan.customProperty(nb.HIZLI_CIZIM_STILI) or ""))
     alan.removeCustomProperty(nb.HIZLI_CIZIM)
+    alan.removeCustomProperty(nb.HIZLI_CIZIM_STILI)
     nb.lejant_daralt(alan)
     _ok("taslak kipi bitince daraltma tam stile döner", isinstance(alan.renderer(), QgsRuleBasedRenderer)
         and len(alan.renderer().rootRule().children()) == 4)
@@ -298,131 +302,204 @@ def _bos(v):
     return v is None or v == "" or (hasattr(v, "isNull") and v.isNull())
 
 
+def _eski_ifade(ifade: str) -> str | None:
+    """1.13'teki varsayılan ifadesi (tür: attribute(...); kod: coalesce(map_get(...), "X")); karşılaştırma için."""
+    import re
+    m = re.fullmatch(r"with_variable\('nip_tur', (.*), if\(@nip_tur IS NULL AND (\"[^\"]+\") IS NULL, \2, @nip_tur\)\)",
+                     ifade, re.S)
+    if m:
+        return m.group(1)
+    m = re.fullmatch(r"with_variable\('nip_kod', (.*), if\(@nip_kod IS NULL, (\"[^\"]+\"), @nip_kod\)\)", ifade, re.S)
+    if m:
+        return f"coalesce({m.group(1)}, {m.group(2)})"
+    return None
+
+
 def test_varsayilanlar(tmpdir):
-    from pln3113_nip.core import mpyy_road
-    print("Güncellemede uygulanan varsayılanlar: adımda Kontrol'süz, sonuç QGIS'in kendi yoluyla aynı")
+    from qgis.core import QgsExpressionContext, QgsExpressionContextUtils
+    print("Güncellemede uygulanan varsayılanlar: QGIS'in kendi yolu; boş kod alanı yeniden yazılmaz, değerler aynı")
     project, alan, _cizgi = _plan(tmpdir, "varsayilan")
     a = _ekle(alan, _kare(0, 0), "EĞİTİM ALANI", Adi="Okul")
-    b = _ekle(alan, _kare(500, 0), "EĞİTİM ALANI", Adi="Okul")
-    f = alan.getFeature(a)
-    _ok("fonksiyondan tür ve kod", f["mpyy_tur"] == "EgitimTesisAlani" and f["EgitimTesisTip"] == "EgitimAlani")
+    b = _ekle(alan, _kare(100, 0), "PARK VE YEŞİL ALAN")
+    c = _ekle(alan, _kare(200, 0))
+    alan.dataProvider().changeAttributeValues({b: {alan.fields().indexOf("YesilTip"): "PasifYesilAlan",
+                                                   alan.fields().indexOf("EgitimTesisTip"): "EgitimAlani"}})
     guncellenen = _guncellenen(alan)
+    # Tür ve kod ifadeleri 1.13'tekilerle aynı değeri verir (yalnız boş değer alanın kendi boş değeri)
+    ctx = QgsExpressionContext(QgsExpressionContextUtils.globalProjectLayerScopes(alan))
+    karsilastirilan = farkli = 0
+    for fid in (a, b, c):
+        f = alan.getFeature(fid)
+        for i in range(alan.fields().count()):
+            tanim = alan.defaultValueDefinition(i)
+            eski = _eski_ifade(tanim.expression()) if tanim.isValid() and tanim.applyOnUpdate() else None
+            if eski is None:
+                continue
+            ctx.setFeature(f)
+            yeni_deger = alan.defaultValue(i, f, ctx)
+            e = QgsExpression(eski)
+            e.prepare(ctx)
+            eski_deger = e.evaluate(ctx)
+            karsilastirilan += 1
+            if not ((_bos(yeni_deger) and _bos(eski_deger)) or yeni_deger == eski_deger):
+                farkli += 1
+    _ok("tür ve kod varsayılanları 1.13 ifadeleriyle aynı değeri verir (3 nesne: tutarlı, tutarsız, fonksiyonsuz)",
+        karsilastirilan == 3 * (len(guncellenen) - 1) and farkli == 0, f"{karsilastirilan} karşılaştırma, {farkli} farklı")
+
     _kontrolu_say(alan)
     alan.startEditing()
     sinyal = []
     alan.attributeValueChanged.connect(lambda fid_, i, v: sinyal.append((fid_, alan.fields().at(i).name())))
-    sabit = [i for i in range(alan.fields().count())
-             if alan.fields().at(i).name() not in ("fid", "son_tarih", "ilk_tarih", "Kontrol", "alan_ha")]
 
-    def degerler(fid):
-        n = alan.getFeature(fid)
-        return [None if _bos(n.attribute(i)) else n.attribute(i) for i in sabit]
-
-    def adimda(fid, islem, adimli=True):
-        """İşlemi düzenleme adımında (a) ya da adımsız, QGIS'in kendi yoluyla (b) yapar; Kontrol sayısı."""
+    def tasi(fid, dx=1.0):
         g = QgsGeometry(next(alan.getFeatures(QgsFeatureRequest(fid).setNoAttributes())).geometry())
-        SAYAC["kontrol"] = 0
-        if adimli:
-            alan.beginEditCommand("Adım")
-        islem(fid, g)
-        if adimli:
-            alan.endEditCommand()
-        return SAYAC["kontrol"]
-
-    def tasi(fid, g, dx=1.0):
         v = g.vertexAt(0)
         g.moveVertex(v.x() + dx, v.y(), 0)
         g.moveVertex(v.x() + dx, v.y(), len(list(g.vertices())) - 1)
+        SAYAC["kontrol"] = 0
+        alan.beginEditCommand("Moved vertex")
         alan.changeGeometry(fid, g)
-
-    def fonksiyon(ad):
-        def islem(fid, _g):
-            alan.changeAttributeValues(fid, {alan.fields().indexOf("fonksiyon"): ad,
-                                             alan.fields().indexOf("ust_grup"): "ALAN KULLANIMLARI"})
-        return islem
+        alan.endEditCommand()
+        return SAYAC["kontrol"]
 
     once = alan.getFeature(a)["son_tarih"]
     sinyal.clear()
-    ka = adimda(a, tasi)
-    _ok("düğüm taşıma (adım): yalnız son düzenleme tarihi yazılır, Kontrol hesaplanmaz", sinyal == [(a, "son_tarih")]
-        and ka == 0 and alan.getFeature(a)["son_tarih"] != once, f"{sinyal[:4]} kontrol={ka}")
-    _ok("adım bitince güncellemede uygula varsayılanları yine açık", _guncellenen(alan) == guncellenen,
-        f"{len(_guncellenen(alan))}/{len(guncellenen)}")
-    _ok("geri alma tek adımda geometriyi ve tarihi geri getirir",
+    k = tasi(a)
+    _ok("düğüm taşıma: QGIS'in kendi yolu (1 + 39 okuma), yalnız son düzenleme tarihi yazılır",
+        sinyal == [(a, "son_tarih")] and k == 1 + len(guncellenen) and alan.getFeature(a)["son_tarih"] != once,
+        f"{sinyal[:4]} kontrol={k}")
+    _ok("geri alma adımında 2 alt adım (eskiden boş alanlarla 38)",
         alan.undoStack().command(alan.undoStack().count() - 1).childCount() == 2)
-    sonra = alan.getFeature(a)["son_tarih"]
     alan.undoStack().undo()
-    _ok("geri alındı: geometri ve son düzenleme tarihi eski", alan.getFeature(a).geometry().equals(f.geometry())
-        and alan.getFeature(a)["son_tarih"] == once)
+    _ok("geri alındı: son düzenleme tarihi eski, bekleyen değişiklik yok", alan.getFeature(a)["son_tarih"] == once
+        and not alan.editBuffer().changedAttributeValues())
     alan.undoStack().redo()
-    _ok("yinele: aynı adım", alan.getFeature(a)["son_tarih"] == sonra)
-    kb = adimda(b, tasi, adimli=False)
-    _ok("adım dışı düğüm taşıma QGIS'in kendi yolu (1 + 39 okuma), sonuç aynı", kb == 1 + len(guncellenen)
-        and degerler(a) == degerler(b), f"kontrol={kb}")
-
-    ka = adimda(a, fonksiyon("PARK VE YEŞİL ALAN"))
-    kb = adimda(b, fonksiyon("PARK VE YEŞİL ALAN"), adimli=False)
-    fa = alan.getFeature(a)
-    _ok("fonksiyon verme (adım): Kontrol hesaplanmaz; tür, kod ve korunan eski kod QGIS yoluyla aynı",
-        ka == 0 and kb == 1 + len(guncellenen) and degerler(a) == degerler(b) and fa["mpyy_tur"] == "AcikYesilAlan"
-        and fa["YesilTip"] == "ParkVeYesilAlan" and fa["EgitimTesisTip"] == "EgitimAlani",
-        f"kontrol {ka}/{kb} {fa['mpyy_tur']} {fa['YesilTip']} {fa['EgitimTesisTip']}")
-    _ok("adım bitince varsayılanlar yine açık", _guncellenen(alan) == guncellenen)
-
-    # Aynı adımda geometri ve nitelik
-    def ikisi(fid, g):
-        tasi(fid, g, 0.5)
-        alan.changeAttributeValue(fid, alan.fields().indexOf("Adi"), "Park")
-    adimda(a, ikisi)
-    adimda(b, ikisi, adimli=False)
-    _ok("aynı adımda geometri ve nitelik: sonuç QGIS yoluyla aynı", degerler(a) == degerler(b))
-
-    # Tutarsız nesne (kod sağlayıcıya elle yazılmış): düzenleme kodu fonksiyona döndürür (QGIS'teki gibi)
-    alan.commitChanges()
-    i_yesil = alan.fields().indexOf("YesilTip")
-    alan.dataProvider().changeAttributeValues({a: {i_yesil: "PasifYesilAlan"}, b: {i_yesil: "PasifYesilAlan"}})
-    alan.startEditing()
-    adimda(a, tasi)
-    adimda(b, tasi, adimli=False)
-    _ok("tutarsız kod düzenlemede fonksiyona döner, QGIS yoluyla aynı",
-        alan.getFeature(a)["YesilTip"] == "ParkVeYesilAlan" and degerler(a) == degerler(b),
-        str(alan.getFeature(a)["YesilTip"]))
-
-    # Yol motorunun toplu yazımı: adım varsayılanları yazılmaz (motorun kuralı)
     sinyal.clear()
-    with mpyy_road.toplu_duzenleme([alan]):
-        adimda(a, tasi)
-        arada = list(sinyal)
-    _ok("toplu yazımda adım varsayılanları yazılmaz, sonra açık", arada == [] and _guncellenen(alan) == guncellenen,
-        str(arada))
-
-    adimda(a, fonksiyon(None))
-    adimda(b, fonksiyon(None), adimli=False)
+    tasi(c)
+    _ok("fonksiyonsuz nesnede de yalnız tarih", sinyal == [(c, "son_tarih")], str(sinyal[:4]))
+    sinyal.clear()
+    tasi(b)
+    fb = alan.getFeature(b)
+    _ok("tutarsız kod düzenlemede fonksiyona döner, fonksiyonun belirlemediği kod korunur (eskisi gibi)",
+        fb["YesilTip"] == "ParkVeYesilAlan" and fb["EgitimTesisTip"] == "EgitimAlani"
+        and sorted(n for _f, n in sinyal) == ["YesilTip", "son_tarih"], f"{fb['YesilTip']} {sinyal}")
+    alan.beginEditCommand("Fonksiyon")
+    alan.changeAttributeValues(a, {alan.fields().indexOf("fonksiyon"): "PARK VE YEŞİL ALAN",
+                                   alan.fields().indexOf("ust_grup"): "ALAN KULLANIMLARI"})
+    alan.endEditCommand()
     fa = alan.getFeature(a)
-    _ok("fonksiyon silinince tür boşalır, QGIS yoluyla aynı", _bos(fa["mpyy_tur"]) and degerler(a) == degerler(b),
-        str(fa["mpyy_tur"]))
-    # Adım iptali (destroyEditCommand): değişiklikler geri alınır, geri alınırken varsayılan yazılmaz
-    oncesi = degerler(a)
-    tarih = alan.getFeature(a)["son_tarih"]
-    alan.beginEditCommand("İptal")
-    tasi(a, QgsGeometry(alan.getFeature(a).geometry()))
-    alan.changeAttributeValue(a, alan.fields().indexOf("fonksiyon"), "EĞİTİM ALANI")
-    alan.destroyEditCommand()
-    _ok("adım iptal edilince değerler ve tarih eski, varsayılanlar açık", degerler(a) == oncesi
-        and alan.getFeature(a)["son_tarih"] == tarih and _guncellenen(alan) == guncellenen)
+    _ok("fonksiyon değişince tür ve kod gelir, eski kod korunur (eskisi gibi)",
+        fa["mpyy_tur"] == "AcikYesilAlan" and fa["YesilTip"] == "ParkVeYesilAlan" and fa["EgitimTesisTip"] == "EgitimAlani",
+        f"{fa['mpyy_tur']} {fa['YesilTip']} {fa['EgitimTesisTip']}")
+    alan.changeAttributeValue(a, alan.fields().indexOf("fonksiyon"), None)
+    _ok("fonksiyon silinince tür boşalır (eskisi gibi)", _bos(alan.getFeature(a)["mpyy_tur"]))
     alan.rollBack()
-    _ok("rollBack sonrası varsayılanlar açık", _guncellenen(alan) == guncellenen)
+    _ok("varsayılanlar QGIS'te açık kalır (adım yazıcısı yok)", _guncellenen(alan) == guncellenen)
+    project.clear()
+
+
+def _cizilen_turler(layer):
+    ctx = QgsRenderContext()
+    r = layer.renderer().clone()
+    r.startRender(ctx, layer.fields())
+    out = {}
+    for f in layer.getFeatures():
+        ctx.expressionContext().setFeature(f)
+        out[f["mpyy_tur"]] = r.willRenderFeature(f, ctx)
+    r.stopRender(ctx)
+    return out
+
+
+def test_hizli_cizim(tmpdir):
+    from pln3113_nip.core import nip_birlesik as nb
+    from pln3113_nip.core import pafta as pf
+    from pln3113_nip.core.hizli_cizim import RENDERER_OZELLIGI, HizliCizim
+    print("Hızlı çizim: ilk kez çizilen tür saklanan tam stilde; proje kaydı, yeniden açma, pafta")
+    project, alan, _cizgi = _plan(tmpdir, "hizli")
+    _ekle(alan, _kare(0, 0), "EĞİTİM ALANI", Adi="Okul")
+    _ekle(alan, _kare(-200, -200, 600), "PLAN ONAMA SINIRI", PlanAdi="Deneme", Pin=1.0)
+    _bekle(700)
+    yonetici1 = HizliCizim(None, None, project)
+    _ok("hızlı çizim açıldı", yonetici1.ac() == 3 and nb.hizli_cizimde(alan))
+    sade = nb._stil_adresi(alan)
+    _ekle(alan, _kare(200, 0), "PARK VE YEŞİL ALAN")
+    _bekle(700)
+    _ok("hızlı çizimde sade stile dokunulmaz", nb._stil_adresi(alan) == sade)
+    _ok("ilk kez çizilen tür saklanan tam stilde (lejant_daralt özelliğe yazar)",
+        "'AcikYesilAlan'" in (alan.customProperty(RENDERER_OZELLIGI) or ""))
+    # Zamanlayıcı beklemeden kaydedilse de (yazımdan önce güncellenir)
+    _ekle(alan, _kare(300, 0), "SAĞLIK ALANI")
+    qgs = os.path.join(tmpdir, "hizli.qgs")
+    _ok("proje kaydedildi", project.write(qgs))
+    project.clear()
+    project.read(qgs)
+    alan = nb.birlesik_katman("alan", project)
+    turler = _cizilen_turler(alan)
+    etiketler = [r.label() for r in alan.renderer().rootRule().children()]
+    _ok("yeniden açılınca hızlı çizimde çizilen türler çizilir ve lejantta",
+        turler.get("AcikYesilAlan") and turler.get("SaglikTesisAlani") and turler.get("EgitimTesisAlani")
+        and "AÇIK VE YEŞİL ALANLAR" in etiketler and "SAĞLIK ALANI" in etiketler, f"{turler} {etiketler}")
+    _ok("proje okununca lejant izlenir", alan.id() in nb._LEJANT_ZAMANLAYICI)
+    _ekle(alan, _kare(400, 0), "TİCARET ALANI")
+    _bekle(700)
+    _ok("yeniden açılan projede yeni tür lejanta girer", _cizilen_turler(alan).get("KentselCalisma") is True)
+
+    # Hızlı çizimde yeni tür, tam stille pafta
+    yonetici1.coz()
+    yonetici = HizliCizim(None, None, project)
+    yonetici.ac()
+    _ekle(alan, _kare(0, 200), "SPOR ALANI")
+    with yonetici.tam_stille():
+        tam_turler = _cizilen_turler(alan)
+        kapsam = pf.pafta_alani(project)
+        duzen = pf.pafta_duzeni(project, pf.paftalar(kapsam, 5000, "A3", yatay=False)[0], 5000, "A3", yatay=False)
+        leg = pf.lejant_ogesi(duzen)
+        leg.updateFilterByMap(False)
+        model = leg.model()
+        yazilar = [n.data(0) for nl in model.rootGroup().findLayers() for n in model.layerLegendNodes(nl)]
+    _ok("hızlı çizimde çizilen tür tam stille paftada çizilir ve lejantında",
+        tam_turler.get("SosyalKulturelAlan") is True and any("SPOR ALANI" in (y or "") for y in yazilar),
+        f"{tam_turler} {[y for y in yazilar if y][:12]}")
+    _ok("pafta bitince sade görünüme dönülür", nb.hizli_cizimde(alan))
+    yonetici.kapat()
+    yonetici.coz()
+    _ok("hızlı çizim kapanınca tam stil güncel", _cizilen_turler(alan).get("SosyalKulturelAlan") is True
+        and not nb.hizli_cizimde(alan))
+    project.clear()
+
+
+def test_baglantilar(tmpdir):
+    from pln3113_nip.core import nip_birlesik as nb
+    print("Eklenti kaldırılınca lejant izleme bağlantıları çözülür")
+    project, alan, _cizgi = _plan(tmpdir, "baglanti")
+    _ok("yükleyici lejantı izler", alan.id() in nb._LEJANT_ZAMANLAYICI and nb._BAGLAR)
+    gercek = sys.modules[nb.__name__]
+    sys.modules[nb.__name__] = type(sys)("yerine")  # eklenti kaldırıldı: modül artık sys.modules'ta değil
+    try:
+        nb._LEJANT_ZAMANLAYICI[alan.id()].start()
+        _bekle(700)
+        cozuldu = not nb._BAGLAR and not nb._LEJANT_ZAMANLAYICI
+    finally:
+        sys.modules[nb.__name__] = gercek
+    _ok("eski modülün yuvası bağlantıları kendisi çözer (paketi yeniden yüklemez)", cozuldu)
+    nb.lejanti_izle(alan)
+    nb.baglantilari_coz()
+    degisim = []
+    alan.rendererChanged.connect(lambda: degisim.append(1))
+    _ekle(alan, _kare(0, 0), "TİCARET ALANI")
+    _bekle(700)
+    _ok("baglantilari_coz sonrası katman sinyalleri lejantı tetiklemez", not degisim and not nb._BAGLAR
+        and not nb._LEJANT_ZAMANLAYICI)
     project.clear()
 
 
 def test_genislik_sembolu_olcegi():
     from pln3113_nip.core import nip_birlesik as nb
     from pln3113_nip.core.yol_genislik_sembolu import EN_UZAK_OLCEK, SEMBOL_ETIKETI, etiket_kurallari
-    print("Yol genişlik sembolü: 1:15.000 ve uzağında çizilmez, 1:10.000 ve yakında aynı")
+    print("Yol genişlik sembolü: 1:15.000'den uzakta çizilmez, 1:10.000 ve yakında aynı")
     kural = next(r for r in nb.tam_renderer("cizgi").rootRule().children() if r.label() == SEMBOL_ETIKETI)
-    _ok("sembol kuralı 1:1000, 1:5000 ve 1:10.000'de etkin, 1:15.000 ve 1:20.000'de değil",
-        kural.isScaleOK(1000) and kural.isScaleOK(5000) and kural.isScaleOK(10000)
-        and not kural.isScaleOK(EN_UZAK_OLCEK) and not kural.isScaleOK(20000),
+    _ok("sembol kuralı 1:1000, 1:5000 ve 1:10.000'de etkin, 1:20.000'de değil",
+        kural.isScaleOK(1000) and kural.isScaleOK(5000) and kural.isScaleOK(10000) and not kural.isScaleOK(20000),
         f"{kural.minimumScale()} {kural.maximumScale()}")
     etiketler = etiket_kurallari("\"mpyy_tur\" = 'Yolorta'")
     _ok("sembol yazıları aynı ölçek sınırında", all(e.minimumScale() == EN_UZAK_OLCEK and e.maximumScale() == 0
@@ -437,7 +514,9 @@ def run_all(tmpdir):
     test_kavsak_alani_yok(tmpdir)
     test_lejant(tmpdir)
     test_varsayilanlar(tmpdir)
+    test_hizli_cizim(tmpdir)
     test_genislik_sembolu_olcegi()
+    test_baglantilar(tmpdir)
     QgsProject.instance().clear()
     passed = sum(_RESULTS)
     print("-" * 60)

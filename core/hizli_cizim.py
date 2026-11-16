@@ -6,13 +6,16 @@ geometri üreteçleri, sınır ve ada numarası etiketleri) her yeniden çizimde
 açıkken plan katmanları kullanım rengiyle düz dolgu ve ince kenar, yalın çizgi ve nokta olarak çizilir;
 etiket çizilmez. Plan verisi değişmez, yalnız katmanın çizim stili.
 
-Sözleşme (nip_birlesik.lejant_daralt ve lejanti_izle bu katmanlara dokunmaz):
+Sözleşme (nip_birlesik.lejant_daralt ve lejanti_izle bu katmanların sade stiline dokunmaz):
 
 - customProperty("pln3113/hizli_cizim") doğru olan katmanda geçici sade stil vardır.
 - Tam stil customProperty("pln3113/hizli_cizim_renderer") içinde XML olarak saklanır; etiket durumu
   "pln3113/hizli_cizim_etiket" (XML, etiket yoksa boş) ve "pln3113/hizli_cizim_etiket_acik" özelliklerinde.
-- Kapatınca saklanan XML aynen geri yüklenir, özellikler silinir, sonra lejant_daralt(layer) çağrılır:
-  hızlı çizim sırasında çizilen yeni türler lejanta girer.
+  Birleşik katmanda lejant_daralt, hızlı çizim sürerken yeni bir tür ya da alt kural çizilince
+  daraltılmış tam stili uygulamak yerine bu özelliğe yazar; çizilmiş türlerin kuralları zaten varsa
+  saklanan XML aynen kalır.
+- Kapatınca, proje kaydında ve tam stil gereken işlerde saklanan stil önce böyle güncellenir, sonra
+  aynen kullanılır; kapatınca özellikler silinir ve lejant_daralt(layer) yine çağrılır.
 
 Güvenlik: pafta, düzen tasarımcısı, e-Plan aktarımı ve sürüm kaydı tam stille çalışır (HizliCizim.tam_stille).
 Proje kaydedilirken katmanın proje XML'ine tam stil yazılır (QgsProject.writeMapLayer: sade stil ve bu
@@ -432,7 +435,7 @@ def katmana_uygula(katman) -> bool:
     katman.setCustomProperty(RENDERER_OZELLIGI, _xml(katman.renderer()))
     katman.setCustomProperty(ETIKET_OZELLIGI, _xml(katman.labeling()))
     katman.setCustomProperty(ETIKET_ACIK_OZELLIGI, bool(katman.labelsEnabled()))
-    katman.setCustomProperty(OZELLIK, True)  # lejant_daralt bundan sonra katmana dokunmaz
+    katman.setCustomProperty(OZELLIK, True)  # lejant_daralt bundan sonra sade stile dokunmaz, özelliği günceller
     _renderer_izle(katman)
     _sade_kur(katman, sade)
     katman.setLabelsEnabled(False)
@@ -441,11 +444,20 @@ def katmana_uygula(katman) -> bool:
     return True
 
 
+def _saklanan_stili_guncelle(katman) -> None:
+    """Birleşik katmanda saklanan tam stil o anki nesnelere göre güncellenir: hızlı çizimde ilk kez çizilen
+    tür girer; çizilmiş türlerin kuralları zaten varsa saklanan stil aynen kalır."""
+    from .nip_birlesik import taslak_stilini_guncelle
+    if acik_mi(katman):
+        taslak_stilini_guncelle(katman)
+
+
 def katmani_geri_al(katman, daralt: bool = True) -> bool:
     """Saklanan tam stili aynen geri yükler, özellikleri siler; ``daralt`` ise lejant_daralt(layer)
     (hızlı çizim sırasında çizilen türler lejanta girer)."""
     if katman is None or not acik_mi(katman):
         return False
+    _saklanan_stili_guncelle(katman)
     renderer = _renderer_yukle(katman.customProperty(RENDERER_OZELLIGI) or "")
     etiket = _etiket_yukle(katman.customProperty(ETIKET_OZELLIGI) or "")
     etiket_acik = _evet(katman.customProperty(ETIKET_ACIK_OZELLIGI))
@@ -489,6 +501,14 @@ def kapat(project=None, daralt: bool = True) -> int:
     return len(katmanlar)
 
 
+def _lejanti_izle(project) -> None:
+    """Proje dosyasından açılan birleşik katmanların lejantı izlenir; stili çizilmiş bir türü
+    karşılamıyorsa bir kez daraltılır (nip_birlesik.birlesik_katmanlarini_izle)."""
+    from .nip_birlesik import birlesik_katmanlarini_izle
+    with contextlib.suppress(RuntimeError):  # proje kapanırken silinen katman
+        birlesik_katmanlarini_izle(project)
+
+
 def artiklari_temizle(project=None) -> int:
     """Proje açılırken: özelliği taşıyan (sade görünümde kaydedilmiş) katmanlar tam stile döner."""
     return kapat(project)
@@ -507,6 +527,7 @@ def proje_xml_tam_stil(katman, eleman, belge, project=None) -> bool:
     ve etiket açık bilgisi; hızlı çizim özellikleri dosyaya yazılmaz. Canlı katmana dokunulmaz."""
     if not acik_mi(katman):
         return False
+    _saklanan_stili_guncelle(katman)  # hızlı çizimde ilk kez çizilen tür kaydedilen stilde de olsun
     baglam = _baglam(project or QgsProject.instance())
     renderer = _renderer_yukle(katman.customProperty(RENDERER_OZELLIGI) or "")
     if renderer is not None:
@@ -578,6 +599,7 @@ class HizliCizim(QObject):
                     sinyal.connect(yuva)
                     self._baglar.append((sinyal, yuva))
         artiklari_temizle(self._project)  # önceki oturumdan sade görünümde kalmış katman
+        _lejanti_izle(self._project)
 
     # -- anahtar --------------------------------------------------------------------------------------
     def ac(self) -> int:
@@ -618,6 +640,7 @@ class HizliCizim(QObject):
 
     def _proje_okundu(self, *_):
         artiklari_temizle(self._project)
+        _lejanti_izle(self._project)
         self._durumu_birak()
 
     def _proje_temizlendi(self, *_):
