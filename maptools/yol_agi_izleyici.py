@@ -12,6 +12,8 @@ from qgis.core import QgsFeatureRequest, QgsGeometry, QgsProject
 from qgis.PyQt.QtCore import QObject, QTimer, pyqtSignal
 
 _IZLEME_DISI = [0]
+_CALISAN = [0]  # süren yol_agini_guncelle çağrıları
+_IZLEYICILER = []  # etkin canlı izleyiciler (zayıf başvuru): uzun işlem başlamadan bekleyen düzenlemeleri kurulur
 
 
 class izleme_disi:
@@ -25,6 +27,34 @@ class izleme_disi:
     def __exit__(self, *_):
         _IZLEME_DISI[0] -= 1
         return False
+
+
+def _islem_suruyor() -> bool:
+    """Bir yol işlemi sürüyor mu: etiketli işlem (tek_islem, yol motoru), ilerleme penceresi, toplu yazım,
+    kendi kuran araç (izleme dışı) ya da süren ağ güncellemesi. İlerleme penceresi olay döngüsünü döndürür;
+    izleyicinin zamanlayıcısı işlemin ortasında dolarsa ağ işlemin içinde, onun geri alma etiketiyle ikinci kez
+    kuruluyordu (işlemin okuduğu ağ eskiyor, bir Ctrl+Z öğrencinin düzenlemesini de geri alıyordu)."""
+    from ..core import mpyy_road
+    return (mpyy_road._ETIKET[0] is not None or mpyy_road._ILERLEME[0] is not None or mpyy_road._TOPLU[0] > 0
+            or _IZLEME_DISI[0] > 0 or _CALISAN[0] > 0)
+
+
+def bekleyenleri_kur() -> int:
+    """Etkin izleyicilerin bekleyen aks düzenlemelerini şimdi kurar: uzun bir yol işlemi (Yol ağını kur,
+    kavşak çözümü) güncel ağla başlar, öğrencinin düzenlemesi kendi geri alma adımında kalır (zamanlayıcı
+    dolmuş gibi). Bir işlemin içinden çağrılırsa bir şey yapmaz. Dönüş: kuran izleyici sayısı."""
+    if _islem_suruyor():
+        return 0
+    n = 0
+    for ref in list(_IZLEYICILER):
+        izleyici = ref()
+        if izleyici is None:
+            _IZLEYICILER.remove(ref)
+        elif izleyici._acik and not izleyici._kuruluyor and izleyici._degisen:
+            izleyici._zamanlayici.stop()
+            izleyici._calistir()
+            n += 1
+    return n
 
 
 SINIRDA_KES_OZELLIGI = ("pln3113", "yollari_sinirda_kes")
@@ -90,6 +120,34 @@ def _katmanlar(project=None):
     return katmanlar["Yolorta"], katmanlar["DigerYolNesneleri"], katmanlar["AdaKenari"], adalar, suzgec, sinir
 
 
+class _AksDegisimi:
+    """Okumadan (YolAgiAnligi) sonra Yolorta'nın akslarından biri değişti ya da silindi mi? Kurma aksları
+    değiştirmez; işlemin ortasında başka bir yazım (ör. iç içe kurma) aksları değiştirirse düğümlerde bölme
+    eski okumayla değil katmandan yeniden okuyarak yapılır."""
+
+    def __init__(self, yolorta, ag):
+        self.katman = getattr(yolorta, "layer", yolorta)
+        self.fidler = {f.id() for f in ag.nesneler}
+        self.var = False
+
+    def _degisti(self, fid, *_):
+        if fid in self.fidler:
+            self.var = True
+
+    def __enter__(self):
+        self.katman.geometryChanged.connect(self._degisti)
+        self.katman.featureDeleted.connect(self._degisti)
+        return self
+
+    def __exit__(self, *_):
+        for sinyal in (self.katman.geometryChanged, self.katman.featureDeleted):
+            try:
+                sinyal.disconnect(self._degisti)
+            except (TypeError, RuntimeError):
+                pass
+        return False
+
+
 def yol_agini_guncelle(project=None, eski: dict | None = None, ag=None) -> dict:
     """Projedeki MPYY yol ağını akslardan yeniden kurar (panel düğmesi ve izleyici).
 
@@ -98,7 +156,16 @@ def yol_agini_guncelle(project=None, eski: dict | None = None, ag=None) -> dict:
 
     Yolorta bir kez okunur (``ag``: çağıranın aynı işlemdeki okuması, core.mpyy_road.YolAgiAnligi):
     çözümlerin düğümleri, kurma ve düğümlerde bölme bu okumayı kullanır; kurma aksları değiştirmez.
+    Sürerken canlı izleyici kurmaz (_islem_suruyor).
     """
+    _CALISAN[0] += 1
+    try:
+        return _yol_agini_guncelle(project, eski, ag)
+    finally:
+        _CALISAN[0] -= 1
+
+
+def _yol_agini_guncelle(project, eski, ag) -> dict:
     from ..core.mpyy_road import YolAgiAnligi, yol_agini_yeniden_kur, yol_agini_yerel_kur
     from .mpyy_road_tool import imar_adalari_katmani
     k = _katmanlar(project)
@@ -111,24 +178,27 @@ def yol_agini_guncelle(project=None, eski: dict | None = None, ag=None) -> dict:
     kes = project.readBoolEntry(*SINIRDA_KES_OZELLIGI, False)[0]
     from ..core.kavsak_cozumu import cozum_katmani, cozumleri_dugumlere_tasi, cozumleri_oku
     ag = ag if ag is not None else YolAgiAnligi(yolorta)
-    cozum_katmani_ = cozum_katmani(project, yolorta=getattr(yolorta, "layer", yolorta))
-    tasinan, bildirim = 0, []
-    if cozum_katmani_ is not None and cozum_katmani_.featureCount():
-        # Düğümü taşınan kavşak çözümü yeni düğüme gider (Kavşak / Aks Taşı, düğüm aracı).
-        tasinan = cozumleri_dugumlere_tasi(cozum_katmani_, ag.dizin(0.0, 0.0, 8.0), project, bildirim=bildirim)
-    cozumler = cozumleri_oku(cozum_katmani_)
-    if tasinan:
-        eski = None  # taşınan çözümün yeni adaları yerel pencerenin dışında kalabilir: bütün ağ kurulur
-    if eski:
-        sonuc = yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski, adalar, suzgec, sinir, ada_hedefi=hedef,
-                                    sinirda_kes=kes, cozumler=cozumler, ag=ag)
-    else:
-        sonuc = yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar, suzgec, sinir, ada_hedefi=hedef,
-                                      sinirda_kes=kes, cozumler=cozumler, ag=ag)
-    # Her kesişim düğüm olur, aks düğümden düğüme parçalanır (platform aynı kalır).
+    with _AksDegisimi(yolorta, ag) as degisim:
+        cozum_katmani_ = cozum_katmani(project, yolorta=getattr(yolorta, "layer", yolorta))
+        tasinan, bildirim = 0, []
+        if cozum_katmani_ is not None and cozum_katmani_.featureCount():
+            # Düğümü taşınan kavşak çözümü yeni düğüme gider (Kavşak / Aks Taşı, düğüm aracı).
+            tasinan = cozumleri_dugumlere_tasi(cozum_katmani_, ag.dizin(0.0, 0.0, 8.0), project, bildirim=bildirim)
+        cozumler = cozumleri_oku(cozum_katmani_)
+        if tasinan:
+            eski = None  # taşınan çözümün yeni adaları yerel pencerenin dışında kalabilir: bütün ağ kurulur
+        if eski:
+            sonuc = yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski, adalar, suzgec, sinir, ada_hedefi=hedef,
+                                        sinirda_kes=kes, cozumler=cozumler, ag=ag)
+        else:
+            sonuc = yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar, suzgec, sinir, ada_hedefi=hedef,
+                                          sinirda_kes=kes, cozumler=cozumler, ag=ag)
+    # Her kesişim düğüm olur, aks düğümden düğüme parçalanır (platform aynı kalır). Okumadan sonra bir aks
+    # değiştiyse eski okuma kullanılmaz.
     from ..core.mpyy_road import dugumlerde_bol
     with izleme_disi():
-        sonuc["bolunen_aks"] = dugumlerde_bol(yolorta, list(eski) if eski else None, ag=ag)["bolunen"]
+        sonuc["bolunen_aks"] = dugumlerde_bol(yolorta, list(eski) if eski else None,
+                                              ag=None if degisim.var else ag)["bolunen"]
     sonuc["tasinan_cozum"] = tasinan
     if tasinan and bildirim:
         sonuc["hata"] = bildirim + sonuc["hata"]
@@ -172,6 +242,7 @@ class tek_islem:
     def __enter__(self):
         from ..core.kavsak_cozumu import _oturuma_bagla
         from ..core.mpyy_road import geri_alma_etiketi
+        bekleyenleri_kur()  # izleyicinin bekleyen düzenlemesi işlemden önce, kendi adımında kurulur
         katmanlar = self._katman_listesi()
         yol_duzenlemede = self.yol is not None and self.yol.isEditable()
         self.acilan, self.izler = [], []
@@ -233,6 +304,9 @@ class IlerlemePenceresi:
         from ..core import mpyy_road
         if mpyy_road._ILERLEME[0] is not None:
             return self
+        # İzleyicinin bekleyen düzenlemesi işlemden önce kurulur: işlem güncel ağla başlar. İşlem sürerken
+        # pencerenin olay döngüsü izleyicinin zamanlayıcısını doldurabilir; izleyici o zaman kurmaz (_calistir).
+        bekleyenleri_kur()
         d = QProgressDialog(self.baslik, "İptal", 0, 100, self.parent)
         d.setWindowTitle(self.baslik)
         d.setWindowModality(Qt.WindowModality.WindowModal)
@@ -454,9 +528,12 @@ class YolAgiIzleyici(QObject):
 
     # -- bağlantı ---------------------------------------------------------
     def etkin(self, acik: bool) -> None:
+        import weakref
         self._acik = acik
         proje = QgsProject.instance()
+        _IZLEYICILER[:] = [r for r in _IZLEYICILER if r() is not None and r() is not self]
         if acik:
+            _IZLEYICILER.append(weakref.ref(self))
             proje.layersAdded.connect(self._yeniden_bagla)
             # İzlenen Yolorta kaldırılınca (ör. iki plandan biri kapatıldı) projede kalan plana geçilir.
             proje.layersRemoved.connect(self._kaldirildi)
@@ -678,6 +755,11 @@ class YolAgiIzleyici(QObject):
 
     def _calistir(self):
         if not self._acik or self._kuruluyor:
+            return
+        if _islem_suruyor():
+            # Bir yol işlemi sürüyor (ilerleme penceresi olay döngüsünü döndürdü): kurma işlem bitince yapılır,
+            # bekleyen düzenleme kalır. İşlemin içinde kurmak onun okuduğu ağı eskitir, geri alma etiketini paylaşırdı.
+            self._zamanlayici.start()
             return
         import time
         from ..core.mpyy_road import geri_alma_etiketi

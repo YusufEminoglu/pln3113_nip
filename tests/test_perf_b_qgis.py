@@ -612,6 +612,109 @@ def test_uyarlanir_gecikme():
         uzun == yi.GECIKME_EN_COK_MS and kisa == 100, f"{uzun} ms, {kisa} ms")
 
 
+def test_islem_icinde_kurmaz(tmpdir):
+    """Bekleyen izleyici düzenlemesi + ilerleme pencereli uzun işlem (Yol ağını kur, kavşak çözümü).
+
+    İlerleme penceresi olay döngüsünü döndürür; izleyicinin zamanlayıcısı işlemin ortasında dolunca ağ işlemin
+    içinde, onun geri alma etiketiyle ikinci kez kuruluyordu: işlemin okuduğu ağ eskiyor (platform tam kurmadan
+    farklı), bir Ctrl+Z öğrencinin düzenlemesini de geri alıyordu."""
+    from pln3113_nip.core import kavsak_cozumu as kc
+    from pln3113_nip.core import mpyy_road as mr
+    from pln3113_nip.maptools import yol_agi_izleyici as yi
+    from pln3113_nip.tests.test_yol_agi_qgis import ARALIK, X0, Y0, _anlik, _line, _orta_dikey
+
+    print("Canlı izleyici: uzun işlem sürerken kurmaz; bekleyen düzenleme işlemden önce kendi adımında kurulur")
+    for islem in ("onar", "cozum"):
+        alan, cizgi, _ = _ag(tmpdir, f"icice_{islem}", 4)
+        izleyici = yi.YolAgiIzleyici(gecikme_ms=100)
+        gelen = []
+        izleyici.guncellendi.connect(gelen.append)
+        izleyici.hata.connect(lambda h, gelen=gelen: gelen.append({"hata": h}))
+        izleyici.etkin(True)
+        derinlik, en_derin = [0], [0]
+        asil = yi.yol_agini_guncelle
+
+        def sarmal(*a, _asil=asil, **k):
+            derinlik[0] += 1
+            en_derin[0] = max(en_derin[0], derinlik[0])
+            try:
+                return _asil(*a, **k)
+            finally:
+                derinlik[0] -= 1
+
+        def bos():
+            return not izleyici._kuruluyor and not izleyici._zamanlayici.isActive()
+        yi.yol_agini_guncelle = sarmal
+        try:
+            hedef, c, y1, y2 = _orta_dikey(cizgi, 1.5)
+            buk = _line([(c, y1), (c + 15, (y1 + y2) / 2), (c, y2)])
+            cizgi.startEditing()
+            cizgi.beginEditCommand("Düğüm taşı")
+            cizgi.changeGeometry(hedef.id(), buk)
+            cizgi.endEditCommand()
+            # Yavaş kurmadan sonraki gecikmenin içinde işlem başlar; zamanlayıcı işlemin ilk olay döngüsünde dolardı.
+            izleyici._zamanlayici.setInterval(20)
+            bekliyor = bool(izleyici._degisen) and izleyici._zamanlayici.isActive()
+            time.sleep(0.05)
+            with yi.IlerlemePenceresi("İşlem", None):
+                if islem == "onar":
+                    with yi.tek_islem():
+                        yi.yol_agini_guncelle()
+                else:  # bükülen yolun kavşaklarına komşu olmayan bir düğümde dönel kavşak
+                    kc.cozum_ata(kc.DONEL, QgsPointXY(X0 + 50 + 3 * ARALIK, Y0 + 50 + 3 * ARALIK),
+                                 dict(kc.DONEL_VARSAYILAN))
+            _bekle(bos, 20.0)
+        finally:
+            yi.yol_agini_guncelle = asil
+        hatalar = [s["hata"] for s in gelen if "hata" in s and isinstance(s["hata"], str)]
+        _ok(f"{islem}: bekleyen düzenleme işlemden önce kurulur, işlemin içinde iç içe kurma yok",
+            bekliyor and en_derin[0] == 1 and len(gelen) == 1 and not hatalar,
+            f"en derin {en_derin[0]}, izleyici kurması {len(gelen)} {hatalar}")
+        if islem == "onar":
+            once = _anlik(alan, cizgi)[0]
+            izleyici.etkin(False)
+            with yi.izleme_disi():
+                yi.yol_agini_guncelle()
+            sonra = _anlik(alan, cizgi)[0]
+            fark = {t: round(once[t].symDifference(sonra[t]).area(), 3) for t in set(once) & set(sonra)}
+            _ok("onar: işlemden sonra platform temiz tam kurmayla aynı",
+                set(once) == set(sonra) and all(v < 0.01 for v in fark.values()), str(fark))
+        else:
+            cizgi.undoStack().undo()  # bir Ctrl+Z: yalnız kavşak çözümü (zincir bütün katmanlarda)
+            _bekle(bos, 20.0)
+            aks = next(cizgi.getFeatures(QgsFeatureRequest(hedef.id())), None)
+            cozum_k = kc.cozum_katmani()
+            _ok("cozum: bir Ctrl+Z yalnız çözümü geri alır, öğrencinin düzenlemesi kalır",
+                aks is not None and aks.geometry().equals(buk) and cozum_k is not None and cozum_k.featureCount() == 0,
+                f"aks {'yok' if aks is None else aks.geometry().asWkt(1)[:60]}, "
+                f"çözüm {cozum_k.featureCount() if cozum_k is not None else None}")
+            izleyici.etkin(False)
+        if cizgi.isEditable():
+            cizgi.commitChanges()
+        if alan.isEditable():
+            alan.commitChanges()
+
+    # Zamanlayıcı bir işlemin içinde dolarsa izleyici kurmaz, düzenleme kaybolmaz; işlem bitince kurar.
+    alan, cizgi, _ = _ag(tmpdir, "icice_erte", 4)
+    izleyici = yi.YolAgiIzleyici(gecikme_ms=20)
+    gelen = []
+    izleyici.guncellendi.connect(gelen.append)
+    izleyici.etkin(True)
+    hedef, c, y1, y2 = _orta_dikey(cizgi, 1.5)
+    cizgi.startEditing()
+    with mr.geri_alma_etiketi():
+        cizgi.changeGeometry(hedef.id(), _line([(c, y1), (c - 12, (y1 + y2) / 2), (c, y2)]))
+        _bekle(lambda: False, 0.3)  # olay döngüsü döner: zamanlayıcı dolar
+        ertelendi = not gelen and bool(izleyici._degisen) and izleyici._zamanlayici.isActive()
+    _bekle(lambda: bool(gelen) and not izleyici._kuruluyor, 20.0)
+    _ok("işlem sürerken dolan zamanlayıcı kurmayı işlemden sonraya erteler, düzenleme kurulur",
+        ertelendi and len(gelen) == 1 and gelen[0].get("yerel"), f"ertelendi {ertelendi}, {len(gelen)} kurma")
+    izleyici.etkin(False)
+    cizgi.commitChanges()
+    if alan.isEditable():
+        alan.commitChanges()
+
+
 def run_all(tmpdir):
     test_okumalar(tmpdir)
     test_kavsak_dizini(tmpdir)
@@ -623,6 +726,7 @@ def run_all(tmpdir):
     test_izleyici_onbellek(tmpdir)
     test_kayit_yeniden_kurmaz(tmpdir)
     test_uyarlanir_gecikme()
+    test_islem_icinde_kurmaz(tmpdir)
     QgsProject.instance().clear()
     passed = sum(_RESULTS)
     print("-" * 60)
