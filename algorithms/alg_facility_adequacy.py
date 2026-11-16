@@ -222,20 +222,11 @@ class FacilityAdequacyAlgorithm(PlanXBaseAlgorithm):
         # yürüme mesafesine eklenir. 150 m'den uzak nokta ağ dışıdır.
         feedback.setProgressText("Noktalar yol ağına bağlanıyor")
         index = baglanti.EdgeIndex(pieces)
-        d_access, d_uzak, _d_en = self.connect_to_network(index, [p[None, :] for p in d_xy], unit)
+        # Büyük adanın iç noktası yoldan uzak olabilir: sınırı ağa yakınsa ada bağlıdır, kapı
+        # yürüyüşü iç noktadan sayılır.
+        d_access, d_uzak = self.connect_interior_points(index, demand, d_xy, crs, tc, unit)
         dem_geom_type = demand.wkbType()
         is_dem_poly = (QgsWkbTypes.geometryType(dem_geom_type) == QgsWkbTypes.GeometryType.PolygonGeometry)
-        if d_uzak and is_dem_poly:
-            # Büyük adanın iç noktası yoldan uzak olabilir: sınırı ağa yakınsa ada bağlıdır, kapı
-            # yürüyüşü iç noktadan sayılır.
-            d_sets, _x, _p = self.source_access_points(demand, crs, tc, step=ERISIM_ADIMI * unit)
-            if len(d_sets) == len(d_xy):
-                _s, sinir_uzak, _e = self.connect_to_network(index, [d_sets[i] for i in d_uzak], unit)
-                sinir_uzak = {d_uzak[k] for k in sinir_uzak}
-                edge, frac, dist, _q = index.nearest(d_xy[[i for i in d_uzak if i not in sinir_uzak]])
-                for k, i in enumerate(i for i in d_uzak if i not in sinir_uzak):
-                    d_access[i] = [(int(edge[k]), float(frac[k]), float(dist[k]))]
-                d_uzak = sorted(sinir_uzak)
         f_access, f_uzak, _f_en = self.connect_to_network(index, f_sets, unit)
         if f_uzak:
             feedback.pushWarning(ag_disi_uyarisi(len(f_uzak), "donatı"))

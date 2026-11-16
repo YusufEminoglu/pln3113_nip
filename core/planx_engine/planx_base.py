@@ -617,6 +617,32 @@ class PlanXBaseAlgorithm(QgsProcessingAlgorithm):
                 uzak.append(i)
         return erisim, uzak, en_yakin
 
+    @classmethod
+    def connect_interior_points(cls, index, source, xy, target_crs, transform_context, unit,
+                                length_mode=True):
+        """Talep ya da OD noktalarını iç noktalarından (``xy``, pointOnSurface) ağa bağlar.
+
+        İç noktası yoldan ``BAGLANMA_SINIRI_M``den uzak bir poligon, sınırı ağa o kadar yakınsa yine
+        bağlıdır (büyük ada): kapı yürüyüşü iç noktadan sayılır. Döndürür (erişim, ağ dışı dizinler).
+        """
+        access, far, _ = cls.connect_to_network(index, [p[None, :] for p in xy], unit, length_mode)
+        is_poly = QgsWkbTypes.geometryType(source.wkbType()) == QgsWkbTypes.GeometryType.PolygonGeometry
+        if not far or not is_poly:
+            return access, far
+        from ..erisim import ERISIM_ADIMI
+        sets, _feats, _p = cls.source_access_points(source, target_crs, transform_context,
+                                                    step=ERISIM_ADIMI * unit)
+        if len(sets) != len(xy):
+            return access, far
+        _s, still_far, _e = cls.connect_to_network(index, [sets[i] for i in far], unit, length_mode)
+        still_far = {far[k] for k in still_far}
+        rescued = [i for i in far if i not in still_far]
+        if rescued:
+            edge, frac, dist, _q = index.nearest(np.asarray([xy[i] for i in rescued]))
+            for k, i in enumerate(rescued):
+                access[i] = [(int(edge[k]), float(frac[k]), float(dist[k]) if length_mode else 0.0)]
+        return access, sorted(still_far)
+
     @staticmethod
     def main_network_report(graph, groups):
         """Yol ağı birden çok parçaysa ana ağ dışında kalan nesneler için uyarı metni (yoksa None).
