@@ -91,12 +91,12 @@ _TUCBS_RAW_MAPPING = {
     "konutyuksekyogunluk": ("Mevcut Konut Alanı (Yüksek)", 301.0, 600.0, "MEVCUT KONUT ALANI (YÜKSEK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.0, 5.5),
     "konut (yüksek yoğunluk)": ("Mevcut Konut Alanı (Yüksek)", 301.0, 600.0, "MEVCUT KONUT ALANI (YÜKSEK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.0, 5.5),
 
-    "cokyuksekyogunluktakonutalani": ("Mevcut Konut Alanı (Çok Yüksek)", 601.0, 900.0, "MEVCUT KONUT ALANI (ÇOK YÜKSEK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.2, 6.0),
-    "konut (çok yüksek yoğunluk)": ("Mevcut Konut Alanı (Çok Yüksek)", 601.0, 900.0, "MEVCUT KONUT ALANI (ÇOK YÜKSEK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.2, 6.0),
+    "cokyuksekyogunluktakonutalani": ("Mevcut Konut Alanı (Çok Yüksek)", 601.0, 601.0, "MEVCUT KONUT ALANI (ÇOK YÜKSEK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.2, 6.0),
+    "konut (çok yüksek yoğunluk)": ("Mevcut Konut Alanı (Çok Yüksek)", 601.0, 601.0, "MEVCUT KONUT ALANI (ÇOK YÜKSEK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.2, 6.0),
 
-    "seyrekyogunluktakonutalani": ("Mevcut Konut Alanı (Seyrek)", 25.0, 50.0, "MEVCUT KONUT ALANI (SEYREK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 3.5, 2.0),
-    "konut (seyrek / kırsal)": ("Mevcut Konut Alanı (Seyrek)", 25.0, 50.0, "MEVCUT KONUT ALANI (SEYREK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 3.5, 2.0),
-    "kırsal gelişme alanı": ("Mevcut Konut Alanı (Seyrek)", 25.0, 50.0, "MEVCUT KONUT ALANI (SEYREK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 3.5, 2.0),
+    "seyrekyogunluktakonutalani": ("Mevcut Konut Alanı (Seyrek)", 0.0, 50.0, "MEVCUT KONUT ALANI (SEYREK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 3.5, 2.0),
+    "konut (seyrek / kırsal)": ("Mevcut Konut Alanı (Seyrek)", 0.0, 50.0, "MEVCUT KONUT ALANI (SEYREK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 3.5, 2.0),
+    "kırsal gelişme alanı": ("Mevcut Konut Alanı (Seyrek)", 0.0, 50.0, "MEVCUT KONUT ALANI (SEYREK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 3.5, 2.0),
 
     # 2. Karma Kullanımlar (Ticaret + Konut)
     "karmakullanimalanlari": ("Karma Kullanım (Ticaret + Konut)", None, None, "KARMA_KONUT", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, True, 40.0, 0.35, 8.0, 8.0),
@@ -229,7 +229,7 @@ def get_tucbs_info(fonk_str: str) -> dict | None:
         # Patern tabanlı esnek yedek eşleşme
         if "gelisme" in ck and "konut" in ck:
             if "cokyuksek" in ck or "401" in ck:
-                item = ("Gelişme Konut Alanı (Çok Yüksek)", 401.0, 600.0, "GELİŞME KONUT ALANI (ÇOK YÜKSEK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.5, 5.0)
+                item = ("Gelişme Konut Alanı (Çok Yüksek)", 401.0, 401.0, "GELİŞME KONUT ALANI (ÇOK YÜKSEK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.5, 5.0)
             elif "yuksek" in ck or "251" in ck:
                 item = ("Gelişme Konut Alanı (Yüksek)", 251.0, 400.0, "GELİŞME KONUT ALANI (YÜKSEK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.5, 4.5)
             elif "orta" in ck or "121" in ck:
@@ -237,12 +237,12 @@ def get_tucbs_info(fonk_str: str) -> dict | None:
             elif "dusuk" in ck or "51" in ck:
                 item = ("Gelişme Konut Alanı (Düşük)", 51.0, 120.0, "GELİŞME KONUT ALANI (DÜŞÜK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.5, 3.5)
             elif "seyrek" in ck or "25" in ck:
-                item = ("Gelişme Konut Alanı (Seyrek)", 25.0, 50.0, "GELİŞME KONUT ALANI (SEYREK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 3.5, 2.0)
+                item = ("Gelişme Konut Alanı (Seyrek)", 0.0, 50.0, "GELİŞME KONUT ALANI (SEYREK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 3.5, 2.0)
             else:
                 item = ("Gelişme Konut Alanı (Orta)", 121.0, 250.0, "GELİŞME KONUT ALANI (ORTA)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.5, 4.0)
         elif "konut" in ck:
             if "cokyuksek" in ck or "601" in ck:
-                item = ("Mevcut Konut Alanı (Çok Yüksek)", 601.0, 900.0, "MEVCUT KONUT ALANI (ÇOK YÜKSEK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.2, 6.0)
+                item = ("Mevcut Konut Alanı (Çok Yüksek)", 601.0, 601.0, "MEVCUT KONUT ALANI (ÇOK YÜKSEK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.2, 6.0)
             elif "yuksek" in ck or "301" in ck:
                 item = ("Mevcut Konut Alanı (Yüksek)", 301.0, 600.0, "MEVCUT KONUT ALANI (YÜKSEK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.0, 5.5)
             elif "orta" in ck or "151" in ck:
@@ -250,7 +250,7 @@ def get_tucbs_info(fonk_str: str) -> dict | None:
             elif "dusuk" in ck or "51" in ck:
                 item = ("Mevcut Konut Alanı (Düşük)", 51.0, 150.0, "MEVCUT KONUT ALANI (DÜŞÜK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.5, 4.0)
             elif "seyrek" in ck or "kirsal" in ck or "25" in ck:
-                item = ("Mevcut Konut Alanı (Seyrek)", 25.0, 50.0, "MEVCUT KONUT ALANI (SEYREK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 3.5, 2.0)
+                item = ("Mevcut Konut Alanı (Seyrek)", 0.0, 50.0, "MEVCUT KONUT ALANI (SEYREK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 3.5, 2.0)
             else:
                 item = ("Mevcut Konut Alanı (Orta)", 151.0, 300.0, "MEVCUT KONUT ALANI (ORTA)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.5, 4.5)
         elif "karma" in ck or ("ticaret" in ck and "konut" in ck):
@@ -315,91 +315,33 @@ def get_tucbs_info(fonk_str: str) -> dict | None:
     }
 
 # =====================================================================
-# 2. NİP KONUT BRÜT YOĞUNLUK ARALIKLARI (KİŞİ / HEKTAR)
+# 2. NİP KONUT BRÜT YOĞUNLUK KADEMELERİ (KİŞİ / HEKTAR)
 # =====================================================================
-# Standart Tip Anahtarları: (ALT_SNR, UST_SNR, Kategori)
-NIP_DENSITY_LOOKUP = {
-    "GELISME_COK_YUKSEK": {"alt": 401, "ust": 600, "label": "Gelişme Konut Alanı (Çok Yüksek)", "pattern": r"GEL[İIİ]ŞME.*(ÇOK\s*Y[ÜU]KSEK|401\s*-\s*600)"},
-    "GELISME_YUKSEK":     {"alt": 251, "ust": 400, "label": "Gelişme Konut Alanı (Yüksek)",     "pattern": r"GEL[İIİ]ŞME.*(Y[ÜU]KSEK|251\s*-\s*400)"},
-    "GELISME_ORTA":       {"alt": 121, "ust": 250, "label": "Gelişme Konut Alanı (Orta)",       "pattern": r"GEL[İIİ]ŞME.*(ORTA|121\s*-\s*250)"},
-    "GELISME_DUSUK":      {"alt": 51,  "ust": 120, "label": "Gelişme Konut Alanı (Düşük)",      "pattern": r"GEL[İIİ]ŞME.*(D[ÜU]Ş[ÜU]K|51\s*-\s*120)"},
-    "GELISME_SEYREK":     {"alt": 25,  "ust": 50,  "label": "Gelişme Konut Alanı (Seyrek)",     "pattern": r"GEL[İIİ]ŞME.*(SEYREK|25\s*-\s*50)"},
+# Kademeler MPYY Ek-1e'dir (plan_bilancosu.YOGUNLUK_KADEMELERI): gelişme konut seyrek 50 altı, düşük
+# 51-120, orta 121-250, yüksek 251-400, çok yüksek 401 üstü; mevcut konut seyrek 50 altı, düşük 51-150,
+# orta 151-300, yüksek 301-600, çok yüksek 601 üstü. Açık uçlu kademelerde (karar K3) YogunlukDeger
+# kullanılır; girilmemişse kademenin bilinen sınırı alınır (seyrek 0-50, çok yüksek alt sınırı) ve
+# uyarılır. Kademe kullanim_sinifi.konut_kademesi ile bulunur, nüfus plan_bilancosu.kademe/dagit ile
+# hesaplanır (NİP & DOP ve plan bilançosu aynı hesap).
 
-    "MEVCUT_COK_YUKSEK":  {"alt": 601, "ust": 900, "label": "Mevcut Konut Alanı (Çok Yüksek)",  "pattern": r"MEVCUT.*(ÇOK\s*Y[ÜU]KSEK|601\s*-\s*900)"},
-    "MEVCUT_YUKSEK":      {"alt": 301, "ust": 600, "label": "Mevcut Konut Alanı (Yüksek)",      "pattern": r"MEVCUT.*(Y[ÜU]KSEK|301\s*-\s*600)"},
-    "MEVCUT_ORTA":        {"alt": 151, "ust": 300, "label": "Mevcut Konut Alanı (Orta)",        "pattern": r"MEVCUT.*(ORTA|151\s*-\s*300)"},
-    "MEVCUT_DUSUK":       {"alt": 51,  "ust": 150, "label": "Mevcut Konut Alanı (Düşük)",       "pattern": r"MEVCUT.*(D[ÜU]Ş[ÜU]K|51\s*-\s*150)"},
-    "MEVCUT_SEYREK":      {"alt": 25,  "ust": 50,  "label": "Mevcut Konut Alanı (Seyrek)",      "pattern": r"MEVCUT.*(SEYREK|25\s*-\s*50)"},
-}
 
-def resolve_nip_density(fonk_str: str) -> tuple[float | None, float | None, str]:
-    """Verilen fonksiyon metninden (örn. Ort_Detay veya TUCBS) alt ve üst sınırları bulur."""
-    if not fonk_str:
+def resolve_nip_density(fonk_str: str, yogunluk_deger=None) -> tuple[float | None, float | None, str]:
+    """Fonksiyon adından (Ek-1e adı, kademe kodu, TUCBS sınıfı ya da serbest metin) (alt, üst, etiket).
+
+    Konut: Ek-1e kademesinin kişi/ha sınırları (açık uçlu kademede YogunlukDeger ya da bilinen sınır);
+    ticaret-konut gibi karma kullanım: (None, None, "KARMA_KONUT") -- MPYY bu alanlara kademe vermez,
+    nüfusa katılmaz; konut dışı: (0, 0, "DONATI_VEYA_CALISMA"); boş: (None, None, "TANIMSIZ").
+    """
+    if not fonk_str or not str(fonk_str).strip():
         return None, None, "TANIMSIZ"
-    
-    clean = fonk_str.strip().upper()
-    # Türkçe I/İ dönüşüm toleransı
-    clean = clean.replace("İ", "I").replace("ı", "I").replace("Ğ", "G").replace("Ü", "U").replace("Ş", "S").replace("Ö", "O")
-
-    # 1. Karma Kullanım Kontrolü
-    if any(k in clean for k in ["TICARET - KONUT", "TICARET-KONUT", "TICARET TURIZM KONUT", "TICARET-TURIZM- KONUT", "TICARET VE KONUT", "KARMA KULLANIM", "KARMA TICARET"]):
+    from .kullanim_sinifi import karma_mi, konut_kademesi
+    from .plan_bilancosu import kademe
+    k = konut_kademesi(fonk_str)
+    if k is not None:
+        alt, ust, _uyari = kademe(k.kod, yogunluk_deger)
+        return alt, ust, k.etiket
+    if karma_mi(fonk_str):
         return None, None, "KARMA_KONUT"
-
-    # 2. Standart NİP Gelişme / Mevcut Konut Yoğunluk Kontrolleri
-    is_gelisme = "GELISME" in clean
-    is_meskun = ("MEVCUT" in clean) or ("MESKUN" in clean)
-
-    if is_gelisme:
-        if "COK YUKSEK" in clean or "401" in clean:
-            return 401.0, 600.0, "GELİŞME KONUT ALANI (ÇOK YÜKSEK)"
-        elif "YUKSEK" in clean or "251" in clean:
-            return 251.0, 400.0, "GELİŞME KONUT ALANI (YÜKSEK)"
-        elif "ORTA" in clean or "121" in clean:
-            return 121.0, 250.0, "GELİŞME KONUT ALANI (ORTA)"
-        elif "DUSUK" in clean or "51" in clean:
-            return 51.0, 120.0, "GELİŞME KONUT ALANI (DÜŞÜK)"
-        elif "SEYREK" in clean or "25" in clean:
-            return 25.0, 50.0, "GELİŞME KONUT ALANI (SEYREK)"
-        else:
-            return 121.0, 250.0, "GELİŞME KONUT ALANI (ORTA)"
-
-    if is_meskun:
-        if "COK YUKSEK" in clean or "601" in clean:
-            return 601.0, 900.0, "MEVCUT KONUT ALANI (ÇOK YÜKSEK)"
-        elif "YUKSEK" in clean or "301" in clean:
-            return 301.0, 600.0, "MEVCUT KONUT ALANI (YÜKSEK)"
-        elif "ORTA" in clean or "151" in clean:
-            return 151.0, 300.0, "MEVCUT KONUT ALANI (ORTA)"
-        elif "DUSUK" in clean or "51" in clean:
-            return 51.0, 150.0, "MEVCUT KONUT ALANI (DÜŞÜK)"
-        elif "SEYREK" in clean or "25" in clean or "KIRSAL" in clean:
-            return 25.0, 50.0, "MEVCUT KONUT ALANI (SEYREK)"
-        else:
-            return 151.0, 300.0, "MEVCUT KONUT ALANI (ORTA)"
-
-    # 3. TUCBS / Arazi Kullanım Doğrudan Eşleşmesi
-    tucbs = get_tucbs_info(fonk_str)
-    if tucbs and tucbs["kategori"] != "DONATI_VEYA_CALISMA":
-        return tucbs["alt"], tucbs["ust"], tucbs["kategori"]
-
-    if "KONUT" in clean:
-        if "COK YUKSEK" in clean or "601" in clean:
-            return 601.0, 900.0, "MEVCUT KONUT ALANI (ÇOK YÜKSEK)"
-        elif "YUKSEK" in clean or "301" in clean:
-            return 301.0, 600.0, "MEVCUT KONUT ALANI (YÜKSEK)"
-        elif "ORTA" in clean or "151" in clean:
-            return 151.0, 300.0, "MEVCUT KONUT ALANI (ORTA)"
-        elif "DUSUK" in clean or "51" in clean:
-            return 51.0, 150.0, "MEVCUT KONUT ALANI (DÜŞÜK)"
-        elif "SEYREK" in clean or "25" in clean or "KIRSAL" in clean:
-            return 25.0, 50.0, "MEVCUT KONUT ALANI (SEYREK)"
-        else:
-            return 151.0, 300.0, "MEVCUT KONUT ALANI (ORTA)"
-
-    if tucbs:
-        return tucbs["alt"], tucbs["ust"], tucbs["kategori"]
-
-    # Diğer kullanımlar nüfus dışıdır
     return 0.0, 0.0, "DONATI_VEYA_CALISMA"
 
 # =====================================================================
@@ -541,40 +483,14 @@ def ek2_degerlendir(toplam_m2: float, standart_m2_kisi: float, nufus: float) -> 
     }
 
 
-def identify_facility_category(fonk_str: str) -> str | None:
-    """Verilen fonksiyonun hangi MPYY Ek-2 donatı grubuna girdiğini döndürür."""
-    if not fonk_str:
-        return None
-    
-    # 0. TUCBS / Arazi Kullanım Doğrudan Eşleşmesi
-    tucbs = get_tucbs_info(fonk_str)
-    if tucbs and tucbs["donati"]:
-        return tucbs["donati"]
+def identify_facility_category(fonk_str: str, mpyy_tur=None) -> str | None:
+    """Fonksiyonun MPYY Ek-2 donatı grubu (EGITIM, SAGLIK, ...) ya da None.
 
-    upper = norm_tr(fonk_str)
-    ozel = "OZEL" in upper
-    # Otopark (EK-2 teknik altyapı "yol ve otopark hariç") ve makine parkı sayılmaz
-    if "OTOPARK" in upper or "MAKINE PARKI" in upper:
-        return None
-    # EK-2 Açıklama 9: semt spor alanı açık-yeşil alan standardındadır; genel spor
-    # alanı / spor kompleksi için EK-2'de kişi başı standart yoktur.
-    if "SEMT SPOR" in upper:
-        return None if ozel else "YESIL_ALAN"
-    if "SPOR" in upper:
-        return None
-
-    for cat_id, info in MPYY_DONATI_STANDARTLARI.items():
-        if any(norm_tr(k) in upper for k in info["anahtarlar"]):
-            # EK-2 Açıklama 8: ÖZEL eğitim/sağlık/sosyal/kültürel tesis standarda sayılır
-            if ozel and cat_id not in EK2_OZEL_SAYILAN_GRUPLAR:
-                return None
-            return cat_id
-
-    # Yalın 'PARK' kelimesi kontrolü
-    if "PARK" in upper and "MAKINE" not in upper and not ozel:
-        return "YESIL_ALAN"
-
-    return None
+    Tek sınıflama (kullanim_sinifi.ek2_esle): NİP & DOP, Ek-2 Kıyas, plan bilançosu ve erişim aynı sonucu
+    alır. Statü, yol, otopark, makine parkı ve enerji üretim tesisleri Ek-2 donatısı değildir.
+    """
+    from .kullanim_sinifi import ek2_kategorisi
+    return ek2_kategorisi(fonk_str, mpyy_tur)
 
 # =====================================================================
 # 4. İSTİHDAM KAPASİTESİ MODELİ PARAMETRELERİ (TİRE ÖLÇEĞİ)
@@ -690,112 +606,86 @@ CANONICAL_EMPLOYMENT_RATES = {
     "KARMA": (40.0, 0.35)
 }
 
+def varsayilan_istihdam(fonk_str: str, resolved_cat: str = "") -> tuple[bool, float, float]:
+    """Fonksiyonun varsayılan istihdam kuralı: (dahil mi, m²/çalışan, verimlilik).
+
+    NİP & DOP hesabı (kurallar kutusu kapalı) ve kurallar tablosunun varsayılanı bu işlevi kullanır;
+    kutu açılıp düzenlenmeden hesaplanınca sonuç değişmez. ``resolved_cat``: fonksiyonun konut kademesi
+    etiketi ya da DONATI_VEYA_CALISMA / KARMA_KONUT (resolve_nip_density üçüncü değeri).
+    """
+    if not fonk_str:
+        return False, 0.0, 0.0
+    tucbs = get_tucbs_info(fonk_str)
+    if tucbs and tucbs["emp_dahil"]:
+        return True, tucbs["std_m2"], tucbs["eff"]
+    fn = norm_tr(fonk_str)
+    cat_fn = norm_tr(resolved_cat) if resolved_cat else ""
+    for key, (std_m2, eff) in CANONICAL_EMPLOYMENT_RATES.items():
+        if key in fn or (cat_fn and key in cat_fn):
+            return True, std_m2, eff
+    for key, (std_m2, eff) in EMPLOYMENT_RATES.items():
+        k_norm = norm_tr(key)
+        if k_norm in fn or (cat_fn and k_norm in cat_fn):
+            return True, std_m2, eff
+    return False, 0.0, 0.0
+
+
+def varsayilan_yolculuk(fonk_str: str, resolved_cat: str = "") -> tuple[bool, bool, float, float]:
+    """Fonksiyonun varsayılan yolculuk kuralı: (araç dahil, yaya dahil, araç, yaya / 100 m²)."""
+    if not fonk_str:
+        return False, False, 0.0, 0.0
+    tucbs = get_tucbs_info(fonk_str)
+    if tucbs:
+        return tucbs["trip_arac"] > 0, tucbs["trip_yaya"] > 0, tucbs["trip_arac"], tucbs["trip_yaya"]
+    fn = norm_tr(fonk_str)
+    cat_fn = norm_tr(resolved_cat) if resolved_cat else ""
+    for key, (arac, yaya) in TRIP_GENERATION_RATES.items():
+        k_norm = norm_tr(key)
+        if k_norm in fn or (cat_fn and k_norm in cat_fn):
+            return True, True, arac, yaya
+    # Genel varsayılan konut/donatı çekimi
+    if "KONUT" in fn or "KONUT" in cat_fn:
+        return True, True, 2.5, 4.0
+    if "TICARET" in fn or "SANAYI" in fn:
+        return True, True, 10.0, 8.0
+    return True, True, 1.0, 2.0
+
+
+def _kategori(fonk_str: str) -> str:
+    return resolve_nip_density(fonk_str)[2] if fonk_str else ""
+
+
 def get_employment_for_function(fonk_str: str, alan_m2: float, resolved_cat: str = "") -> int:
     """Fonksiyon adı ve alanına göre tahmini istihdam sayısını hesaplar."""
     if not fonk_str or alan_m2 <= 0:
         return 0
-    
-    tucbs = get_tucbs_info(fonk_str)
-    if tucbs and tucbs["emp_dahil"]:
-        return max(0, int((alan_m2 * tucbs["eff"]) / tucbs["std_m2"]))
+    dahil, std_m2, eff = varsayilan_istihdam(fonk_str, resolved_cat)
+    return max(0, int((alan_m2 * eff) / std_m2)) if dahil and std_m2 > 0 else 0
 
-    fn = norm_tr(fonk_str)
-    cat_fn = norm_tr(resolved_cat) if resolved_cat else ""
-
-    # 1. Kanonik sözlük üzerinden hızlı arama
-    for key, (std_m2, eff) in CANONICAL_EMPLOYMENT_RATES.items():
-        if key in fn or (cat_fn and key in cat_fn):
-            return max(0, int((alan_m2 * eff) / std_m2))
-
-    # 2. Yedek sözlük
-    for key, (std_m2, eff) in EMPLOYMENT_RATES.items():
-        k_norm = norm_tr(key)
-        if k_norm in fn or (cat_fn and k_norm in cat_fn):
-            return max(0, int((alan_m2 * eff) / std_m2))
-    return 0
 
 def get_trips_for_function(fonk_str: str, alan_m2: float, resolved_cat: str = "") -> tuple[float, float]:
     """100 m2 başına günlük araç ve yaya yolculuğunu hesaplar."""
     if not fonk_str or alan_m2 <= 0:
         return 0.0, 0.0
-    
-    tucbs = get_tucbs_info(fonk_str)
-    if tucbs:
-        units = alan_m2 / 100.0
-        return round(units * tucbs["trip_arac"], 1), round(units * tucbs["trip_yaya"], 1)
-
-    fn = norm_tr(fonk_str)
-    cat_fn = norm_tr(resolved_cat) if resolved_cat else ""
-
-    for key, (arac, yaya) in TRIP_GENERATION_RATES.items():
-        k_norm = norm_tr(key)
-        if k_norm in fn or (cat_fn and k_norm in cat_fn):
-            units = alan_m2 / 100.0
-            return round(units * arac, 1), round(units * yaya, 1)
-
-    # Genel varsayılan konut/donatı çekimi
+    arac_dahil, yaya_dahil, arac, yaya = varsayilan_yolculuk(fonk_str, resolved_cat)
     units = alan_m2 / 100.0
-    if "KONUT" in fn or "KONUT" in cat_fn:
-        return round(units * 2.5, 1), round(units * 4.0, 1)
-    if "TICARET" in fn or "SANAYI" in fn:
-        return round(units * 10.0, 1), round(units * 8.0, 1)
-    return round(units * 1.0, 1), round(units * 2.0, 1)
+    return (round(units * arac, 1) if arac_dahil else 0.0), (round(units * yaya, 1) if yaya_dahil else 0.0)
 
 
 def get_default_employment_rule(fonk_str: str) -> tuple[bool, float, float]:
-    """Fonksiyon için varsayılan istihdam dahil/hariç durumu ve katsayılarını döndürür.
-    Dönüş: (dahil_mi, m2_per_worker, verimlilik)
+    """Kurallar tablosunun varsayılan istihdam kuralı: (dahil_mi, m2_per_worker, verimlilik).
+
+    Kutu kapalı hesapla aynıdır (varsayilan_istihdam, fonksiyonun kademe etiketiyle).
     """
-    if not fonk_str:
-        return False, 0.0, 0.0
-
-    tucbs = get_tucbs_info(fonk_str)
-    if tucbs:
-        return tucbs["emp_dahil"], tucbs["std_m2"], tucbs["eff"]
-
-    fn = norm_tr(fonk_str)
-
-    # 1. Kanonik sözlük
-    for key, (std_m2, eff) in CANONICAL_EMPLOYMENT_RATES.items():
-        if key in fn:
-            return True, std_m2, eff
-
-    # 2. Detaylı sözlük
-    for key, (std_m2, eff) in EMPLOYMENT_RATES.items():
-        if norm_tr(key) in fn:
-            return True, std_m2, eff
-
-    return False, 0.0, 0.0
+    return varsayilan_istihdam(fonk_str, _kategori(fonk_str))
 
 
 def get_default_trip_rule(fonk_str: str) -> tuple[bool, bool, float, float]:
-    """Fonksiyon için varsayılan araç ve yaya yolculuk dahil/hariç ve katsayılarını döndürür.
-    Dönüş: (arac_dahil, yaya_dahil, rate_arac, rate_yaya)
+    """Kurallar tablosunun varsayılan yolculuk kuralı: (arac_dahil, yaya_dahil, rate_arac, rate_yaya).
+
+    Kutu kapalı hesapla aynıdır (varsayilan_yolculuk, fonksiyonun kademe etiketiyle).
     """
-    if not fonk_str:
-        return False, False, 0.0, 0.0
-
-    tucbs = get_tucbs_info(fonk_str)
-    if tucbs:
-        inc_arac = tucbs["trip_arac"] > 0
-        inc_yaya = tucbs["trip_yaya"] > 0
-        return inc_arac, inc_yaya, tucbs["trip_arac"], tucbs["trip_yaya"]
-
-    fn = norm_tr(fonk_str)
-
-    # Tarım, mera, orman, sit, su vb. koruma alanları varsayılan olarak yolculuk dışıdır
-    if any(k in fn for k in ["TARIM", "ORMAN", "SIT", "MERA", "SU YUZEYI", "DERE", "BARAJ", "GOL"]):
-        return False, False, 0.0, 0.0
-
-    for key, (arac, yaya) in TRIP_GENERATION_RATES.items():
-        if norm_tr(key) in fn:
-            return True, True, arac, yaya
-
-    if "KONUT" in fn:
-        return True, True, 2.5, 4.0
-    if "TICARET" in fn or "SANAYI" in fn:
-        return True, True, 10.0, 8.0
-    return True, True, 1.0, 2.0
+    return varsayilan_yolculuk(fonk_str, _kategori(fonk_str))
 
 
 # =====================================================================
@@ -813,31 +703,16 @@ DOP_DISI_ANAHTARLAR = [
 ]
 
 
-def get_default_dop_rule(fonk_str: str) -> tuple[bool, str, str]:
-    """Fonksiyon için varsayılan DOP dahil/hariç (DOP içi / nDOP) ve türünü döndürür.
+def get_default_dop_rule(fonk_str: str, mpyy_tur=None) -> tuple[bool, str, str]:
+    """Fonksiyon için varsayılan DOP dahil/hariç (DOP içi / nDOP) ve türü (kullanim_sinifi.dop_sinifi).
 
     Dönüş: (dop_dahil_mi, dop_durumu, dop_turu)
       - dop_dahil_mi: True ise Düzenleme Sahasına Dahil (DOP İçi), False ise Harice Ayrılan (nDOP / DOP Dışı)
       - dop_durumu: "DOP İÇİ" veya "DOP DIŞI"
       - dop_turu: "DOP İÇİ - ÖZEL (TAHSİS)", "DOP İÇİ - KAMU (KESİNTİ)" veya "DOP DIŞI (HARİÇ)"
+    Fonksiyonu boş ada DOP'a girmez.
     """
     if not fonk_str:
         return False, "DOP DIŞI", "DOP DIŞI (HARİÇ)"
-
-    tucbs = get_tucbs_info(fonk_str)
-    if tucbs:
-        is_ici = (tucbs["dop_durumu"] == "DOP İÇİ")
-        return is_ici, tucbs["dop_durumu"], tucbs["dop_turu"]
-
-    fn = norm_tr(fonk_str)
-    is_dop_disi = any(k in fn for k in DOP_DISI_ANAHTARLAR)
-    is_ozel = any(k in fn for k in OZEL_TAHSIS_ANAHTARLAR)
-
-    if is_dop_disi:
-        return False, "DOP DIŞI", "DOP DIŞI (HARİÇ)"
-    elif is_ozel:
-        return True, "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)"
-    else:
-        return True, "DOP İÇİ", "DOP İÇİ - KAMU (KESİNTİ)"
-
-
+    from .kullanim_sinifi import dop_sinifi
+    return dop_sinifi(fonk_str, mpyy_tur)

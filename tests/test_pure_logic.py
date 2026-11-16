@@ -42,11 +42,17 @@ class TestTireConstants(unittest.TestCase):
         self.assertEqual(ust, 250.0)
         self.assertIn("ORTA", label)
 
-        # Çok yüksek mevcut
+        # Çok yüksek mevcut: Ek-1e "601 kişi/ha üstünde", üst sınır yok. Karar K3: YogunlukDeger
+        # yoksa kademenin bilinen sınırı (601) alınır; uydurma 900 üst sınırı yoktur.
         alt_cy, ust_cy, label_cy = resolve_nip_density("Mevcut Konut Alanı (Çok Yüksek 601-900)")
         self.assertEqual(alt_cy, 601.0)
-        self.assertEqual(ust_cy, 900.0)
+        self.assertEqual(ust_cy, 601.0)
         self.assertIn("ÇOK YÜKSEK", label_cy)
+        # YogunlukDeger açık uçlu kademede alt ve üst nüfusun yoğunluğu olur
+        self.assertEqual(resolve_nip_density("Mevcut Konut Alanı (Çok Yüksek)", 750)[:2], (750.0, 750.0))
+        # "Ç" katlanır: gelişme çok yüksek 401 (yüksek 251-400 değil); seyrek 0-50 (uydurma 25 yok)
+        self.assertEqual(resolve_nip_density("Gelişme Konut Alanı (Çok Yüksek)")[:2], (401.0, 401.0))
+        self.assertEqual(resolve_nip_density("Gelişme Konut Alanı (Seyrek)")[:2], (0.0, 50.0))
 
         # Konut dışı (0.0, 0.0)
         alt_d, ust_d, label_d = resolve_nip_density("Park ve Yeşil Alan")
