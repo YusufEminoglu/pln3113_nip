@@ -415,6 +415,13 @@ class AgGeriAlma(QObject):
         self.zincir.emit(n, True)
 
 
+# Büyük planda kurma saniyeler sürer: 0,4 s sonra başlayan her kurma öğrenciyi bekletir. Son kurma bu kadar
+# uzun sürdüyse izleyici son aks düzenlemesinden sonra GECIKME_EN_COK_MS bekler; art arda yapılan düzenlemeler
+# tek kurmada birleşir. Kısa süren kurmada (küçük plan) gecikme değişmez.
+YAVAS_KURMA_MS = 3000
+GECIKME_EN_COK_MS = 3000
+
+
 class YolAgiIzleyici(QObject):
     """Yolorta katmanını dinler; aks değişikliğinden kısa süre sonra ağı yeniden kurar."""
 
@@ -423,12 +430,21 @@ class YolAgiIzleyici(QObject):
 
     def __init__(self, parent=None, gecikme_ms: int = 400):
         super().__init__(parent)
+        self._en_az_ms = gecikme_ms
         self._zamanlayici = QTimer(self)
         self._zamanlayici.setSingleShot(True)
         self._zamanlayici.setInterval(gecikme_ms)
         self._zamanlayici.timeout.connect(self._calistir)
         self._katman = None
         self._onbellek = {}  # aks fid -> (geometri, yarı genişlik): değişiklikten önceki hal
+        # Önbellek bağlanınca bütün katmandan kurulur, sonra yalnız değişen fid'ler okunur: düzenleme, geri alma,
+        # kayıt (geçici fid -> kalıcı fid) ve vazgeçme sinyalleri fid'i işaretler. Katman yeniden yüklenince ve
+        # tam kurmadan sonra yine baştan okunur.
+        self._kirli = set()
+        self._tam_okunacak = True
+        # Kayıt sürüyor ve bekleyen düzenleme yok: kayıt yalnız geçici fid'leri kalıcı yapar (featureDeleted(geçici) +
+        # featureAdded(kalıcı)); bunlar izleyicinin ya da yol aracının zaten kurduğu akslardır, yeniden kurulmaz.
+        self._yalniz_kayit = False
         self._degisen = {}  # son kurmadan beri değişen akslar -> eski halleri
         self._kuruluyor = False
         self._acik = False
@@ -464,6 +480,7 @@ class YolAgiIzleyici(QObject):
         k = _katmanlar()
         katman = getattr(k[0], "layer", k[0]) if k else None
         if katman is self._katman:
+            self._tam_okunacak = True
             self._yollari_say()  # izleyici kapalıyken değişen akslar
             return
         self._coz()
@@ -474,9 +491,14 @@ class YolAgiIzleyici(QObject):
         katman.attributeValueChanged.connect(self._nitelik)
         katman.featureDeleted.connect(self._silindi)
         katman.featureAdded.connect(self._eklendi)
-        katman.afterCommitChanges.connect(self._yollari_say)
+        katman.beforeCommitChanges.connect(self._kayit_basladi)
+        katman.afterCommitChanges.connect(self._kayit_bitti)
         katman.afterRollBack.connect(self._yollari_say)
+        katman.dataChanged.connect(self._yeniden_yuklendi)
+        katman.committedGeometriesChanges.connect(self._kaydedilen)
+        katman.committedAttributeValuesChanges.connect(self._kaydedilen)
         katman.willBeDeleted.connect(self._siliniyor)
+        self._tam_okunacak = True
         self._yollari_say()
 
     def _siliniyor(self, *_):
@@ -490,6 +512,32 @@ class YolAgiIzleyici(QObject):
         self._degisen = {}
         self._ilk = None
         self._onbellek = {}
+        self._kirli = set()
+        self._tam_okunacak = True
+
+    def _kayit_basladi(self, *_):
+        """Kayıt başlıyor. Bekleyen düzenleme yoksa kaydın fid yenilemesi yeniden kurma başlatmaz (yol aracının
+        kendi kaydı, izleyicinin kurduğu parçaların kaydı); bekleyen varsa her şey eskisi gibi işler, düzenleme
+        kaybolmaz. Kayıt başarısız olursa (afterCommitChanges gelmez) bayrak olay döngüsünün ilk turunda iner."""
+        self._yalniz_kayit = not self._degisen
+        QTimer.singleShot(0, self._kayit_bayragini_indir)
+
+    def _kayit_bayragini_indir(self):
+        self._yalniz_kayit = False
+
+    def _kayit_bitti(self, *_):
+        self._yalniz_kayit = False
+        self._yollari_say()
+
+    def _kaydedilen(self, _lid, degisenler):
+        """Kayıtta yazılan değişiklikler: veri sağlayıcıdan okununca düzenleme tamponundakinden farklı gelebilir
+        (ör. tek parçalı çizgi çok parçalı tabloya çok parçalı yazılır); bu aksların önbelleği yeniden okunur."""
+        self._kirli.update(fid for fid in degisenler if fid in self._onbellek)
+
+    def _yeniden_yuklendi(self, *_):
+        """Katmanın verisi baştan değişti (yeniden yükleme): önbellek bütün katmandan kurulur."""
+        self._tam_okunacak = True
+        self._yollari_say()
 
     def _coz(self, *_):
         katman, self._katman = self._katman, None
@@ -498,7 +546,11 @@ class YolAgiIzleyici(QObject):
         self._unut()
         for sinyal, yuva in ((katman.geometryChanged, self._geometri), (katman.attributeValueChanged, self._nitelik),
                              (katman.featureDeleted, self._silindi), (katman.featureAdded, self._eklendi),
-                             (katman.afterCommitChanges, self._yollari_say), (katman.afterRollBack, self._yollari_say),
+                             (katman.beforeCommitChanges, self._kayit_basladi),
+                             (katman.afterCommitChanges, self._kayit_bitti), (katman.afterRollBack, self._yollari_say),
+                             (katman.dataChanged, self._yeniden_yuklendi),
+                             (katman.committedGeometriesChanges, self._kaydedilen),
+                             (katman.committedAttributeValuesChanges, self._kaydedilen),
                              (katman.willBeDeleted, self._siliniyor)):
             try:
                 sinyal.disconnect(yuva)
@@ -515,41 +567,57 @@ class YolAgiIzleyici(QObject):
         i = katman.fields().indexOf("mpyy_tur")
         if i < 0:
             return True  # resmî şemada katmanın kendisi Yolorta
-        # Yalnız tür okunur: bütün sütunlar Kontrol sanal alanını hesaplatır.
-        istek = QgsFeatureRequest(fid).setSubsetOfAttributes([i]).setFlags(QgsFeatureRequest.Flag.NoGeometry)
+        # Yalnız tür okunur: bütün sütunlar Kontrol sanal alanını hesaplatır. Bayraklar alt kümeden önce verilir
+        # (setFlags bayrakların hepsini değiştirir; sonra verilince alt küme düşüyordu).
+        istek = QgsFeatureRequest(fid).setFlags(QgsFeatureRequest.Flag.NoGeometry).setSubsetOfAttributes([i])
         f = next(katman.getFeatures(istek), None)
         return f is not None and f.attribute(i) == "Yolorta"
 
     def _yollari_say(self, *_):
-        """Aksların şimdiki hali: bir aks değişince eski hali buradan alınır."""
+        """Aksların şimdiki hali: bir aks değişince eski hali buradan alınır. Önbellek gerektiğinde bütün
+        katmandan kurulur; arada yalnız son eşitlemeden beri değişen (işaretli) fid'ler okunur."""
         if self._kuruluyor:
             return
-        from ..core.mpyy_road import ENKESIT_ALANLARI as PROFIL_ALANLARI, profil_alanlardan, yari_genislik
         katman = self._katman
-        self._onbellek = {}
         if katman is None:
+            self._onbellek, self._kirli, self._tam_okunacak = {}, set(), True
             return
-        alanlar = katman.fields()
-        istek = QgsFeatureRequest().setSubsetOfAttributes(
-            [a for a in PROFIL_ALANLARI + ("mpyy_tur",) if alanlar.indexOf(a) >= 0], alanlar)
-        if alanlar.indexOf("mpyy_tur") >= 0:
+        if self._tam_okunacak:
+            self._tam_okunacak, self._kirli = False, set()
+            self._onbellek = dict(self._yollar(QgsFeatureRequest()))
+            return
+        if not self._kirli:
+            return
+        kirli, self._kirli = self._kirli, set()
+        for fid in kirli:
+            self._onbellek.pop(fid, None)
+        self._onbellek.update(self._yollar(QgsFeatureRequest().setFilterFids(list(kirli))))
+
+    def _yollar(self, istek):
+        """İstekteki Yolorta aksları: (fid, (geometri, yarı genişlik)). Yalnız tür ve enkesit sütunları okunur."""
+        from ..core.mpyy_road import ENKESIT_ALANLARI as PROFIL_ALANLARI, profil_alanlardan, yari_genislik
+        alanlar = self._katman.fields()
+        istek.setSubsetOfAttributes([a for a in PROFIL_ALANLARI + ("mpyy_tur",) if alanlar.indexOf(a) >= 0], alanlar)
+        ti = alanlar.indexOf("mpyy_tur")
+        if ti >= 0 and istek.filterType() != QgsFeatureRequest.FilterType.FilterFids:
             istek.setFilterExpression("\"mpyy_tur\" = 'Yolorta'")
-        for f in katman.getFeatures(istek):
-            if not f.hasGeometry():
+        for f in self._katman.getFeatures(istek):
+            if not f.hasGeometry() or (ti >= 0 and f.attribute(ti) != "Yolorta"):
                 continue
             try:
                 yari = yari_genislik(profil_alanlardan(f))
             except ValueError:
                 yari = 0.0
-            self._onbellek[f.id()] = (QgsGeometry(f.geometry()), yari)
+            yield f.id(), (QgsGeometry(f.geometry()), yari)
 
     def _eklendi(self, fid):
         """Yeni aks önbelleğe girer. QGIS'in çizim araçlarıyla (ya da yapıştırarak) eklenen aksın
         çevresi kurulur; MPYY Yol Çiz ve yol motoru platformu kendisi yazar."""
         from ..core.mpyy_road import _TOPLU
+        self._kirli.add(fid)  # türü eşitlemede okunur (kurma sırasında eklenen ada kenarları da buraya düşer)
         if self._kuruluyor or not self._yol_mu(fid):
             return
-        if _TOPLU[0] == 0 and _IZLEME_DISI[0] == 0:
+        if _TOPLU[0] == 0 and _IZLEME_DISI[0] == 0 and not self._yalniz_kayit:
             if self._ilk is None:
                 self._ilk = self._katman.undoStack().index()
             self._degisen.setdefault(fid, (None, 0.0))
@@ -586,22 +654,32 @@ class YolAgiIzleyici(QObject):
             self._yollari_say()
 
     def _geometri(self, fid, *_):
-        if not self._kuruluyor and self._yol_mu(fid):
+        if fid in self._onbellek:
+            self._kirli.add(fid)
+        if not self._kuruluyor and not self._yalniz_kayit and self._yol_mu(fid):
             self._degisti(fid)
 
     def _nitelik(self, fid, alan_no, *_):
-        if self._kuruluyor or self._katman is None:
+        if self._katman is None:
             return
-        if self._katman.fields().at(alan_no).name() in ENKESIT_ALANLARI and self._yol_mu(fid):
+        ad = self._katman.fields().at(alan_no).name()
+        if fid in self._onbellek or ad == "mpyy_tur":
+            self._kirli.add(fid)  # enkesit ya da tür değişmiş olabilir
+        if self._kuruluyor or self._yalniz_kayit:
+            return
+        if ad in ENKESIT_ALANLARI and self._yol_mu(fid):
             self._degisti(fid)
 
     def _silindi(self, fid):
-        if not self._kuruluyor and fid in self._onbellek:
+        if fid in self._onbellek:
+            self._kirli.add(fid)
+        if not self._kuruluyor and not self._yalniz_kayit and fid in self._onbellek:
             self._degisti(fid)
 
     def _calistir(self):
         if not self._acik or self._kuruluyor:
             return
+        import time
         from ..core.mpyy_road import geri_alma_etiketi
         self._kuruluyor = True
         degisen, self._degisen = self._degisen, {}
@@ -609,15 +687,23 @@ class YolAgiIzleyici(QObject):
         eski = None if not degisen or any(v is None for v in degisen.values()) else degisen
         katman, ilk, self._ilk = self._katman, self._ilk, None
         son = katman.undoStack().index() if katman is not None else 0
+        basla = time.perf_counter()
+        yerel = False
         try:
             with geri_alma_etiketi() as n:
                 if katman is not None:  # ağ kurmayı tetikleyen aks adımları bu işlemle birlikte geri alınır
                     self.geri_alma.tetikleyenler(n, katman, son - 1 if ilk is None else ilk, son)
                 sonuc = yol_agini_guncelle(eski=eski)
+            yerel = bool(sonuc.get("yerel"))
         except Exception as exc:  # öğrenciye mesaj çubuğunda gösterilir
             self.hata.emit(str(exc))
         else:
             self.guncellendi.emit(sonuc)
         finally:
             self._kuruluyor = False
+            sure_ms = (time.perf_counter() - basla) * 1000.0
+            self._zamanlayici.setInterval(self._en_az_ms if sure_ms < YAVAS_KURMA_MS
+                                          else max(self._en_az_ms, min(GECIKME_EN_COK_MS, int(1.5 * sure_ms))))
+            if not yerel:
+                self._tam_okunacak = True  # tam kurma (ya da hata) zaten bütün ağı okudu: önbellek de baştan
             self._yollari_say()
