@@ -2858,9 +2858,21 @@ def _pencere_turleri(katman, pencere) -> dict:
     return {t: QgsGeometry.unaryUnion(v) for t, v in out.items()}
 
 
-def _pencere_farki(a, b, pencere) -> float:
-    """İki bellek platformunun pencere içindeki tür başına simetrik fark alanlarının toplamı (m²)."""
-    ta, tb = _pencere_turleri(a, pencere), _pencere_turleri(b, pencere)
+def _tek_turlu(turler: dict) -> dict:
+    """Tür başına geometrilerde türlerin çakıştığı yer tek türe iner: yol içi önce (taşıt yolu, refüj, kaldırım),
+    sonra öbür türler adlarına göre. Dönüşte her nokta en çok bir türdedir."""
+    sira = [t for t in _TUR_ONCELIGI if t in turler] + sorted((t for t in turler if t not in _TUR_ONCELIGI), key=str)
+    out, dolu = {}, None
+    for t in sira:
+        g = turler[t]
+        kalan = _polygonal(hassas_fark(g, dolu)) if dolu is not None else _polygonal(g)
+        if kalan is not None:
+            out[t] = kalan
+        dolu = QgsGeometry(g) if dolu is None else QgsGeometry.unaryUnion([dolu, g])
+    return out
+
+
+def _turler_farki(ta: dict, tb: dict) -> float:
     toplam = 0.0
     for t in set(ta) | set(tb):
         ga, gb = ta.get(t), tb.get(t)
@@ -2871,22 +2883,37 @@ def _pencere_farki(a, b, pencere) -> float:
     return toplam
 
 
+def _pencere_farki(a, b, pencere, tek_tur: bool = False) -> float:
+    """İki bellek platformunun pencere içindeki tür başına simetrik fark alanlarının toplamı (m²).
+
+    ``tek_tur``: iki yanda da türlerin çakıştığı yer önce tek türe iner (_tek_turlu). Tür kayması düzeltmesinden
+    sonraki denetim böyle bakar: düzeltme çakışma bırakmaz, geniş kurmanın kendi çakışması fark sayılmaz."""
+    ta, tb = _pencere_turleri(a, pencere), _pencere_turleri(b, pencere)
+    if tek_tur:
+        ta, tb = _tek_turlu(ta), _tek_turlu(tb)
+    return _turler_farki(ta, tb)
+
+
 _GECICI = "pln3113/gecici_kurma"  # pencere kurmasının bellek katmanı (varsayılanı, kısıtı, projesi yok)
 
 
-# Denetimde tür kayması: iki kurmanın platformu türsüz aynıysa ve türü ayrılan her parça en çok bu kadarsa
-# (m²) pencerenin kurması kabul edilir, ayrılan parçalar geniş kurmanın türünü alır.
+# Denetimde tür kayması: iki kurmanın platformu türsüz aynıysa, türü ayrılan her parça en çok TUR_KAYMASI_PARCA m²,
+# parçalar birlikte en çok TUR_KAYMASI_TOPLAM m² ve en çok TUR_KAYMASI_SAYI taneyse parçalar geniş kurmanın türlerini
+# alır; düzeltilen kurma geniş kurmayla yeniden karşılaştırılır, fark YEREL_DENETIM_TOL içindeyse kabul edilir.
 TUR_KAYMASI_PARCA = 1.0
-_TUR_ONCELIGI = (TASIT_YOLU, REFUJ, KALDIRIM)  # geniş kurmada bir parça birden çok türdeyse yol içi önce
+TUR_KAYMASI_TOPLAM = 2.0
+TUR_KAYMASI_SAYI = 10
+_TUR_ONCELIGI = (TASIT_YOLU, REFUJ, KALDIRIM)  # geniş kurmada bir yer birden çok türdeyse yol içi önce
 
 
 def _tur_kaymasi(a, b, pencere) -> list | None:
     """Pencerenin kurması (a) ile geniş kurma (b) pencerede yalnız türde mi ayrılıyor?
 
-    Türsüz platformları aynıysa (simetrik fark <= YEREL_DENETIM_TOL) ve tür başına farkların birleşimindeki her
-    parça TUR_KAYMASI_PARCA m²'den büyük değilse [(parça, geniş kurmadaki türü)] döner, değilse None. Tür,
-    parçanın yarısından çoğunu örten geniş kurma türüdür; birden çok tür örtüyorsa (geniş kurmada türler
-    çakışmış) yol içi önce gelir: taşıt yolu, refüj, kaldırım.
+    Türsüz platformları aynıysa (simetrik fark <= YEREL_DENETIM_TOL) ve tür başına farkların birleşimindeki parçalar
+    sınırlar içindeyse (her biri <= TUR_KAYMASI_PARCA m², toplam <= TUR_KAYMASI_TOPLAM m², en çok TUR_KAYMASI_SAYI
+    parça) [(parça, {tür: geniş kurmanın parçadaki o türü})] döner, değilse None. Parçanın her yeri geniş kurmadaki
+    türünü alır (üç türe bölünmüş ya da yarı yarıya iki türlü parça da); geniş kurmada türler çakışmışsa yol içi
+    önce gelir: taşıt yolu, refüj, kaldırım.
 
     Görülen durum (300 ha, düğüm taşıma): bir zincir pencerede 504 m, geniş kurmada 731 m kırpılır; geniş
     kurmada 256 m ötedeki bir kavşağın bordür dolgusu zincirin taşıt yoluna katılınca bütün poligonun 1 cm'lik
@@ -2907,42 +2934,52 @@ def _tur_kaymasi(a, b, pencere) -> list | None:
     bolge = _polygonal(QgsGeometry.unaryUnion(farklar)) if farklar else None
     if bolge is None:
         return None
+    parcalar = [QgsGeometry(p) for p in bolge.asGeometryCollection()]
+    if (len(parcalar) > TUR_KAYMASI_SAYI or any(p.area() > TUR_KAYMASI_PARCA for p in parcalar)
+            or sum(p.area() for p in parcalar) > TUR_KAYMASI_TOPLAM):
+        return None
+    tek = _tek_turlu(tb)
     out = []
-    for parca in bolge.asGeometryCollection():
-        parca = QgsGeometry(parca)
-        if parca.area() > TUR_KAYMASI_PARCA:
-            return None
-        ortus = {t: _polygonal(hassas_kesisim(tb[t], parca)) for t in _TUR_ONCELIGI if t in tb}
-        tur = next((t for t in _TUR_ONCELIGI if ortus.get(t) is not None and ortus[t].area() >= 0.5 * parca.area()),
-                   None)
-        out.append((parca, tur))
+    for parca in parcalar:
+        turler = {}
+        for t, g in tek.items():
+            ic = _polygonal(hassas_kesisim(g, parca))
+            if ic is not None:
+                turler[t] = ic
+        out.append((parca, turler))
     return out
 
 
 def _tur_kaymasini_duzelt(katman, parcalar) -> None:
-    """Pencerenin bellek platformunda tür kayan parçaları tek türe indirir: parça bütün nesnelerden çıkarılır,
-    geniş kurmadaki türüyle tek nesne olarak eklenir. Parçada türler çakışmaz."""
+    """Pencerenin bellek platformunda tür kayan parçalara geniş kurmanın türlerini verir: parçanın geniş kurmanın
+    örttüğü yeri pencerenin nesnelerinden çıkarılır, geniş kurmadaki türleriyle eklenir. Geniş kurmanın örtmediği
+    yer pencerenin türünde kalır; iki kurmanın da örttüğü alan silinmez, türler çakışmaz."""
     katman.startEditing()
-    for parca, tur in parcalar:
-        for f in _features_near(katman, parca.boundingBox(), [NESNE_TIP_ALANI]):
-            if not f.geometry().intersects(parca):
+    for _parca, turler in parcalar:
+        if not turler:
+            continue
+        ortu = QgsGeometry.unaryUnion(list(turler.values()))
+        for f in _features_near(katman, ortu.boundingBox(), [NESNE_TIP_ALANI]):
+            if not f.geometry().intersects(ortu):
                 continue
-            kalan = _polygonal(hassas_fark(f.geometry(), parca))
+            kalan = _polygonal(hassas_fark(f.geometry(), ortu))
             if kalan is None:
                 katman.deleteFeature(f.id())
             else:
                 katman.changeGeometry(f.id(), _single_like(katman, kalan))
-        if tur is not None:
-            katman.addFeature(_new_feature(katman, parca, {NESNE_TIP_ALANI: tur}))
+        for tur, g in turler.items():
+            katman.addFeature(_new_feature(katman, g, {NESNE_TIP_ALANI: tur}))
     katman.commitChanges()
 
 
-def _tur_kaymasini_bildir(fark: float, parcalar) -> str:
+def _tur_kaymasini_bildir(fark: float, parcalar, sonra: float) -> str:
     from qgis.core import Qgis, QgsMessageLog
     alanlar = sorted((round(p.area(), 3) for p, _t in parcalar), reverse=True)
-    metin = (f"Yerel kurma denetimi {fark:.3f} m² fark buldu; fark yalnız tür kayması ({len(parcalar)} parça, "
-             f"en büyüğü {alanlar[0] if alanlar else 0} m²). Pencere yerel kuruldu, kayan parçalar geniş kurmanın "
-             "türünü aldı.")
+    sonuc = ("pencere yerel kuruldu" if sonra <= YEREL_DENETIM_TOL
+             else f"fark {YEREL_DENETIM_TOL} m²'den büyük kaldı, bütün ağ kuruldu")
+    metin = (f"Yerel kurma denetimi {fark:.3f} m² fark buldu; fark tür kayması ({len(parcalar)} parça, toplam "
+             f"{sum(alanlar):.3f} m², en büyüğü {alanlar[0] if alanlar else 0} m²). Kayan parçalar geniş kurmanın "
+             f"türlerini aldı; düzeltmeden sonra fark {sonra:.3f} m²: {sonuc}.")
     QgsMessageLog.logMessage(metin, "PLN3113 NİP", Qgis.MessageLevel.Info)
     return metin
 
@@ -3100,19 +3137,22 @@ def yol_agini_yerel_kur(yolorta, diger, ada_kenari, eski: dict, adalar=None, ada
         genis_d, _genis_k, _k = _pencere_kurulumu(seritler, pencere.buffer(2.0 * pay, 16), cikmazlar, diger,
                                                   ada_kenari, sayac_d, kenarsiz=True)
         fark = _pencere_farki(gecici_d, genis_d, pencere)
-        # Fark yalnız küçük parçaların türündeyse (iki kurma türsüz aynı) pencerenin kurması kabul edilir, kayan
-        # parçalar geniş kurmanın türünü alır; bütün ağın kurulması (büyük planda dakikalar) gerekmez.
+        # Fark yalnız birkaç küçük parçanın türündeyse (iki kurma türsüz aynı) parçalar geniş kurmanın türlerini
+        # alır ve düzeltilen kurma yeniden denetlenir; bütün ağın kurulması (büyük planda dakikalar) gerekmez.
         kayma = _tur_kaymasi(gecici_d, genis_d, pencere) if fark > YEREL_DENETIM_TOL else None
-        if fark > YEREL_DENETIM_TOL and kayma is None:
+        if kayma:
+            _tur_kaymasini_duzelt(gecici_d, kayma)
+            sonra = _pencere_farki(gecici_d, genis_d, pencere, tek_tur=True)
+            _tur_kaymasini_bildir(fark, kayma, sonra)
+            fark = sonra
+        if fark > YEREL_DENETIM_TOL:
             sonuc = yol_agini_yeniden_kur(yolorta, diger, ada_kenari, adalar, ada_suzgeci, sinir, kaldirim, refuj,
                                           kose, ada_hedefi, sinirda_kes, cozumler, ag=ag)
             sonuc["yerel_denetim_farki"] = round(fark, 3)
             return sonuc
         if kayma:
-            _tur_kaymasini_duzelt(gecici_d, kayma)
             sayac["tur_kaymasi"] = len(kayma)
             sayac["tur_kaymasi_alani"] = round(sum(p.area() for p, _t in kayma), 3)
-            _tur_kaymasini_bildir(fark, kayma)
         sayac["yerel_denetim_farki"] = round(fark, 3)
     icteki = [(f, hassas_kesisim(g, pencere), p) for f, g, p in akslar
               if g.boundingBox().intersects(pencere.boundingBox()) and g.intersects(pencere)]
