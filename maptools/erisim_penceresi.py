@@ -23,6 +23,7 @@ from qgis.PyQt.QtWidgets import (
 )
 
 from ..core import erisim
+from ..core.arayuz import sayi
 
 MESAFE_ADLARI = {
     "egitim": "Eğitim (ilkokul kademesi)",
@@ -153,8 +154,9 @@ class ErisimPenceresi(QDialog):
                 self.tablo.setItem(i, j, oge)
         katmanlar = erisim.erisim_katmanlari(self.sonuc)
         erisim.projeye_ekle(katmanlar)
-        metin = (f"{len(self.sonuc.adalar)} konut adası, {self.sonuc.toplam_nufus:,.0f} kişi; "
-                 f"{self.sonuc.sure_s:.2f} s. Katmanlar '{erisim.GRUP_ADI}' grubuna eklendi.").replace(",", ".")
+        metin = (f"{len(self.sonuc.adalar)} konut adası, {sayi(self.sonuc.toplam_nufus)} kişi; "
+                 f"{sayi(self.sonuc.sure_s, 2)} s. Katmanlar '{erisim.GRUP_ADI}' grubuna eklendi. "
+                 f"Ek-2 standardı {self.sonuc.grup_etiketi} nüfus grubundan.")
         if self.sonuc.uyarilar:
             metin += "\n⚠ " + " | ".join(self.sonuc.uyarilar)
         self.durum.setText(metin)

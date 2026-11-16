@@ -16,8 +16,9 @@ düğümlenir ve QGIS ağ grafiğine (qgis.analysis, düzlem metre) çevrilir. H
   Erişim payı: erişen konut adalarının alanının ve nüfusunun toplama oranı.
 - Sunum endeksi iki adımlı yüzen etki alanıdır (2SFCA; Luo ve Wang 2003): her donatı j için
   R_j = S_j / sum(P_i, d_ij <= d_j) (S: donatı adası alanı m², P: ada nüfusu), her konut adası için
-  A_i = sum(R_j, d_ij <= d_j); endeks = A_i / Ek-2 standardı (m²/kişi, planın nüfus grubuna göre).
-  1 = standart erişim mesafesi içinde karşılanıyor.
+  A_i = sum(R_j, d_ij <= d_j); endeks = A_i / Ek-2 standardı (m²/kişi). 1 = standart erişim mesafesi
+  içinde karşılanıyor. Standardın nüfus grubu ilçe projeksiyon nüfusundan seçilir (EK-2 Açıklama 1, karar
+  K4: NİP & DOP, Ek-2 Kıyas ve plan bilançosuyla aynı girdi); girilmemişse planın üst nüfusundan, uyarıyla.
 - Erişim alanı: erişim mesafesi içinde kalan yol parçaları ``ERISIM_ALANI_PAYI`` m tamponlanır (yol
   boyunca cephe veren adaları örter).
 
@@ -182,6 +183,8 @@ class ErisimSonucu:
     sure_s: float = 0.0            # toplam (bilanço dahil)
     bilanco_s: float = 0.0         # bunun plan_bilancosu() payı (hazır bilanço verildiyse 0)
     uyarilar: list = field(default_factory=list)
+    grup_nufusu: float = 0.0       # Ek-2 nüfus grubunu seçen nüfus (ilçe projeksiyon nüfusu, K4)
+    grup_etiketi: str = ""         # Ek-2 nüfus grubu, ör. "75.001-150.000"
 
     def kategori(self, anahtar: str):
         return next((k for k in self.kategoriler if k.anahtar == anahtar), None)
@@ -401,22 +404,25 @@ def _medyan(degerler: list) -> float:
 
 
 def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "ust", bilanco=None,
-                   eslesmeler: dict | None = None) -> ErisimSonucu:
+                   eslesmeler: dict | None = None, grup_nufusu: int | None = None) -> ErisimSonucu:
     """Konut adalarının donatı kategorilerine yaya erişimi ve 2SFCA sunum endeksi.
 
     ``mesafeler``: anahtar -> m (verilmeyenler QgsSettings ya da varsayılan; anahtarlar ``MESAFELER``).
     ``nufus``: "ust" (varsayılan: plan kapasitesi; Ek-2 özeti de üst nüfusla hesaplanır), "alt" ya da
     "orta" (alt ve üst ortalaması). ``bilanco``: hazır plan_bilancosu sonucu (yoksa hesaplanır).
     ``eslesmeler``: Ek-2 kıyasındaki elle eşleşmeler (fonksiyon -> (kategori, alt) ya da None).
+    ``grup_nufusu``: Ek-2 standardının nüfus grubunu seçen ilçe projeksiyon nüfusu (karar K4); verilmezse
+    projede saklanan değer (NİP & DOP ve Ek-2 Kıyas'taki kutu), o da yoksa planın üst nüfusu (uyarıyla).
+    Nüfus kipi grubu değiştirmez.
     Hata: ErisimHatasi (ada katmanı ya da yürünebilir yol yok, KRS metrik değil)."""
     from qgis.core import QgsCoordinateTransform, QgsGeometry, QgsProject
 
     from ..maptools.mpyy_road_tool import MpyyYolCizimAraci
     from . import plan_araclari as pa
-    from .ek2_kiyas import esle
+    from .ek2_kiyas import esle, ilce_projeksiyon_nufusu
     from .mpyy_road import _alt
     from .plan_bilancosu import _olcer, plan_bilancosu, yerel_donati_mi
-    from .tire_constants import MPYY_DONATI_STANDARTLARI, ek2_nufus_grubu
+    from .tire_constants import MPYY_DONATI_STANDARTLARI, ek2_nufus_grubu, ek2_nufus_grubu_etiketi
 
     t0 = time.perf_counter()
     if nufus not in NUFUS_KIPLERI:
@@ -517,7 +523,16 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
         a._dugum = v
         del a._nokta
 
-    grup = ek2_nufus_grubu(sonuc.toplam_nufus)
+    # Ek-2 nüfus grubu (EK-2 Açıklama 1, karar K4): NİP & DOP, Ek-2 Kıyas ve plan bilançosuyla aynı girdi
+    if not grup_nufusu or grup_nufusu <= 0:
+        grup_nufusu = ilce_projeksiyon_nufusu(project)
+    if not grup_nufusu:
+        grup_nufusu = b.ust_nufus
+        sonuc.uyarilar.append("İlçe projeksiyon nüfusu girilmedi (NİP & DOP ya da Ek-2 Kıyas sayfasında): Ek-2 "
+                              "nüfus grubu planın üst nüfusundan seçildi.")
+    sonuc.grup_nufusu = float(grup_nufusu)
+    sonuc.grup_etiketi = ek2_nufus_grubu_etiketi(grup_nufusu)
+    grup = ek2_nufus_grubu(grup_nufusu)
     for ek2, anahtar, ad in KATEGORILER:
         ks = KategoriSonucu(anahtar, ad, ek2, d[anahtar], MPYY_DONATI_STANDARTLARI[ek2]["kademeler"][grup])
         liste = tesisler[anahtar]
