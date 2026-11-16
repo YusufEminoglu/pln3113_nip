@@ -1057,128 +1057,6 @@ def lejanti_izle(layer: QgsVectorLayer) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Düzenleme adımında "güncellemede uygula" varsayılanları
-# ---------------------------------------------------------------------------
-_ADIM: dict = {}  # katman kimliği -> düzenleme adımının durumu
-
-
-def _toplu_suruyor() -> bool:
-    from .mpyy_road import _TOPLU
-    return bool(_TOPLU[0])
-
-
-def _esit(a, b) -> bool:
-    if _bos_deger(a) or _bos_deger(b):
-        return _bos_deger(a) and _bos_deger(b)
-    return a == b
-
-
-def _tanimlari_yaz(layer, tanimlar) -> None:
-    """Varsayılan tanımlarını sinyalsiz yazar: updatedFields açık form ve tabloyu yeniden kurardı."""
-    eski = layer.blockSignals(True)
-    try:
-        for i, tanim in tanimlar:
-            layer.setDefaultValueDefinition(i, tanim)
-    finally:
-        layer.blockSignals(eski)
-
-
-def _adim_varsayilanlarini_ac(layer, durum) -> None:
-    kapali, durum["kapali"] = durum["kapali"], []
-    if kapali:
-        _tanimlari_yaz(layer, kapali)
-
-
-def _adim_degisimi(layer, durum, fid) -> None:
-    """Düzenleme adımında geometrisi ya da bir niteliği değişen nesnenin güncellenen varsayılanlarını
-    QGIS'in yapacağı gibi yeniden hesaplar ve değişenleri yazar."""
-    if not durum["komut"] or durum["yaziyor"] or _toplu_suruyor():
-        return
-    if not durum["kapali"]:
-        acik = [(i, layer.defaultValueDefinition(i)) for i in range(layer.fields().count())]
-        acik = [(i, d) for i, d in acik if d.isValid() and d.applyOnUpdate()]
-        if not acik:  # başkası kapatmış (ör. yol motorunun son tarih yazımı): onun kuralı geçerli
-            return
-        # QGIS değişiklikten hemen sonra bu tanımlara bakar: boşsa nesneyi kendisi okumaz.
-        _tanimlari_yaz(layer, [(i, QgsDefaultValue(d.expression(), False)) for i, d in acik])
-        durum["kapali"] = acik
-        durum["geometri"] = any(QgsExpression(d.expression()).needsGeometry() for _i, d in acik)
-    try:
-        degisen = _adim_degerleri(layer, durum, fid)
-    except Exception:  # beklenmeyen hata: varsayılanlar açılır, QGIS kendi yolunu izler (aynı sonuç)
-        _adim_varsayilanlarini_ac(layer, durum)
-        raise
-    durum["yaziyor"] = True
-    try:
-        for i, yeni, eski in degisen:
-            layer.changeAttributeValue(fid, i, yeni, eski, True)
-    finally:
-        durum["yaziyor"] = False
-
-
-def _adim_degerleri(layer, durum, fid) -> list:
-    """Nesnenin güncellenen varsayılanları: [(alan, yeni, eski)] yalnız değişenler. Nesne bir kez,
-    sanal alanlar (Kontrol, ölçü) olmadan okunur; varsayılanlar QGIS'teki gibi sırayla hesaplanır."""
-    from .nip_checks import _is_expression_origin
-    alanlar = layer.fields()
-    okunan = [i for i in range(alanlar.count()) if not _is_expression_origin(alanlar.fieldOrigin(i))]
-    istek = QgsFeatureRequest(fid).setSubsetOfAttributes(okunan)
-    if not durum["geometri"]:
-        istek.setFlags(istek.flags() | QgsFeatureRequest.Flag.NoGeometry)
-    nesne = next(layer.getFeatures(istek), None)
-    if nesne is None:
-        return []
-    from qgis.core import QgsExpressionContext, QgsExpressionContextUtils
-    ctx = QgsExpressionContext(QgsExpressionContextUtils.globalProjectLayerScopes(layer))
-    degisen = []
-    for i, _tanim in durum["kapali"]:
-        eski = nesne.attribute(i)
-        yeni = layer.defaultValue(i, nesne, ctx)  # QGIS'in kullandığı aynı ifade (tanım yalnız kapalı)
-        nesne.setAttribute(i, yeni)
-        if not _esit(yeni, eski):
-            degisen.append((i, yeni, eski))
-    return degisen
-
-
-def _adim_bitti(layer, durum) -> None:
-    durum["komut"] = False
-    _adim_varsayilanlarini_ac(layer, durum)
-
-
-def varsayilanlari_adimda_yaz(layer: QgsVectorLayer) -> None:
-    """Düzenleme adımlarında "güncellemede uygula" varsayılanlarını (tür, kodlar, yol genişliği, son
-    düzenleme tarihi) QGIS yerine, nesneyi Kontrol'süz okuyarak yazar.
-
-    QGIS her geometri ya da nitelik değişiminde nesneyi bu varsayılanların her biri için bütün
-    alanlarıyla yeniden okur: alan katmanında bir düğüm taşıma ya da fonksiyon verme 40 okuma, her biri
-    Kontrol sanal alanını hesaplatır. Bir düzenleme adımında (geri almada tek adım: köşe aracı, form,
-    öznitelik tablosu, Plan Çiz araçları) ilk değişiklikte varsayılanlar adım bitene dek kapatılır; her
-    değişiklikten sonra nesne bir kez okunur, bütün varsayılanlar aynı ifadelerle hesaplanır ve
-    değişenler aynı adıma yazılır (QGIS'in sonucuyla aynı). Adım dışındaki düzenlemeler ve yol motorunun
-    toplu yazımı (kendi kuralı) olduğu gibi kalır; adım bitince varsayılanlar yine açılır (form canlı
-    güncellemesi değişmez).
-    """
-    lid = layer.id()
-    if lid in _ADIM:
-        return
-    durum = {"komut": False, "kapali": [], "yaziyor": False, "geometri": False}
-    _ADIM[lid] = durum
-
-    def basladi(*_a):
-        durum["komut"] = layer.isEditable()  # düzenleme dışında açılan adım endEditCommand'da bitmez
-    layer.editCommandStarted.connect(basladi)
-    layer.editingStarted.connect(lambda: _adim_bitti(layer, durum))
-    layer.geometryChanged.connect(lambda fid, *_a: _adim_degisimi(layer, durum, fid))
-    layer.attributeValueChanged.connect(lambda fid, *_a: _adim_degisimi(layer, durum, fid))
-    # Geri alma yığınının sırası adım kapanınca (endMacro) değişir: adım iptalinde (destroyEditCommand)
-    # değişiklikler bundan sonra geri alınır; geri alınırken varsayılan yazılmamalı.
-    for sinyal in (layer.undoStack().indexChanged, layer.editCommandEnded, layer.editCommandDestroyed,
-                   layer.editingStopped, layer.afterRollBack):
-        sinyal.connect(lambda *_a: _adim_bitti(layer, durum))
-    layer.willBeDeleted.connect(lambda lid=lid: _ADIM.pop(lid, None))
-
-
-# ---------------------------------------------------------------------------
 # Yükleme
 # ---------------------------------------------------------------------------
 def load_birlesik_layers(path: str, project: QgsProject | None = None, **kwargs) -> dict:
@@ -1214,7 +1092,6 @@ def load_birlesik_layers(path: str, project: QgsProject | None = None, **kwargs)
         configure_birlesik_layer(lyr, sinif, tablolar_k, _expr_string(katalog.id()), refs, fast)
         lejant_daralt(lyr)
         lejanti_izle(lyr)
-        varsayilanlari_adimda_yaz(lyr)
     loaded.update(tablolar_k)
     return {lyr.name(): lyr for lyr in loaded.values()}
 
