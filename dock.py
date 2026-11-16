@@ -4891,34 +4891,30 @@ class TireNipDockWidget(QDockWidget):
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(8)
 
-        card_info = QFrame()
-        card_info.setObjectName("nipAccentCard")
-        info_lay = QVBoxLayout(card_info)
-        info_lay.setContentsMargins(10, 8, 10, 8)
-        info_lay.setSpacing(4)
-        t_lbl = QLabel("📊 Ek-2 Kıyas Tablosu")
-        t_lbl.setStyleSheet(text_css("accent", "10pt", bold=True))
-        info_lay.addWidget(t_lbl)
-        d_lbl = QLabel(
-            "Fiziki mevcut durum, meri plan ve revizyon planındaki sosyal ve teknik altyapı alanlarını "
-            "Ek-2 standartlarıyla kıyaslar. Her senaryonun ihtiyacı kendi sınırındaki nüfusla hesaplanır; "
-            "Ek-2 nüfus grubu ilçe projeksiyon nüfusundan seçilir (NİP & DOP sayfasıyla aynı). "
-            "Kullanmadığınız senaryonun katmanını boş bırakın.")
-        d_lbl.setWordWrap(True)
-        d_lbl.setStyleSheet(text_css("subtle", "8.5pt"))
-        info_lay.addWidget(d_lbl)
-        layout.addWidget(card_info)
+        self._tanim_karti(
+            layout, "📊 Ek-2 kıyası",
+            "Mevcut durum, meri plan ve revizyon planındaki donatı alanlarını Ek-2 standartlarıyla kıyaslar.",
+            "t-ek2")
 
+        box_sen = QGroupBox("1. Senaryolar")
+        box_sen.setToolTip("Her senaryonun ihtiyacı kendi sınırındaki nüfusla hesaplanır. Kullanmadığınız "
+                           "senaryonun katmanını boş bırakın; o senaryo hesaba girmez.")
+        lay_sen = QVBoxLayout(box_sen)
+        lay_sen.setContentsMargins(4, 6, 4, 4)
+        self.tabs_ek2_senaryo = QTabWidget()
         self._ek2_girdiler = {}
         for kimlik, ad, sinir_adi in self.EK2_SENARYOLAR:
-            kutu = QGroupBox(ad)
-            form = QFormLayout(kutu)
+            sayfa = QWidget()
+            form = QFormLayout(sayfa)
             form.setSpacing(6)
+            form.setContentsMargins(4, 6, 4, 4)  # dar panelde (258 px) sekme çerçevesiyle sığsın
             katman = QgsMapLayerComboBox()
             katman.setFilters(katman_suzgeci("poligon"))
             katman.setAllowEmptyLayer(True)
             katman.setLayer(None)
+            katman.setToolTip(f"{ad}: kullanım poligonları. Boş bırakılırsa bu senaryo hesaba girmez.")
             sutun = QgsFieldComboBox()
+            sutun.setToolTip("Kullanımı yazan metin sütunu; katman seçilince tahmin edilir.")
             katman.layerChanged.connect(self._ek2_katman_degisti)
             sutun.fieldChanged.connect(self._ek2_katman_degisti)  # gelişmiş kipte değer listesi yenilenir
             sinir = QgsMapLayerComboBox()
@@ -4935,7 +4931,7 @@ class TireNipDockWidget(QDockWidget):
                              "bununla hesaplanır. Nüfus grubu ilçe projeksiyon nüfusundan seçilir.")
             form.addRow("Katman:", katman)
             form.addRow("Kullanım sütunu:", sutun)
-            form.addRow(f"{sinir_adi}:", sinir)
+            form.addRow("Sınır:", sinir)
             nufus_satiri = QHBoxLayout()
             nufus_satiri.addWidget(nufus, 1)
             plandan = QPushButton("Plandan")
@@ -4947,56 +4943,74 @@ class TireNipDockWidget(QDockWidget):
             plandan.clicked.connect(self._on_ek2_plandan)
             nufus_satiri.addWidget(plandan)
             form.addRow("Nüfus:", nufus_satiri)
-            layout.addWidget(kutu)
+            self.tabs_ek2_senaryo.addTab(sayfa, ad)
             self._ek2_girdiler[kimlik] = {"ad": ad, "katman": katman, "sutun": sutun, "sinir": sinir, "nufus": nufus}
+        lay_sen.addWidget(self.tabs_ek2_senaryo)
+        layout.addWidget(box_sen)
 
         # Ek-2 nüfus grubu (karar K4): NİP & DOP sayfasındaki kutuyla aynı değer, projeyle saklanır.
-        kutu_grup = QGroupBox("Ek-2 nüfus grubu")
-        form_grup = QFormLayout(kutu_grup)
+        kutu_grup = QGroupBox("2. İlçe projeksiyon nüfusu")
+        kutu_grup.setToolTip("Ek-2 nüfus grubunu seçer. NİP & DOP ve Ek-2 Kıyas aynı değeri ve aynı grubu "
+                             "kullanır.")
+        form_grup = QVBoxLayout(kutu_grup)
+        form_grup.setSpacing(4)
         self.spn_ek2_ilce_nufus, self.lbl_ek2_ilce_grup = self._ilce_nufusu_kutusu()
-        satir_grup = QHBoxLayout()
-        satir_grup.addWidget(self.spn_ek2_ilce_nufus, 1)
-        satir_grup.addWidget(self.lbl_ek2_ilce_grup)
-        form_grup.addRow("İlçe projeksiyon nüfusu:", satir_grup)
+        form_grup.addWidget(self.spn_ek2_ilce_nufus)
+        form_grup.addWidget(self.lbl_ek2_ilce_grup)
         layout.addWidget(kutu_grup)
 
-        dugmeler = QVBoxLayout()  # alt alta: dar panelde yan yana sığmaz
         self.btn_ek2_hesapla = QPushButton("Kıyas tablosunu hesapla")
+        self.btn_ek2_hesapla.setToolTip("Katmanı seçili senaryoların Ek-2 kıyasını ayrıntılı (UİP) ve NİP kademesi "
+                                        "tablolarına yazar.")
         self.btn_ek2_hesapla.setObjectName("PrimaryButton")
         self.btn_ek2_hesapla.setCursor(_POINTING_HAND)
         self.btn_ek2_hesapla.clicked.connect(self._on_ek2_hesapla)
-        self.btn_ek2_excel = QPushButton("Excel'e kaydet…")
-        self.btn_ek2_excel.setObjectName("SecondaryButton")
-        self.btn_ek2_excel.setCursor(_POINTING_HAND)
-        self.btn_ek2_excel.setEnabled(False)
-        self.btn_ek2_excel.clicked.connect(self._on_ek2_excel)
-        self.btn_ek2_fark = QPushButton("Meri → revizyon farkı…")
-        self.btn_ek2_fark.setObjectName("SecondaryButton")
-        self.btn_ek2_fark.setCursor(_POINTING_HAND)
-        self.btn_ek2_fark.setToolTip(
-            "Meri plan ve revizyon planı katmanlarını (yukarıdaki sütunlarıyla) çakıştırır: kullanımı değişen "
-            "alanlar haritaya ayrı katman olarak eklenir, kullanım geçiş matrisi ve kullanım farkı Excel'e "
-            "yazılır. Revizyonun sınırı seçiliyse yalnız onun içi.")
-        self.btn_ek2_fark.clicked.connect(self._on_ek2_fark)
-        dugmeler.addWidget(self.btn_ek2_hesapla)
-        dugmeler.addWidget(self.btn_ek2_excel)
-        dugmeler.addWidget(self.btn_ek2_fark)
-        layout.addLayout(dugmeler)
+        layout.addWidget(self.btn_ek2_hesapla)
         self.lbl_ek2_durum = QLabel("")
         self.lbl_ek2_durum.setWordWrap(True)
         self.lbl_ek2_durum.setStyleSheet(text_css("subtle", "8.5pt"))
         layout.addWidget(self.lbl_ek2_durum)
 
+        # Sonuçlar (ilk hesaba kadar gizli; gelişmiş eşleştirme açıkken Eşleşmeler sekmesi için görünür)
+        self.tabs_ek2 = QTabWidget()
+        self.tbl_ek2_ayrintili = QTableWidget()
+        self.tbl_ek2_nip = QTableWidget()
+        self.tbl_ek2_eslesme = QTableWidget()
+        for t in (self.tbl_ek2_ayrintili, self.tbl_ek2_nip, self.tbl_ek2_eslesme):
+            t.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+            t.verticalHeader().setVisible(False)
+            t.setMinimumHeight(260)
+        self.tabs_ek2.addTab(self.tbl_ek2_ayrintili, "Ayrıntılı (UİP)")
+        self.tabs_ek2.addTab(self.tbl_ek2_nip, "NİP kademesi")
+        self.tabs_ek2.addTab(self.tbl_ek2_eslesme, "Eşleşmeler")
+        self.tabs_ek2.setToolTip(
+            "Eşleşmeler sekmesinde katmanlardaki her kullanım adının hangi Ek-2 satırına sayıldığını "
+            "görür ve değiştirirsiniz; değişiklik tabloları hemen yeniler ve projeyle saklanır.")
+        self.btn_ek2_excel = QPushButton("Excel'e kaydet…")
+        self.btn_ek2_excel.setToolTip("Ayrıntılı ve NİP kademesi tablolarını ve senaryo künyesini Excel "
+                                      "dosyasına yazar.")
+        self.btn_ek2_excel.setObjectName("SecondaryButton")
+        self.btn_ek2_excel.setCursor(_POINTING_HAND)
+        self.btn_ek2_excel.setEnabled(False)
+        self.btn_ek2_excel.clicked.connect(self._on_ek2_excel)
+        self.wdg_ek2_sonuc = self._sonuc_alani(self.tabs_ek2, self.btn_ek2_excel)
+        layout.addWidget(self.wdg_ek2_sonuc)
+
         # Gelişmiş kip: katmanlardaki benzersiz kullanım değerleri Ek-2 satırlarıyla elle eşleştirilir.
         # Kapalıyken eşleştirme bütünüyle otomatiktir (elle seçimler saklanır ama kullanılmaz).
-        self.chk_ek2_gelismis = QCheckBox("Gelişmiş eşleştirme (elle)")
+        box_gel = QGroupBox("3. Kullanım eşleştirmesi")
+        box_gel.setToolTip("Kullanım adlarının Ek-2 satırlarına eşleşmesi kendiliğindendir; gerekirse elle "
+                           "değiştirilir.")
+        lay_gel_dis = QVBoxLayout(box_gel)
+        lay_gel_dis.setSpacing(6)
+        self.chk_ek2_gelismis = QCheckBox("Elle eşleştirme")
         self.chk_ek2_gelismis.setToolTip(
             "Açıkken seçili sütunlardaki her benzersiz kullanım değeri listelenir ve hangi Ek-2 satırına "
             "sayılacağı elle seçilir ('Otomatik' seçeneği otomatik eşleşmeye döndürür; elle eşleşenler kalın). "
             "Kapalıyken eşleştirme otomatiktir. Seçimler projeyle saklanır, CSV olarak başka projeye taşınır.")
         self.chk_ek2_gelismis.setChecked(QgsProject.instance().readBoolEntry(*self.EK2_GELISMIS_OZELLIGI, False)[0])
         self.chk_ek2_gelismis.toggled.connect(self._on_ek2_gelismis)
-        layout.addWidget(self.chk_ek2_gelismis)
+        lay_gel_dis.addWidget(self.chk_ek2_gelismis)
         self.wdg_ek2_gelismis = QWidget()
         lay_gel = QGridLayout(self.wdg_ek2_gelismis)
         lay_gel.setContentsMargins(0, 0, 0, 0)
@@ -5015,23 +5029,24 @@ class TireNipDockWidget(QDockWidget):
             d.setToolTip(ipucu)
             d.clicked.connect(yuva)
             lay_gel.addWidget(d, i // 2, i % 2)
-        layout.addWidget(self.wdg_ek2_gelismis)
+        lay_gel_dis.addWidget(self.wdg_ek2_gelismis)
+        layout.addWidget(box_gel)
 
-        self.tabs_ek2 = QTabWidget()
-        self.tbl_ek2_ayrintili = QTableWidget()
-        self.tbl_ek2_nip = QTableWidget()
-        self.tbl_ek2_eslesme = QTableWidget()
-        for t in (self.tbl_ek2_ayrintili, self.tbl_ek2_nip, self.tbl_ek2_eslesme):
-            t.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-            t.verticalHeader().setVisible(False)
-            t.setMinimumHeight(260)
-        self.tabs_ek2.addTab(self.tbl_ek2_ayrintili, "1. Ayrıntılı (UİP)")
-        self.tabs_ek2.addTab(self.tbl_ek2_nip, "2. NİP kademesi")
-        self.tabs_ek2.addTab(self.tbl_ek2_eslesme, "Eşleşmeler")
-        self.tabs_ek2.setToolTip(
-            "Eşleşmeler sekmesinde katmanlardaki her kullanım adının hangi Ek-2 satırına sayıldığını "
-            "görür ve değiştirirsiniz; değişiklik tabloları hemen yeniler ve projeyle saklanır.")
-        layout.addWidget(self.tabs_ek2, 1)
+        box_fark = QGroupBox("4. Meri ve revizyon farkı")
+        box_fark.setToolTip("Kullanımı değişen alanlar ve kullanım geçişleri.")
+        lay_fark = QVBoxLayout(box_fark)
+        self.btn_ek2_fark = QPushButton("Meri → revizyon farkı…")
+        self.btn_ek2_fark.setObjectName("SecondaryButton")
+        self.btn_ek2_fark.setCursor(_POINTING_HAND)
+        self.btn_ek2_fark.setToolTip(
+            "Meri plan ve revizyon planı katmanlarını (seçili sütunlarıyla) çakıştırır: kullanımı değişen "
+            "alanlar haritaya ayrı katman olarak eklenir, kullanım geçiş matrisi ve kullanım farkı Excel'e "
+            "yazılır. Revizyonun sınırı seçiliyse yalnız onun içi.")
+        self.btn_ek2_fark.clicked.connect(self._on_ek2_fark)
+        lay_fark.addWidget(self.btn_ek2_fark)
+        layout.addWidget(box_fark)
+        layout.addStretch(1)
+
         self._ek2_senaryolar = []
         self._ek2_gelismis_goster()
         return tab
@@ -5074,6 +5089,8 @@ class TireNipDockWidget(QDockWidget):
     def _ek2_gelismis_goster(self):
         acik = self.chk_ek2_gelismis.isChecked()
         self.wdg_ek2_gelismis.setVisible(acik)
+        # Sonuç sekmeleri ilk hesaptan sonra, elle eşleştirmede Eşleşmeler sekmesi için hemen görünür.
+        self.wdg_ek2_sonuc.setVisible(acik or bool(self._ek2_senaryolar))
         i = self.tabs_ek2.indexOf(self.tbl_ek2_eslesme)
         if hasattr(self.tabs_ek2, "setTabVisible"):
             self.tabs_ek2.setTabVisible(i, acik)
@@ -5138,7 +5155,7 @@ class TireNipDockWidget(QDockWidget):
             except OSError as exc:
                 QMessageBox.warning(self, "Ek-2 eşleşmeleri", str(exc))
                 return
-            self.lbl_ek2_durum.setText(f"{len(elle)} elle eşleşme yazıldı: {yazilan}")
+            self.lbl_ek2_durum.setText(f"{sayi(len(elle))} elle eşleşme yazıldı: {yazilan}")
 
     def _on_ek2_eslesme_ice(self, *_):
         from .core.ek2_kiyas import eslesme_csv_oku
@@ -5156,7 +5173,7 @@ class TireNipDockWidget(QDockWidget):
         self._on_ek2_degerleri_oku()
         if self._ek2_senaryolar:
             self._ek2_tablolari_doldur()
-        self.lbl_ek2_durum.setText(f"{len(gelen)} elle eşleşme yüklendi.")
+        self.lbl_ek2_durum.setText(f"{sayi(len(gelen))} elle eşleşme yüklendi.")
 
     def _ek2_eslesme_kaydet(self, eslesmeler: dict) -> None:
         import json
@@ -5194,26 +5211,27 @@ class TireNipDockWidget(QDockWidget):
             if katman is None:
                 continue
             if not g["sutun"].currentField():
-                QMessageBox.warning(self, "Ek-2 Kıyas", f"{ad}: kullanım sütununu seçin.")
+                QMessageBox.warning(self, "Ek-2 kıyası", f"{ad}: kullanım sütununu seçin.")
                 return
             if g["nufus"].value() <= 0:
-                QMessageBox.warning(self, "Ek-2 Kıyas", f"{ad}: nüfusu girin; Ek-2 ihtiyacı ve kişi başı alan "
+                QMessageBox.warning(self, "Ek-2 kıyası", f"{ad}: nüfusu girin; Ek-2 ihtiyacı ve kişi başı alan "
                                                         "bu nüfusla hesaplanır.")
                 return
             try:
                 s, u = senaryo_olustur(kimlik, ad, katman, g["sutun"].currentField(), g["sinir"].currentLayer(),
                                        g["nufus"].value(), grup_nufusu=grup_nufusu)
             except ValueError as exc:
-                QMessageBox.warning(self, "Ek-2 Kıyas", str(exc))
+                QMessageBox.warning(self, "Ek-2 kıyası", str(exc))
                 return
             senaryolar.append(s)
             uyarilar += u
         if not senaryolar:
-            QMessageBox.information(self, "Ek-2 Kıyas", "En az bir senaryonun katmanını seçin.")
+            QMessageBox.information(self, "Ek-2 kıyası", "En az bir senaryonun katmanını seçin.")
             return
         self._ek2_senaryolar = senaryolar
         self._ek2_tablolari_doldur()
         self.btn_ek2_excel.setEnabled(True)
+        self.wdg_ek2_sonuc.setVisible(True)
         if grup_nufusu:
             grup = (f"Ek-2 nüfus grubu {ek2_nufus_grubu_etiketi(grup_nufusu)} (ilçe projeksiyon nüfusu, üç "
                     "senaryoda aynı).")
@@ -5337,7 +5355,7 @@ class TireNipDockWidget(QDockWidget):
         try:
             yazilan = excel_yaz(yol, self._ek2_senaryolar, self._ek2_etkin_eslesmeler())
         except OSError as exc:
-            QMessageBox.warning(self, "Ek-2 Kıyas", f"Dosya yazılamadı: {exc}")
+            QMessageBox.warning(self, "Ek-2 kıyası", f"Dosya yazılamadı: {exc}")
             return
         self.lbl_ek2_durum.setText(f"Kaydedildi: {yazilan}")
 
@@ -5345,28 +5363,20 @@ class TireNipDockWidget(QDockWidget):
         tab = QWidget()
         layout = QVBoxLayout(tab)
         layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(6)
+        layout.setSpacing(8)
 
-        # Bilgi Barı
-        info_banner = QFrame()
-        info_banner.setStyleSheet(note_css("warn"))
-        info_l = QVBoxLayout(info_banner)
-        info_l.setContentsMargins(6, 4, 6, 4)
-        lbl_hint = QLabel("💡 <b>Fiili Nüfus Metodolojisi:</b> Bina kat, taban alanı, TÜİK hanehalkı ve fiili istihdam hesabı.")
-        lbl_hint.setStyleSheet(f"color: {self._c['warn']}; background: transparent; border: none;")
-        btn_hint_guide = QPushButton("📖 Rehberde İncele")
-        btn_hint_guide.setCursor(_POINTING_HAND)
-        btn_hint_guide.clicked.connect(self._open_theoretical_guide)
-        info_l.addWidget(lbl_hint)
-        info_l.addWidget(btn_hint_guide)
-        layout.addWidget(info_banner)
+        self._tanim_karti(
+            layout, "🏢 Saha ve yapı",
+            "Ada ve bina katmanından fiili nüfus, istihdam ve yapılaşma (TAKS, KAKS, ortalama kat). Nüfus yalnız "
+            "konut ve karma adalarda hesaplanır.", "t-saha")
 
-        box_field = QGroupBox("Mevcut Durum Katmanları")
+        box_field = QGroupBox("1. Ada ve bina katmanları")
+        box_field.setToolTip("Koordinat sistemi metre birimli olmalı; ada ve bina aynı katman olamaz.")
         f_layout = QFormLayout(box_field)
-
         self.cmb_ada_layer = QgsMapLayerComboBox()
         self.cmb_ada_layer.setFilters(katman_suzgeci("poligon"))
-        f_layout.addRow("Kadastro / saha adaları:", self.cmb_ada_layer)
+        self.cmb_ada_layer.setToolTip("Kadastro ya da saha adaları (poligon); koordinat sistemi metre birimli olmalı.")
+        f_layout.addRow("Ada katmanı:", self.cmb_ada_layer)
 
         self.cmb_field_fonk = QgsFieldComboBox()
         self.cmb_field_fonk.setToolTip(
@@ -5379,113 +5389,109 @@ class TireNipDockWidget(QDockWidget):
         self.cmb_bina_layer.setFilters(katman_suzgeci("poligon"))
         self.cmb_bina_layer.setAllowEmptyLayer(True)
         self.cmb_bina_layer.setLayer(self._saha_bina_tahmini())
+        self.cmb_bina_layer.setToolTip("Bina taban poligonları; her bina ağırlık merkezinin düştüğü adaya bağlanır. "
+                                       "Adında bina, yapı ya da building geçen katman kendiliğinden seçilir.")
         f_layout.addRow("Bina katmanı:", self.cmb_bina_layer)
 
         self.cmb_field_kat = QgsFieldComboBox()
         self.cmb_field_kat.setAllowEmptyFieldName(True)
-        self.cmb_field_kat.setToolTip("Binanın kat sayısı sütunu; seçilmezse her bina 1 kat sayılır ve uyarılır.")
+        self.cmb_field_kat.setToolTip("Binanın kat sayısı sütunu. Değeri boş ya da geçersiz bina 1 katlı sayılır ve "
+                                      "uyarılır; sütun seçilmezse bütün binalar 1 katlı sayılır.")
         f_layout.addRow("Kat sayısı sütunu:", self.cmb_field_kat)
 
         self.cmb_ada_layer.layerChanged.connect(self._saha_katmani_degisti)
         self.cmb_bina_layer.layerChanged.connect(self._saha_katmani_degisti)
         self._saha_sutunlarini_yenile()
+        layout.addWidget(box_field)
 
+        box_hane = QGroupBox("2. Konut varsayımları")
+        box_hane.setToolTip("Konut sayısı ve nüfus bu değerlerle hesaplanır.")
+        lay_hane = QVBoxLayout(box_hane)
+        lay_hane.setSpacing(6)
+        f_hane = QFormLayout()
         self.spn_hh = QDoubleSpinBox()
         self.spn_hh.setRange(1.0, 8.0)
         self.spn_hh.setValue(2.85)
         self.spn_hh.setSingleStep(0.05)
-        f_layout.addRow("Ort. hanehalkı büyüklüğü:", self.spn_hh)
-
+        self.spn_hh.setSuffix(" kişi")
+        self.spn_hh.setToolTip("Konut başına kişi (ortalama hanehalkı büyüklüğü, TÜİK).")
+        f_hane.addRow("Hanehalkı büyüklüğü:", self.spn_hh)
         self.spn_daire_m2 = QDoubleSpinBox()
         self.spn_daire_m2.setRange(40.0, 300.0)
         self.spn_daire_m2.setValue(110.0)
         self.spn_daire_m2.setSuffix(" m²")
-        f_layout.addRow("Ortalama Daire Alanı:", self.spn_daire_m2)
-
+        self.spn_daire_m2.setToolTip("Bağımsız bölüm sütunu yoksa üç ve daha çok katlı binada konut sayısı = net "
+                                     "inşaat alanı ÷ ortalama daire alanı.")
+        f_hane.addRow("Ortalama daire alanı:", self.spn_daire_m2)
         self.spn_net_oran = QDoubleSpinBox()
         self.spn_net_oran.setRange(0.5, 1.0)
         self.spn_net_oran.setValue(0.85)
         self.spn_net_oran.setSingleStep(0.05)
-        f_layout.addRow("İnşaat Net Alan Oranı:", self.spn_net_oran)
+        self.spn_net_oran.setToolTip("Net alan = brüt inşaat alanı × bu oran. Konut sayısı, istihdam ve yolculuk net "
+                                     "alandan; KAKS ve ortalama kat brüt alandan hesaplanır.")
+        f_hane.addRow("Net alan oranı:", self.spn_net_oran)
+        lay_hane.addLayout(f_hane)
 
-        layout.addWidget(box_field)
-
-        lbl_kural = QLabel(
-            "<b>Planlama İlkesi Koruması:</b><br>"
-            "Sanayi, OSB, depo, mezarlık, saf ticaret ve park alanlarında yaşayan nüfus kesinlikle <b>0</b> atanır. "
-            "Yalnızca Konut ve Karma Kullanım (TİCK) alanlarında yaşayan nüfus toplanır."
-        )
-        lbl_kural.setWordWrap(True)
-        lbl_kural.setStyleSheet(note_css("info"))
-        layout.addWidget(lbl_kural)
-
-        self.btn_run_field = QPushButton("Fiili Nüfusu Hesapla")
-        self.btn_run_field.setToolTip("Saha ve bina bazlı fiili nüfus ve morfolojiyi hesapla")
+        self.btn_run_field = QPushButton("Fiili nüfusu hesapla")
+        self.btn_run_field.setToolTip("Ada katmanının '_FIILI_NUFUS' adlı kopyasına nüfus, istihdam ve yapılaşma "
+                                      "ölçülerini yazar; aynı adlı önceki çıktının yerine geçer.")
         self.btn_run_field.setObjectName("FieldButton")
         field_icon_path = os.path.join(PLUGIN_DIR, "icons", "field.png")
         if os.path.exists(field_icon_path):
             self.btn_run_field.setIcon(QIcon(field_icon_path))
         self.btn_run_field.clicked.connect(self._run_field_analysis)
-        layout.addWidget(self.btn_run_field)
+        lay_hane.addWidget(self.btn_run_field)
+        layout.addWidget(box_hane)
 
         self.field_progress = QProgressBar()
         self.field_progress.setVisible(False)
         layout.addWidget(self.field_progress)
 
-        # 1-Tıkla Tematik Harita ve Morfoloji Görselleştirme Kutusu
-        self.box_field_styles = QGroupBox("🎨 Tematik Stiller")
-        self.box_field_styles.setToolTip("1-tıkla tematik harita ve morfoloji stilleri")
-        self.box_field_styles.setVisible(False)
+        # Sonuçlar (ilk hesaba kadar gizli): tematik stiller ve rapor
+        self.box_field_styles = QGroupBox("Tematik stiller")
+        self.box_field_styles.setToolTip("Hesaplanan ada katmanını tek tıkla renklendirir.")
         st_layout = QVBoxLayout(self.box_field_styles)
         st_layout.setSpacing(4)
-
-        lbl_style_desc = QLabel("Hesaplanan ada katmanını tek tıkla renklendirin:")
-        lbl_style_desc.setStyleSheet(text_css("subtle", "8.5pt"))
-        st_layout.addWidget(lbl_style_desc)
-
         btn_grid = QGridLayout()
         btn_grid.setSpacing(4)
-        self.btn_style_pop = QPushButton("👥 Nüfus (k/ha)")
-        self.btn_style_pop.setToolTip("Brüt nüfus yoğunluğu kademeleri (0, 1-50, 51-150, 151-300, 301-600, 600+)")
+        self.btn_style_pop = QPushButton("Nüfus yoğunluğu")
+        self.btn_style_pop.setToolTip("Brüt nüfus yoğunluğu kademeleri (kişi/ha): 0, 1-50, 51-150, 151-300, 301-600, "
+                                      "600 üstü.")
         self.btn_style_pop.clicked.connect(self._apply_style_pop)
-
-        self.btn_style_taks = QPushButton("🏗️ TAKS (GSI)")
-        self.btn_style_taks.setToolTip("Taban Alanı Katsayısı / Zemin Doluluk Oranı (GSI: <0.20, 0.20-0.40, 0.40-0.60, >0.60)")
+        self.btn_style_taks = QPushButton("TAKS")
+        self.btn_style_taks.setToolTip("Taban alanı katsayısı: 0,20 altı, 0,20-0,40, 0,40-0,60, 0,60 üstü.")
         self.btn_style_taks.clicked.connect(self._apply_style_taks)
-
-        self.btn_style_kaks = QPushButton("🏢 KAKS (Emsal)")
-        self.btn_style_kaks.setToolTip("Kat Alanı Katsayısı / Emsal (FSI: <0.60, 0.60-1.20, 1.20-2.0, 2.0-3.5, >3.5)")
+        self.btn_style_kaks = QPushButton("KAKS (emsal)")
+        self.btn_style_kaks.setToolTip("Kat alanı katsayısı (brüt inşaat alanı ÷ ada alanı): 0,60 altı, 0,60-1,20, "
+                                       "1,20-2,00, 2,00-3,50, 3,50 üstü.")
         self.btn_style_kaks.clicked.connect(self._apply_style_kaks)
-        self.btn_style_kat = QPushButton("📏 Kat Sayısı (L)")
-        self.btn_style_kat.setToolTip("Ağırlıklı Ortalama Kat Adedi (L = İnşaat Alanı / Taban Alanı)")
+        self.btn_style_kat = QPushButton("Ortalama kat")
+        self.btn_style_kat.setToolTip("Ortalama kat = brüt inşaat alanı ÷ taban alanı.")
         self.btn_style_kat.clicked.connect(self._apply_style_ort_kat)
-
-        self.btn_style_open = QPushButton("🌳 Açık Alan (%)")
-        self.btn_style_open.setToolTip("Ada Zeminindeki Açık / Boş Alan Yüzdesi (100 - TAKS*100)")
+        self.btn_style_open = QPushButton("Açık alan")
+        self.btn_style_open.setToolTip("Ada zemininde yapısız kalan alanın payı (%100 − TAKS × 100).")
         self.btn_style_open.clicked.connect(self._apply_style_open)
-
-        self.btn_style_nizam = QPushButton("🏘️ Yapı Nizamı (A4)")
-        self.btn_style_nizam.setToolTip("PlanX Morfoloji Motoru (A4): Ayrık, Bitişik / Blok, Karma, Boş Ada")
+        self.btn_style_nizam = QPushButton("Yapı nizamı")
+        self.btn_style_nizam.setToolTip("Ayrık, bitişik ya da blok, karma ve boş ada.")
         self.btn_style_nizam.clicked.connect(self._apply_style_nizam)
-
-        self.btn_style_doku = QPushButton("📐 Spacematrix")
-        self.btn_style_doku.setToolTip("Spacematrix Morfolojik Tipolojisi: Seyrek Bahçeli, Orta Yoğunluk, Kompakt Blok, Kule Blok, Geleneksel Doku")
+        self.btn_style_doku = QPushButton("Doku tipi")
+        self.btn_style_doku.setToolTip("Spacematrix doku tipi: seyrek bahçeli, orta yoğunluk, kompakt blok, kule blok "
+                                       "ve geleneksel doku.")
         self.btn_style_doku.clicked.connect(self._apply_style_doku)
         style_buttons = (self.btn_style_pop, self.btn_style_taks, self.btn_style_kaks, self.btn_style_kat,
                          self.btn_style_open, self.btn_style_nizam, self.btn_style_doku)
         for n, btn in enumerate(style_buttons):
             btn_grid.addWidget(btn, n // 2, n % 2)
         st_layout.addLayout(btn_grid)
-
-        layout.addWidget(self.box_field_styles)
+        self.box_field_styles.setVisible(False)
 
         self.txt_field_results = QTextEdit()
         self.txt_field_results.setReadOnly(True)
         self.txt_field_results.setMinimumHeight(200)
-        self.txt_field_results.setPlaceholderText("Ada bazında fiili bina sayısı, TAKS, KAKS, konut birimleri ve nüfus sonuçları burada listelenecektir...")
-        layout.addWidget(self.txt_field_results)
+        self.wdg_saha_sonuc = self._sonuc_alani(self.box_field_styles, self.txt_field_results)
+        layout.addWidget(self.wdg_saha_sonuc)
 
-        layout.addStretch()
+        layout.addStretch(1)
         return tab
 
     def _saha_bina_tahmini(self, haric=None):
@@ -5568,8 +5574,9 @@ class TireNipDockWidget(QDockWidget):
 
         self.btn_run_field.setEnabled(False)
         self.txt_field_results.clear()
+        self.wdg_saha_sonuc.setVisible(True)
         self.txt_field_results.append("<i>Binalar adalarla eşleştiriliyor, fiili nüfus ve yapılaşma "
-                                      "ölçüleri hesaplanıyor...</i>")
+                                      "ölçüleri hesaplanıyor…</i>")
         try:
             ok, sonuc, uyarilar = islem_calistir(self, "pln3113:tire_saha_bina_nufus", params, baslik=baslik,
                                                  katmanlar={"OUTPUT_ADA": ad}, hazirla=self._saha_cikti_hazirla)
@@ -5626,15 +5633,16 @@ class TireNipDockWidget(QDockWidget):
 
     def _apply_style_pop(self):
         if not self.last_field_out_layer or not self.last_field_out_layer.isValid():
-            QMessageBox.warning(self, "Uyarı", "Geçerli bir saha analiz çıktısı katmanı bulunamadı! Lütfen önce analizi çalıştırın.")
+            QMessageBox.warning(self, "Tematik stil", "Renklendirilecek ada katmanı yok; önce fiili "
+                                                     "nüfusu hesaplayın.")
             return
         ranges = [
-            QgsRendererRange(0.0, 0.0, QgsFillSymbol.createSimple({'color': '#cbd5e1', 'outline_color': '#94a3b8'}), "0 (Konut Dışı / Boş)"),
-            QgsRendererRange(0.1, 50.0, QgsFillSymbol.createSimple({'color': '#d9f99d', 'outline_color': '#65a30d'}), "1 - 50 k/ha (Seyrek)"),
-            QgsRendererRange(50.1, 150.0, QgsFillSymbol.createSimple({'color': '#fde047', 'outline_color': '#ca8a04'}), "51 - 150 k/ha (Düşük)"),
-            QgsRendererRange(150.1, 300.0, QgsFillSymbol.createSimple({'color': '#fb923c', 'outline_color': '#ea580c'}), "151 - 300 k/ha (Orta)"),
-            QgsRendererRange(300.1, 600.0, QgsFillSymbol.createSimple({'color': '#f87171', 'outline_color': '#dc2626'}), "301 - 600 k/ha (Yüksek)"),
-            QgsRendererRange(600.1, 5000.0, QgsFillSymbol.createSimple({'color': '#991b1b', 'outline_color': '#450a0a'}), "600+ k/ha (Çok Yüksek)")
+            QgsRendererRange(0.0, 0.0, QgsFillSymbol.createSimple({'color': '#cbd5e1', 'outline_color': '#94a3b8'}), "0 (konut dışı ya da boş)"),
+            QgsRendererRange(0.1, 50.0, QgsFillSymbol.createSimple({'color': '#d9f99d', 'outline_color': '#65a30d'}), "1-50 kişi/ha (seyrek)"),
+            QgsRendererRange(50.1, 150.0, QgsFillSymbol.createSimple({'color': '#fde047', 'outline_color': '#ca8a04'}), "51-150 kişi/ha (düşük)"),
+            QgsRendererRange(150.1, 300.0, QgsFillSymbol.createSimple({'color': '#fb923c', 'outline_color': '#ea580c'}), "151-300 kişi/ha (orta)"),
+            QgsRendererRange(300.1, 600.0, QgsFillSymbol.createSimple({'color': '#f87171', 'outline_color': '#dc2626'}), "301-600 kişi/ha (yüksek)"),
+            QgsRendererRange(600.1, 5000.0, QgsFillSymbol.createSimple({'color': '#991b1b', 'outline_color': '#450a0a'}), "600 kişi/ha üstü (çok yüksek)")
         ]
         self.last_field_out_layer.setRenderer(QgsGraduatedSymbolRenderer("FIILI_BRUT_YOGUNLUK_HA", ranges))
         self.last_field_out_layer.triggerRepaint()
@@ -5643,14 +5651,15 @@ class TireNipDockWidget(QDockWidget):
 
     def _apply_style_taks(self):
         if not self.last_field_out_layer or not self.last_field_out_layer.isValid():
-            QMessageBox.warning(self, "Uyarı", "Geçerli bir saha analiz çıktısı katmanı bulunamadı! Lütfen önce analizi çalıştırın.")
+            QMessageBox.warning(self, "Tematik stil", "Renklendirilecek ada katmanı yok; önce fiili "
+                                                     "nüfusu hesaplayın.")
             return
         ranges = [
-            QgsRendererRange(0.0, 0.0, QgsFillSymbol.createSimple({'color': '#f1f5f9', 'outline_color': '#cbd5e1'}), "0.00 (Taban Yok / Boş)"),
-            QgsRendererRange(0.001, 0.20, QgsFillSymbol.createSimple({'color': '#dcfce7', 'outline_color': '#16a34a'}), "0.01 - 0.20 (Çok Düşük Doluluk)"),
-            QgsRendererRange(0.201, 0.40, QgsFillSymbol.createSimple({'color': '#fef08a', 'outline_color': '#ca8a04'}), "0.21 - 0.40 (Düşük/Orta Doluluk)"),
-            QgsRendererRange(0.401, 0.60, QgsFillSymbol.createSimple({'color': '#fdba74', 'outline_color': '#ea580c'}), "0.41 - 0.60 (Orta/Yüksek Doluluk)"),
-            QgsRendererRange(0.601, 1.00, QgsFillSymbol.createSimple({'color': '#ef4444', 'outline_color': '#b91c1c'}), "0.61 - 1.00 (Bitişik / Yoğun Doluluk)")
+            QgsRendererRange(0.0, 0.0, QgsFillSymbol.createSimple({'color': '#f1f5f9', 'outline_color': '#cbd5e1'}), "0,00 (taban yok)"),
+            QgsRendererRange(0.001, 0.20, QgsFillSymbol.createSimple({'color': '#dcfce7', 'outline_color': '#16a34a'}), "0,01-0,20 (çok düşük doluluk)"),
+            QgsRendererRange(0.201, 0.40, QgsFillSymbol.createSimple({'color': '#fef08a', 'outline_color': '#ca8a04'}), "0,21-0,40 (düşük-orta doluluk)"),
+            QgsRendererRange(0.401, 0.60, QgsFillSymbol.createSimple({'color': '#fdba74', 'outline_color': '#ea580c'}), "0,41-0,60 (orta-yüksek doluluk)"),
+            QgsRendererRange(0.601, 1.00, QgsFillSymbol.createSimple({'color': '#ef4444', 'outline_color': '#b91c1c'}), "0,61-1,00 (bitişik ya da yoğun)")
         ]
         self.last_field_out_layer.setRenderer(QgsGraduatedSymbolRenderer("FIILI_TAKS", ranges))
         self.last_field_out_layer.triggerRepaint()
@@ -5659,15 +5668,16 @@ class TireNipDockWidget(QDockWidget):
 
     def _apply_style_kaks(self):
         if not self.last_field_out_layer or not self.last_field_out_layer.isValid():
-            QMessageBox.warning(self, "Uyarı", "Geçerli bir saha analiz çıktısı katmanı bulunamadı! Lütfen önce analizi çalıştırın.")
+            QMessageBox.warning(self, "Tematik stil", "Renklendirilecek ada katmanı yok; önce fiili "
+                                                     "nüfusu hesaplayın.")
             return
         ranges = [
-            QgsRendererRange(0.0, 0.0, QgsFillSymbol.createSimple({'color': '#f1f5f9', 'outline_color': '#cbd5e1'}), "0.00 (İnşaat Yok / Boş)"),
-            QgsRendererRange(0.001, 0.60, QgsFillSymbol.createSimple({'color': '#dbeafe', 'outline_color': '#2563eb'}), "0.01 - 0.60 (Düşük Emsal)"),
-            QgsRendererRange(0.601, 1.20, QgsFillSymbol.createSimple({'color': '#93c5fd', 'outline_color': '#1d4ed8'}), "0.61 - 1.20 (Orta-Düşük Emsal)"),
-            QgsRendererRange(1.201, 2.00, QgsFillSymbol.createSimple({'color': '#fde047', 'outline_color': '#ca8a04'}), "1.21 - 2.00 (Orta Emsal)"),
-            QgsRendererRange(2.001, 3.50, QgsFillSymbol.createSimple({'color': '#fb923c', 'outline_color': '#ea580c'}), "2.01 - 3.50 (Yüksek Emsal)"),
-            QgsRendererRange(3.501, 25.0, QgsFillSymbol.createSimple({'color': '#dc2626', 'outline_color': '#991b1b'}), "3.50+ (Çok Yüksek Emsal)")
+            QgsRendererRange(0.0, 0.0, QgsFillSymbol.createSimple({'color': '#f1f5f9', 'outline_color': '#cbd5e1'}), "0,00 (inşaat yok)"),
+            QgsRendererRange(0.001, 0.60, QgsFillSymbol.createSimple({'color': '#dbeafe', 'outline_color': '#2563eb'}), "0,01-0,60 (düşük emsal)"),
+            QgsRendererRange(0.601, 1.20, QgsFillSymbol.createSimple({'color': '#93c5fd', 'outline_color': '#1d4ed8'}), "0,61-1,20 (orta-düşük emsal)"),
+            QgsRendererRange(1.201, 2.00, QgsFillSymbol.createSimple({'color': '#fde047', 'outline_color': '#ca8a04'}), "1,21-2,00 (orta emsal)"),
+            QgsRendererRange(2.001, 3.50, QgsFillSymbol.createSimple({'color': '#fb923c', 'outline_color': '#ea580c'}), "2,01-3,50 (yüksek emsal)"),
+            QgsRendererRange(3.501, 25.0, QgsFillSymbol.createSimple({'color': '#dc2626', 'outline_color': '#991b1b'}), "3,50 üstü (çok yüksek emsal)")
         ]
         self.last_field_out_layer.setRenderer(QgsGraduatedSymbolRenderer("FIILI_KAKS", ranges))
         self.last_field_out_layer.triggerRepaint()
@@ -5676,15 +5686,16 @@ class TireNipDockWidget(QDockWidget):
 
     def _apply_style_ort_kat(self):
         if not self.last_field_out_layer or not self.last_field_out_layer.isValid():
-            QMessageBox.warning(self, "Uyarı", "Geçerli bir saha analiz çıktısı katmanı bulunamadı! Lütfen önce analizi çalıştırın.")
+            QMessageBox.warning(self, "Tematik stil", "Renklendirilecek ada katmanı yok; önce fiili "
+                                                     "nüfusu hesaplayın.")
             return
         ranges = [
-            QgsRendererRange(0.0, 0.0, QgsFillSymbol.createSimple({'color': '#f1f5f9', 'outline_color': '#cbd5e1'}), "0 (Yapısız Ada)"),
-            QgsRendererRange(0.1, 1.5, QgsFillSymbol.createSimple({'color': '#e0e7ff', 'outline_color': '#4338ca'}), "1 Katlı"),
-            QgsRendererRange(1.51, 2.5, QgsFillSymbol.createSimple({'color': '#a5b4fc', 'outline_color': '#4338ca'}), "2 Katlı"),
-            QgsRendererRange(2.51, 4.5, QgsFillSymbol.createSimple({'color': '#818cf8', 'outline_color': '#3730a3'}), "3 - 4 Katlı"),
-            QgsRendererRange(4.51, 6.5, QgsFillSymbol.createSimple({'color': '#f59e0b', 'outline_color': '#b45309'}), "5 - 6 Katlı"),
-            QgsRendererRange(6.51, 50.0, QgsFillSymbol.createSimple({'color': '#dc2626', 'outline_color': '#991b1b'}), "7+ Katlı")
+            QgsRendererRange(0.0, 0.0, QgsFillSymbol.createSimple({'color': '#f1f5f9', 'outline_color': '#cbd5e1'}), "0 (yapısız ada)"),
+            QgsRendererRange(0.1, 1.5, QgsFillSymbol.createSimple({'color': '#e0e7ff', 'outline_color': '#4338ca'}), "1 kat"),
+            QgsRendererRange(1.51, 2.5, QgsFillSymbol.createSimple({'color': '#a5b4fc', 'outline_color': '#4338ca'}), "2 kat"),
+            QgsRendererRange(2.51, 4.5, QgsFillSymbol.createSimple({'color': '#818cf8', 'outline_color': '#3730a3'}), "3-4 kat"),
+            QgsRendererRange(4.51, 6.5, QgsFillSymbol.createSimple({'color': '#f59e0b', 'outline_color': '#b45309'}), "5-6 kat"),
+            QgsRendererRange(6.51, 50.0, QgsFillSymbol.createSimple({'color': '#dc2626', 'outline_color': '#991b1b'}), "7 kat ve üstü")
         ]
         self.last_field_out_layer.setRenderer(QgsGraduatedSymbolRenderer("ORT_KAT", ranges))
         self.last_field_out_layer.triggerRepaint()
@@ -5693,14 +5704,15 @@ class TireNipDockWidget(QDockWidget):
 
     def _apply_style_open(self):
         if not self.last_field_out_layer or not self.last_field_out_layer.isValid():
-            QMessageBox.warning(self, "Uyarı", "Geçerli bir saha analiz çıktısı katmanı bulunamadı! Lütfen önce analizi çalıştırın.")
+            QMessageBox.warning(self, "Tematik stil", "Renklendirilecek ada katmanı yok; önce fiili "
+                                                     "nüfusu hesaplayın.")
             return
         ranges = [
-            QgsRendererRange(0.0, 25.0, QgsFillSymbol.createSimple({'color': '#ef4444', 'outline_color': '#b91c1c'}), "% 0 - 25 (Çok Az Açık Alan / Bitişik)"),
-            QgsRendererRange(25.01, 50.0, QgsFillSymbol.createSimple({'color': '#f97316', 'outline_color': '#c2410c'}), "% 25 - 50 (Düşük Açık Alan)"),
-            QgsRendererRange(50.01, 70.0, QgsFillSymbol.createSimple({'color': '#facc15', 'outline_color': '#a16207'}), "% 50 - 70 (Orta Açık Alan)"),
-            QgsRendererRange(70.01, 85.0, QgsFillSymbol.createSimple({'color': '#86efac', 'outline_color': '#16a34a'}), "% 70 - 85 (Yüksek Açık Alan)"),
-            QgsRendererRange(85.01, 100.0, QgsFillSymbol.createSimple({'color': '#22c55e', 'outline_color': '#15803d'}), "% 85 - 100 (Geniş Açık Alan / Bahçeli)")
+            QgsRendererRange(0.0, 25.0, QgsFillSymbol.createSimple({'color': '#ef4444', 'outline_color': '#b91c1c'}), "%0-25 (çok az açık alan)"),
+            QgsRendererRange(25.01, 50.0, QgsFillSymbol.createSimple({'color': '#f97316', 'outline_color': '#c2410c'}), "%25-50 (düşük)"),
+            QgsRendererRange(50.01, 70.0, QgsFillSymbol.createSimple({'color': '#facc15', 'outline_color': '#a16207'}), "%50-70 (orta)"),
+            QgsRendererRange(70.01, 85.0, QgsFillSymbol.createSimple({'color': '#86efac', 'outline_color': '#16a34a'}), "%70-85 (yüksek)"),
+            QgsRendererRange(85.01, 100.0, QgsFillSymbol.createSimple({'color': '#22c55e', 'outline_color': '#15803d'}), "%85-100 (geniş, bahçeli)")
         ]
         self.last_field_out_layer.setRenderer(QgsGraduatedSymbolRenderer("ACIK_ALAN_YUZDE", ranges))
         self.last_field_out_layer.triggerRepaint()
@@ -5709,7 +5721,8 @@ class TireNipDockWidget(QDockWidget):
 
     def _apply_style_nizam(self):
         if not self.last_field_out_layer or not self.last_field_out_layer.isValid():
-            QMessageBox.warning(self, "Uyarı", "Geçerli bir saha analiz çıktısı katmanı bulunamadı! Lütfen önce analizi çalıştırın.")
+            QMessageBox.warning(self, "Tematik stil", "Renklendirilecek ada katmanı yok; önce fiili "
+                                                     "nüfusu hesaplayın.")
             return
         categories = [
             QgsRendererCategory("Ayrık", QgsFillSymbol.createSimple({'color': '#3b82f6', 'outline_color': '#1d4ed8'}), "Ayrık"),
@@ -5724,7 +5737,8 @@ class TireNipDockWidget(QDockWidget):
 
     def _apply_style_doku(self):
         if not self.last_field_out_layer or not self.last_field_out_layer.isValid():
-            QMessageBox.warning(self, "Uyarı", "Geçerli bir saha analiz çıktısı katmanı bulunamadı! Lütfen önce analizi çalıştırın.")
+            QMessageBox.warning(self, "Tematik stil", "Renklendirilecek ada katmanı yok; önce fiili "
+                                                     "nüfusu hesaplayın.")
             return
         categories = [
             QgsRendererCategory("Seyrek / Az Katlı Bahçeli", QgsFillSymbol.createSimple({'color': '#10b981', 'outline_color': '#047857'}), "Seyrek / Az Katlı Bahçeli"),
@@ -5740,63 +5754,49 @@ class TireNipDockWidget(QDockWidget):
             self.iface.layerTreeView().refreshLayerSymbology(self.last_field_out_layer.id())
 
     # -----------------------------------------------------------------
-    # SEKME 6: ULAŞIM AĞI, ÖN CEPHE, ERİŞİM ÇAPLARI VE OD MATRİSİ
+    # SAYFA 9: ULAŞIM AĞI, ERİŞİM VE ÖN CEPHE (Ağ)
     # -----------------------------------------------------------------
     def _create_tab_network(self) -> QWidget:
         tab = QWidget()
         layout = QVBoxLayout(tab)
         layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(6)
+        layout.setSpacing(8)
 
-        card_info = QFrame()
-        card_info.setObjectName("nipAccentCard")
-        info_lay = QVBoxLayout(card_info)
-        info_lay.setContentsMargins(10, 8, 10, 8)
-        info_lay.setSpacing(4)
-
-        t_lbl = QLabel("🌐 Ulaşım, Ağ ve Erişim Analizleri")
-        t_lbl.setToolTip("Kentsel ulaşım, ağ ve mekânsal erişim analizleri (PlanX motoru)")
-        t_lbl.setStyleSheet(text_css("accent", "10pt", bold=True))
-        info_lay.addWidget(t_lbl)
-
-        d_lbl = QLabel(
-            "Kentsel Ağ ve Mekânsal Erişim Analizleri Süiti:\n"
-            "PlanX gömülü saf NumPy/SciPy motoru ile Space Syntax (NAIN/NACH), Primal Ağ Merkezilikleri, "
-            "OD Matrisi & Detour Bariyerleri, 5-10-15 dk Yürüme İzokronları & Pedshed, 2SFCA Kapasite Yeterliliği "
-            "ve Mevcut vs Meri Plan A/B Fark Haritası."
-        )
-        d_lbl.setWordWrap(True)
-        d_lbl.setStyleSheet(text_css("subtle", "8.5pt"))
-        info_lay.addWidget(d_lbl)
-        layout.addWidget(card_info)
+        self._tanim_karti(
+            layout, "🌐 Ulaşım ağı ve erişim",
+            "Yol ağı üzerinde erişim ve ağ analizleri; her sekme kendi aracını çalıştırır.", "t-ag")
 
         sub_tabs = QTabWidget()
         sub_tabs.setObjectName("nipNetworkSubTabs")
 
-        # -------------------------------------------------------------
-        # Alt Sekme 1: Space Syntax (Açısal Segment Analizi)
-        # -------------------------------------------------------------
+        def yol_agi_kutusu():
+            kutu = QgsMapLayerComboBox()
+            kutu.setFilters(katman_suzgeci("cizgi"))
+            kutu.setToolTip("Yol aksları (çizgi). Mesafe aks uzunluğundan ölçülür; katmandaki hazır maliyet "
+                            "sütunları kullanılmaz.")
+            return kutu
+
+        def ipucu_etiketi(metin):
+            etiket = QLabel(metin)
+            etiket.setStyleSheet(text_css("subtle", "8pt", italic=True))
+            return etiket
+
+        # 1. Space Syntax (açısal segment analizi)
         w_syntax = QWidget()
         l_syntax = QVBoxLayout(w_syntax)
         f_syntax = QFormLayout()
-
-        self.cmb_syntax_roads = QgsMapLayerComboBox()
-        self.cmb_syntax_roads.setFilters(katman_suzgeci("cizgi"))
+        self.cmb_syntax_roads = yol_agi_kutusu()
         f_syntax.addRow("Yol ağı katmanı:", self.cmb_syntax_roads)
-
         self.txt_syntax_radii = QLineEdit("400, 800, 1200, n")
         self.txt_syntax_radii.setToolTip(
             "Virgülle ayrılmış yarıçaplar (m): 400 ve 800 yaya, 1200 mahalle ölçeği; n bütün ağ "
             "(büyük ağda uzun sürer)")
         f_syntax.addRow("Yarıçaplar (m):", self.txt_syntax_radii)
-
         l_syntax.addLayout(f_syntax)
-        lbl_syntax_hint = QLabel("💡 Çıktılar: NAIN (Varış/Yaya Canlılığı) ve NACH (Geçiş/Arter Yükü) metrikleri.")
-        lbl_syntax_hint.setStyleSheet(text_css("subtle", "8pt", italic=True))
-        l_syntax.addWidget(lbl_syntax_hint)
-
-        self.btn_run_syntax = QPushButton("🚀 Space Syntax Çalıştır")
-        self.btn_run_syntax.setToolTip("Space Syntax segment analizini çalıştır (NAIN & NACH)")
+        l_syntax.addWidget(ipucu_etiketi("Çıktı: her yarıçap için NAIN (varış potansiyeli) ve NACH (geçiş "
+                                         "potansiyeli)."))
+        self.btn_run_syntax = QPushButton("Space Syntax çalıştır")
+        self.btn_run_syntax.setToolTip("Açısal segment analizi: NAIN ve NACH değerleri yol parçalarına yazılır.")
         self.btn_run_syntax.setObjectName("PrimaryButton")
         self.btn_run_syntax.setCursor(_POINTING_HAND)
         self.btn_run_syntax.clicked.connect(self._on_run_space_syntax)
@@ -5804,48 +5804,39 @@ class TireNipDockWidget(QDockWidget):
         l_syntax.addStretch()
         sub_tabs.addTab(w_syntax, "1. Space Syntax")
 
-        # -------------------------------------------------------------
-        # Alt Sekme 2: Primal Ağ Merkeziliği (Betweenness, Closeness)
-        # -------------------------------------------------------------
+        # 2. Ağ merkeziliği (aradalık, yakınlık, doğrusallık)
         w_cent = QWidget()
         l_cent = QVBoxLayout(w_cent)
         f_cent = QFormLayout()
-
-        self.cmb_cent_roads = QgsMapLayerComboBox()
-        self.cmb_cent_roads.setFilters(katman_suzgeci("cizgi"))
-        f_cent.addRow("Yol Ağı Katmanı:", self.cmb_cent_roads)
-
+        self.cmb_cent_roads = yol_agi_kutusu()
+        f_cent.addRow("Yol ağı katmanı:", self.cmb_cent_roads)
         self.txt_cent_radii = QLineEdit("800")
         self.txt_cent_radii.setToolTip(
             "Yarıçap (m): 800 yaya ve ticaret koridorları, 5000 taşıt koridorları; n bütün ağ. "
             "Virgülle birkaç yarıçap yazılırsa her biri ayrı katman üretir.")
         f_cent.addRow("Yarıçap (m):", self.txt_cent_radii)
-
         self.spn_cent_samples = QSpinBox()
         self.spn_cent_samples.setRange(0, 10000000)
         self.spn_cent_samples.setValue(0)
         self.spn_cent_samples.setSpecialValueText("Otomatik")
         self.spn_cent_samples.setSuffix(" düğüm")
         self.spn_cent_samples.setToolTip(
-            "Betweenness için kaynak düğüm sayısı. Otomatik: 5.000 düğüme kadar tam hesap, üstünde "
+            "Aradalık (betweenness) için kaynak düğüm sayısı. Otomatik: 5.000 düğüme kadar tam hesap, üstünde "
             "eşit aralıklı 1.000 kaynak. Düğüm sayısından büyük bir sayı tam hesap demektir.")
-        f_cent.addRow("Betweenness örneklemi:", self.spn_cent_samples)
-
-        self.chk_cent_edges = QCheckBox("Aks merkezilikleri (Edges)")
+        f_cent.addRow("Aradalık örneklemi:", self.spn_cent_samples)
+        self.chk_cent_edges = QCheckBox("Aks merkezilikleri")
+        self.chk_cent_edges.setToolTip("Yol parçalarının (aksların) merkeziliklerini ayrı katman olarak üretir.")
         self.chk_cent_edges.setChecked(True)
         f_cent.addRow(self.chk_cent_edges)
-
-        self.chk_cent_nodes = QCheckBox("Kavşak merkezilikleri (Nodes)")
+        self.chk_cent_nodes = QCheckBox("Kavşak merkezilikleri")
+        self.chk_cent_nodes.setToolTip("Kavşak düğümlerinin merkeziliklerini ayrı katman olarak üretir.")
         self.chk_cent_nodes.setChecked(True)
         f_cent.addRow(self.chk_cent_nodes)
-
         l_cent.addLayout(f_cent)
-        lbl_cent_hint = QLabel("💡 Çıktılar: Betweenness (Aradalık), Closeness (Yakınlık) ve Straightness (Doğrusallık).")
-        lbl_cent_hint.setStyleSheet(text_css("subtle", "8pt", italic=True))
-        l_cent.addWidget(lbl_cent_hint)
-
-        self.btn_run_cent = QPushButton("📊 Merkezilikleri Hesapla")
-        self.btn_run_cent.setToolTip("Primal ağ merkeziliklerini hesapla")
+        l_cent.addWidget(ipucu_etiketi("Çıktı: aradalık (betweenness), yakınlık (closeness) ve doğrusallık "
+                                       "(straightness)."))
+        self.btn_run_cent = QPushButton("Merkezilikleri hesapla")
+        self.btn_run_cent.setToolTip("Seçilen yarıçaplarda aks ve kavşak merkeziliklerini hesaplar.")
         self.btn_run_cent.setObjectName("PrimaryButton")
         self.btn_run_cent.setCursor(_POINTING_HAND)
         self.btn_run_cent.clicked.connect(self._on_run_network_centrality)
@@ -5853,182 +5844,158 @@ class TireNipDockWidget(QDockWidget):
         l_cent.addStretch()
         sub_tabs.addTab(w_cent, "2. Merkezilik")
 
-        # -------------------------------------------------------------
-        # Alt Sekme 3: OD Matrisi, Rotalama ve Bariyer Analizi
-        # -------------------------------------------------------------
+        # 3. OD matrisi, rotalar ve engeller
         w_od = QWidget()
         l_od = QVBoxLayout(w_od)
         f_od = QFormLayout()
-
         self.cmb_od_origins = QgsMapLayerComboBox()
         self.cmb_od_origins.setFilters(katman_suzgeci("nokta"))
-        f_od.addRow("Menşe noktaları:", self.cmb_od_origins)
-
+        self.cmb_od_origins.setToolTip("Yolculukların başladığı noktalar (ör. konut adası merkezleri ya da ön cephe "
+                                       "servis noktaları).")
+        f_od.addRow("Başlangıç noktaları:", self.cmb_od_origins)
         self.cmb_od_destinations = QgsMapLayerComboBox()
         self.cmb_od_destinations.setFilters(katman_suzgeci("nokta"))
+        self.cmb_od_destinations.setToolTip("Yolculukların gittiği noktalar (ör. donatılar). Başlangıçla aynı katman "
+                                            "seçilirse bir noktanın kendisiyle çifti atlanır.")
         f_od.addRow("Hedef noktaları:", self.cmb_od_destinations)
-
-        self.cmb_od_road = QgsMapLayerComboBox()
-        self.cmb_od_road.setFilters(katman_suzgeci("cizgi"))
-        f_od.addRow("Yol Ağı Katmanı:", self.cmb_od_road)
-
+        self.cmb_od_road = yol_agi_kutusu()
+        f_od.addRow("Yol ağı katmanı:", self.cmb_od_road)
         self.chk_od_routes = QCheckBox("En kısa yol rotalarını üret")
-        self.chk_od_routes.setToolTip("Ağ üzerindeki gerçek en kısa yol rotalarını çizgi olarak üret")
+        self.chk_od_routes.setToolTip("Ağ üzerindeki en kısa yol rotalarını çizgi katmanı olarak üretir.")
         self.chk_od_routes.setChecked(True)
         f_od.addRow(self.chk_od_routes)
-
-        self.chk_od_desire = QCheckBox("Arzu hatları ve bariyer analizi")
-        self.chk_od_desire.setToolTip("Kuş uçuşu arzu hatları ve sapma oranı (detour) engel analizi; 1,35 üstü engel sayılır")
+        self.chk_od_desire = QCheckBox("Arzu hatları ve engeller")
+        self.chk_od_desire.setToolTip("Kuş uçuşu arzu hatlarını ve sapma oranını üretir; 1,35 ve üstü engel sayılır.")
         self.chk_od_desire.setChecked(True)
         f_od.addRow(self.chk_od_desire)
-
         l_od.addLayout(f_od)
-        lbl_od_hint = QLabel("💡 Sapma oranı (detour) = ağ mesafesi / kuş uçuşu. 1,35 üstü kopukluk ya da engel işaretidir.")
-        lbl_od_hint.setStyleSheet(text_css("subtle", "8pt", italic=True))
-        l_od.addWidget(lbl_od_hint)
-
-        self.btn_run_od = QPushButton("📍 OD Rotalarını Üret")
-        self.btn_run_od.setToolTip("OD rotalarını ve Detour bariyerlerini üret")
-        self.btn_run_od.setObjectName("AccentButton")
+        l_od.addWidget(ipucu_etiketi("Sapma oranı = ağ mesafesi ÷ kuş uçuşu mesafe; 1,35 ve üstü kopukluk ya da "
+                                     "engel işaretidir."))
+        self.btn_run_od = QPushButton("OD rotalarını üret")
+        self.btn_run_od.setToolTip("OD mesafe matrisini, rotaları ve arzu hatlarını üretir.")
+        self.btn_run_od.setObjectName("PrimaryButton")
         self.btn_run_od.setCursor(_POINTING_HAND)
         self.btn_run_od.clicked.connect(self._on_run_od_rotalama)
         l_od.addWidget(self.btn_run_od)
         l_od.addStretch()
-        sub_tabs.addTab(w_od, "3. OD & Rota")
+        sub_tabs.addTab(w_od, "3. OD ve rota")
 
-        # -------------------------------------------------------------
-        # Alt Sekme 4: Hizmet Alanları ve Yürüme İzokronları (Pedshed)
-        # -------------------------------------------------------------
+        # 4. Yürüme izokronları ve pedshed
         w_iso = QWidget()
         l_iso = QVBoxLayout(w_iso)
         f_iso = QFormLayout()
-
         self.cmb_iso_facilities = QgsMapLayerComboBox()
         self.cmb_iso_facilities.setFilters(katman_suzgeci("nokta", "poligon"))
+        self.cmb_iso_facilities.setToolTip("Donatı noktaları ya da poligonları; poligon donatıya sınırından erişilir.")
         f_iso.addRow("Donatı katmanı:", self.cmb_iso_facilities)
-
-        self.cmb_iso_roads = QgsMapLayerComboBox()
-        self.cmb_iso_roads.setFilters(katman_suzgeci("cizgi"))
-        f_iso.addRow("Yol Ağı Katmanı:", self.cmb_iso_roads)
-
+        self.cmb_iso_roads = yol_agi_kutusu()
+        f_iso.addRow("Yol ağı katmanı:", self.cmb_iso_roads)
         self.txt_iso_breaks = QLineEdit("400, 800, 1200")
+        self.txt_iso_breaks.setToolTip("Virgülle ayrılmış yürüme mesafeleri (m), ör. 200, 400, 600 ya da 400, 800, "
+                                       "1200.")
         f_iso.addRow("Yürüme eşikleri (m):", self.txt_iso_breaks)
-
         self.cmb_iso_method = QComboBox()
-        self.cmb_iso_method.addItems([
-            "Yol Tamponu (Street Buffer - PlanX Hassas)",
-            "İçbükey Gövde (Concave Hull - İzokron Blobu)",
-            "Dışbükey Gövde (Convex Hull - Zarf)"
-        ])
+        for metin, ipucu in (
+                ("Yol tamponu (en hassas)", "Erişilen yol parçaları tamponlanır; alan yol ağını izler."),
+                ("İçbükey zarf", "Erişilen noktaların içbükey zarfı."),
+                ("Dışbükey zarf", "Erişilen noktaların dışbükey zarfı; alanı en geniş gösterir.")):
+            self.cmb_iso_method.addItem(metin)
+            self.cmb_iso_method.setItemData(self.cmb_iso_method.count() - 1, ipucu, Qt.ItemDataRole.ToolTipRole)
+        self.cmb_iso_method.setToolTip("İzokron poligonunun üretim yöntemi.")
         f_iso.addRow("İzokron yöntemi:", self.cmb_iso_method)
-
         l_iso.addLayout(f_iso)
-        lbl_iso_hint = QLabel("💡 Virgülle ayrılmış mesafeler (m), örneğin 200, 400, 600 ya da 400, 800, 1200. Pedshed 0,40 altındaysa donatı izoledir.")
-        lbl_iso_hint.setStyleSheet(text_css("subtle", "8pt", italic=True))
-        l_iso.addWidget(lbl_iso_hint)
-
-        self.btn_run_iso = QPushButton("🚶 İzokronları Üret")
-        self.btn_run_iso.setToolTip("Hizmet izokronları ve Pedshed karnesini üret")
-        self.btn_run_iso.setObjectName("SecondaryButton")
+        l_iso.addWidget(ipucu_etiketi("Yürüyüş hızı 4,8 km/sa. Pedshed 0,40 altındaki donatı izole sayılır."))
+        self.btn_run_iso = QPushButton("İzokronları üret")
+        self.btn_run_iso.setToolTip("Yürüme izokronlarını, erişilen yol parçalarını, mevzuat etki dairelerini ve "
+                                    "pedshed karnesini üretir.")
+        self.btn_run_iso.setObjectName("PrimaryButton")
         self.btn_run_iso.setCursor(_POINTING_HAND)
         self.btn_run_iso.clicked.connect(self._on_run_hizmet_izokron)
         l_iso.addWidget(self.btn_run_iso)
         l_iso.addStretch()
         sub_tabs.addTab(w_iso, "4. İzokron")
 
-        # -------------------------------------------------------------
-        # Alt Sekme 5: 2SFCA Donatı Yeterliliği (Kapasite + Mesafe)
-        # -------------------------------------------------------------
+        # 5. 2SFCA donatı yeterliliği (kapasite ve mesafe)
         w_fca = QWidget()
         l_fca = QVBoxLayout(w_fca)
         f_fca = QFormLayout()
-
         self.cmb_fca_facilities = QgsMapLayerComboBox()
         self.cmb_fca_facilities.setFilters(katman_suzgeci("nokta", "poligon"))
+        self.cmb_fca_facilities.setToolTip("Donatı noktaları ya da poligonları; poligon donatıya sınırından erişilir.")
         f_fca.addRow("Donatı katmanı:", self.cmb_fca_facilities)
-
         self.cmb_fca_id_field = QgsFieldComboBox()
         self.cmb_fca_id_field.setAllowEmptyFieldName(True)
-        f_fca.addRow("Ad / kimlik sütunu:", self.cmb_fca_id_field)
-
+        self.cmb_fca_id_field.setToolTip("Donatının adı ya da kimliği (sonuç tablosunda görünür); boşsa sıra numarası.")
+        f_fca.addRow("Ad sütunu:", self.cmb_fca_id_field)
         self.cmb_fca_cap_field = QgsFieldComboBox()
         self.cmb_fca_cap_field.setAllowEmptyFieldName(True)
+        self.cmb_fca_cap_field.setToolTip("Donatının kapasitesi (ör. öğrenci, yatak, m²). Alan sütunu kapasite diye "
+                                          "kendiliğinden seçilmez; değeri boş donatı varsayılan kapasiteyi alır ve "
+                                          "uyarılır.")
         f_fca.addRow("Kapasite sütunu:", self.cmb_fca_cap_field)
-
         self.spn_fca_default_cap = QDoubleSpinBox()
         self.spn_fca_default_cap.setRange(1.0, 1000000.0)
         self.spn_fca_default_cap.setValue(100.0)
         self.spn_fca_default_cap.setSuffix(" birim")
+        self.spn_fca_default_cap.setToolTip("Kapasite sütunu seçilmezse ya da değeri boşsa kullanılan kapasite.")
         f_fca.addRow("Varsayılan kapasite:", self.spn_fca_default_cap)
-
         self.cmb_fca_demand = QgsMapLayerComboBox()
         self.cmb_fca_demand.setFilters(katman_suzgeci("nokta", "poligon"))
-        f_fca.addRow("Talep (nüfus) katmanı:", self.cmb_fca_demand)
-
+        self.cmb_fca_demand.setToolTip("Talep: konut adaları ya da nüfus noktaları; poligonun merkezi ağa bağlanır.")
+        f_fca.addRow("Talep katmanı:", self.cmb_fca_demand)
         self.cmb_fca_pop_field = QgsFieldComboBox()
         self.cmb_fca_pop_field.setAllowEmptyFieldName(True)
+        self.cmb_fca_pop_field.setToolTip("Talebin nüfusu (zorunlu); alan, yoğunluk ve oran sütunları nüfus diye "
+                                          "kendiliğinden seçilmez.")
         f_fca.addRow("Nüfus sütunu:", self.cmb_fca_pop_field)
-
-        self.cmb_fca_roads = QgsMapLayerComboBox()
-        self.cmb_fca_roads.setFilters(katman_suzgeci("cizgi"))
-        f_fca.addRow("Yol Ağı Katmanı:", self.cmb_fca_roads)
-
+        self.cmb_fca_roads = yol_agi_kutusu()
+        f_fca.addRow("Yol ağı katmanı:", self.cmb_fca_roads)
         self.spn_fca_cost = QDoubleSpinBox()
         self.spn_fca_cost.setRange(50.0, 10000.0)
         self.spn_fca_cost.setValue(800.0)
         self.spn_fca_cost.setSuffix(" m")
-        f_fca.addRow("Azami servis mesafesi:", self.spn_fca_cost)
-
+        self.spn_fca_cost.setToolTip("Ağ üzerinde azami erişim mesafesi (d0); ötesindeki donatı talebe hizmet vermez.")
+        f_fca.addRow("Azami mesafe:", self.spn_fca_cost)
         self.cmb_fca_facilities.layerChanged.connect(self._fca_fac_combo_changed)
         self.cmb_fca_demand.layerChanged.connect(self._fca_dem_combo_changed)
-
         if self.cmb_fca_facilities.currentLayer():
             self._on_fca_fac_layer_changed(self.cmb_fca_facilities.currentLayer())
         if self.cmb_fca_demand.currentLayer():
             self._on_fca_dem_layer_changed(self.cmb_fca_demand.currentLayer())
-
         l_fca.addLayout(f_fca)
-        lbl_fca_hint = QLabel("💡 E2SFCA: her donatının yükü kapasitesiyle kıyaslanır; azami mesafede donatıya ulaşamayan adalar kırmızıdır.")
-        lbl_fca_hint.setStyleSheet(text_css("subtle", "8pt", italic=True))
-        l_fca.addWidget(lbl_fca_hint)
-
-        self.btn_run_fca = QPushButton("⚖️ 2SFCA Çalıştır")
-        self.btn_run_fca.setToolTip("2SFCA kapasite ve aşırı yük analizini çalıştır")
-        self.btn_run_fca.setObjectName("AccentButton")
+        l_fca.addWidget(ipucu_etiketi("Mesafe azalımı exp(−β(d/d0)²), β = 1. Azami mesafede donatıya ulaşamayan "
+                                      "talep kırmızıdır."))
+        self.btn_run_fca = QPushButton("2SFCA çalıştır")
+        self.btn_run_fca.setToolTip("Donatı yükü ve kapasite yeterliliği ile talep kapsamasını hesaplar.")
+        self.btn_run_fca.setObjectName("PrimaryButton")
         self.btn_run_fca.setCursor(_POINTING_HAND)
         self.btn_run_fca.clicked.connect(self._on_run_2sfca)
         l_fca.addWidget(self.btn_run_fca)
         l_fca.addStretch()
         sub_tabs.addTab(w_fca, "5. 2SFCA")
 
-        # -------------------------------------------------------------
-        # Alt Sekme 6: A/B Senaryosu (Mevcut vs Meri Plan Kıyası)
-        # -------------------------------------------------------------
+        # 6. A/B karşılaştırması (mevcut ve öneri yol ağı)
         w_scen = QWidget()
         l_scen = QVBoxLayout(w_scen)
         f_scen = QFormLayout()
-
-        self.cmb_scen_road_a = QgsMapLayerComboBox()
-        self.cmb_scen_road_a.setFilters(katman_suzgeci("cizgi"))
-        f_scen.addRow("A: Mevcut yol ağı:", self.cmb_scen_road_a)
-
-        self.cmb_scen_road_b = QgsMapLayerComboBox()
-        self.cmb_scen_road_b.setFilters(katman_suzgeci("cizgi"))
-        f_scen.addRow("B: Öneri yol ağı:", self.cmb_scen_road_b)
-
+        self.cmb_scen_road_a = yol_agi_kutusu()
+        self.cmb_scen_road_a.setToolTip("A: mevcut (ya da meri) yol ağı.")
+        f_scen.addRow("A: mevcut yol ağı:", self.cmb_scen_road_a)
+        self.cmb_scen_road_b = yol_agi_kutusu()
+        self.cmb_scen_road_b.setToolTip("B: öneri yol ağı. Aynı aks iki ağda da varsa eşlenir; A ile B aynıysa fark "
+                                        "çıkmaz.")
+        f_scen.addRow("B: öneri yol ağı:", self.cmb_scen_road_b)
         self.spn_scen_radius = QDoubleSpinBox()
         self.spn_scen_radius.setRange(200.0, 5000.0)
         self.spn_scen_radius.setValue(800.0)
         self.spn_scen_radius.setSuffix(" m")
+        self.spn_scen_radius.setToolTip("İki ağda NACH ve NAIN bu yarıçapla hesaplanıp karşılaştırılır.")
         f_scen.addRow("Kıyas yarıçapı:", self.spn_scen_radius)
-
         l_scen.addLayout(f_scen)
-        lbl_scen_hint = QLabel("💡 Delta NACH, Delta NAIN ve 4 Temel Plan Karar Başlığı (Kademelenme, Yayalaştırma vb.) otomatik üretilir.")
-        lbl_scen_hint.setStyleSheet(text_css("subtle", "8pt", italic=True))
-        l_scen.addWidget(lbl_scen_hint)
-
-        self.btn_run_scen = QPushButton("🔄 A/B Fark Haritası")
-        self.btn_run_scen.setToolTip("A/B fark haritası ve plan kararlarını üret")
+        l_scen.addWidget(ipucu_etiketi("Çıktı: NACH ve NAIN farkı ile plan kararı grupları (kademelenme, "
+                                       "yayalaştırma, yeni bağlantı)."))
+        self.btn_run_scen = QPushButton("A/B fark haritası")
+        self.btn_run_scen.setToolTip("A ve B ağlarını karşılaştırır; fark haritasını ve karşılaştırma karnesini üretir.")
         self.btn_run_scen.setObjectName("PrimaryButton")
         self.btn_run_scen.setCursor(_POINTING_HAND)
         self.btn_run_scen.clicked.connect(self._on_run_scenario_compare)
@@ -6036,39 +6003,36 @@ class TireNipDockWidget(QDockWidget):
         l_scen.addStretch()
         sub_tabs.addTab(w_scen, "6. A/B")
 
-        # -------------------------------------------------------------
-        # Alt Sekme 7: Ada/Bina Ön Cephe ve Servis Noktası Bulucu
-        # -------------------------------------------------------------
+        # 7. Ön cephe ve servis noktası
         w_cephe = QWidget()
         l_cephe = QVBoxLayout(w_cephe)
         f_cephe = QFormLayout()
-
         self.cmb_cephe_poly = QgsMapLayerComboBox()
         self.cmb_cephe_poly.setFilters(katman_suzgeci("poligon"))
-        f_cephe.addRow("Ada / parsel / bina:", self.cmb_cephe_poly)
-
-        self.cmb_cephe_road = QgsMapLayerComboBox()
-        self.cmb_cephe_road.setFilters(katman_suzgeci("cizgi"))
-        f_cephe.addRow("Yol Ağı Katmanı:", self.cmb_cephe_road)
-
+        self.cmb_cephe_poly.setToolTip("Ön cephesi bulunacak ada, parsel ya da bina poligonları.")
+        f_cephe.addRow("Ada, parsel ya da bina:", self.cmb_cephe_poly)
+        self.cmb_cephe_road = yol_agi_kutusu()
+        f_cephe.addRow("Yol ağı katmanı:", self.cmb_cephe_road)
         self.spn_cephe_dist = QDoubleSpinBox()
         self.spn_cephe_dist.setRange(5.0, 500.0)
         self.spn_cephe_dist.setValue(100.0)
         self.spn_cephe_dist.setSuffix(" m")
+        self.spn_cephe_dist.setToolTip("Poligon ile yol arasındaki en büyük uzaklık; daha uzaktaki yol ön cephe "
+                                       "sayılmaz.")
         f_cephe.addRow("Azami arama mesafesi:", self.spn_cephe_dist)
-
         l_cephe.addLayout(f_cephe)
-        self.btn_run_cephe = QPushButton("🏢 Ön Cepheleri Üret")
-        self.btn_run_cephe.setToolTip("Ön cephe segmentlerini ve servis noktalarını üret")
-        self.btn_run_cephe.setObjectName("SecondaryButton")
+        l_cephe.addWidget(ipucu_etiketi("Servis noktaları OD sekmesinde başlangıç katmanı olarak seçilir."))
+        self.btn_run_cephe = QPushButton("Ön cepheleri üret")
+        self.btn_run_cephe.setToolTip("Ön cephe parçalarını ve servis noktalarını üretir.")
+        self.btn_run_cephe.setObjectName("PrimaryButton")
         self.btn_run_cephe.setCursor(_POINTING_HAND)
         self.btn_run_cephe.clicked.connect(self._on_run_on_cephe)
         l_cephe.addWidget(self.btn_run_cephe)
         l_cephe.addStretch()
-        sub_tabs.addTab(w_cephe, "7. Ön Cephe")
+        sub_tabs.addTab(w_cephe, "7. Ön cephe")
 
         layout.addWidget(sub_tabs)
-        layout.addStretch()
+        layout.addStretch(1)
         return tab
 
     # -----------------------------------------------------------------
@@ -6296,10 +6260,10 @@ class TireNipDockWidget(QDockWidget):
     def _on_run_od_rotalama(self):
         from .core.arayuz import sayi, uyari_metni
         baslik = "OD matrisi ve rota"
-        orig_layer = self._ag_katman(self.cmb_od_origins, baslik, "Başlangıç (menşe) katmanı")
+        orig_layer = self._ag_katman(self.cmb_od_origins, baslik, "Başlangıç noktaları katmanı")
         if orig_layer is None:
             return
-        dest_layer = self._ag_katman(self.cmb_od_destinations, baslik, "Hedef katmanı")
+        dest_layer = self._ag_katman(self.cmb_od_destinations, baslik, "Hedef noktaları katmanı")
         if dest_layer is None:
             return
         road_layer = self._ag_katman(self.cmb_od_road, baslik, "Yol ağı katmanı")
