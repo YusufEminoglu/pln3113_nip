@@ -160,21 +160,15 @@ PROJECTION_METHODS = (
 
 # Processing tools reached from the projection page (contract C1 ids).
 LINKED_ALGORITHMS = (
-    ("nufus_projeksiyonu", "Projeksiyon Aracı (tablo çıktısı)", "Aynı projeksiyonu Processing aracıyla tüm yöntemler için tablo olarak üretir"),
-    ("kohort_projeksiyonu", "Kohort-Bileşen Projeksiyonu", "Yaş grupları ve doğum/ölüm/göç ile 5 yıllık adımlarla projeksiyon"),
-    ("mahalle_dagitimi", "Mahalle Dağıtımı", "Hedef nüfusu mahallelere oransal, bölge payı veya kapasiteye göre dağıtır"),
-    ("kirilganlik_endeksi", "Kırılganlık Endeksi", "Pay/payda ve bileşik kırılganlık endeksini mahalle katmanına yazar"),
+    ("nufus_projeksiyonu", "Projeksiyon aracı (tablo çıktısı)",
+     "Aynı projeksiyonu bütün yöntemler için Processing aracıyla tablo olarak üretir."),
+    ("kohort_projeksiyonu", "Kohort-bileşen projeksiyonu",
+     "Yaş gruplarıyla, doğum, ölüm ve göçle beş yıllık adımlarla projeksiyon."),
+    ("mahalle_dagitimi", "Mahalle dağıtımı",
+     "Hedef nüfusu mahallelere oransal, bölge payına ya da kapasiteye göre dağıtır."),
+    ("kirilganlik_endeksi", "Kırılganlık endeksi",
+     "Pay ve payda göstergelerinden bileşik kırılganlık endeksini mahalle katmanına yazar."),
 )
-
-
-def _tr_int(value) -> str:
-    """12345.6 -> '12.346' (Turkish thousands separator)."""
-    return f"{int(round(float(value))):,}".replace(",", ".")
-
-
-def _tr_num(value, digits: int = 2) -> str:
-    """0.98765 -> '0,988' style decimals with a Turkish comma."""
-    return f"{float(value):,.{digits}f}".replace(",", " ").replace(".", ",").replace(" ", ".")
 
 
 def _get_plugin_version() -> str:
@@ -3095,35 +3089,40 @@ class TireNipDockWidget(QDockWidget):
         tab = QWidget()
         layout = QVBoxLayout(tab)
         layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(6)
+        layout.setSpacing(8)
 
-        box = QGroupBox("Nüfus Projeksiyonu")
-        box.setToolTip("Sayım / ADNKS yılları ve nüfuslarından hedef yıl nüfusunu kestirir; "
-                       "sonucu NİP hedef nüfusuna aktarabilirsiniz.")
+        self._tanim_karti(
+            layout, "📈 Nüfus projeksiyonu",
+            "Sayım ya da ADNKS verisinden hedef yıl nüfusunu kestirir; sonuç NİP & DOP'taki hedef nüfusa "
+            "aktarılabilir.", "t-nufus")
+
+        box = QGroupBox("1. Nüfus projeksiyonu")
+        box.setToolTip("Yıl ve nüfus verisinden hedef yıl nüfusu; yöntemin uyarıları sonuçla birlikte yazılır.")
         lay = QVBoxLayout(box)
         lay.setSpacing(6)
 
-        lbl_in = QLabel("Yıl ve nüfus değerlerini girin (en az iki yıl):")
+        lbl_in = QLabel("Yıl ve nüfus (en az iki yıl):")
         lay.addWidget(lbl_in)
-
         self.tbl_proj_input = QTableWidget(4, 2)
         self.tbl_proj_input.setHorizontalHeaderLabels(["Yıl", "Nüfus"])
         self.tbl_proj_input.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.tbl_proj_input.verticalHeader().setVisible(False)
+        self.tbl_proj_input.setToolTip("Nüfus tam sayıdır: 87571, 87.571 ya da 87 571. Ondalıklı yazım (87571.0) "
+                                       "ve virgüllü binlik (87,571) satır numarasıyla reddedilir.")
         self.tbl_proj_input.setMinimumHeight(120)
-        self.tbl_proj_input.setMaximumHeight(170)
+        self.tbl_proj_input.setMaximumHeight(150)
         lay.addWidget(self.tbl_proj_input)
 
         row_btns = QHBoxLayout()
         btn_add = QPushButton("Ekle")
-        btn_add.setToolTip("Tabloya yeni bir yıl satırı ekle")
+        btn_add.setToolTip("Tabloya yeni bir yıl satırı ekler.")
         btn_add.clicked.connect(lambda: self.tbl_proj_input.insertRow(self.tbl_proj_input.rowCount()))
         btn_del = QPushButton("Sil")
-        btn_del.setToolTip("Seçili (ya da son) satırı sil")
+        btn_del.setToolTip("Seçili (ya da son) satırı siler.")
         btn_del.clicked.connect(self._proj_remove_row)
         self.btn_proj_example = QPushButton("Örnek: Tire")
-        self.btn_proj_example.setToolTip("Örnek veri: Tire (İzmir) ilçe toplamı — 1990 DİE sayımı, "
-                                         "2015 ve 2025 TÜİK ADNKS. Kendi yerleşmenizin değerleriyle değiştirin.")
+        self.btn_proj_example.setToolTip("Örnek veri: Tire (İzmir) ilçe toplamı; 1990 DİE sayımı, 2015 ve 2025 TÜİK "
+                                         "ADNKS. Kendi yerleşmenizin değerleriyle değiştirin.")
         self.btn_proj_example.clicked.connect(self._proj_fill_example)
         row_btns.addWidget(btn_add)
         row_btns.addWidget(btn_del)
@@ -3134,42 +3133,45 @@ class TireNipDockWidget(QDockWidget):
         self.cmb_proj_method = QComboBox()
         for key, label in PROJECTION_METHODS:
             self.cmb_proj_method.addItem(label, key)
-        self.cmb_proj_method.setToolTip("İller Bankası oranı sınırlandığında, lojistik model doyum "
-                                        "sınırına yaklaştığında sonuçla birlikte uyarı verilir.")
+        self.cmb_proj_method.setToolTip("İller Bankası yöntemi ilk ve son gözlemden yıllık artış oranını bulur. "
+                                        "Oran sınırlandığında ya da lojistik model doyum sınırına yaklaştığında "
+                                        "sonuçla birlikte uyarı verilir.")
         form.addRow("Yöntem:", self.cmb_proj_method)
         self.spn_proj_target_year = QSpinBox()
         self.spn_proj_target_year.setRange(1950, 2200)
         self.spn_proj_target_year.setValue(2045)
+        self.spn_proj_target_year.setToolTip("Nüfusu kestirilecek yıl; son veri yılından sonra olmalı.")
         form.addRow("Hedef yıl:", self.spn_proj_target_year)
         lay.addLayout(form)
 
-        self.btn_proj_run = QPushButton("📈 Projeksiyonu Hesapla")
+        self.btn_proj_run = QPushButton("Projeksiyonu hesapla")
+        self.btn_proj_run.setToolTip("Hedef yıl nüfusu, R², geriye dönük sınama hatası ve uyarılar aşağıda yazılır.")
         self.btn_proj_run.setObjectName("PrimaryButton")
         self.btn_proj_run.setCursor(_POINTING_HAND)
         self.btn_proj_run.clicked.connect(self._run_projection)
         lay.addWidget(self.btn_proj_run)
 
-        self.lbl_proj_result = QLabel("Sonuç burada görünecek: hedef yıl nüfusu, R², geriye dönük "
-                                      "sınama hatası ve uyarılar.")
+        # Sonuç (ilk hesaba kadar gizli)
+        self.lbl_proj_result = QLabel("")
         self.lbl_proj_result.setWordWrap(True)
         self.lbl_proj_result.setTextFormat(Qt.TextFormat.RichText)
         self.lbl_proj_result.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.lbl_proj_result.setStyleSheet(note_css("info"))
-        lay.addWidget(self.lbl_proj_result)
-
-        self.btn_proj_apply = QPushButton("⤵ Hedef Nüfusa Aktar")
-        self.btn_proj_apply.setToolTip("Hesaplanan nüfusu NİP & DOP sayfasındaki hedef nüfus kutusuna yazar")
+        self.btn_proj_apply = QPushButton("Hedef nüfusa aktar")
+        self.btn_proj_apply.setToolTip("Hesaplanan nüfusu NİP & DOP sayfasındaki hedef nüfus kutusuna yazar ve o "
+                                       "sayfayı açar.")
         self.btn_proj_apply.setEnabled(False)
         self.btn_proj_apply.clicked.connect(self._apply_projection_to_target)
-        lay.addWidget(self.btn_proj_apply)
+        self.wdg_proj_sonuc = self._sonuc_alani(self.lbl_proj_result, self.btn_proj_apply)
+        lay.addWidget(self.wdg_proj_sonuc)
         layout.addWidget(box)
 
-        box_tools = QGroupBox("İleri Nüfus Araçları")
-        box_tools.setToolTip("Processing araç kutusundaki algoritmaları iletişim penceresiyle açar")
+        box_tools = QGroupBox("2. İleri nüfus araçları")
+        box_tools.setToolTip("Processing araç kutusundaki algoritmaları iletişim penceresiyle açar.")
         tools_lay = QVBoxLayout(box_tools)
         tools_lay.setSpacing(4)
         for alg_name, title, tip in LINKED_ALGORITHMS:
-            btn = QPushButton(f"⚙️ {title}")
+            btn = QPushButton(title)
             btn.setToolTip(tip)
             btn.setCursor(_POINTING_HAND)
             btn.clicked.connect(lambda _checked=False, n=alg_name: self._open_algorithm_dialog(n))
@@ -3185,7 +3187,7 @@ class TireNipDockWidget(QDockWidget):
                             "(Berkay Memiş, GPL-2.0-or-later) temel alınarak yeniden yazıldı.")
         lbl_credit.setStyleSheet(text_css("subtle", "8pt"))
         layout.addWidget(lbl_credit)
-        layout.addStretch()
+        layout.addStretch(1)
         return tab
 
     def _proj_remove_row(self):
@@ -3265,14 +3267,14 @@ class TireNipDockWidget(QDockWidget):
             self._show_projection_message(f"Bu verilerle {self.cmb_proj_method.currentText()} hesaplanamadı: {exc}", "bad")
             return
         self._last_projection = dict(result, method=method, target_year=target_year)
-        lines = [f"<b>{target_year} nüfusu: {_tr_int(result['value'])} kişi</b> "
+        lines = [f"<b>{target_year} nüfusu: {sayi(result['value'])} kişi</b> "
                  f"({html.escape(str(result.get('label') or self.cmb_proj_method.currentText()))})"]
         if result.get("params_text"):
             lines.append(html.escape(str(result["params_text"])))
         if result.get("r2") is not None:
-            lines.append(f"R² = {_tr_num(result['r2'], 3)}")
+            lines.append(f"R² = {sayi(result['r2'], 3)}")
         if result.get("backtest_pct") is not None:
-            lines.append(f"Geriye dönük sınama hatası: %{_tr_num(result['backtest_pct'], 1)}")
+            lines.append(f"Geriye dönük sınama hatası: %{sayi(result['backtest_pct'], 1)}")
         warnings = [str(w) for w in (result.get("warnings") or [])]
         for warning in warnings:
             lines.append(f"⚠ {html.escape(warning)}")
@@ -3282,6 +3284,7 @@ class TireNipDockWidget(QDockWidget):
     def _show_projection_message(self, text: str, tone: str, rich: bool = False):
         self.lbl_proj_result.setStyleSheet(note_css(tone))
         self.lbl_proj_result.setText(text if rich else html.escape(text))
+        self.wdg_proj_sonuc.setVisible(True)
 
     def _apply_projection_to_target(self):
         """Projeksiyon sonucunu NİP hedef nüfus kutusuna aktarır ve NİP sayfasını açar. Kutunun üst sınırı
@@ -3318,27 +3321,6 @@ class TireNipDockWidget(QDockWidget):
             return
         self.lbl_proj_tools_status.setText("")
         processing.execAlgorithmDialog(alg_id, {})
-
-    def _ek2_reference_html(self) -> str:
-        """Rehber sayfası için Ek-2 değerleri — hesapta kullanılan tablodan okunur."""
-        try:
-            from .core.tire_constants import EK2_NUFUS_GRUPLARI as groups
-            from .core.tire_constants import MPYY_DONATI_STANDARTLARI as table
-            rows = [(v.get("adi", k), [float(x) for x in v["kademeler"]]) for k, v in table.items()]
-            labels = [str(label) for _upper, label in groups]
-        except (ImportError, AttributeError, KeyError, TypeError, ValueError):
-            rows, labels = [], []
-        if not rows or not labels:
-            return "Ek-2 standart tablosu bu kurulumda okunamadı."
-        items = "<br>".join(
-            f"• <b>{html.escape(str(name))}:</b> " + " | ".join(_tr_num(v, 2) for v in values) + " m²/kişi"
-            for name, values in rows)
-        totals = " | ".join(_tr_num(sum(values[i] for _n, values in rows), 2) for i in range(len(labels)))
-        return (f"<i>Nüfus grupları: {html.escape(' | '.join(labels))} (ilçe projeksiyon nüfusu)</i><br>"
-                f"{items}<br>➡️ <i>Toplam: <b>{totals} m²/kişi</b>. Kaynak: MPYY (RG 14.06.2014/29030) "
-                "md. 11 ve EK-2 tablosu (Değişik: RG 17.05.2017/30069); teknik altyapı yol ve otopark "
-                "hariçtir; semt spor alanı açık-yeşil alana, ÖZEL eğitim/sağlık/sosyal/kültürel tesisler "
-                "standarda dahildir (EK-2 Açıklama 8-9).</i>")
 
     # -----------------------------------------------------------------
     # İlçe projeksiyon nüfusu (karar K4): Ek-2 nüfus grubunu seçen tek girdi
@@ -3416,48 +3398,35 @@ class TireNipDockWidget(QDockWidget):
         return deger if deger > 0 else None
 
     def _create_tab_nip(self) -> QWidget:
+        from qgis.gui import QgsCollapsibleGroupBox
         tab = QWidget()
         layout = QVBoxLayout(tab)
         layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(6)
+        layout.setSpacing(8)
 
-        # Bilgi Barı
-        info_banner = QFrame()
-        info_banner.setStyleSheet(note_css("info"))
-        info_l = QVBoxLayout(info_banner)
-        info_l.setContentsMargins(6, 4, 6, 4)
-        lbl_hint = QLabel("💡 <b>NİP Metodolojisi:</b> Nüfus aralıkları, MPYY Ek-2 standartları, DOP ve yol hesapları.")
-        lbl_hint.setStyleSheet(f"color: {self._c['info']}; background: transparent; border: none;")
-        btn_hint_guide = QPushButton("📖 El Kitabı")
-        btn_hint_guide.setCursor(_POINTING_HAND)
-        btn_hint_guide.clicked.connect(self._open_theoretical_guide)
-        info_l.addWidget(lbl_hint)
-        info_l.addWidget(btn_hint_guide)
-        layout.addWidget(info_banner)
+        self._tanim_karti(
+            layout, "🏘️ NİP & DOP",
+            "Plan nüfusu (Ek-1e yoğunluk kademeleri), Ek-2 donatı yeterliliği ve düzenleme ortaklık payı.",
+            "t-nip-dop")
 
-        # 1. Girdi Kutusu
-        box_nip = QGroupBox("Katman ve Parametreler")
-        box_nip.setToolTip("NİP & fiziki mevcut durum katmanı ve parametreler")
+        # 1. Katman ve nüfus
+        box_nip = QGroupBox("1. Katman ve nüfus")
+        box_nip.setToolTip("Plan kullanım (ya da fiziki mevcut durum) poligonları, kullanımı yazan sütun, plan "
+                           "onama sınırı ve nüfus girdileri.")
         f_layout = QFormLayout(box_nip)
-
-        self.cmb_analysis_mode = QComboBox()
-        self.cmb_analysis_mode.addItem("Nazım İmar Planı (NİP - Öneri / Revizyon)")
-        self.cmb_analysis_mode.addItem("Fiziki Mevcut Durum (TUCBS / Arazi Kullanımı)")
-        self.cmb_analysis_mode.currentIndexChanged.connect(self._on_analysis_mode_changed)
-        f_layout.addRow("Analiz modu:", self.cmb_analysis_mode)
 
         self.cmb_nip_layer = QgsMapLayerComboBox()
         self.cmb_nip_layer.setFilters(katman_suzgeci("poligon"))
+        self.cmb_nip_layer.setToolTip("Plan kullanım poligonları (imar adaları ya da kullanım alanları).")
         self.cmb_nip_layer.layerChanged.connect(self._nip_layer_combo_changed)
         f_layout.addRow("Analiz katmanı:", self.cmb_nip_layer)
 
         self.cmb_fonk_field = QComboBox()
+        self.cmb_fonk_field.setToolTip("Plan fonksiyonunu (ya da TUCBS sınıfını) yazan metin sütunu; katman seçilince "
+                                       "tahmin edilir. Alanın yarısından azı tanınırsa analiz yapılmaz ve tanınmayan "
+                                       "değerler listelenir.")
         self.cmb_fonk_field.currentTextChanged.connect(self._on_fonk_col_changed)
         f_layout.addRow("Fonksiyon sütunu:", self.cmb_fonk_field)
-
-        self.cmb_secondary_fonk_field = QComboBox()
-        self.cmb_secondary_fonk_field.currentTextChanged.connect(self._on_fonk_col_changed)
-        f_layout.addRow("İkincil sütun (ops.):", self.cmb_secondary_fonk_field)
 
         self.cmb_sinir_layer = QgsMapLayerComboBox()
         self.cmb_sinir_layer.setFilters(katman_suzgeci("poligon"))
@@ -3465,52 +3434,18 @@ class TireNipDockWidget(QDockWidget):
         # Boş başlar: kutu ilk poligon katmanını (çoğu kez ada katmanını) kendiliğinden seçerse ada
         # katmanı sınır olur, yol alanı 0 ve DOP "yasal uygun" görünürdü.
         self.cmb_sinir_layer.setLayer(None)
+        self.cmb_sinir_layer.setToolTip("Plan onama sınırı poligonu. Verilirse yol alanı sınır ile adalar arasındaki "
+                                        "boşluktan ölçülür ve DOP oranı yasal sınırla karşılaştırılır. Verilmezse "
+                                        "yol alanı tahmin edilir; DOP oranı tahmin olarak gösterilir ve yasal "
+                                        "değerlendirme yapılmaz. Sınırı kesen adalar Ayrıntılar'daki kesişim "
+                                        "kipine göre sayılır.")
         self.cmb_sinir_layer.layerChanged.connect(self._sinir_layer_combo_changed)
-        f_layout.addRow("Plan onama sınırı (ops.):", self.cmb_sinir_layer)
+        f_layout.addRow("Plan onama sınırı:", self.cmb_sinir_layer)
 
-        self.cmb_sinir_modu = QComboBox()
-        self.cmb_sinir_modu.addItem("✂️ Sınırla Kırp (Clip - Önerilen)", "clip")
-        self.cmb_sinir_modu.addItem("➕ Değenleri Dahil Et (Intersect)", "intersect")
-        self.cmb_sinir_modu.addItem("⛔ Yalnız Tamamen İçeridekiler (Within)", "within")
-        self.cmb_sinir_modu.addItem("🎯 Ağırlık Merkezine Göre (Centroid)", "centroid")
-        f_layout.addRow("Sınır kesişim modu:", self.cmb_sinir_modu)
-
-        self.lbl_sinir_foolproof = QLabel(
-            "<b>💡 Öğrenci Kılavuzu — Plan Onama Sınırı & Kesişim Mantığı:</b><br>"
-            "• <b>Sınır Dışındaki Adalar:</b> Belirlediğiniz Plan Onama Sınırının <u>tamamen dışında</u> kalan "
-            "tüm ada ve poligonlar analize KESİNLİKLE dahil edilmez (otomatik filtrelenip elenir).<br>"
-            "• <b>Sınırı Aşan / Kısmen Dışarı Taşan Adalar İçin Seçenekler:</b><br>"
-            "&nbsp;&nbsp;<b>1. Sınırla Kırp / Kes (Clip - Önerilen):</b> Taşan kısmı tam sınır çizgisinden keser, "
-            "sadece sınır içinde kalan net parçayı ve nüfusu hesaba katar.<br>"
-            "&nbsp;&nbsp;<b>2. Sınıra Değenleri Dahil Et (Intersect):</b> Adanın ucu dahi sınıra giriyorsa adayı bölmeden tamamını analize katar.<br>"
-            "&nbsp;&nbsp;<b>3. Kesişenleri Hariç Tut (Within):</b> Dışarıya 1 mm bile taşan adaları tamamen eler; sadece %100 içeride kalanları alır.<br>"
-            "&nbsp;&nbsp;<b>4. Ağırlık Merkezine Göre (Centroid):</b> Adanın ağırlık merkezi sınır içindeyse tamamını alır, dışındaysa eler.<br>"
-            "• <b>Sınır yoksa</b> yol alanı tahmin edilir; DOP oranı tahminidir ve yasal sınır değerlendirmesi yapılmaz."
-        )
+        self.lbl_sinir_foolproof = QLabel(self.SINIR_YOK_NOTU)
         self.lbl_sinir_foolproof.setWordWrap(True)
-        self.lbl_sinir_foolproof.setStyleSheet(note_css("warn", "8.5pt"))
+        self.lbl_sinir_foolproof.setStyleSheet(note_css("info", "8pt"))
         f_layout.addRow(self.lbl_sinir_foolproof)
-
-        self.cmb_yol_layer = QgsMapLayerComboBox()
-        self.cmb_yol_layer.setFilters(katman_suzgeci("cizgi"))
-        self.cmb_yol_layer.setAllowEmptyLayer(True)
-        self.cmb_yol_layer.setLayer(None)
-        self.cmb_yol_layer.setToolTip(
-            "Yol aksları: uzunlukları ortalama yol genişliğini, YolTip ve YolGenisligi alanları çizilmiş yol "
-            "platformunun iç yol (ikinci derece yol) payını verir; bu pay brüt yapı alanına girer (plan "
-            "bilançosuyla aynı). Birleşik şemanın çizgi katmanında yalnız yol aksları okunur.")
-        f_layout.addRow("Yol aksları (ops.):", self.cmb_yol_layer)
-
-        self.cmb_yol_poligon_layer = QgsMapLayerComboBox()
-        self.cmb_yol_poligon_layer.setFilters(katman_suzgeci("poligon"))
-        self.cmb_yol_poligon_layer.setAllowEmptyLayer(True)
-        self.cmb_yol_poligon_layer.setLayer(None)
-        self.cmb_yol_poligon_layer.setToolTip(
-            "MPYY Yol Çiz / Yolorta'dan Platform çıktısı: resmî şemada DigerYolNesneleri, birleşik şemada "
-            "alan katmanı (yalnız yol platformu parçaları sayılır). Verilirse yol alanı tahmin ya da "
-            "sınır boşluğu yerine bu poligonlardan ölçülür. Ada katmanındaki TAŞIT YOLU / KALDIRIM / "
-            "REFÜJ poligonları zaten yol sayılır; aynı katmanı burada seçmek gerekmez.")
-        f_layout.addRow("Yol platformu poligonları (ops.):", self.cmb_yol_poligon_layer)
 
         # Hedef nüfus öğrencinin girdisidir: varsayılan değer yok (0 = girilmedi).
         self.spn_proj_nufus = QSpinBox()
@@ -3520,9 +3455,19 @@ class TireNipDockWidget(QDockWidget):
         self.spn_proj_nufus.setSingleStep(1000)
         self.spn_proj_nufus.setGroupSeparatorShown(True)
         self.spn_proj_nufus.setSuffix(" kişi")
-        self.spn_proj_nufus.setToolTip("Plan hedef yılı nüfusu. “Nüfus” sayfasındaki projeksiyondan aktarılabilir. "
+        self.spn_proj_nufus.setToolTip("Plan hedef yılı nüfusu; Nüfus sayfasındaki projeksiyondan aktarılabilir. "
                                        "Girilmezse hedefe göre kişi başı alan ve Ek-2 durumu hesaplanmaz.")
-        f_layout.addRow("Hedef nüfus:", self.spn_proj_nufus)
+        self.btn_go_projection = QToolButton()
+        self.btn_go_projection.setIcon(QIcon(os.path.join(PLUGIN_DIR, "icons", "nav_population.png")))
+        self.btn_go_projection.setAutoRaise(True)
+        self.btn_go_projection.setToolTip("Nüfus sayfasını açar: yıl ve nüfus verisinden hedef nüfusu kestirip "
+                                          "buraya aktarın.")
+        self.btn_go_projection.setCursor(_POINTING_HAND)
+        self.btn_go_projection.clicked.connect(lambda: self.set_page(self.projection_page_index))
+        satir_hedef = QHBoxLayout()
+        satir_hedef.addWidget(self.spn_proj_nufus, 1)
+        satir_hedef.addWidget(self.btn_go_projection)
+        f_layout.addRow("Hedef nüfus:", satir_hedef)
 
         self.spn_kirsal_nufus = QSpinBox()
         self.spn_kirsal_nufus.setRange(0, self.NUFUS_UST_SINIRI)
@@ -3531,57 +3476,104 @@ class TireNipDockWidget(QDockWidget):
         self.spn_kirsal_nufus.setGroupSeparatorShown(True)
         self.spn_kirsal_nufus.setSuffix(" kişi")
         self.spn_kirsal_nufus.setToolTip("İlçe toplamı için NİP nüfusuna eklenecek kırsal nüfus (yoksa 0).")
-        f_layout.addRow("Kırsal nüfus (ops.):", self.spn_kirsal_nufus)
+        f_layout.addRow("Kırsal nüfus:", self.spn_kirsal_nufus)
 
         # Ek-2 nüfus grubu (karar K4): tek girdi, NİP & DOP, Ek-2 Kıyas ve plan bilançosu aynı grubu kullanır.
         self.spn_ilce_nufus, self.lbl_ilce_grup = self._ilce_nufusu_kutusu()
-        satir_ilce = QHBoxLayout()
-        satir_ilce.addWidget(self.spn_ilce_nufus, 1)
-        satir_ilce.addWidget(self.lbl_ilce_grup)
-        f_layout.addRow("İlçe projeksiyon nüfusu:", satir_ilce)
+        f_layout.addRow("İlçe projeksiyon nüfusu:", self.spn_ilce_nufus)
+        f_layout.addRow(self.lbl_ilce_grup)
         self.spn_proj_nufus.valueChanged.connect(self._ilce_varsayilani_guncelle)
         self.spn_kirsal_nufus.valueChanged.connect(self._ilce_varsayilani_guncelle)
-
-        self.btn_go_projection = QPushButton("📈 Projeksiyondan Hesapla")
-        self.btn_go_projection.setToolTip("Nüfus sayfasını açar: yıl/nüfus verisinden hedef nüfusu kestirin")
-        self.btn_go_projection.clicked.connect(lambda: self.set_page(self.projection_page_index))
-        f_layout.addRow(self.btn_go_projection)
-
         layout.addWidget(box_nip)
 
-        # 2. Planlama, DOP, İstihdam & Yolculuk Kuralları (Dahil / Hariç) - Açılır Kutu
-        self.box_rules = QGroupBox("⚙️ DOP, İstihdam ve Yolculuk")
-        self.box_rules.setToolTip("İstihdam, yolculuk ve DOP kuralları (dahil / hariç ve katsayılar)")
+        # 2. Ayrıntılar (isteğe bağlı): analiz türü, ikincil sütun, sınır kipi, yollar, kurallar, kıyas
+        box_ayrinti = QgsCollapsibleGroupBox("2. Ayrıntılar (isteğe bağlı)")
+        box_ayrinti.setToolTip("Analiz türü, ikincil sütun, sınır kesişimi, yol katmanları, hesap kuralları ve "
+                               "nüfus kıyaslaması. Varsayılanlarla boş bırakılabilir.")
+        lay_ayrinti = QVBoxLayout(box_ayrinti)
+        lay_ayrinti.setSpacing(6)
+        f_ayrinti = QFormLayout()
+
+        self.cmb_analysis_mode = QComboBox()
+        self.cmb_analysis_mode.addItem("Nazım imar planı (öneri ya da revizyon)")
+        self.cmb_analysis_mode.addItem("Fiziki mevcut durum (TUCBS arazi kullanımı)")
+        self.cmb_analysis_mode.setToolTip("Katman seçilince adından ve sütunlarından tahmin edilir. Fiziki mevcut "
+                                          "durumda kullanım TUCBS sınıflarından okunur.")
+        self.cmb_analysis_mode.currentIndexChanged.connect(self._on_analysis_mode_changed)
+        f_ayrinti.addRow("Analiz türü:", self.cmb_analysis_mode)
+
+        self.cmb_secondary_fonk_field = QComboBox()
+        self.cmb_secondary_fonk_field.setToolTip("Fonksiyon sütunu boş olan nesnelerde okunacak ikinci sütun.")
+        self.cmb_secondary_fonk_field.currentTextChanged.connect(self._on_fonk_col_changed)
+        f_ayrinti.addRow("İkincil sütun:", self.cmb_secondary_fonk_field)
+
+        self.cmb_sinir_modu = QComboBox()
+        for metin, veri, ipucu in (
+                ("Sınırla kırp (önerilen)", "clip", "Sınırı aşan adanın yalnız içteki parçası hesaba girer."),
+                ("Sınıra değenlerin tamamı", "intersect", "Sınıra değen adanın tamamı hesaba girer, kesilmez."),
+                ("Yalnız tamamı içeride olanlar", "within", "Sınırı aşan ada hesaba girmez."),
+                ("Ağırlık merkezi içeride olanlar", "centroid",
+                 "Ağırlık merkezi sınır içinde olan adanın tamamı hesaba girer, öteki girmez.")):
+            self.cmb_sinir_modu.addItem(metin, veri)
+            self.cmb_sinir_modu.setItemData(self.cmb_sinir_modu.count() - 1, ipucu, Qt.ItemDataRole.ToolTipRole)
+        self.cmb_sinir_modu.setToolTip("Plan onama sınırını kesen adaların nasıl sayılacağı. Sınırın tamamen "
+                                       "dışındaki adalar her kipte analize girmez.")
+        f_ayrinti.addRow("Sınır kesişimi:", self.cmb_sinir_modu)
+
+        self.cmb_yol_layer = QgsMapLayerComboBox()
+        self.cmb_yol_layer.setFilters(katman_suzgeci("cizgi"))
+        self.cmb_yol_layer.setAllowEmptyLayer(True)
+        self.cmb_yol_layer.setLayer(None)
+        self.cmb_yol_layer.setToolTip(
+            "Yol aksları: uzunlukları ortalama yol genişliğini, YolTip ve YolGenisligi alanları çizilmiş yol "
+            "platformunun iç yol (ikinci derece yol) payını verir; bu pay brüt yapı alanına girer (plan "
+            "bilançosuyla aynı). Birleşik şemanın çizgi katmanında yalnız yol aksları okunur.")
+        f_ayrinti.addRow("Yol aksları:", self.cmb_yol_layer)
+
+        self.cmb_yol_poligon_layer = QgsMapLayerComboBox()
+        self.cmb_yol_poligon_layer.setFilters(katman_suzgeci("poligon"))
+        self.cmb_yol_poligon_layer.setAllowEmptyLayer(True)
+        self.cmb_yol_poligon_layer.setLayer(None)
+        self.cmb_yol_poligon_layer.setToolTip(
+            "MPYY Yol Çiz ya da Yolorta'dan platform çıktısı: resmî şemada DigerYolNesneleri, birleşik şemada "
+            "alan katmanı (yalnız yol platformu parçaları sayılır). Verilirse yol alanı tahmin ya da "
+            "sınır boşluğu yerine bu poligonlardan ölçülür. Ada katmanındaki TAŞIT YOLU, KALDIRIM ve "
+            "REFÜJ poligonları zaten yol sayılır; aynı katmanı burada seçmek gerekmez.")
+        f_ayrinti.addRow("Yol platformu:", self.cmb_yol_poligon_layer)
+        lay_ayrinti.addLayout(f_ayrinti)
+
+        # Hesap kuralları: işaretliyken tablodaki seçimler kullanılır; işaretsizken içerik gizlenir.
+        self.box_rules = QGroupBox("Hesap kuralları")
+        self.box_rules.setToolTip("İşaretliyken tablodaki DOP sınıfı, istihdam ve yolculuk katsayıları hesapta "
+                                  "kullanılır; işaretsizken varsayılanlar.")
         self.box_rules.setCheckable(True)
-        self.box_rules.setChecked(False)  # Başlangıçta derli toplu dursun
-        rules_layout = QVBoxLayout(self.box_rules)
-
+        self.box_rules.setChecked(False)
+        rules_dis = QVBoxLayout(self.box_rules)
+        rules_dis.setContentsMargins(4, 4, 4, 4)
+        self.wdg_rules = QWidget()
+        rules_layout = QVBoxLayout(self.wdg_rules)
+        rules_layout.setContentsMargins(0, 0, 0, 0)
         lbl_rules_info = QLabel(
-            "<b>Dahil / Hariç Düzeni:</b> Varsayılan planlama katsayıları ve DOP kapsamı aktiftir. "
-            "İstediğiniz fonksiyonu DOP içi (düzenlemeye dahil) veya nDOP / DOP Dışı (harice ayrılan) olarak seçebilir; "
-            "istihdam veya yolculuktan hariç tutabilir ya da katsayılarını değiştirebilirsiniz."
-        )
+            "Kutu kapalıyken de aynı varsayılanlar kullanılır. Açınca her fonksiyonun DOP sınıfını (kamu "
+            "kesintisi, tahsis ya da harice), istihdam ve yolculuk katsayılarını değiştirebilirsiniz.")
         lbl_rules_info.setWordWrap(True)
-        lbl_rules_info.setStyleSheet(note_css("ok", "8.5pt"))
+        lbl_rules_info.setStyleSheet(text_css("subtle", "8pt"))
         rules_layout.addWidget(lbl_rules_info)
-
         btn_rules_bar = QHBoxLayout()
-        self.btn_load_fonks = QPushButton("🔄 Katmandan Oku")
-        self.btn_load_fonks.setToolTip("Katmandaki fonksiyonları tabloya oku")
+        self.btn_load_fonks = QPushButton("Katmandan oku")
+        self.btn_load_fonks.setToolTip("Katmandaki fonksiyonları tabloya okur; yaptığınız değişiklikler korunur.")
         self.btn_load_fonks.clicked.connect(self._load_rules_table_from_layer)
-        self.btn_reset_rules = QPushButton("Sıfırla")
-        self.btn_reset_rules.setToolTip("Varsayılanlara sıfırla")
+        self.btn_reset_rules = QPushButton("Varsayılana döndür")
+        self.btn_reset_rules.setToolTip("Tabloyu varsayılan kurallarla yeniden doldurur.")
         self.btn_reset_rules.clicked.connect(self._reset_rules_to_defaults)
         btn_rules_bar.addWidget(self.btn_load_fonks)
         btn_rules_bar.addWidget(self.btn_reset_rules)
         rules_layout.addLayout(btn_rules_bar)
-
         self.tbl_rules = QTableWidget()
         self.tbl_rules.setColumnCount(10)
         self.tbl_rules.setHorizontalHeaderLabels([
-            "Plan Fonksiyonu", "DOP İçi (Dahil)?", "DOP Türü",
-            "İstihdam Dahil?", "m²/Çalışan", "Verim (0-1)",
-            "Araç Dahil?", "Yaya Dahil?", "Araç (100m²)", "Yaya (100m²)"
+            "Plan fonksiyonu", "DOP içi", "DOP sınıfı", "İstihdam", "m²/çalışan", "Verim (0-1)",
+            "Araç", "Yaya", "Araç (100 m²)", "Yaya (100 m²)"
         ])
         self.tbl_rules.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.tbl_rules.horizontalHeader().setStretchLastSection(True)
@@ -3590,20 +3582,21 @@ class TireNipDockWidget(QDockWidget):
         self.tbl_rules.setMaximumHeight(230)
         self.tbl_rules.itemChanged.connect(self._on_rules_table_item_changed)
         rules_layout.addWidget(self.tbl_rules)
+        rules_dis.addWidget(self.wdg_rules)
+        self.wdg_rules.setVisible(False)
+        self.box_rules.toggled.connect(self.wdg_rules.setVisible)
+        lay_ayrinti.addWidget(self.box_rules)
 
-        layout.addWidget(self.box_rules)
-
-        # 3. Nüfus Kıyaslama Tablosu (ön ayar; Tire yalnızca örnek)
-        box_bench = QGroupBox("Nüfus Kıyaslaması")
-        box_bench.setToolTip("Tarihsel nüfus ve plan hedefleriyle kıyas; hazır veri yalnızca örnektir.")
+        # Nüfus kıyaslaması (ön ayar; Tire yalnızca örnek)
+        box_bench = QGroupBox("Nüfus kıyaslaması")
+        box_bench.setToolTip("Tarihsel nüfus ve plan hedefleriyle kıyas; hazır veri yalnız örnektir.")
         bench_layout = QVBoxLayout(box_bench)
-
         self.cmb_kiyas_preset = QComboBox()
         self.cmb_kiyas_preset.addItem("Kıyas verisi yok", "yok")
         self.cmb_kiyas_preset.addItem("Örnek: Tire (İzmir) tarihsel nüfusu", "tire")
+        self.cmb_kiyas_preset.setToolTip("Raporda hesaplanan nüfusla birlikte gösterilecek kıyas verisi (örnek).")
         self.cmb_kiyas_preset.currentIndexChanged.connect(self._fill_benchmark_table)
         bench_layout.addWidget(self.cmb_kiyas_preset)
-
         self.tbl_benchmark = QTableWidget(0, 3)
         self.tbl_benchmark.setHorizontalHeaderLabels(["Kapsam", "Kentsel merkez", "İlçe toplamı"])
         self.tbl_benchmark.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
@@ -3611,17 +3604,18 @@ class TireNipDockWidget(QDockWidget):
         self.tbl_benchmark.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tbl_benchmark.setMaximumHeight(150)
         bench_layout.addWidget(self.tbl_benchmark)
-
         self.lbl_bench_note = QLabel("")
         self.lbl_bench_note.setWordWrap(True)
         self.lbl_bench_note.setStyleSheet(text_css("subtle", "8pt"))
         bench_layout.addWidget(self.lbl_bench_note)
-        layout.addWidget(box_bench)
+        lay_ayrinti.addWidget(box_bench)
+        box_ayrinti.setCollapsed(True)
+        layout.addWidget(box_ayrinti)
         self._fill_benchmark_table()
 
-        # 4. Çalıştır Butonu
-        self.btn_run_nip = QPushButton("NİP Analizini Başlat")
-        self.btn_run_nip.setToolTip("PLN3113 NİP nüfus, donatı, kamu-özel ve DOP analizini başlat")
+        self.btn_run_nip = QPushButton("NİP analizini başlat")
+        self.btn_run_nip.setToolTip("Nüfus, Ek-2 donatı yeterliliği, kamu-özel dengesi ve DOP hesaplanır; analiz "
+                                    "katmanı ve dört tablo projeye eklenir.")
         self.btn_run_nip.setObjectName("PrimaryButton")
         plan_icon_path = os.path.join(PLUGIN_DIR, "icons", "plan.png")
         if os.path.exists(plan_icon_path):
@@ -3629,29 +3623,11 @@ class TireNipDockWidget(QDockWidget):
         self.btn_run_nip.clicked.connect(self._run_nip_analysis)
         layout.addWidget(self.btn_run_nip)
 
-        # 5. Dışa Aktarma Buton Çubuğu
-        export_bar = QHBoxLayout()
-        self.btn_export_csv = QPushButton("Excel'e kaydet…")
-        self.btn_export_csv.setToolTip("DOP, kent karakteri, Ek-2 ve fonksiyon dağılımı tablolarını tek bir Excel "
-                                       "dosyasına (sayılar sayı olarak) kaydeder")
-        self.btn_export_csv.clicked.connect(self._export_nip_tables_csv)
-        self.btn_export_csv.setEnabled(False)
-
-        self.btn_export_html = QPushButton("HTML Rapor")
-        self.btn_export_html.setToolTip("İnteraktif raporu HTML dosyası olarak kaydet")
-        self.btn_export_html.clicked.connect(self._export_nip_report_html)
-        self.btn_export_html.setEnabled(False)
-
-        export_bar.addWidget(self.btn_export_csv)
-        export_bar.addWidget(self.btn_export_html)
-        layout.addLayout(export_bar)
-
-        # Canlı Görsel Göstergeler (Mikro-Barlar)
-        box_kpi_gauges = QGroupBox("Yasal Oran Göstergeleri")
+        # Sonuçlar (ilk analize kadar gizli)
+        box_kpi_gauges = QGroupBox("DOP ve açık-yeşil göstergeleri")
         lay_kpi = QVBoxLayout(box_kpi_gauges)
         lay_kpi.setSpacing(4)
-
-        lbl_dop_bar = QLabel("DOP oranı (yasal tavan %45):")
+        lbl_dop_bar = QLabel("DOP oranı (Kanun'daki üst sınır %45):")
         lbl_dop_bar.setStyleSheet("font-weight: 600;")
         lay_kpi.addWidget(lbl_dop_bar)
         row_dop_bar = QHBoxLayout()
@@ -3659,14 +3635,13 @@ class TireNipDockWidget(QDockWidget):
         self.bar_dop.setRange(0, 80)
         self.bar_dop.setValue(0)
         self.bar_dop.setTextVisible(True)
-        self.bar_dop.setFormat("%v% / tavan %45")
+        self.bar_dop.setFormat("%%v / üst sınır %45")
         self.bar_dop.setStyleSheet(chunk_css("ok"))
         self.lbl_dop_badge = QLabel("-")
         self.lbl_dop_badge.setStyleSheet(chip_css())
         row_dop_bar.addWidget(self.bar_dop, 1)
         row_dop_bar.addWidget(self.lbl_dop_badge)
         lay_kpi.addLayout(row_dop_bar)
-
         # Karar K2: Ek-2 açık ve yeşil alan standardının (10 m²/kişi, Açıklama 9) karşılanma oranı.
         lbl_yesil_bar = QLabel("Açık ve yeşil alan yeterliliği (Ek-2, üst nüfusa göre):")
         lbl_yesil_bar.setStyleSheet("font-weight: 600;")
@@ -3678,7 +3653,7 @@ class TireNipDockWidget(QDockWidget):
         self.bar_yesil.setRange(0, 100)
         self.bar_yesil.setValue(0)
         self.bar_yesil.setTextVisible(True)
-        self.bar_yesil.setFormat("%v%")
+        self.bar_yesil.setFormat("%%v")
         self.bar_yesil.setStyleSheet(chunk_css("ok"))
         self.lbl_yesil_badge = QLabel("-")
         self.lbl_yesil_badge.setStyleSheet(chip_css())
@@ -3686,82 +3661,78 @@ class TireNipDockWidget(QDockWidget):
         row_yesil_bar.addWidget(self.lbl_yesil_badge)
         lay_kpi.addLayout(row_yesil_bar)
 
-        layout.addWidget(box_kpi_gauges)
+        export_bar = QHBoxLayout()
+        self.btn_export_csv = QPushButton("Excel'e kaydet…")
+        self.btn_export_csv.setToolTip("DOP, kent karakteri, Ek-2 ve fonksiyon dağılımı tablolarını tek bir Excel "
+                                       "dosyasına (sayılar sayı olarak) kaydeder.")
+        self.btn_export_csv.clicked.connect(self._export_nip_tables_csv)
+        self.btn_export_csv.setEnabled(False)
+        self.btn_export_html = QPushButton("HTML raporu kaydet…")
+        self.btn_export_html.setToolTip("Etkileşimli raporu HTML dosyası olarak kaydeder.")
+        self.btn_export_html.clicked.connect(self._export_nip_report_html)
+        self.btn_export_html.setEnabled(False)
+        export_bar.addWidget(self.btn_export_csv)
+        export_bar.addWidget(self.btn_export_html)
 
-        # İnteraktif Dashboard Butonu
-        self.btn_open_dashboard = QPushButton("📊 İnteraktif Raporu Aç")
-        self.btn_open_dashboard.setToolTip("İnteraktif NİP & DOP raporunu tarayıcıda aç (Plotly + Leaflet)")
-        self.btn_open_dashboard.setObjectName("AccentButton")
+        self.btn_open_dashboard = QPushButton("Etkileşimli raporu aç")
+        self.btn_open_dashboard.setToolTip("NİP & DOP raporunu grafik ve haritayla tarayıcıda açar (Plotly ve Leaflet).")
+        self.btn_open_dashboard.setObjectName("SecondaryButton")
         self.btn_open_dashboard.setCursor(_POINTING_HAND)
         self.btn_open_dashboard.setEnabled(False)
         self.btn_open_dashboard.clicked.connect(self._open_nip_dashboard)
-        layout.addWidget(self.btn_open_dashboard)
-
         self.lbl_dashboard_network = QLabel(
-            "🌐 İnteraktif rapor tarayıcıda açılırken plotly, Leaflet ve OpenStreetMap karolarını "
+            "Etkileşimli rapor tarayıcıda açılırken plotly, Leaflet ve OpenStreetMap karolarını "
             f"internetten yükler ({', '.join(EXTERNAL_HOSTS)}).")
         self.lbl_dashboard_network.setWordWrap(True)
         self.lbl_dashboard_network.setStyleSheet(text_css("subtle", "8pt"))
-        layout.addWidget(self.lbl_dashboard_network)
 
-        # Katman Lejantı ve Stil Değiştirme Çubuğu
         style_nip_bar = QHBoxLayout()
-        self.btn_style_density = QPushButton("📊 Yoğunluk")
-        self.btn_style_density.setToolTip("Yoğunluk (UST_SNR) stilini uygula")
+        self.btn_style_density = QPushButton("Yoğunluk stili")
+        self.btn_style_density.setToolTip("Analiz katmanını üst yoğunluğa (UST_SNR, kişi/ha) göre renklendirir.")
         self.btn_style_density.setCursor(_POINTING_HAND)
         self.btn_style_density.setEnabled(False)
         self.btn_style_density.clicked.connect(self._apply_density_style_nip)
-
-        self.btn_style_mpyy = QPushButton("🎨 MPYY Lejantı")
-        self.btn_style_mpyy.setToolTip("Resmî MPYY lejantını uygula")
+        self.btn_style_mpyy = QPushButton("MPYY lejantı")
+        self.btn_style_mpyy.setToolTip("Analiz katmanına resmî MPYY lejantını uygular.")
         self.btn_style_mpyy.setCursor(_POINTING_HAND)
         self.btn_style_mpyy.setEnabled(False)
         self.btn_style_mpyy.clicked.connect(self._apply_mpyy_style_nip)
-
         style_nip_bar.addWidget(self.btn_style_density)
         style_nip_bar.addWidget(self.btn_style_mpyy)
-        layout.addLayout(style_nip_bar)
 
-
-        # 6. Sonuç Sekmeleri (Tab Widget)
         self.tabs_nip_results = QTabWidget()
         self.tabs_nip_results.setMinimumHeight(280)
-
-        # 1. Alt Sekme: ⚖️ Kamu-Özel & DOP Dengesi
         self.tbl_dop = QTableWidget()
         self.tbl_dop.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tbl_dop.verticalHeader().setVisible(False)
-        self.tabs_nip_results.addTab(self.tbl_dop, "⚖️ Kamu-Özel & DOP")
-
-        # 2. Alt Sekme: 🏛️ Kent Karakteri Tablosu
+        self.tabs_nip_results.addTab(self.tbl_dop, "Kamu-özel ve DOP")
         self.tbl_kent_karakter = QTableWidget()
         self.tbl_kent_karakter.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tbl_kent_karakter.verticalHeader().setVisible(False)
-        self.tabs_nip_results.addTab(self.tbl_kent_karakter, "🏛️ Kent Karakteri")
-
-        # 3. Alt Sekme: 📋 MPYY Ek-2 Donatı Dengesi
+        self.tabs_nip_results.addTab(self.tbl_kent_karakter, "Kent karakteri")
         self.tbl_ek2 = QTableWidget()
         self.tbl_ek2.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tbl_ek2.verticalHeader().setVisible(False)
-        self.tabs_nip_results.addTab(self.tbl_ek2, "📋 Ek-2 Donatı")
-
-        # 4. Alt Sekme: 📊 Fonksiyon Dağılım Tablosu
+        self.tabs_nip_results.addTab(self.tbl_ek2, "Ek-2 donatı")
         self.tbl_fonk_dagilim = QTableWidget()
         self.tbl_fonk_dagilim.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tbl_fonk_dagilim.verticalHeader().setVisible(False)
-        self.tabs_nip_results.addTab(self.tbl_fonk_dagilim, "📊 Fonksiyon Dağılımı")
-
-        # 5. Alt Sekme: 📑 Detaylı HTML Konsol Özeti
+        self.tabs_nip_results.addTab(self.tbl_fonk_dagilim, "Fonksiyon dağılımı")
         self.txt_nip_results = QTextEdit()
         self.txt_nip_results.setReadOnly(True)
-        self.txt_nip_results.setPlaceholderText("Analiz sonuçları, DOP hesabı, kent karakteri ve donatı dengesi burada görüntülenecektir...")
-        self.tabs_nip_results.addTab(self.txt_nip_results, "📑 Detaylı Rapor")
+        self.tabs_nip_results.addTab(self.txt_nip_results, "Ayrıntılı rapor")
 
-        layout.addWidget(self.tabs_nip_results)
+        self.wdg_nip_sonuc = self._sonuc_alani(box_kpi_gauges, export_bar, self.btn_open_dashboard,
+                                               self.lbl_dashboard_network, style_nip_bar, self.tabs_nip_results)
+        layout.addWidget(self.wdg_nip_sonuc)
 
-        layout.addStretch()
+        layout.addStretch(1)
         self._on_nip_layer_changed()
         return tab
+
+    #: Plan onama sınırı notu (sınır seçilince ikincisi).
+    SINIR_YOK_NOTU = "Sınır verilmezse DOP oranı tahmindir."
+    SINIR_VAR_NOTU = "Sınır dışındaki adalar analize girmez."
 
     NIP_FONKSIYON_ADAYLARI = ("Ort__Detay", "Ort_Detay", "nipfonksiyon", "plan_fonksiyon", "fonksiyon",
                               "Kullan__m_", "kullanim", "plan_fonk", "fonk")
@@ -3825,7 +3796,8 @@ class TireNipDockWidget(QDockWidget):
         has_sinir = (self.cmb_sinir_layer.currentLayer() is not None)
         self.cmb_sinir_modu.setEnabled(has_sinir)
         if hasattr(self, 'lbl_sinir_foolproof'):
-            self.lbl_sinir_foolproof.setStyleSheet(note_css("warn" if has_sinir else "info", "8.5pt"))
+            self.lbl_sinir_foolproof.setText(self.SINIR_VAR_NOTU if has_sinir else self.SINIR_YOK_NOTU)
+            self.lbl_sinir_foolproof.setStyleSheet(note_css("warn" if has_sinir else "info", "8pt"))
 
     def _load_rules_table_from_layer(self, preserve_custom: bool = True):
         """Seçili katmandaki fonksiyonları okuyup kurallar tablosuna doldurur.
@@ -3955,18 +3927,21 @@ class TireNipDockWidget(QDockWidget):
                 r_yaya_str = str(r_yaya) if r_yaya > 0 else "2.0"
 
             # 1-2. DOP Dahil / Hariç ve DOP Türü
-            item_dop = QTableWidgetItem("DOP İçi" if dop_inc else "nDOP (Hariç)")
+            item_dop = QTableWidgetItem("DOP içi" if dop_inc else "DOP dışı")
             item_dop.setFlags(item_dop.flags() | _ITEM_USER_CHECKABLE)
             item_dop.setCheckState(_CHECKED if dop_inc else _UNCHECKED)
-            item_dop.setToolTip("İşaretli ise Düzenleme Sahasına Dahil (DOP İçi) edilir. İşaretsiz ise Harice Ayrılan (nDOP / DOP Dışı) alandır.")
+            item_dop.setToolTip("İşaretliyse düzenleme sahasına girer (DOP içi); işaretsizse harice ayrılır "
+                                "(DOP dışı).")
             self.tbl_rules.setItem(r_idx, 1, item_dop)
 
             combo_dop = QComboBox()
             combo_dop.addItems([
-                "DOP İçi - Özel (Tahsis)",
-                "DOP İçi - Kamu (Kesinti)",
-                "nDOP - DOP Dışı (Hariç)"
+                "Tahsis (özel)",
+                "Kamu kesintisi",
+                "Harice ayrılan (DOP dışı)"
             ])
+            combo_dop.setToolTip("Fonksiyonun DOP sınıfı: tahsis edilen özel alan, kamu kesintisi ya da "
+                                 "düzenleme sahası dışında kalan alan.")
             combo_dop.setCurrentIndex(combo_idx)
             combo_dop.currentIndexChanged.connect(lambda idx, row=r_idx: self._on_dop_combo_changed(row, idx))
             self.tbl_rules.setCellWidget(r_idx, 2, combo_dop)
@@ -4010,7 +3985,7 @@ class TireNipDockWidget(QDockWidget):
         if col == 1:  # DOP İçi (Dahil)?
             is_checked = (item.checkState() == _CHECKED)
             self.tbl_rules.blockSignals(True)
-            item.setText("DOP İçi" if is_checked else "nDOP (Hariç)")
+            item.setText("DOP içi" if is_checked else "DOP dışı")
             self.tbl_rules.blockSignals(False)
 
             combo = self.tbl_rules.cellWidget(row, 2)
@@ -4049,10 +4024,10 @@ class TireNipDockWidget(QDockWidget):
         self.tbl_rules.blockSignals(True)
         if index == 2:  # nDOP - DOP Dışı (Hariç)
             item_dop.setCheckState(_UNCHECKED)
-            item_dop.setText("nDOP (Hariç)")
+            item_dop.setText("DOP dışı")
         else:
             item_dop.setCheckState(_CHECKED)
-            item_dop.setText("DOP İçi")
+            item_dop.setText("DOP içi")
         self.tbl_rules.blockSignals(False)
 
     def _reset_rules_to_defaults(self):
@@ -4173,7 +4148,7 @@ class TireNipDockWidget(QDockWidget):
     @staticmethod
     def _fmt_pop(value) -> str:
         if isinstance(value, (int, float)):
-            return _tr_int(value)
+            return sayi(value)
         return str(value)
 
     def _fill_benchmark_table(self, *_args, kiyaslama: list | None = None):
@@ -4189,9 +4164,9 @@ class TireNipDockWidget(QDockWidget):
         key = self.cmb_kiyas_preset.currentData()
         if key == "tire":
             self.lbl_bench_note.setText(
-                "📌 Örnek veri: Tire (İzmir) — 1997 planı (1990 DİE), 2015 ve 2025 TÜİK ADNKS. "
-                "6360 sayılı yasa sonrası kentsel merkez, yerleşik lekedeki mahallelerin toplamıdır. "
-                "Kendi yerleşmeniz için kıyas verisi yoksa “Kıyas verisi yok” seçin.")
+                "Örnek veri: Tire (İzmir); 1997 planı (1990 DİE), 2015 ve 2025 TÜİK ADNKS. 6360 sayılı "
+                "Kanun sonrası kentsel merkez, yerleşik lekedeki mahallelerin toplamıdır. Kendi yerleşmeniz "
+                "için kıyas verisi yoksa “Kıyas verisi yok” seçin.")
         else:
             self.lbl_bench_note.setText("Kıyas için hazır veri seçilmedi; analizden sonra hesaplanan "
                                         "NİP nüfusu burada görünür.")
@@ -4248,7 +4223,7 @@ class TireNipDockWidget(QDockWidget):
     def _populate_dop_table(self, dop: dict):
         """DOP ve Kamu-Özel Dengesi Tablosunu oluşturur ve biçimlendirir."""
         from .core.arayuz import sayi, yuzde
-        headers = ["Parametre", "Alan (m²)", "Alan (ha)", "Oran (%)", "Açıklama / Yasal Durum"]
+        headers = ["Gösterge", "Alan (m²)", "Alan (ha)", "Oran", "Açıklama ve yasal durum"]
         rows = []
         for name, m2, ha, pct, note in self._dop_rows(dop):
             rows.append([name, f"{sayi(m2)} m²" if m2 else "-", f"{sayi(ha, 2)} ha" if ha else "-",
@@ -4268,7 +4243,8 @@ class TireNipDockWidget(QDockWidget):
     def _populate_kk_table(self, kk_list: list):
         """Kent Karakteri Tablosunu oluşturur."""
         from .core.arayuz import sayi
-        headers = ["Plan Fonksiyonu", "Toplam Alan (m²)", "Alt Nüfus (m²/k)", "Üst Nüfus (m²/k)", "Hedef Nüfus (m²/k)"]
+        headers = ["Plan fonksiyonu", "Toplam alan (m²)", "Alt nüfus (m²/kişi)", "Üst nüfus (m²/kişi)",
+                   "Hedef nüfus (m²/kişi)"]
         rows = []
         for it in kk_list:
             rows.append([
@@ -4283,8 +4259,8 @@ class TireNipDockWidget(QDockWidget):
     def _populate_ek2_table(self, ek2_list: list):
         """MPYY Ek-2 Donatı Dengesi Tablosu: hedef (projeksiyon) nüfusuna ve planın üst nüfusuna göre."""
         from .core.arayuz import sayi
-        headers = ["Donatı Grubu", "Mevcut Alan", "Ek-2 Std", "Hedef Nüfusa Göre", "Durum (hedef)",
-                   "Üst Nüfusa Göre", "Durum (üst)"]
+        headers = ["Donatı grubu", "Mevcut alan", "Ek-2 standardı", "Hedef nüfusa göre", "Durum (hedef)",
+                   "Üst nüfusa göre", "Durum (üst)"]
         rows = []
         for ek in ek2_list:
             rows.append([
@@ -4309,14 +4285,14 @@ class TireNipDockWidget(QDockWidget):
     def _populate_fd_table(self, fd_list: list):
         """Detaylı Fonksiyon Dağılım Tablosunu oluşturur."""
         from .core.arayuz import sayi, yuzde
-        headers = ["Plan Fonksiyonu", "DOP Durumu", "Alan Türü", "Adet", "Alan (ha)", "Kişi Başı (m²)", "Plan Payı (%)"]
+        headers = ["Plan fonksiyonu", "DOP durumu", "DOP sınıfı", "Adet", "Alan (ha)", "Kişi başı (m²)", "Plan payı"]
         rows = []
         for fd in fd_list:
             rows.append([
                 fd["fonksiyon"],
                 fd["dop_durumu"],
                 fd["dop_turu"],
-                str(fd["adet"]),
+                sayi(fd["adet"]),
                 f"{sayi(fd['alan_ha'], 2)} ha",
                 f"{sayi(fd['kisi_basi_m2'], 2)} m²/k",
                 yuzde(fd['tum_plan_yuzdesi'])
@@ -4393,7 +4369,7 @@ class TireNipDockWidget(QDockWidget):
 
         self.btn_run_nip.setEnabled(False)
         self.txt_nip_results.clear()
-        self.txt_nip_results.append(f"<i>{mode_title} Analizi hesaplanıyor, lütfen bekleyiniz...</i>")
+        self.txt_nip_results.append(f"<i>{mode_title} analizi hesaplanıyor…</i>")
 
         try:
             project = QgsProject.instance()
@@ -4428,7 +4404,7 @@ class TireNipDockWidget(QDockWidget):
             if clean_stats["duplike_elenen"] > 0:
                 self.txt_nip_results.append(
                     f"<p style='color:{self._c['warn']};'><i>Katmanda {sayi(clean_stats['duplike_elenen'])} "
-                    f"mükerrer poligon ayıklandı; hesap {sayi(clean_stats['temiz_cikan'])} tekil ada üzerinden "
+                    f"kopya poligon ayıklandı; hesap {sayi(clean_stats['temiz_cikan'])} tekil ada üzerinden "
                     "yapıldı.</i></p>")
 
             yol_alani_m2 = 0.0
@@ -4635,8 +4611,9 @@ class TireNipDockWidget(QDockWidget):
             self.btn_open_dashboard.setEnabled(True)
             self.btn_style_density.setEnabled(True)
             self.btn_style_mpyy.setEnabled(True)
+            self.wdg_nip_sonuc.setVisible(True)
 
-            # Canlı Görsel Göstergeleri Güncelle
+            # Göstergeler
             dop_val = dop.get('dop_orani', 0.0)
             limit = float(dop.get("yasal_sinir", 45.0) or 45.0)
             self.bar_dop.setValue(min(80, max(0, int(round(dop_val)))))
@@ -4645,7 +4622,7 @@ class TireNipDockWidget(QDockWidget):
                 self.bar_dop.setStyleSheet(chunk_css("subtle"))
                 self.lbl_dop_badge.setText(f"{yuzde(dop_val)} GÜVENİLMEZ")
                 self.lbl_dop_badge.setToolTip("Adaların toplamı plan onama sınırından büyük: yol alanı ve DOP "
-                                              "oranı güvenilir değil. 'Sınırla Kırp' kipini kullanın.")
+                                              "oranı güvenilir değil. 'Sınırla kırp' kipini kullanın.")
                 self.lbl_dop_badge.setStyleSheet(chip_css())
             elif tone is None:
                 self.bar_dop.setStyleSheet(chunk_css("subtle"))
@@ -4666,14 +4643,14 @@ class TireNipDockWidget(QDockWidget):
 
             self._yesil_gostergesi(summary)
 
-            dop_name = "Tahmini DOP Oranı" if dop.get("tahmini") else "Hesaplanan DOP Oranı"
+            dop_name = "Tahmini DOP oranı" if dop.get("tahmini") else "Hesaplanan DOP oranı"
             warn_text = ("\n\nUyarılar:\n• " + "\n• ".join(warnings)) if warnings else ""
             QMessageBox.information(
-                self, f"{mode_title} Analizi Tamamlandı",
-                f"Hesaplanan {mode_title} Nüfusu:\nAlt Sınır: {alt_str} Kişi\nÜst Sınır: {ust_str} Kişi\n\n"
+                self, f"{mode_title} analizi",
+                f"{mode_title} nüfusu: alt sınır {alt_str}, üst sınır {ust_str} kişi.\n\n"
                 f"{dop_name}: {yuzde(dop['dop_orani'])} ({dop.get('dop_uygunluk', '')})\n"
-                f"Net Yol Ağı Alanı: {sayi(dop['hesaplanan_yol_ha'], 2)} ha ({yuzde(dop['yol_orani_yuzde'])})\n\n"
-                f"Analiz katmanı ve 4 tablo (DOP, Kent Karakteri, Ek-2 ve Fonksiyon Dağılımı) "
+                f"Net yol alanı: {sayi(dop['hesaplanan_yol_ha'], 2)} ha ({yuzde(dop['yol_orani_yuzde'])})\n\n"
+                f"Analiz katmanı ve dört tablo (DOP, kent karakteri, Ek-2 ve fonksiyon dağılımı) "
                 f"'PLN3113 {mode_title} Analiz Çıktıları' grubunda; önceki koşunun çıktılarının yerine geçti.{warn_text}"
             )
 
@@ -4696,20 +4673,20 @@ class TireNipDockWidget(QDockWidget):
         dop = summary["dop_ozet"]
         alt_str, ust_str = sayi(summary['toplam_alt_nufus']), sayi(summary['toplam_ust_nufus'])
         head = f"background:{c['primary']}; color:{c['on_accent']};"
-        out = [f"<h3>{esc(mode_title.upper())} ANALİZ VE KAPASİTE RAPORU</h3>"]
+        out = [f"<h3>{esc(mode_title)} analizi</h3>"]
 
         if warnings:
             items = "".join(f"<li>{esc(str(w))}</li>" for w in warnings)
             out.append(f"<h4>Uyarılar</h4><div style='color:{c['warn']};'><ul>{items}</ul></div>")
         elenen = summary.get("elenen_ada") or {}
-        elenen_parts = [f"{n} ada {self.ELENEN_ETIKETLERI.get(k, k)}" for k, n in elenen.items() if n]
+        elenen_parts = [f"{sayi(n)} ada {self.ELENEN_ETIKETLERI.get(k, k)}" for k, n in elenen.items() if n]
         if elenen_parts:
             out.append(f"<p style='color:{c['warn']};'>Hesap dışı kalan ya da eksik veri: {esc(', '.join(elenen_parts))}</p>")
 
-        out.append("<h4>0. Nüfus Kıyaslaması</h4>")
+        out.append("<h4>Nüfus kıyaslaması</h4>")
         out.append(f"<table border='1' cellpadding='4' style='border-collapse:collapse; width:100%;'>"
-                   f"<tr style='{head}'><th>Kapsam</th><th>Kentsel Merkez</th><th>İlçe Toplamı</th></tr>")
-        kiyaslama = summary.get("kiyaslama") or [{"kapsam": f"Hesaplanan {mode_title} Nüfusu",
+                   f"<tr style='{head}'><th>Kapsam</th><th>Kentsel merkez</th><th>İlçe toplamı</th></tr>")
+        kiyaslama = summary.get("kiyaslama") or [{"kapsam": f"Hesaplanan {mode_title} nüfusu",
                                                    "merkez": f"{alt_str} - {ust_str}", "ilce": "-"}]
         for row in kiyaslama:
             out.append(f"<tr><td>{esc(str(row.get('kapsam', '')))}</td><td>{esc(self._fmt_pop(row.get('merkez', '-')))}</td>"
@@ -4723,42 +4700,43 @@ class TireNipDockWidget(QDockWidget):
         s_stats = summary.get("sinir_filtre_ozet")
         if s_stats and s_stats.get("aktif"):
             mod_names = {
-                "clip": "Sınırla Kırp / Kes (Sınır Dışını At, Net İç Alanı Al)",
-                "intersect": "Sınıra Değenleri Dahil Et (Bütünsel Korunur)",
-                "within": "Sınırı Aşanları Hariç Tut (Yalnızca Tamamı İçte Olanlar)",
-                "centroid": "Ağırlık Merkezine Göre (Merkezi İçte Olanlar)"
+                "clip": "Sınırla kırp (sınır dışındaki parça atılır)",
+                "intersect": "Sınıra değenlerin tamamı (kesilmez)",
+                "within": "Yalnız tamamı içeride olanlar",
+                "centroid": "Ağırlık merkezi içeride olanlar"
             }
             elenen_tone = c["bad"] if s_stats.get('sinir_disi_elenen', 0) > 0 else c["ok"]
             out.append(
-                f"<h4>Plan Onama Sınırı Kapsamı</h4><p>"
-                f"Kip: {esc(str(mod_names.get(s_stats.get('mod'), s_stats.get('mod'))))}<br>"
-                f"• Toplam girdi ada: {s_stats.get('toplam_girdi_ada', 0)}<br>"
-                f"• Hesaplamaya alınan: {s_stats.get('islenen_ada_sayisi', 0)}<br>"
-                f"• Tamamı sınır içinde: {s_stats.get('tamamen_icinde', 0)}<br>"
-                f"• Sınırı kesen / işlenen: {s_stats.get('kesisen_islenen', 0)}<br>"
-                f"• Sınır dışında elenen: <b style='color:{elenen_tone};'>{s_stats.get('sinir_disi_elenen', 0)} ada</b></p>")
+                f"<h4>Plan onama sınırı</h4><p>"
+                f"Kesişim kipi: {esc(str(mod_names.get(s_stats.get('mod'), s_stats.get('mod'))))}<br>"
+                f"• Girdi ada: {sayi(s_stats.get('toplam_girdi_ada', 0))}<br>"
+                f"• Hesaba alınan: {sayi(s_stats.get('islenen_ada_sayisi', 0))}<br>"
+                f"• Tamamı sınır içinde: {sayi(s_stats.get('tamamen_icinde', 0))}<br>"
+                f"• Sınırı kesen: {sayi(s_stats.get('kesisen_islenen', 0))}<br>"
+                f"• Sınır dışında kalan: <b style='color:{elenen_tone};'>"
+                f"{sayi(s_stats.get('sinir_disi_elenen', 0))} ada</b></p>")
 
         brut = summary.get("brut_yapi") or {}
-        out.append(f"<h4>1. Genel Nüfus, Alan ve Ulaşım Göstergeleri</h4>"
+        out.append(f"<h4>1. Nüfus, alan ve ulaşım</h4>"
                    f"<table border='1' cellpadding='4' style='border-collapse:collapse; width:100%;'>"
-                   f"<tr style='{head}'><th>Metrik</th><th>Alt Sınır</th><th>Üst Sınır</th></tr>"
-                   f"<tr><td><b>Toplam Plan Nüfusu</b></td><td><b>{alt_str} Kişi</b></td><td><b>{ust_str} Kişi</b></td></tr>"
-                   f"<tr><td><b>Konut Alanı</b></td><td colspan='2'>{sayi(summary['toplam_konut_alani_ha'], 2)} ha</td></tr>"
-                   f"<tr><td><b>Brüt Yapı Alanı</b></td><td colspan='2'>{sayi(summary.get('toplam_brut_alani_ha', 0), 2)} ha "
+                   f"<tr style='{head}'><th>Gösterge</th><th>Alt sınır</th><th>Üst sınır</th></tr>"
+                   f"<tr><td><b>Plan nüfusu</b></td><td><b>{alt_str} kişi</b></td><td><b>{ust_str} kişi</b></td></tr>"
+                   f"<tr><td><b>Konut alanı</b></td><td colspan='2'>{sayi(summary['toplam_konut_alani_ha'], 2)} ha</td></tr>"
+                   f"<tr><td><b>Brüt yapı alanı</b></td><td colspan='2'>{sayi(summary.get('toplam_brut_alani_ha', 0), 2)} ha "
                    f"(yerel donatı {sayi((brut.get('yerel_donati_m2') or 0) / 10000.0, 2)} ha, iç yol ve kavşak "
                    f"{sayi(((brut.get('ic_yol_m2') or 0) + (brut.get('kavsak_m2') or 0)) / 10000.0, 2)} ha payı)</td></tr>"
-                   f"<tr><td><b>Tahmini İstihdam</b></td><td colspan='2'>{sayi(summary['toplam_istihdam'])} çalışan</td></tr>"
-                   f"<tr><td><b>Günlük Araç Yolculuğu</b></td><td colspan='2'>{sayi(summary['toplam_gunluk_arac'])} araç</td></tr>"
-                   f"<tr><td><b>Günlük Yaya Yolculuğu</b></td><td colspan='2'>{sayi(summary['toplam_gunluk_yaya'])} yaya</td></tr>"
+                   f"<tr><td><b>Tahmini istihdam</b></td><td colspan='2'>{sayi(summary['toplam_istihdam'])} çalışan</td></tr>"
+                   f"<tr><td><b>Günlük araç yolculuğu</b></td><td colspan='2'>{sayi(summary['toplam_gunluk_arac'])} araç</td></tr>"
+                   f"<tr><td><b>Günlük yaya yolculuğu</b></td><td colspan='2'>{sayi(summary['toplam_gunluk_yaya'])} yaya</td></tr>"
                    f"</table>"
                    f"<p><i>Nüfus = brüt yapı alanı x Ek-1e yoğunluk kademesi (MPYY Ek-1e açıklama 1; Plan Çiz'deki "
                    f"plan bilançosuyla aynı hesap).</i></p>")
 
         tone = self._dop_tone(dop)
         verdict_style = f"color:{c[tone]}; font-weight:bold;" if tone else "font-weight:bold;"
-        out.append(f"<h4>2. Kamu - Özel Mülkiyet Dengesi ve DOP</h4>"
+        out.append(f"<h4>2. Kamu-özel dengesi ve DOP</h4>"
                    f"<table border='1' cellpadding='4' style='border-collapse:collapse; width:100%;'>"
-                   f"<tr style='{head}'><th>Parametre</th><th>Alan (m²)</th><th>Alan (ha)</th><th>Oran (%)</th><th>Açıklama</th></tr>")
+                   f"<tr style='{head}'><th>Gösterge</th><th>Alan (m²)</th><th>Alan (ha)</th><th>Oran</th><th>Açıklama</th></tr>")
         for i, (name, m2, ha, pct, note) in enumerate(dop_rows):
             last = i == len(dop_rows) - 1
             style = f" style='{verdict_style}'" if last else ""
@@ -4766,10 +4744,10 @@ class TireNipDockWidget(QDockWidget):
                        f"<td>{(sayi(ha, 2) if ha else '-')}</td><td{style}>{yuzde(pct)}</td><td{style}>{esc(str(note))}</td></tr>")
         out.append("</table>")
 
-        out.append(f"<h4>3. MPYY Ek-2 Donatı Yeterliliği</h4>"
+        out.append(f"<h4>3. Ek-2 donatı yeterliliği</h4>"
                    f"<table border='1' cellpadding='3' style='border-collapse:collapse; width:100%;'>"
-                   f"<tr style='{head}'><th>Donatı Grubu</th><th>Mevcut Alan</th><th>Ek-2 Std</th>"
-                   f"<th>Hedef Nüfusa Göre</th><th>Durum (hedef)</th><th>Üst Nüfusa Göre</th><th>Durum (üst)</th></tr>")
+                   f"<tr style='{head}'><th>Donatı grubu</th><th>Mevcut alan</th><th>Ek-2 standardı</th>"
+                   f"<th>Hedef nüfusa göre</th><th>Durum (hedef)</th><th>Üst nüfusa göre</th><th>Durum (üst)</th></tr>")
         for ek in summary["ek2_rapor"]:
             hucreler = []
             for kb, durum in ((ek["kb_proj"], ek["durum_proj"]), (ek["kb_ust"], ek["durum_ust"])):
@@ -4805,7 +4783,7 @@ class TireNipDockWidget(QDockWidget):
         QMessageBox.information(self, "NİP & DOP", "Tablolar kaydedildi:\n" + "\n".join(yazilan))
 
     def _open_nip_dashboard(self):
-        """İnteraktif Plotly + Leaflet NİP & DOP Dashboard raporunu tarayıcıda açar."""
+        """Etkileşimli (Plotly + Leaflet) NİP & DOP raporunu tarayıcıda açar."""
         from .core.arayuz import hata_goster
         if not self._last_nip_summary or not hasattr(self, "_last_nip_items"):
             QMessageBox.warning(self, "NİP & DOP", "Önce NİP analizini çalıştırın.")
@@ -4820,17 +4798,17 @@ class TireNipDockWidget(QDockWidget):
                 ideal_dop=45.0
             )
         except Exception as e:
-            hata_goster(self, "İnteraktif rapor", e)
+            hata_goster(self, "Etkileşimli rapor", e)
 
     def _export_nip_report_html(self):
-        """İnteraktif Plotly + Leaflet NİP & DOP Dashboard raporunu HTML dosyası olarak kaydeder."""
+        """Etkileşimli (Plotly + Leaflet) NİP & DOP raporunu HTML dosyası olarak kaydeder."""
         from .core.arayuz import hata_goster
         if not self._last_nip_summary or not hasattr(self, "_last_nip_items"):
             QMessageBox.warning(self, "NİP & DOP", "Önce NİP analizini çalıştırın.")
             return
 
         file_path, _ = QFileDialog.getSaveFileName(
-            self, "İnteraktif NİP & DOP Dashboard Raporunu Kaydet",
+            self, "Etkileşimli NİP & DOP raporunu kaydet",
             "pln3113_nip_dashboard.html", "HTML Dosyaları (*.html)"
         )
         if not file_path:
@@ -4851,17 +4829,16 @@ class TireNipDockWidget(QDockWidget):
                 f.write(html_content)
 
             reply = QMessageBox.question(
-                self, "Rapor Kaydedildi",
-                f"İnteraktif NİP & DOP Dashboard raporu başarıyla kaydedildi:\n{file_path}\n\n"
-                f"Raporu şimdi varsayılan tarayıcınızda açmak ister misiniz?",
+                self, "Etkileşimli rapor",
+                f"Rapor kaydedildi:\n{file_path}\n\nTarayıcıda açılsın mı?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
             )
             if reply == QMessageBox.StandardButton.Yes:
                 QDesktopServices.openUrl(QUrl.fromLocalFile(file_path))
         except OSError as e:
-            QMessageBox.warning(self, "İnteraktif rapor", f"Dosya yazılamadı: {e}")
+            QMessageBox.warning(self, "Etkileşimli rapor", f"Dosya yazılamadı: {e}")
         except Exception as e:
-            hata_goster(self, "İnteraktif rapor", e)
+            hata_goster(self, "Etkileşimli rapor", e)
 
     def _apply_nip_styling(self, layer: QgsVectorLayer):
         """UST_SNR yoğunluk değerlerine göre katmana şık bir graduated semboloji atar."""
