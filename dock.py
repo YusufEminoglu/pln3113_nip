@@ -644,68 +644,59 @@ class TireNipDockWidget(QDockWidget):
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(8)
 
-        # Girdi Katmanı Seçimi
-        box_input = QGroupBox("Girdi Poligon Katmanı")
+        self._tanim_karti(
+            layout, "🧹 Geometri onarımı",
+            "Poligon katmanındaki geçersiz geometrileri ve kopya poligonları bulur, onarılmış yeni bir katman "
+            "üretir; girdi katmanı değişmez.", "t-geometri")
+
+        box_input = QGroupBox("1. Poligon katmanı")
         box_layout = QVBoxLayout(box_input)
-
-        lbl = QLabel("Temizlenecek ve denetlenecek poligon katmanı:")
-        box_layout.addWidget(lbl)
-
         self.cmb_clean_layer = QgsMapLayerComboBox()
         self.cmb_clean_layer.setFilters(katman_suzgeci("poligon"))
+        self.cmb_clean_layer.setToolTip("Denetlenecek ve onarılacak poligon katmanı (ör. adalar ya da plan "
+                                        "kullanım alanları). Katmanın kendisi değişmez.")
         box_layout.addWidget(self.cmb_clean_layer)
         layout.addWidget(box_input)
 
-        # 1. Aşama: Topoloji ve Hata Denetimi (Check Validity)
-        box_check = QGroupBox("1. Aşama: Hata Denetimi")
-        box_check.setToolTip("Topoloji ve hata denetimi (Check Validity)")
+        box_check = QGroupBox("2. Hataları denetle")
+        box_check.setToolTip("Geometri geçerliliği (GEOS) ve kopya poligon taraması; katman değişmez.")
         check_layout = QVBoxLayout(box_check)
-
-        info_check = QLabel(
-            "Orijinal katmana müdahale etmeden QGIS Core geometri geçerlilik algoritmasını çalıştırır; "
-            "kendini kesen halkaları (self-intersection), hatalı düğüm noktalarını ve mükerrer poligonları tespit eder."
-        )
+        info_check = QLabel("Kendini kesen halkaları, hatalı düğümleri ve kopya poligonları listeler.")
         info_check.setWordWrap(True)
         info_check.setStyleSheet(text_css("subtle", "8pt"))
         check_layout.addWidget(info_check)
 
-        self.btn_run_check_validity = QPushButton("🔍 Geçerliliği Denetle")
-        self.btn_run_check_validity.setToolTip("Geometri geçerliliğini ve hataları denetle")
+        self.btn_run_check_validity = QPushButton("Geçerliliği denetle")
+        self.btn_run_check_validity.setToolTip("Geçersiz geometrileri ve kopya poligonları bulur; bulgular "
+                                               "aşağıdaki tabloda listelenir.")
         self.btn_run_check_validity.setObjectName("CleanButton")
         self.btn_run_check_validity.setCursor(_POINTING_HAND)
         self.btn_run_check_validity.clicked.connect(self._run_geometry_check_validity)
         check_layout.addWidget(self.btn_run_check_validity)
 
-        # 4 Mini Dashboard Kartı (Grid)
+        # Sonuçlar (ilk denetime kadar gizli): sayılar, bulgu tablosu, hata noktaları
         grid_metrics = QGridLayout()
         grid_metrics.setSpacing(6)
-
         self.lbl_metric_total = QLabel("Toplam: -")
         self.lbl_metric_total.setStyleSheet(chip_css())
         self.lbl_metric_total.setAlignment(_ALIGN_CENTER)
-
         self.lbl_metric_invalid = QLabel("Geçersiz: -")
         self.lbl_metric_invalid.setStyleSheet(chip_css("bad"))
         self.lbl_metric_invalid.setAlignment(_ALIGN_CENTER)
-
-        self.lbl_metric_duplicate = QLabel("Mükerrer: -")
+        self.lbl_metric_duplicate = QLabel("Kopya: -")
         self.lbl_metric_duplicate.setStyleSheet(chip_css("warn"))
         self.lbl_metric_duplicate.setAlignment(_ALIGN_CENTER)
-
         self.lbl_metric_valid = QLabel("Geçerli: -")
         self.lbl_metric_valid.setStyleSheet(chip_css("ok"))
         self.lbl_metric_valid.setAlignment(_ALIGN_CENTER)
-
         grid_metrics.addWidget(self.lbl_metric_total, 0, 0)
         grid_metrics.addWidget(self.lbl_metric_invalid, 0, 1)
         grid_metrics.addWidget(self.lbl_metric_duplicate, 1, 0)
         grid_metrics.addWidget(self.lbl_metric_valid, 1, 1)
-        check_layout.addLayout(grid_metrics)
 
-        # Hata Listesi Tablosu
         self.tbl_clean_errors = QTableWidget()
         self.tbl_clean_errors.setColumnCount(4)
-        self.tbl_clean_errors.setHorizontalHeaderLabels(["FID", "Hata Türü", "Detay / Açıklama", "Konum (X, Y)"])
+        self.tbl_clean_errors.setHorizontalHeaderLabels(["fid", "Hata türü", "Açıklama", "Konum (x; y)"])
         self.tbl_clean_errors.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         self.tbl_clean_errors.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.tbl_clean_errors.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
@@ -713,36 +704,33 @@ class TireNipDockWidget(QDockWidget):
         self.tbl_clean_errors.setMinimumHeight(130)
         self.tbl_clean_errors.setMaximumHeight(180)
         self.tbl_clean_errors.cellClicked.connect(self._on_clean_error_row_clicked)
-        check_layout.addWidget(self.tbl_clean_errors)
 
-        lbl_zoom_hint = QLabel("💡 <i>Bir hata satırına tıklayınca harita o geometriye odaklanır.</i>")
+        lbl_zoom_hint = QLabel("Satıra tıklayınca harita o nesneye gider.")
         lbl_zoom_hint.setStyleSheet(text_css("subtle", "8pt"))
-        check_layout.addWidget(lbl_zoom_hint)
 
-        self.btn_add_error_points = QPushButton("📍 Hata Noktalarını Haritaya Ekle")
+        self.btn_add_error_points = QPushButton("Hata noktalarını haritaya ekle")
+        self.btn_add_error_points.setToolTip("Bulguların yerlerini daire işaretli bir nokta katmanı olarak ekler.")
         self.btn_add_error_points.setCursor(_POINTING_HAND)
         self.btn_add_error_points.setEnabled(False)
         self.btn_add_error_points.clicked.connect(self._add_error_points_to_map)
-        check_layout.addWidget(self.btn_add_error_points)
-
+        self.wdg_clean_denetim = self._sonuc_alani(grid_metrics, self.tbl_clean_errors, lbl_zoom_hint,
+                                                   self.btn_add_error_points)
+        check_layout.addWidget(self.wdg_clean_denetim)
         layout.addWidget(box_check)
 
-        # 2. Aşama: Akıllı Onarım ve Tekilleştirme (Fix & Deduplicate)
-        box_fix = QGroupBox("2. Aşama: Onarım ve Tekilleştirme")
-        box_fix.setToolTip("Akıllı onarım ve tekilleştirme (Fix & Deduplicate)")
+        box_fix = QGroupBox("3. Onar ve kopyaları ayıkla")
+        box_fix.setToolTip("Onarım GEOS makeValid ile (gerekirse sıfır tampon); yalnız poligon parçaları tutulur.")
         fix_layout = QVBoxLayout(box_fix)
-
         info_fix = QLabel(
-            "Bozuk geometrileri <code>makeValid()</code> ve sıfır-tampon motoruyla onarır, "
-            "aynı alanı kaplayan mükerrer poligonları tekilleştirir. Temiz katman üretilerek "
-            "2. Sekme (NİP Analizi) için otomatik atanır."
-        )
+            "Geçersiz geometriler onarılır. Geometrisi ve öznitelikleri aynı kopyalar ayıklanır; öznitelikleri "
+            "farklı kopyalar korunur ve uyarılır. Sonuç yeni katman olarak eklenir ve NİP & DOP sayfasında seçilir.")
         info_fix.setWordWrap(True)
         info_fix.setStyleSheet(text_css("subtle", "8pt"))
         fix_layout.addWidget(info_fix)
 
-        self.btn_run_clean = QPushButton("⚡ Onar ve Duplikeleri Ayıkla")
-        self.btn_run_clean.setToolTip("Geometriyi otomatik onar ve mükerrer (duplike) poligonları ayıkla")
+        self.btn_run_clean = QPushButton("Onar ve kopyaları ayıkla")
+        self.btn_run_clean.setToolTip("Onarılmış ve kopyaları ayıklanmış katmanı '<katman>_TEMIZLENMIS' adıyla ekler. "
+                                      "Onarılamayan poligonlar çıktıya alınmaz; fid'leri sonuçta listelenir.")
         self.btn_run_clean.setObjectName("PrimaryButton")
         self.btn_run_clean.setCursor(_POINTING_HAND)
         clean_icon_path = os.path.join(PLUGIN_DIR, "icons", "clean.png")
@@ -758,18 +746,18 @@ class TireNipDockWidget(QDockWidget):
         self.txt_clean_log = QTextEdit()
         self.txt_clean_log.setReadOnly(True)
         self.txt_clean_log.setMaximumHeight(130)
-        self.txt_clean_log.setPlaceholderText("Onarım ve temizleme işlem sonuçları burada özetlenecektir...")
-        fix_layout.addWidget(self.txt_clean_log)
+        self.wdg_clean_sonuc = self._sonuc_alani(self.txt_clean_log)
+        fix_layout.addWidget(self.wdg_clean_sonuc)
 
         layout.addWidget(box_fix)
-        layout.addStretch()
+        layout.addStretch(1)
         return tab
 
     def _run_geometry_check_validity(self):
         """1. Aşama: Katmanda geometri geçerlilik denetimi ve duplike taraması yapar."""
         layer = self.cmb_clean_layer.currentLayer()
         if not layer or not isinstance(layer, QgsVectorLayer):
-            QMessageBox.warning(self, "Uyarı", "Lütfen denetlenecek geçerli bir poligon katmanı seçin!")
+            QMessageBox.warning(self, "Geometri denetimi", "Denetlenecek poligon katmanını seçin.")
             return
 
         from .core.arayuz import hata_goster, sayi
@@ -781,7 +769,7 @@ class TireNipDockWidget(QDockWidget):
 
             self.lbl_metric_total.setText(f"Toplam: {sayi(stats['toplam_girdi'])}")
             self.lbl_metric_invalid.setText(f"Geçersiz: {sayi(stats['gecersiz_adet'])}")
-            self.lbl_metric_duplicate.setText(f"Mükerrer: {sayi(stats['duplike_adet'])}")
+            self.lbl_metric_duplicate.setText(f"Kopya: {sayi(stats['duplike_adet'])}")
             self.lbl_metric_valid.setText(f"Geçerli: {sayi(stats['gecerli_adet'])}")
 
             hatalar = stats.get("hatalar", [])
@@ -801,7 +789,8 @@ class TireNipDockWidget(QDockWidget):
                 item_detay = QTableWidgetItem(h["detay"])
                 item_detay.setFlags(item_detay.flags() & ~_ITEM_EDITABLE)
 
-                coord_txt = f"{h['x']:.2f}, {h['y']:.2f}" if (h.get("x") is not None and h.get("y") is not None) else "-"
+                coord_txt = (f"{sayi(h['x'], 2)}; {sayi(h['y'], 2)}"
+                             if (h.get("x") is not None and h.get("y") is not None) else "-")
                 item_coord = QTableWidgetItem(coord_txt)
                 item_coord.setFlags(item_coord.flags() & ~_ITEM_EDITABLE)
 
@@ -812,19 +801,20 @@ class TireNipDockWidget(QDockWidget):
 
             has_errors = len(hatalar) > 0
             self.btn_add_error_points.setEnabled(has_errors)
+            self.wdg_clean_denetim.setVisible(True)
 
             if has_errors:
                 cakisan = stats.get("cakisan_kopya_adet", 0)
                 QMessageBox.warning(
-                    self, "Geometri Denetim Raporu",
+                    self, "Geometri denetimi",
                     f"'{layer.name()}' katmanında ({sayi(stats['toplam_girdi'])} nesne):\n\n"
                     f"• {sayi(stats['gecersiz_adet'])} geçersiz geometri.\n"
-                    f"• {sayi(stats['duplike_adet'])} mükerrer poligon (geometrisi ve öznitelikleri aynı; "
+                    f"• {sayi(stats['duplike_adet'])} kopya poligon (geometrisi ve öznitelikleri aynı; "
                     f"temizleme siler).\n"
                     + (f"• {sayi(cakisan)} çakışan kopya (geometrisi aynı, öznitelikleri farklı; temizleme "
                        f"korur, hangisinin kalacağına siz karar verin).\n" if cakisan else "")
-                    + "\nHatalar aşağıdaki tabloda listelendi. Bir satıra tıklayınca harita o nesneye gider; "
-                    "'Hata Noktalarını Haritaya Ekle' düğmesi hepsini nokta katmanı olarak ekler."
+                    + "\nBulgular aşağıdaki tabloda. Satıra tıklayınca harita o nesneye gider; 'Hata noktalarını "
+                    "haritaya ekle' hepsini nokta katmanı olarak ekler."
                 )
             else:
                 QMessageBox.information(
@@ -859,7 +849,8 @@ class TireNipDockWidget(QDockWidget):
     def _add_error_points_to_map(self):
         """Tespit edilen hata noktalarını haritaya kırmızı ikaz sembolojisiyle bellek katmanı olarak ekler."""
         if not hasattr(self, "_last_validity_errors") or not self._last_validity_errors:
-            QMessageBox.information(self, "Bilgi", "Haritaya eklenecek bir geometri hatası bulunamadı.")
+            QMessageBox.information(self, "Hata noktaları", "Haritaya eklenecek geometri hatası yok; önce "
+                                                         "geçerliliği denetleyin.")
             return
 
         from qgis.core import QgsMemoryProviderUtils
@@ -888,7 +879,7 @@ class TireNipDockWidget(QDockWidget):
                 feats.append(pt_feat)
 
         if not feats:
-            QMessageBox.warning(self, "Uyarı", "Hatalar arasında koordinatı belirlenebilen nokta bulunamadı.")
+            QMessageBox.warning(self, "Hata noktaları", "Bulguların hiçbirinin konumu belirlenemedi.")
             return
 
         prov.addFeatures(feats)
@@ -909,14 +900,14 @@ class TireNipDockWidget(QDockWidget):
             self.iface.mapCanvas().refresh()
 
         QMessageBox.information(
-            self, "Hata Noktaları Eklendi",
-            f"Toplam {len(feats)} adet geometri hata noktası haritaya '<b>{err_layer.name()}</b>' katmanı olarak eklendi."
+            self, "Hata noktaları",
+            f"{sayi(len(feats))} hata noktası '{err_layer.name()}' katmanı olarak haritaya eklendi."
         )
 
     def _run_geometry_clean(self):
         layer = self.cmb_clean_layer.currentLayer()
         if not layer or not isinstance(layer, QgsVectorLayer):
-            QMessageBox.warning(self, "Uyarı", "Lütfen geçerli bir poligon katmanı seçin!")
+            QMessageBox.warning(self, "Geometri temizleme", "Onarılacak poligon katmanını seçin.")
             return
 
         from qgis.core import QgsMemoryProviderUtils
@@ -927,6 +918,7 @@ class TireNipDockWidget(QDockWidget):
         self.clean_progress.setVisible(True)
         self.clean_progress.setRange(0, 0)
         self.txt_clean_log.clear()
+        self.wdg_clean_sonuc.setVisible(True)
         self.txt_clean_log.append(f"Katman taranıyor: {html.escape(orig_layer_name)} "
                                   f"({sayi(layer.featureCount())} nesne)...")
 
@@ -948,7 +940,7 @@ class TireNipDockWidget(QDockWidget):
             # Orijinal girdi katmanını listede seçili tutuyoruz
             self.cmb_clean_layer.setLayer(layer)
 
-            # 2. Sekmedeki NİP analiz katmanını ise otomatik olarak yeni temiz katmana geçir
+            # NİP & DOP sayfasının analiz katmanı yeni temiz katmana geçer
             self.cmb_nip_layer.setLayer(out_layer)
 
             dup_oran = sayi(stats.get('duplike_orani', 0.0), 1)
@@ -997,127 +989,131 @@ class TireNipDockWidget(QDockWidget):
             self.clean_progress.setVisible(False)
 
     # -----------------------------------------------------------------
-    # SEKME 2: NİP ÇİZİM VERİTABANI VE ŞABLONU (GEOPACKAGE)
+    # SAYFA 2: PLAN VERİTABANI (GEOPACKAGE), DENETİM VE e-PLAN AKTARIMI
     # -----------------------------------------------------------------
+    #: Şema seçilince "Şemanın katmanları" kutusunda görünen açıklama.
+    DB_SEMA_ACIKLAMALARI = {
+        SCHEMA_MPYY_117: (
+            "Resmî MPYY 1.1.7 NİP katmanları",
+            "87 katman: 58 alan katmanı (GelismeKonut, MevcutKonut, KentselCalisma, AcikYesilAlan, "
+            "EgitimTesisAlani, SaglikTesisAlani, PlanSiniri, YolDuzenlemeAlanlari, AfetHizmetAlani ve ötekiler), "
+            "23 çizgi katmanı (KarayoluGuzergahi, Demiryolu, AdaKenari, ManiaSiniri ve ötekiler) ve 6 nokta "
+            "katmanı (Heliport, Merkez ve ötekiler). Ek-1e sembol kataloğu (199 kayıt), resmî e-Plan renkleri ve "
+            "taramaları, kod listeli öznitelik formları da kurulur."),
+        SCHEMA_BIRLESIK: (
+            "Resmî MPYY 1.1.7 şeması, geometri başına tek katmanda",
+            "Bütün plan üç katmanda çizilir: alanlar, çizgiler ve noktalar. Her nesneye Ek-1e listesinden plan "
+            "fonksiyonu seçilir; MPYY türü ve tür kodları kendiliğinden dolar, form yalnız o türün alanlarını "
+            "gösterir. Lejantta yalnız çizilen türler görünür. Yolorta'ya şerit sayısı ve şerit, refüj, kaldırım "
+            "genişlikleri girilir; YolGenisligi bunlardan hesaplanır. e-Plan teslimi için 'Resmî MPYY'ye aktar' "
+            "nesneleri 87 XSD tablosuna dağıtır."),
+        SCHEMA_YEREL_NIP: (
+            "PLN3113 yerel NİP (MpyyNipDB) katmanları",
+            "alanlar-5000 (poligon): 1/5000 arazi kullanım kararları. cizgiler_5000_v2 (çizgi): yol aksları, plan "
+            "onama sınırı, koruma kuşakları ve hatlar. fonksiyonlar-5000_tablo: 1-N ilişkili çoklu fonksiyon ve "
+            "lejant kodları. 5000_revizyon_planonama_snr ve yollar_ve_Adalar_icin_cizgiler: yardımcı sınır ve aks "
+            "katmanları. Renk paleti, formlar ve ilişkiler GeoPackage'a gömülüdür."),
+    }
+
     def _create_tab_database(self) -> QWidget:
+        from qgis.gui import QgsCollapsibleGroupBox
         tab = QWidget()
         layout = QVBoxLayout(tab)
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(8)
 
-        # Kart: Bilgilendirme
-        card_info = QFrame()
-        card_info.setObjectName("nipAccentCard")
-        info_lay = QVBoxLayout(card_info)
-        info_lay.setContentsMargins(10, 8, 10, 8)
-        info_lay.setSpacing(4)
+        self._tanim_karti(
+            layout, "🗄️ Plan veritabanı",
+            "Planı çizeceğiniz GeoPackage'ı MPYY şemasıyla kurar: katmanlar, lejant, formlar ve kod listeleri "
+            "hazır gelir.", "t-veritabani")
 
-        t_lbl = QLabel("🗄️ 1/5000 NİP Çizim Veritabanı ve Şablonu")
-        t_lbl.setStyleSheet(text_css("accent", "10pt", bold=True))
-        info_lay.addWidget(t_lbl)
-
-        d_lbl = QLabel(
-            "Mekânsal Planlar Yapım Yönetmeliği (MPYY) standartlarına birebir uygun, "
-            "resmi çizgi/alan lejant stilleri, hiyerarşik öznitelik formları, açılır menü (Value Map) "
-            "kodlamaları ve 1-N ilişkileri (Relations) içeren hazır GeoPackage (.gpkg) çalışma alanı üretir."
-        )
-        d_lbl.setWordWrap(True)
-        d_lbl.setStyleSheet(text_css("subtle", "8.5pt"))
-        info_lay.addWidget(d_lbl)
-        layout.addWidget(card_info)
-
-        # Hedef Veritabanı Konumu ve CRS
-        box_db = QGroupBox("Şema ve Dosya Konumu")
-        form_db = QFormLayout(box_db)
+        box_db = QGroupBox("1. Şema ve dosya")
+        lay_db = QVBoxLayout(box_db)
+        lay_db.setSpacing(6)
+        form_db = QFormLayout()
         form_db.setSpacing(8)
 
-        # Şema Seçici (MPYY 1.1.7 vs Yerel NİP)
         self.cmb_db_schema = QComboBox()
         for simge, metin, sema in (
                 ("schema_resmi.png", "Resmî MPYY 1.1.7 XSD (87 katman)", SCHEMA_MPYY_117),
                 ("schema_birlesik.png", "Birleşik MPYY (alan, çizgi, nokta)", SCHEMA_BIRLESIK),
-                ("schema_yerel.png", "PLN3113 Yerel NİP (MpyyNipDB 1/5000)", SCHEMA_YEREL_NIP)):
+                ("schema_yerel.png", "PLN3113 yerel NİP (MpyyNipDB 1/5000)", SCHEMA_YEREL_NIP)):
             self.cmb_db_schema.addItem(QIcon(os.path.join(PLUGIN_DIR, "icons", simge)), metin, sema)
         self.cmb_db_schema.setIconSize(QSize(20, 20))
-        self.cmb_db_schema.setToolTip("Resmî MPYY 1.1.7 XSD şeması (Bakanlık e-Plan & Ek-1e, 87 katman) veya "
-                                      "PLN3113 yerel NİP şablonu (5 katman + tablo + QML)")
+        self.cmb_db_schema.setToolTip("Resmî MPYY 1.1.7 XSD (Bakanlık e-Plan ve Ek-1e, 87 katman), aynı şemanın "
+                                      "üç katmanlı birleşik çizim biçimi ya da PLN3113 yerel NİP şablonu (5 katman "
+                                      "ve tablo).")
         self.cmb_db_schema.currentIndexChanged.connect(self._on_db_schema_changed)
-        form_db.addRow("Plan Şeması / Standart:", self.cmb_db_schema)
+        form_db.addRow("Şema:", self.cmb_db_schema)
 
-        # GPKG Dosya Yolu Seçici
         path_box = QHBoxLayout()
         self.txt_db_path = QLineEdit()
-        self.txt_db_path.setPlaceholderText("Örn: C:/Projeler/1_5000_Nazim_Imar_Plani.gpkg")
+        self.txt_db_path.setPlaceholderText("C:/Projeler/1_5000_Nazim_Imar_Plani.gpkg")
+        self.txt_db_path.setToolTip("Oluşturulacak GeoPackage dosyası. Bu adla bir dosya varsa veritabanı "
+                                    "yazılmaz; başka bir ad seçin.")
         default_dir = QgsProject.instance().homePath() or os.path.expanduser("~/Documents")
         default_file = os.path.join(default_dir, "1_5000_Nazim_Imar_Plani.gpkg").replace("\\", "/")
         self.txt_db_path.setText(default_file)
         self.btn_db_browse = QPushButton("...")
+        self.btn_db_browse.setToolTip("Dosya konumunu seçin")
         self.btn_db_browse.setFixedWidth(32)
         self.btn_db_browse.setCursor(_POINTING_HAND)
         self.btn_db_browse.clicked.connect(self._browse_db_path)
         path_box.addWidget(self.txt_db_path)
         path_box.addWidget(self.btn_db_browse)
-        form_db.addRow("Hedef GeoPackage (.gpkg):", path_box)
+        form_db.addRow("Dosya:", path_box)
 
-        # CRS Seçici
         self.crs_db_selector = QgsProjectionSelectionWidget()
         self.crs_db_selector.setCrs(QgsCoordinateReferenceSystem("EPSG:5253"))
-        form_db.addRow("Projeksiyon / CRS:", self.crs_db_selector)
+        self.crs_db_selector.setToolTip("Planın koordinat sistemi: metre birimli bir TM dilimi (ör. EPSG:5253). "
+                                        "Coğrafi (derece) KRS kabul edilmez.")
+        form_db.addRow("Koordinat sistemi:", self.crs_db_selector)
+        lay_db.addLayout(form_db)
 
-        layout.addWidget(box_db)
-
-        # Seçenekler
-        box_opts = QGroupBox("Seçenekler")
+        box_opts = QgsCollapsibleGroupBox("Seçenekler")
+        box_opts.setToolTip("Hepsi açık başlar; kapatılan adım atlanır.")
         opts_lay = QVBoxLayout(box_opts)
         opts_lay.setSpacing(6)
-
         self.chk_db_load_layers = QCheckBox("Katmanları projeye ekle")
-        self.chk_db_load_layers.setToolTip("Üretilen katmanları mevcut QGIS projesine otomatik ekle")
+        self.chk_db_load_layers.setToolTip("Oluşturulan katmanları projeye ekler; kapalıysa yalnız dosya yazılır.")
         self.chk_db_load_layers.setChecked(True)
         opts_lay.addWidget(self.chk_db_load_layers)
-
         self.chk_db_apply_styles = QCheckBox("Resmî lejant stillerini bağla")
-        self.chk_db_apply_styles.setToolTip("MPYY resmî lejant stillerini (.qml / SLD) otomatik bağla")
+        self.chk_db_apply_styles.setToolTip("Katmanlara resmî e-Plan renklerini ve taramalarını bağlar.")
         self.chk_db_apply_styles.setChecked(True)
         opts_lay.addWidget(self.chk_db_apply_styles)
-
         self.chk_db_setup_forms = QCheckBox("Öznitelik formlarını kur")
-        self.chk_db_setup_forms.setToolTip("Hiyerarşik öznitelik formlarını ve açılır menü (Value Map) kurallarını kur")
+        self.chk_db_setup_forms.setToolTip("Kod listeli açılır kutularla öznitelik formlarını kurar.")
         self.chk_db_setup_forms.setChecked(True)
         opts_lay.addWidget(self.chk_db_setup_forms)
-
         self.chk_db_setup_relations = QCheckBox("Fonksiyon ilişkilerini kur")
-        self.chk_db_setup_relations.setToolTip("Çoklu fonksiyon ilişkilerini (Relations: alanlar-5000 <-> fonksiyonlar) aktifleştir")
+        self.chk_db_setup_relations.setToolTip("Yerel NİP şemasında alanlar-5000 ile fonksiyon tablosu arasındaki "
+                                               "1-N ilişkiyi kurar.")
         self.chk_db_setup_relations.setChecked(True)
         opts_lay.addWidget(self.chk_db_setup_relations)
+        box_opts.setCollapsed(True)
+        lay_db.addWidget(box_opts)
 
-        layout.addWidget(box_opts)
-
-        # Buton
-        self.btn_create_db = QPushButton("🚀 Veritabanını Oluştur")
-        self.btn_create_db.setToolTip("MPYY 1.1.7 NİP çizim veritabanını oluştur ve katmanları yükle")
+        self.btn_create_db = QPushButton("Veritabanını oluştur")
         self.btn_create_db.setObjectName("PrimaryButton")
         self.btn_create_db.setCursor(_POINTING_HAND)
         self.btn_create_db.clicked.connect(self._on_create_database)
-        layout.addWidget(self.btn_create_db)
+        lay_db.addWidget(self.btn_create_db)
+        layout.addWidget(box_db)
 
-        self.btn_nip_audit = QPushButton("🔍 NİP Denetimi")
+        box_denetim = QGroupBox("2. Denetim ve e-Plan teslimi")
+        box_denetim.setToolTip("Projede yüklü plan veritabanı denetlenir ve aktarılır.")
+        lay_den = QVBoxLayout(box_denetim)
+        lay_den.setSpacing(6)
+        self.btn_nip_audit = QPushButton("NİP denetimi")
         self.btn_nip_audit.setToolTip(
             "Yüklü MPYY 1.1.7 NİP veritabanını baştan sona denetler; bulguları haritaya ekler. "
             "Her katmanın öznitelik tablosundaki ⚠ Kontrol sütunu da nesne başına sorunu gösterir.")
         self.btn_nip_audit.setObjectName("SecondaryButton")
         self.btn_nip_audit.setCursor(_POINTING_HAND)
         self.btn_nip_audit.clicked.connect(self._on_run_nip_audit)
-        layout.addWidget(self.btn_nip_audit)
-
-        self.btn_birlesik_aktar = QPushButton("📤 Resmî MPYY'ye aktar (e-Plan)")
-        self.btn_birlesik_aktar.setToolTip(
-            "Birleşik şemada çizilen planı MPYY 1.1.7 XSD tablolarına dağıtır; "
-            "plan fonksiyonu, Kontrol ve Yolorta enkesit alanları atılır.")
-        self.btn_birlesik_aktar.setObjectName("SecondaryButton")
-        self.btn_birlesik_aktar.setCursor(_POINTING_HAND)
-        self.btn_birlesik_aktar.clicked.connect(self._on_birlesik_aktar)
-        self.btn_eplan_denetim = QPushButton("✅ e-Plan'a hazır mı? (ön denetim)")
+        lay_den.addWidget(self.btn_nip_audit)
+        self.btn_eplan_denetim = QPushButton("e-Plan'a hazır mı? (ön denetim)")
         self.btn_eplan_denetim.setToolTip(
             "Aktarımdan önce planı denetler: kod listesi değerleri, eksik zorunlu öznitelik, fonksiyonu "
             "seçilmemiş adalar, tek parçalı tabloya gidecek çok parçalı nesneler, koordinat sistemi, geçersiz "
@@ -1126,84 +1122,46 @@ class TireNipDockWidget(QDockWidget):
         self.btn_eplan_denetim.setObjectName("SecondaryButton")
         self.btn_eplan_denetim.setCursor(_POINTING_HAND)
         self.btn_eplan_denetim.clicked.connect(self._on_eplan_denetim)
-        layout.addWidget(self.btn_eplan_denetim)
-        layout.addWidget(self.btn_birlesik_aktar)
+        lay_den.addWidget(self.btn_eplan_denetim)
+        self.btn_birlesik_aktar = QPushButton("Resmî MPYY'ye aktar (e-Plan)")
+        self.btn_birlesik_aktar.setToolTip(
+            "Birleşik şemada çizilen planı MPYY 1.1.7 XSD tablolarına dağıtır; plan fonksiyonu, Kontrol ve "
+            "Yolorta enkesit alanları atılır. Kaydedilmemiş düzenleme varsa önce uyarır.")
+        self.btn_birlesik_aktar.setObjectName("SecondaryButton")
+        self.btn_birlesik_aktar.setCursor(_POINTING_HAND)
+        self.btn_birlesik_aktar.clicked.connect(self._on_birlesik_aktar)
+        lay_den.addWidget(self.btn_birlesik_aktar)
+        layout.addWidget(box_denetim)
 
-        # Bilgilendirme Kartı: Üretilecek Katman Şeması
-        self.box_schema = QGroupBox("Oluşturulacak Katmanlar")
+        self.box_schema = QGroupBox("Şemanın katmanları")
         schema_lay = QVBoxLayout(self.box_schema)
-        self.schema_html = QLabel(
-            "<div style='font-size:8.5pt; line-height:1.45;'>"
-            "• <b>Alanlar (58 Poligon Katmanı)</b>: GelismeKonut, MevcutKonut, DonusumKonutAlanlari, KentselCalisma, "
-            "AcikYesilAlan, EgitimTesisAlani, SaglikTesisAlani, PlanSiniri, YolDuzenlemeAlanlari, AfetHizmetAlani, AraziKoruma vb.<br/>"
-            "• <b>Çizgiler (23 Çizgi Katmanı)</b>: KarayoluGuzergahi, Demiryolu, AdaKenari, ManiaSiniri, SuUlasimBaglantisi vb.<br/>"
-            "• <b>Noktalar (6 Nokta Katmanı)</b>: Heliport, OzelKanunlarlaBelirlenenAlan, Merkez vb.<br/>"
-            "• <b>Ek-1e Sembol Kataloğu (mpyy_detay_katalogu)</b>: 199 adet mevzuat sembolü ve detay sınıflandırması.<br/>"
-            "• <b>Resmî e-Plan SLD Stilleri & Formlar</b>: Her katman için Bakanlık e-Plan renkleri, taramaları ve ValueMap açılır menüleri hazır."
-            "</div>"
-        )
+        self.schema_html = QLabel("")
         self.schema_html.setWordWrap(True)
         schema_lay.addWidget(self.schema_html)
         layout.addWidget(self.box_schema)
 
-        layout.addStretch()
+        layout.addStretch(1)
+        self._on_db_schema_changed()
         return tab
 
     def _on_db_schema_changed(self, index=0):
         schema_type = self.cmb_db_schema.currentData()
+        ipucu, metin = self.DB_SEMA_ACIKLAMALARI.get(schema_type, self.DB_SEMA_ACIKLAMALARI[SCHEMA_MPYY_117])
+        self.btn_create_db.setText("Veritabanını oluştur")
+        self.btn_create_db.setToolTip("Seçilen şemada boş plan veritabanını oluşturur ve katmanları projeye ekler.")
+        self.box_schema.setToolTip(ipucu)
+        self.schema_html.setText(metin)
         if schema_type == SCHEMA_BIRLESIK:
-            self.btn_create_db.setText("🚀 Veritabanını Oluştur")
-            self.btn_create_db.setToolTip("Birleşik MPYY 1.1.7 NİP veritabanını oluştur ve katmanları yükle")
-            self.box_schema.setTitle("Oluşturulacak Katmanlar")
-            self.box_schema.setToolTip("Resmî MPYY 1.1.7 şeması, geometri başına tek katmanda")
-            self.schema_html.setText(
-                "<div style='font-size:8.5pt; line-height:1.45;'>"
-                "• <b>Alanlar, Çizgiler, Noktalar</b>: bütün planı üç katmanda çizersiniz. Her nesneye "
-                "Ek-1e listesinden plan fonksiyonu seçilir; MPYY türü ve tür kodları kendiliğinden dolar, "
-                "form yalnız o türün alanlarını gösterir.<br/>"
-                "• <b>Lejant</b>: yalnız çizdiğiniz türler görünür; resmî e-Plan SLD stilleri.<br/>"
-                "• <b>Yolorta</b>: şerit sayıları, şerit, refüj ve kaldırım genişlikleri; YolGenisligi bunlardan hesaplanır.<br/>"
-                "• <b>e-Plan teslimi</b>: 'Resmî MPYY'ye aktar' nesneleri 87 XSD tablosuna dağıtır."
-                "</div>"
-            )
             self.chk_db_setup_relations.setEnabled(False)
             return
         if schema_type == SCHEMA_YEREL_NIP:
-            self.btn_create_db.setText("🚀 Veritabanını Oluştur")
-            self.btn_create_db.setToolTip("PLN3113 yerel NİP veritabanını oluştur ve katmanları yükle")
-            self.box_schema.setTitle("Oluşturulacak Katmanlar")
-            self.box_schema.setToolTip("PLN3113 Yerel NİP (MpyyNipDB) katmanları")
-            self.schema_html.setText(
-                "<div style='font-size:8.5pt; line-height:1.45;'>"
-                "• <b>alanlar-5000 (Poligon)</b>: 1/5000 NİP arazi kullanım fonksiyon lekeleri ve alan kullanım kararları.<br/>"
-                "• <b>cizgiler_5000_v2 (Çizgi)</b>: 1/5000 NİP yol aksları, plan onama sınırı, koruma kuşakları ve hatlar.<br/>"
-                "• <b>fonksiyonlar-5000_tablo (Öznitelik Tablosu)</b>: 1-N ilişkili çoklu fonksiyon, lejant kodu ve alt detay tanımları.<br/>"
-                "• <b>5000_revizyon_planonama_snr & yollar_ve_Adalar_icin_cizgiler</b>: Yardımcı sınır ve yol/ada aks katmanları.<br/>"
-                "• <b>layer_styles & Hazır QML Lejantı</b>: GeoPackage içinde gömülü resmî renk paleti ve QML form/ilişki tanımları."
-                "</div>"
-            )
             self.chk_db_setup_relations.setEnabled(True)
             self.chk_db_setup_relations.setChecked(True)
-        else:
-            self.btn_create_db.setText("🚀 Veritabanını Oluştur")
-            self.btn_create_db.setToolTip("MPYY 1.1.7 NİP çizim veritabanını oluştur ve katmanları yükle")
-            self.box_schema.setTitle("Oluşturulacak Katmanlar")
-            self.box_schema.setToolTip("Resmî MPYY 1.1.7 NİP katmanları ve hiyerarşisi")
-            self.schema_html.setText(
-                "<div style='font-size:8.5pt; line-height:1.45;'>"
-                "• <b>Alanlar (58 Poligon Katmanı)</b>: GelismeKonut, MevcutKonut, DonusumKonutAlanlari, KentselCalisma, "
-                "AcikYesilAlan, EgitimTesisAlani, SaglikTesisAlani, PlanSiniri, YolDuzenlemeAlanlari, AfetHizmetAlani, AraziKoruma vb.<br/>"
-                "• <b>Çizgiler (23 Çizgi Katmanı)</b>: KarayoluGuzergahi, Demiryolu, AdaKenari, ManiaSiniri, SuUlasimBaglantisi vb.<br/>"
-                "• <b>Noktalar (6 Nokta Katmanı)</b>: Heliport, OzelKanunlarlaBelirlenenAlan, Merkez vb.<br/>"
-                "• <b>Ek-1e Sembol Kataloğu (mpyy_detay_katalogu)</b>: 199 adet mevzuat sembolü ve detay sınıflandırması.<br/>"
-                "• <b>Resmî e-Plan SLD Stilleri & Formlar</b>: Her katman için Bakanlık e-Plan renkleri, taramaları ve ValueMap açılır menüleri hazır."
-                "</div>"
-            )
 
     def _browse_db_path(self):
         filename, _ = QFileDialog.getSaveFileName(
             self,
-            "1/5000 NİP GeoPackage Dosyasını Seçin veya Oluşturun",
+            "Plan veritabanı dosyası",
             self.txt_db_path.text() or "",
             "GeoPackage (*.gpkg)"
         )
@@ -1215,7 +1173,7 @@ class TireNipDockWidget(QDockWidget):
     def _on_create_database(self):
         gpkg_path = self.txt_db_path.text().strip()
         if not gpkg_path:
-            QMessageBox.warning(self, "Eksik Bilgi", "Lütfen geçerli bir GeoPackage dosya yolu belirtin.")
+            QMessageBox.warning(self, "Plan veritabanı", "GeoPackage dosyasının yolunu yazın ya da seçin.")
             return
 
         from .core.arayuz import hata_goster
@@ -1238,7 +1196,7 @@ class TireNipDockWidget(QDockWidget):
         if acik:
             QMessageBox.warning(
                 self, "Dosya açık",
-                f"{os.path.basename(gpkg_path)} dosyasından projede {len(acik)} katman açık "
+                f"{os.path.basename(gpkg_path)} dosyasından projede {sayi(len(acik))} katman açık "
                 f"({', '.join(acik[:4])}{' ...' if len(acik) > 4 else ''}).\n\nYeni veritabanını başka bir "
                 "adla oluşturun ya da önce bu katmanları projeden kaldırıp dosyayı silin.")
             return
@@ -1272,9 +1230,9 @@ class TireNipDockWidget(QDockWidget):
                 f"Koordinat sistemi: {crs_adi}\n"
             )
             if loaded_names:
-                msg += f"Projeye yüklenen katmanlar ({len(loaded_names)}):\n- " + "\n- ".join(loaded_names[:15])
+                msg += f"Projeye yüklenen katmanlar ({sayi(len(loaded_names))}):\n- " + "\n- ".join(loaded_names[:15])
                 if len(loaded_names) > 15:
-                    msg += f"\n... ve {len(loaded_names) - 15} katman daha."
+                    msg += f"\n... ve {sayi(len(loaded_names) - 15)} katman daha."
 
             QMessageBox.information(self, "Veritabanı hazır", msg)
 
