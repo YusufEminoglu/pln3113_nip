@@ -15,8 +15,6 @@ import numpy as np
 from qgis.core import (
     QgsFeature,
     QgsFeatureSink,
-    QgsField,
-    QgsFields,
     QgsGeometry,
     QgsPointXY,
     QgsProcessing,
@@ -174,18 +172,18 @@ class OnCepheBulucuAlgorithm(PlanXBaseAlgorithm):
         far = len(best) - len(within)
         feedback.setProgress(60.0)
 
-        fields = QgsFields(source_poly.fields())
-        fields.append(QgsField("poly_fid", FIELD_LONG))
-        fields.append(QgsField("servis_mesafe_m", FIELD_DOUBLE))
+        # Girdide önceki koşudan poly_fid / servis_mesafe_m varsa düşer, yeni değerler aynı adla yazılır.
+        fields, kept = self.make_output_fields(("poly_fid", FIELD_LONG), ("servis_mesafe_m", FIELD_DOUBLE),
+                                               base=source_poly.fields(), feedback=feedback)
         sink_lines, dest_lines = self.parameterAsSink(
             parameters, self.OUTPUT_LINES, context, fields, QgsWkbTypes.Type.LineString, crs)
         sink_pts, dest_pts = self.parameterAsSink(
             parameters, self.OUTPUT_POINTS, context, fields, QgsWkbTypes.Type.Point, crs)
-        n_src = len(source_poly.fields())
         for k in within:
             feat = feats[int(owner[k])]
             mesafe = round(float(dist[k]) / unit, 2)
-            attrs = list(feat.attributes())[:n_src] + [int(feat.id()), mesafe]
+            girdi = feat.attributes()
+            attrs = [girdi[i] for i in kept] + [int(feat.id()), mesafe]
             cephe = QgsPointXY(float(mids[k, 0]), float(mids[k, 1]))
             yol = QgsPointXY(float(proj[k, 0]), float(proj[k, 1]))
             if sink_lines is not None:

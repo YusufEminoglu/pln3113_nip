@@ -21,7 +21,7 @@ from qgis.core import (
     QgsWkbTypes,
 )
 
-import numpy as np
+import math
 
 from ..core.planx_engine.planx_base import (
     CANCELLED_MESSAGE,
@@ -45,24 +45,46 @@ def parse_radii_text(text):
                              unit_suffixes=("m",))
 
 
-def sure_tahmini(katman, yaricaplar, transform_context=None, metrik_ornek=64, global_ornek=8):
-    """Space Syntax'ın bu bilgisayardaki süresi: (saniye, segment sayısı).
+#: Süre tahmininin katsayıları (s): bu makinede öğrencinin 30.433 parçalık ağında köken başına ölçüldü
+#: (400/800/1200 m: 0,26/0,57/1,21 ms; global: 166 ms). Metrik yarıçapta köken başına süre yarıçap
+#: içindeki segment sayısıyla, global yarıçapta bütün segment sayısıyla büyür.
+_SURE_SABIT = 1.4e-4
+_SURE_SEGMENT = 1.67e-7
+_SURE_GLOBAL = 5.5e-6
+#: Yol ağı kapsamın yalnız bir kısmını doldurur: yarıçap içindeki segment sayısı ortalama yoğunlukla
+#: bulunanın bu katı alınır (kent çekirdeği ortalamadan yoğun).
+_YOGUNLUK_KATI = 2.5
 
-    Segment grafı kurulur ve her yarıçapta eşit aralıklı birkaç kökende aynı motor çekirdeği
-    ölçülür (syntax.time_per_origin); köken başına süre segment sayısıyla çarpılır. Panel, büyük
-    ağda (5.000 parça üstü) koşudan önce bunu gösterip onay ister. ``katman``: çizgi katmanı.
+
+def yaricap_ici(n, alan_m2, yaricap_m):
+    """Yarıçap içindeki ortalama segment (ya da düğüm) sayısı: yoğunluk x daire alanı, en çok n."""
+    yogunluk = n / max(alan_m2, 1.0)
+    return float(min(n, _YOGUNLUK_KATI * yogunluk * math.pi * yaricap_m * yaricap_m))
+
+
+def katman_alani_m2(katman, transform_context=None):
+    """Katman kapsamının yer metresi cinsinden alanı (kapsam ve KRS ölçeğinden; geometri okunmaz)."""
+    kapsam = katman.extent()
+    birim = layer_units_per_metre(katman.crs(), kapsam, transform_context)
+    return max(kapsam.width(), 1.0) * max(kapsam.height(), 1.0) / (birim * birim)
+
+
+def sure_tahmini(katman, yaricaplar, transform_context=None):
+    """Space Syntax'ın yaklaşık süresi: (saniye, segment sayısı), geometri okunmadan (1 s altında).
+
+    Segment sayısı katmanın nesne sayısı, yoğunluk kapsam alanından; köken başına süre metrik yarıçapta
+    yarıçap içindeki segment sayısıyla, global yarıçapta bütün segmentlerle orantılıdır (katsayılar
+    öğrenci verisinde ölçüldü). Panel, büyük ağda (5.000 parça üstü) koşudan önce bunu gösterip onay
+    ister; tahmin yaklaşıktır.
     """
-    polylines, _ = PlanXBaseAlgorithm.source_polylines(katman)
-    per_metre = 1.0
-    if any(r is not None for r in yaricaplar):
-        per_metre = layer_units_per_metre(katman.sourceCrs(), katman.sourceExtent(), transform_context)
-    seg_graph = graphs.build_segment_graph(polylines)
-    n = seg_graph.n
+    n = max(0, int(katman.featureCount()))
+    alan = katman_alani_m2(katman, transform_context) if any(r is not None for r in yaricaplar) else 1.0
     toplam = 0.0
     for r in yaricaplar:
-        k = global_ornek if r is None else metrik_ornek
-        origins = np.unique(np.linspace(0, n - 1, max(1, min(k, n))).round().astype(np.int64))
-        toplam += syntax.time_per_origin(seg_graph, None if r is None else r * per_metre, origins) * n
+        if r is None:
+            toplam += _SURE_GLOBAL * n * n
+        else:
+            toplam += (_SURE_SABIT + _SURE_SEGMENT * yaricap_ici(n, alan, r)) * n
     return toplam, n
 
 
@@ -151,7 +173,8 @@ class SpaceSyntaxAlgorithm(PlanXBaseAlgorithm):
                 (f"MD_{lab}", DOUBLE), (f"NAIN_{lab}", DOUBLE),
                 (f"CH_{lab}", DOUBLE), (f"NACH_{lab}", DOUBLE)
             ]
-        fields = self.make_fields(*specs, base=network.fields())
+        # Kendi çıktısında yeniden koşuda eski NAIN_/NACH_... sütunları düşer, yeni değerler aynı adla.
+        fields, kept = self.make_output_fields(*specs, base=network.fields(), feedback=feedback)
 
         results = []
         for ri, r in enumerate(radii):
@@ -175,13 +198,13 @@ class SpaceSyntaxAlgorithm(PlanXBaseAlgorithm):
             parameters, self.OUTPUT, context, fields,
             QgsWkbTypes.Type.LineString, network.sourceCrs()
         )
-        n_src = len(network.fields())
         for s in range(seg_graph.n):
             f = QgsFeature(fields)
             f.setGeometry(QgsGeometry.fromPolylineXY(
                 [QgsPointXY(float(x), float(y)) for x, y in polylines[s]]
             ))
-            attrs = list(line_feats[s].attributes())[:n_src]
+            girdi = line_feats[s].attributes()
+            attrs = [girdi[k] for k in kept]
             attrs.append(int(seg_graph.connectivity[s]))
             for res in results:
                 attrs += [
