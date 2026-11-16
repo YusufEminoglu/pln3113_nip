@@ -90,8 +90,10 @@ class NipEklentiPlugin:
 
     def unload(self):
         """Eklenti kapatılırken temizlik yapar."""
+        from .core.nip_birlesik import baglantilari_coz
         from .core.nip_checks import unregister_functions
         unregister_functions()
+        baglantilari_coz()  # lejant izlemenin katman sinyallerine bağları
         if self.action_guide:
             self.iface.removePluginMenu(MENU_NAME, self.action_guide)
             del self.action_guide
