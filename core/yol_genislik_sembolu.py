@@ -99,9 +99,9 @@ def genislik_sembolu() -> QgsLineSymbol:
     return sembol
 
 
-# Sembol (ve yazıları) 1:15.000 ve daha uzak ölçekte çizilmez (QGIS sınırı dışarıda bırakır): orada
-# daire 1,1 mm'den, yazısı 0,5 mm'den küçüktür; çizimi yine her aks için geometri hesaplatırdı.
-# 1:10.000 ve daha yakında (1:5000 pafta dahil) çizim aynıdır.
+# Sembol (ve yazıları) 1:15.000'den daha uzak ölçeklerde çizilmez (tam 1:15.000'de çizilip çizilmemesi
+# QGIS'in sınır yuvarlamasına bağlıdır): orada daire 1,1 mm'den, yazısı 0,5 mm'den küçüktür; çizimi yine
+# her aks için geometri hesaplatırdı. 1:10.000 ve daha yakında (1:5000 pafta dahil) çizim aynıdır.
 EN_UZAK_OLCEK = 15000
 
 
