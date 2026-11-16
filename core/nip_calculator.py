@@ -17,10 +17,12 @@ from qgis.core import (
     QgsWkbTypes
 )
 
+from .kullanim_sinifi import dop_turu as kullanim_dop_turu
+from .kullanim_sinifi import ek2_kategorisi, karma_mi, konut_kademesi, taninir_mi, tur_bul
+from .plan_bilancosu import IC_YOL_SINIFLARI, KONUT_TURLERI, KonutAdasi, dagit, yerel_donati_mi
 from .statu import statu_mu
 from .tire_constants import (
     resolve_nip_density,
-    identify_facility_category,
     MPYY_DONATI_STANDARTLARI,
     get_employment_for_function,
     get_trips_for_function,
@@ -30,7 +32,6 @@ from .tire_constants import (
     OZEL_TAHSIS_ANAHTARLAR,
     DOP_DISI_ANAHTARLAR,
     DOP_YASAL_SINIR_YUZDE,
-    ada_nufusu,
     dop_orani_hesapla,
     dop_uygunluk_metni,
     ek2_degerlendir,
@@ -103,13 +104,15 @@ def metre_birimli_mi(crs) -> bool:
     return crs.mapUnits() == metre
 
 
-def transform_layer_geometries(layer, target_crs, transform_context):
-    """Katman geometrilerini hedef KRS'ye dönüştürür. Dönüş: (geometriler, başarısız_sayısı)."""
+def transform_layer_geometries(layer, target_crs, transform_context, istek=None):
+    """Katman geometrilerini hedef KRS'ye dönüştürür. Dönüş: (geometriler, başarısız_sayısı).
+
+    ``istek``: QgsFeatureRequest (ör. birleşik şemanın çizgi katmanında yalnız yol aksları)."""
     xform = None
     if layer.crs().isValid() and target_crs.isValid() and layer.crs() != target_crs:
         xform = QgsCoordinateTransform(layer.crs(), target_crs, transform_context)
     geoms, basarisiz = [], 0
-    for f in layer.getFeatures():
+    for f in (layer.getFeatures(istek) if istek is not None else layer.getFeatures()):
         g = f.geometry()
         if g is None or g.isEmpty():
             continue
@@ -152,6 +155,7 @@ def yol_kirilim_satirlari(dop: dict, nufus: int = 0) -> list:
     kirilim = dop.get("yol_kirilim") or {}
     if not kirilim:
         return []
+    from .arayuz import sayi, yuzde
     plan = max(1.0, dop.get("toplam_plan_alani_m2") or 0.0)
     yol = max(1.0, sum(kirilim.values()))
     satirlar = []
@@ -159,9 +163,9 @@ def yol_kirilim_satirlari(dop: dict, nufus: int = 0) -> list:
         m2 = kirilim.get(kod, 0.0)
         if kod == "belirsiz" and m2 < 0.5:
             continue
-        aciklama = f"Yol platformunun %{m2 / yol * 100.0:.1f}'i"
+        aciklama = f"Yol platformunun {yuzde(m2 / yol * 100.0, 1)}'i"
         if kod == "Kaldirim" and nufus:
-            aciklama += f"; kişi başı {m2 / nufus:.2f} m²"
+            aciklama += f"; kişi başı {sayi(m2 / nufus, 2)} m²"
         if kod == "belirsiz":
             aciklama = "DigerYolNesneTip ya da fonksiyonu boş platform parçası"
         satirlar.append((f"   {ad}", round(m2, 2), round(m2 / 10000.0, 2), round(m2 / plan * 100.0, 2), aciklama))
@@ -240,6 +244,45 @@ def yol_alani_aciklamasi(dop: dict) -> str:
     return f"Tahmini: adalar toplamının %{pay:.0f}'i (sınır ya da yol poligonu gerekli)"
 
 
+def _aks_istegi(yol_layer):
+    """Birleşik şemanın çizgi katmanında (mpyy_tur alanı var) yalnız yol aksları (Yolorta) okunur: ada
+    kenarı ve öbür çizgiler yol uzunluğuna ve iç yol payına girmez."""
+    if yol_layer is None or yol_layer.fields().indexOf("mpyy_tur") < 0:
+        return None
+    from qgis.core import QgsFeatureRequest
+    return QgsFeatureRequest().setFilterExpression("\"mpyy_tur\" = 'Yolorta'")
+
+
+def ic_yol_orani(yol_layer, ic_yol_siniflari=IC_YOL_SINIFLARI):
+    """Yol platformunun iç yol (ikinci derece yol) payı, aksların uzunluk x genişlik ağırlığıyla.
+
+    Plan bilançosuyla aynı kural (Ek-1e açıklama 1: brüt yapı alanına iç yollar girer): YolTip'i boş aks
+    ikinci derece (iç yol) sayılır; YolGenisligi'ı olmayan aks ağırlık almaz.
+    Dönüş: (oran ya da ağırlık yoksa None, tipi boş aks sayısı).
+    """
+    if yol_layer is None:
+        return None, 0
+    alanlar = yol_layer.fields()
+    i_tip, i_gen = alanlar.indexOf("YolTip"), alanlar.indexOf("YolGenisligi")
+    agirlik, tipsiz = {}, 0
+    istek = _aks_istegi(yol_layer)
+    for f in (yol_layer.getFeatures(istek) if istek is not None else yol_layer.getFeatures()):
+        if not f.hasGeometry():
+            continue
+        try:
+            w = float(f.attribute(i_gen) or 0.0) if i_gen >= 0 else 0.0
+        except (TypeError, ValueError):
+            w = 0.0
+        tip = f.attribute(i_tip) if i_tip >= 0 else None
+        if tip is None or (hasattr(tip, "isNull") and tip.isNull()) or str(tip).strip() in ("", "NULL"):
+            tip, tipsiz = "2DereceYol", tipsiz + 1
+        agirlik[str(tip)] = agirlik.get(str(tip), 0.0) + f.geometry().length() * w
+    toplam = sum(agirlik.values())
+    if toplam <= 0:
+        return None, tipsiz
+    return sum(v for t, v in agirlik.items() if t in ic_yol_siniflari) / toplam, tipsiz
+
+
 def prepare_boundary_and_roads(target_crs, transform_context, distance_area,
                                sinir_layer=None, yol_layer=None):
     """Plan onama sınırını ve yol akslarını ada katmanının KRS'sine taşır (dock da kullanabilir).
@@ -259,7 +302,7 @@ def prepare_boundary_and_roads(target_crs, transform_context, distance_area,
                 f"Plan onama sınırı {sinir_layer.crs().authid()} -> {target_crs.authid()} KRS'sine dönüştürüldü.")
     yol_uzunlugu_m = 0.0
     if yol_layer is not None:
-        geoms, bas = transform_layer_geometries(yol_layer, target_crs, transform_context)
+        geoms, bas = transform_layer_geometries(yol_layer, target_crs, transform_context, _aks_istegi(yol_layer))
         if bas:
             uyarilar.append(f"Yol katmanının {bas} geometrisi ada KRS'sine dönüştürülemedi ve atlandı.")
         for g in geoms:
@@ -268,6 +311,38 @@ def prepare_boundary_and_roads(target_crs, transform_context, distance_area,
             uyarilar.append(
                 f"Yol aksları {yol_layer.crs().authid()} -> {target_crs.authid()} KRS'sine dönüştürüldü.")
     return sinir_geom, yol_uzunlugu_m, uyarilar
+
+
+class FonksiyonSutunuHatasi(ValueError):
+    """Seçili fonksiyon sütununun değerleri plan fonksiyonu olarak tanınmadı (büyük olasılıkla yanlış
+    sütun: kimlik, ada numarası ...). Hesap sonuç üretmeden durur."""
+
+
+# Konut alanlarının kademe kodu alanları (birleşik ve resmî şema) ve kavşak adası işareti
+KONUT_KOD_ALANLARI = tuple(KONUT_TURLERI.values())  # GelismeKonutAlaniYogunluk, MevcutKonutYogunluk
+KAVSAK_ALANI = "KavsakTuru"  # plan_araclari.KAVSAK_ALANI: kavşak adası iç yoldur (plan bilançosu)
+ASGARI_TANINAN_PAY = 0.5  # panel ve algoritma: alanın yarısından azı tanınırsa koşu reddedilir
+
+
+def _bos(v) -> bool:
+    return v is None or (hasattr(v, "isNull") and v.isNull()) or str(v).strip() in ("", "NULL")
+
+
+def _poligon_parcalari(g):
+    """Kesişimin poligon parçaları; sınır çizgisine değen çizgi ve nokta parçaları atılır.
+
+    Ada sınıra bir kenarıyla da değiyorsa kesişim GeometryCollection (poligon + çizgi) döner; poligon
+    parçası sınır içindeki gerçek ada parçasıdır, atılmamalıdır. Poligon yoksa None.
+    """
+    if g is None or g.isEmpty():
+        return None
+    if g.type() == QgsWkbTypes.GeometryType.PolygonGeometry:
+        return g
+    parcalar = [p for p in g.asGeometryCollection()
+                if not p.isEmpty() and p.type() == QgsWkbTypes.GeometryType.PolygonGeometry]
+    if not parcalar:
+        return None
+    return parcalar[0] if len(parcalar) == 1 else QgsGeometry.collectGeometry(parcalar)
 
 
 class NipCalculatorEngine:
@@ -281,7 +356,7 @@ class NipCalculatorEngine:
         features: list[QgsFeature],
         source_fields: QgsFields,
         fonksiyon_col: str,
-        projeksiyon_nufus: int = 65000,
+        projeksiyon_nufus: int | None = 65000,
         distance_area: QgsDistanceArea = None,
         sinir_geom: QgsGeometry | None = None,
         yol_uzunlugu_m: float = 0.0,
@@ -295,10 +370,22 @@ class NipCalculatorEngine:
         yol_alani_m2: float = 0.0,
         yol_kirilim_m2: dict | None = None,
         feedback=None,
-        ek2_nufus: int | None = None
+        ek2_nufus: int | None = None,
+        ic_yol_orani: float | None = None,
+        katman_turu: str | None = None,
+        asgari_taninan_pay: float | None = None,
     ) -> tuple[list[dict], dict]:
         """Tüm öznitelikleri, Kamu-Özel dengesini, DOP ve kent karakter tablolarını üretir.
 
+        Nüfus plan bilançosuyla aynı hesaptır (MPYY Ek-1e açıklama 1): konut adasının Ek-1e yoğunluk
+        kademesi (kod alanı, YogunlukDeger ya da fonksiyon adı; plan_bilancosu.kademe) brüt yapı alanıyla
+        çarpılır. Brüt yapı alanı = konut adası + yerel donatı (Ek-2 kategorileri, kent ölçekliler hariç)
+        ve iç yolun (kavşak adaları ve çizilmiş yol platformunun ikinci derece yol payı) konut alanına
+        oranla dağıtılan payı (plan_bilancosu.dagit). Ticaret-konut gibi karma kullanımlara MPYY kademe
+        vermez: nüfusa katılmaz.
+
+        projeksiyon_nufus: plan hedef yılı nüfusu; None ya da 0 girilmedi demektir (hedefe göre kişi
+            başı alan ve Ek-2 durumu hesaplanmaz).
         kirsal_nufus: NİP nüfusuna eklenen kırsal nüfus (varsayılan 0, Türkiye geneli).
         kiyas_referanslari: tarihsel nüfus kıyas satırları (varsayılan yok; Tire örneği
             için tire_constants.NUFUS_KIYAS_ONAYARLARI["tire"]).
@@ -309,8 +396,13 @@ class NipCalculatorEngine:
             bu poligonlardan alınır.
         yol_kirilim_m2: ayrı katmandaki platformun parça türlerine göre alanı (measure_road_polygons
             kirilim); ada katmanındaki parçalarla birlikte DOP özetinde "yol_kirilim" olur.
-        ek2_nufus: MPYY EK-2 nüfus grubunu belirleyen ilçe projeksiyon nüfusu (EK-2
-            Açıklama 1). Verilmezse projeksiyon_nufus kullanılır.
+        ek2_nufus: MPYY EK-2 nüfus grubunu belirleyen ilçe projeksiyon nüfusu (EK-2 Açıklama 1,
+            karar K4). Verilmezse hedef + kırsal nüfus.
+        ic_yol_orani: çizilmiş yol platformunun iç yol payı (ic_yol_orani(yol aksları)); None ise
+            platformdan brüt yapı alanına pay verilmez.
+        katman_turu: resmî şemada katmanın MPYY türü (mpyy_tur alanı yoksa).
+        asgari_taninan_pay: verilirse (ör. 0,5), değeri dolu adaların alanının bu payından azı bilinen
+            bir fonksiyona eşleşirse FonksiyonSutunuHatasi yükseltilir.
         feedback: iptal denetimi; iptal edilirse HesapIptalEdildi yükseltilir.
         """
         rules_config = rules_config or {}
@@ -322,11 +414,12 @@ class NipCalculatorEngine:
         dop_rules = rules_config.get("dop", {})
         emp_rules = rules_config.get("employment", {})
         trip_rules = rules_config.get("trips", {})
-        
+        hedef = int(projeksiyon_nufus or 0)
+        hedef_var = hedef > 0
+
         # 1. Alan ve Fonksiyon Ön Taraması
         parsed_items = []
-        residential_features = [] # (geom, alt_snr, ust_snr)
-        
+
         sinir_kullanildi = (sinir_geom is not None and not sinir_geom.isEmpty())
         sinir_stats = {
             "aktif": sinir_kullanildi,
@@ -351,6 +444,10 @@ class NipCalculatorEngine:
         idx_sec = source_fields.indexOf(secondary_fonk_col) if secondary_fonk_col else -1
         idx_grup = source_fields.indexOf("grup_no") if "grup_no" in source_fields.names() else -1
         idx_tur = source_fields.indexOf("mpyy_tur")  # birleşik şema: tür statüyü kesin söyler
+        idx_deger = source_fields.indexOf("YogunlukDeger")
+        idx_kod = {ad: source_fields.indexOf(ad) for ad in KONUT_KOD_ALANLARI if source_fields.indexOf(ad) >= 0}
+        idx_kavsak = source_fields.indexOf(KAVSAK_ALANI)
+        katman_turu = None if _bos(katman_turu) else str(katman_turu)
 
         def _alan(g):
             return distance_area.measureArea(g) if distance_area else g.area()
@@ -374,13 +471,8 @@ class NipCalculatorEngine:
                 else:
                     # Sınırla kısmen kesişiyor (dışarı taşma var)
                     if sinir_modu == "clip":
-                        clipped = geom.intersection(sinir_geom)
-                        if (
-                            not clipped 
-                            or clipped.isEmpty() 
-                            or clipped.type() != QgsWkbTypes.GeometryType.PolygonGeometry 
-                            or _alan(clipped) <= 0.001
-                        ):
+                        clipped = _poligon_parcalari(geom.intersection(sinir_geom))
+                        if clipped is None or _alan(clipped) <= 0.001:
                             sinir_stats["sinir_disi_elenen"] += 1
                             continue
                         geom = clipped
@@ -420,7 +512,7 @@ class NipCalculatorEngine:
             fonk_val = ""
             if idx_fonk != -1 and feat[idx_fonk] is not None:
                 fonk_val = str(feat[idx_fonk]).strip()
-            
+
             if not fonk_val and idx_sec != -1 and feat[idx_sec] is not None:
                 fonk_val = str(feat[idx_sec]).strip()
 
@@ -433,11 +525,12 @@ class NipCalculatorEngine:
                 fonk_val = ""
             # Statü (müdahale, sit, koruma, afet, askeri yasak, etaplama ... sınırları) arazi kullanımı değildir:
             # altındaki adalar ayrıca sayılır; DOP'a, nüfusa ve donatıya girmez.
-            tur_val = feat[idx_tur] if idx_tur != -1 else None
-            if statu_mu(fonk_val, tur_val if tur_val not in (None, "") and str(tur_val) != "NULL" else None):
+            tur_val = feat[idx_tur] if idx_tur != -1 else katman_turu
+            tur_val = None if _bos(tur_val) else str(tur_val)
+            if statu_mu(fonk_val, tur_val):
                 elenen["statu"] += 1
                 continue
-            if yol_poligonu_mu(fonk_val):
+            if tur_val == "DigerYolNesneleri" or yol_poligonu_mu(fonk_val):
                 yol_poligon_m2 += alan_m2
                 yol_poligon_adet += 1
                 parca = yol_parca_turu(fonk_val) or "belirsiz"
@@ -446,8 +539,20 @@ class NipCalculatorEngine:
             if not fonk_val:
                 elenen["fonksiyonu_bos"] += 1
 
-            tucbs = get_tucbs_info(fonk_val)
-            alt_snr, ust_snr, kategori = resolve_nip_density(fonk_val)
+            # Tek sınıflama (kullanim_sinifi): konut kademesi, DOP sınıfı ve Ek-2 grubu türe göre
+            tur = tur_bul(fonk_val, tur_val)
+            kod_alani = KONUT_TURLERI.get(tur)
+            if kod_alani in idx_kod:
+                kod_val = feat[idx_kod[kod_alani]]
+            else:
+                kod_val = next((feat[i] for i in idx_kod.values() if not _bos(feat[i])), None)
+            kod_val = None if _bos(kod_val) else str(kod_val)
+            kademe = konut_kademesi(fonk_val, tur_val, kod_val, kod_alani_var=kod_alani in idx_kod) \
+                if (fonk_val or kod_val) else None
+            deger = feat[idx_deger] if idx_deger != -1 else None
+            deger = None if _bos(deger) else deger
+            kavsak = idx_kavsak != -1 and not _bos(feat[idx_kavsak])
+            kategori = resolve_nip_density(fonk_val)[2]
 
             # DOP ve Kamu - Özel Sınıflandırması (Kullanıcı Kuralı veya Varsayılan)
             fn = norm_tr(fonk_val)
@@ -467,92 +572,114 @@ class NipCalculatorEngine:
                     if custom_turu and "HARİÇ" not in custom_turu.upper() and "HARIC" not in norm_tr(custom_turu):
                         dop_turu = custom_turu
                     else:
-                        if tucbs and "ÖZEL" in tucbs["dop_turu"]:
-                            dop_turu = "DOP İÇİ - ÖZEL (TAHSİS)"
-                        elif any(k in fn for k in NipCalculatorEngine.OZEL_TAHSIS_ANAHTARLAR):
-                            dop_turu = "DOP İÇİ - ÖZEL (TAHSİS)"
-                        else:
-                            dop_turu = "DOP İÇİ - KAMU (KESİNTİ)"
+                        varsayilan = kullanim_dop_turu(fonk_val, tur_val)
+                        dop_turu = varsayilan if varsayilan != "DOP DIŞI (HARİÇ)" else "DOP İÇİ - KAMU (KESİNTİ)"
             else:
-                if tucbs:
-                    dop_durumu = tucbs["dop_durumu"]
-                    dop_turu = tucbs["dop_turu"]
-                else:
-                    is_dop_disi = any(k in fn for k in NipCalculatorEngine.DOP_DISI_ANAHTARLAR)
-                    is_ozel = any(k in fn for k in NipCalculatorEngine.OZEL_TAHSIS_ANAHTARLAR)
-
-                    if is_dop_disi:
-                        dop_durumu = "DOP DIŞI"
-                        dop_turu = "DOP DIŞI (HARİÇ)"
-                    elif is_ozel:
-                        dop_durumu = "DOP İÇİ"
-                        dop_turu = "DOP İÇİ - ÖZEL (TAHSİS)"
-                    else:
-                        dop_durumu = "DOP İÇİ"
-                        dop_turu = "DOP İÇİ - KAMU (KESİNTİ)"
+                dop_turu = kullanim_dop_turu(fonk_val, tur_val)
+                dop_durumu = "DOP DIŞI" if dop_turu == "DOP DIŞI (HARİÇ)" else "DOP İÇİ"
 
             item = {
                 "feat": feat,
+                "fid": feat.id(),
                 "geom": geom,
                 "fonk_raw": fonk_val,
+                "mpyy_tur": tur,
                 "alan_m2": alan_m2,
                 "alan_ha": alan_ha,
-                "alt_snr": alt_snr,
-                "ust_snr": ust_snr,
+                "alt_snr": 0.0,
+                "ust_snr": 0.0,
                 "kategori": kategori,
+                "kademe": kademe,
+                "deger": deger,
                 "dop_durumu": dop_durumu,
                 "dop_turu": dop_turu,
-                "is_mixed": (kategori == "KARMA_KONUT"),
-                "is_konut": (alt_snr is not None and alt_snr > 0)
+                "is_konut": kademe is not None,
+                "is_mixed": kademe is None and bool(fonk_val) and karma_mi(fonk_val, tur_val),
+                "kavsak": kavsak,
+                "yerel_donati": (kademe is None and not kavsak and bool(fonk_val)
+                                 and yerel_donati_mi(fonk_val)),
+                "taninan": taninir_mi(fonk_val, tur_val),
+                "brut_m2": 0.0,
             }
             parsed_items.append(item)
 
-            if item["is_konut"]:
-                residential_features.append((geom, alt_snr, ust_snr))
+        # 1.1 Yanlış sütun: değeri dolu adaların alanının yarısından azı bilinen fonksiyona eşleşiyorsa dur
+        dolu_m2 = sum(it["alan_m2"] for it in parsed_items if it["fonk_raw"])
+        taninan_m2 = sum(it["alan_m2"] for it in parsed_items if it["fonk_raw"] and it["taninan"])
+        taninmayan = {}
+        for it in parsed_items:
+            if it["fonk_raw"] and not it["taninan"]:
+                taninmayan[it["fonk_raw"]] = taninmayan.get(it["fonk_raw"], 0.0) + it["alan_m2"]
+        taninan_pay = (taninan_m2 / dolu_m2) if dolu_m2 > 0 else None
+        if asgari_taninan_pay is not None and parsed_items:
+            from .arayuz import yuzde
+            sutun = f"'{fonksiyon_col}'" if fonksiyon_col else "seçili"
+            if taninan_pay is None:
+                raise FonksiyonSutunuHatasi(
+                    f"Fonksiyon sütununda ({sutun}) hiç değer yok: bütün adaların fonksiyonu boş. "
+                    "Plan fonksiyonlarının yazılı olduğu sütunu seçin.")
+            if taninan_pay < asgari_taninan_pay:
+                ornek = sorted(taninmayan, key=lambda a: -taninmayan[a])[:8]
+                liste = ", ".join(f"'{a}'" for a in ornek) + (" ..." if len(taninmayan) > len(ornek) else "")
+                raise FonksiyonSutunuHatasi(
+                    f"Fonksiyon sütununun ({sutun}) değerleri plan fonksiyonu olarak tanınmadı: alanın "
+                    f"yalnız {yuzde(taninan_pay * 100.0, 0)}'i bilinen bir fonksiyona eşleşti (en az "
+                    f"{yuzde(asgari_taninan_pay * 100.0, 0)} gerekli). Eşleşmeyen değerler: {liste}. "
+                    "Plan fonksiyonlarının yazılı olduğu sütunu seçin.")
 
-        # 2. Karma Kullanımlar (Ticaret - Konut vb.) için Mekânsal Komşuluk Hesabı
-        res_index = QgsSpatialIndex()
-        res_geoms_map = {}
-        for r_id, (r_geom, r_alt, r_ust) in enumerate(residential_features):
-            res_feat = QgsFeature(r_id)
-            res_feat.setGeometry(r_geom)
-            res_index.addFeature(res_feat)
-            res_geoms_map[r_id] = (r_alt, r_ust)
+        # 2. Ölçülen yol platformu (iç yol payı brüt yapı alanına girer)
+        olculen_yol_m2 = yol_poligon_m2 + max(0.0, float(yol_alani_m2 or 0.0))
+        yol_olculdu = olculen_yol_m2 > 0.0
 
+        # 3. Nüfus: brüt yapı alanı x Ek-1e kademesi (plan bilançosuyla aynı: kademe() ve dagit())
+        konutlar = []
+        yerel_donati_m2 = kavsak_m2 = 0.0
         for item in parsed_items:
-            if item["is_mixed"]:
-                geom = item["geom"]
-                nearest_ids = res_index.nearestNeighbor(geom.centroid().asPoint() if geom.centroid() else QgsPointXY(0,0), 3)
-                if nearest_ids and nearest_ids[0] in res_geoms_map:
-                    min_alt = min(res_geoms_map[nid][0] for nid in nearest_ids if nid in res_geoms_map)
-                    min_ust = min(res_geoms_map[nid][1] for nid in nearest_ids if nid in res_geoms_map)
-                    item["alt_snr"] = round(min_alt * 0.3, 1)
-                    item["ust_snr"] = round(min_ust * 0.3, 1)
-                else:
-                    item["alt_snr"] = round(51.0 * 0.3, 1)
-                    item["ust_snr"] = round(120.0 * 0.3, 1)
-            elif item["alt_snr"] is None:
-                item["alt_snr"] = 0.0
-                item["ust_snr"] = 0.0
+            if item["is_konut"]:
+                item["konut"] = KonutAdasi(item["fid"], item["fonk_raw"], item["kademe"].kod, item["deger"],
+                                           item["alan_m2"])
+                konutlar.append(item["konut"])
+            elif item["kavsak"]:
+                kavsak_m2 += item["alan_m2"]
+            elif item["yerel_donati"]:
+                yerel_donati_m2 += item["alan_m2"]
+        ic_yol_platform_m2 = olculen_yol_m2 * float(ic_yol_orani) if (yol_olculdu and ic_yol_orani) else 0.0
+        pay_m2 = yerel_donati_m2 + kavsak_m2 + ic_yol_platform_m2
+        dagit(konutlar, {None: pay_m2} if pay_m2 > 0 else {})
+        kademe_uyarilari = []
+        for item in parsed_items:
+            k = item.get("konut")
+            if k is None:
+                item["alt_nufus"] = item["ust_nufus"] = 0.0
+                continue
+            item["alt_snr"], item["ust_snr"] = float(k.alt), float(k.ust)
+            item["alt_nufus"] = round(k.alt_nufus, 1)
+            item["ust_nufus"] = round(k.ust_nufus, 1)
+            item["brut_m2"] = k.brut_m2
+            if k.uyari:
+                metin = f"{k.fonksiyon or 'Konut alanı'}: {k.uyari}"
+                if metin not in kademe_uyarilari:
+                    kademe_uyarilari.append(metin)
+        toplam_alt_nufus = int(round(sum(k.alt_nufus for k in konutlar)))
+        toplam_ust_nufus = int(round(sum(k.ust_nufus for k in konutlar)))
+        toplam_konut_alani_ha = sum(k.alan_m2 for k in konutlar) / 10000.0
+        toplam_brut_m2 = sum(k.brut_m2 for k in konutlar)
+        uyarilar.extend(kademe_uyarilari)
+        karma = [it for it in parsed_items if it["is_mixed"]]
+        if karma:
+            from .arayuz import sayi
+            uyarilar.append(
+                f"{len(karma)} karma kullanım alanı (ticaret-konut vb., {sayi(sum(i['alan_ha'] for i in karma), 2)} "
+                "ha) nüfusa katılmadı: MPYY bu alanlara yoğunluk kademesi vermez (plan bilançosuyla aynı).")
+        if yol_olculdu and ic_yol_orani is None and konutlar:
+            uyarilar.append(
+                "Yol aksları (YolTip ve YolGenisligi) verilmediği için çizilmiş yolların iç yol payı brüt "
+                "yapı alanına katılmadı; nüfus plan bilançosundakinden az çıkabilir.")
 
-        # 3. Nüfus, İstihdam ve Yolculuk Hesapları
-        toplam_alt_nufus = 0.0
-        toplam_ust_nufus = 0.0
+        # 4. İstihdam ve Yolculuk (kurallar tablosu ya da aynı varsayılanlar)
         toplam_plan_alani_ha = 0.0
-        toplam_konut_alani_ha = 0.0
-
         for item in parsed_items:
             toplam_plan_alani_ha += item["alan_ha"]
-            alt_nufus, ust_nufus = ada_nufusu(item["alan_ha"], item["alt_snr"], item["ust_snr"])
-            item["alt_nufus"] = round(alt_nufus, 1)
-            item["ust_nufus"] = round(ust_nufus, 1)
-
-            if item["alt_snr"] > 0 or item["is_mixed"]:
-                toplam_alt_nufus += alt_nufus
-                toplam_ust_nufus += ust_nufus
-                toplam_konut_alani_ha += item["alan_ha"]
-
-            # İstihdam ve Yolculuk (Kural tabanlı dahil/hariç mekanizması)
             fonk_str = item["fonk_raw"]
             fn = norm_tr(fonk_str)
 
@@ -586,12 +713,10 @@ class NipCalculatorEngine:
                 item["gunluk_arac"] = arac
                 item["gunluk_yaya"] = yaya
 
-        toplam_alt_nufus = int(round(toplam_alt_nufus))
-        toplam_ust_nufus = int(round(toplam_ust_nufus))
         adalar_toplam_m2 = toplam_plan_alani_ha * 10000.0
         adalar_toplam_ha = toplam_plan_alani_ha
 
-        # 4. Donatı Alanları için Kişi Başı Metrekareler
+        # 5. Donatı Alanları için Kişi Başı Metrekareler
         donati_stats = {cat: 0.0 for cat in MPYY_DONATI_STANDARTLARI}
         donati_ozel_m2 = {cat: 0.0 for cat in MPYY_DONATI_STANDARTLARI}
         yesil_kamu_dop_m2 = 0.0
@@ -599,7 +724,7 @@ class NipCalculatorEngine:
 
         for item in parsed_items:
             fonk = item["fonk_raw"]
-            cat = identify_facility_category(fonk)
+            cat = ek2_kategorisi(fonk, item["mpyy_tur"]) if fonk else None
             item["donati_kategori"] = cat
 
             if cat:
@@ -628,23 +753,33 @@ class NipCalculatorEngine:
             stats_fonksiyonlar[fonk]["alan_m2"] += item["alan_m2"]
             stats_fonksiyonlar[fonk]["alan_ha"] += item["alan_ha"]
 
-        # 5. PLAN ONAMA SINIRI, GERÇEK YOL ALANI, KAMU-ÖZEL DENGESİ VE DOP HESABI
-        olculen_yol_m2 = yol_poligon_m2 + max(0.0, float(yol_alani_m2 or 0.0))
-        yol_olculdu = olculen_yol_m2 > 0.0
+        # 6. PLAN ONAMA SINIRI, GERÇEK YOL ALANI, KAMU-ÖZEL DENGESİ VE DOP HESABI
         tanimsiz_alan_m2 = None
         sinir_kullanildi = False
+        sinir_asimi = False
         if sinir_geom is not None and not sinir_geom.isEmpty():
             toplam_plan_alani_m2 = distance_area.measureArea(sinir_geom) if distance_area else sinir_geom.area()
             toplam_plan_alani_ha = toplam_plan_alani_m2 / 10000.0
+            # Kesişim ve merkez kiplerinde sınırı aşan adaların tamamı sayılır; çakışan adalar da toplamı
+            # şişirir. Toplam sınırdan büyükse yol alanı ve DOP payları anlamsızdır: söylenir.
+            sinir_asimi = adalar_toplam_m2 > toplam_plan_alani_m2 * 1.001 + 0.5
+            if sinir_asimi:
+                from .arayuz import sayi
+                uyarilar.append(
+                    f"Adaların toplamı ({sayi(adalar_toplam_m2)} m²) plan onama sınırından "
+                    f"({sayi(toplam_plan_alani_m2)} m²) büyük: sınırı aşan adaların tamamı sayıldı ya da "
+                    "adalar çakışıyor. Yol alanı ve DOP oranı bu durumda güvenilir değil; 'Sınırla Kırp' "
+                    "kipini kullanın ve çakışan adaları düzeltin.")
             if yol_olculdu:
                 # Çizilmiş yol platformu: yol alanı poligonlardan; sınırda kalan boşluk ayrıca raporlanır
                 hesaplanan_yol_m2 = olculen_yol_m2
                 tanimsiz_alan_m2 = max(0.0, toplam_plan_alani_m2 - adalar_toplam_m2 - olculen_yol_m2)
                 if tanimsiz_alan_m2 > 0.02 * toplam_plan_alani_m2:
+                    from .arayuz import sayi, yuzde
                     oran = tanimsiz_alan_m2 / toplam_plan_alani_m2 * 100.0
                     uyarilar.append(
-                        f"Plan onama sınırı içinde ne adaya ne yol platformuna ait {tanimsiz_alan_m2:,.0f} m² "
-                        f"(%{oran:.1f}) boşluk var; yol çizilmemiş ya da adalar sınıra kadar uzanmıyor olabilir.")
+                        f"Plan onama sınırı içinde ne adaya ne yol platformuna ait {sayi(tanimsiz_alan_m2)} m² "
+                        f"({yuzde(oran, 1)}) boşluk var; yol çizilmemiş ya da adalar sınıra kadar uzanmıyor olabilir.")
             else:
                 # Plan onama sınırı içindeki imar adaları dışındaki alan net yoldur
                 hesaplanan_yol_m2 = max(0.0, toplam_plan_alani_m2 - adalar_toplam_m2)
@@ -685,6 +820,9 @@ class NipCalculatorEngine:
         toplam_kamu_kesinti_m2 = toplam_kamu_poligon_m2 + hesaplanan_yol_m2
         dop_orani = dop_orani_hesapla(toplam_kamu_poligon_m2, hesaplanan_yol_m2, dop_esas_alan_m2)
         kamu_ozel_orani = round((toplam_kamu_kesinti_m2 / max(1.0, toplam_ozel_tahsis_m2)) * 100.0, 2)
+        dop_uygunluk = dop_uygunluk_metni(dop_orani, sinir_kullanildi or yol_olculdu)
+        if sinir_asimi:
+            dop_uygunluk = DOP_GUVENILMEZ
 
         dop_ozet = {
             "sinir_katmani_kullanildi": sinir_kullanildi,
@@ -711,6 +849,8 @@ class NipCalculatorEngine:
             # Sınır yokken yol alanı varsayılan bir paydır: yasal hüküm verilmez.
             "tahmini": not (sinir_kullanildi or yol_olculdu),
             "tahmini_yol_payi": None if (sinir_kullanildi or yol_olculdu) else float(tahmini_yol_payi),
+            # Adalar sınırdan büyük: yol ve DOP güvenilir değil, yasal hüküm verilmez.
+            "sinir_asimi": sinir_asimi,
             # poligon: çizilmiş yol platformu; sinir_boslugu: sınır - adalar; tahmini: adaların payı
             "yol_kaynagi": "poligon" if yol_olculdu else ("sinir_boslugu" if sinir_kullanildi else "tahmini"),
             "yol_poligon_m2": round(olculen_yol_m2, 2),
@@ -719,11 +859,12 @@ class NipCalculatorEngine:
             # Çizilmiş yol platformunun parçaları (m²): TasitYolu, Refuj, Kaldirim, belirsiz
             "yol_kirilim": {k: round(v, 2) for k, v in yol_kirilim.items()} if yol_olculdu else {},
             "nufus_ust": toplam_ust_nufus,
-            "dop_uygunluk": dop_uygunluk_metni(dop_orani, sinir_kullanildi or yol_olculdu)
+            "dop_uygunluk": dop_uygunluk
         }
         if yol_olculdu and yol_kirilim.get("belirsiz", 0.0) >= 0.5:
+            from .arayuz import sayi
             uyarilar.append(
-                f"Yol platformunun {yol_kirilim['belirsiz']:,.0f} m²'sinin türü (taşıt yolu, refüj, kaldırım) "
+                f"Yol platformunun {sayi(yol_kirilim['belirsiz'])} m²'sinin türü (taşıt yolu, refüj, kaldırım) "
                 "belli değil: DigerYolNesneTip ya da fonksiyon alanı boş.")
         if not (sinir_kullanildi or yol_olculdu):
             uyarilar.append(
@@ -732,7 +873,7 @@ class NipCalculatorEngine:
                 f"ve yasal sınır (%{DOP_YASAL_SINIR:.0f}) değerlendirmesi yapılmadı."
             )
 
-        # 6. Fonksiyon Dağılım Tablosu
+        # 7. Fonksiyon Dağılım Tablosu
         fonksiyon_dagilim_list = []
         for f_name, f_data in stats_fonksiyonlar.items():
             f_m2 = f_data["alan_m2"]
@@ -751,13 +892,13 @@ class NipCalculatorEngine:
                 "dop_ici_yuzde": dop_pay
             })
 
-        # 7. Kent Karakter Tablosu (Kentsel Donatılar ve Kullanımlar Kişi Başı Metrikleri)
+        # 8. Kent Karakter Tablosu (Kentsel Donatılar ve Kullanımlar Kişi Başı Metrikleri)
         kent_karakter_list = []
         for f_name, f_data in stats_fonksiyonlar.items():
             f_m2 = f_data["alan_m2"]
             kb_alt = round(f_m2 / max(1, toplam_alt_nufus), 2)
             kb_ust = round(f_m2 / max(1, toplam_ust_nufus), 2)
-            kb_proj = round(f_m2 / max(1, projeksiyon_nufus), 2)
+            kb_proj = round(f_m2 / hedef, 2) if hedef_var else None
             kent_karakter_list.append({
                 "fonksiyon": f_name,
                 "toplam_m2": round(f_m2, 2),
@@ -766,18 +907,31 @@ class NipCalculatorEngine:
                 "proj_nufus_m2_kisi": kb_proj
             })
 
-        # 8. MPYY Ek-2 Yeterlilik Tablosu
-        # Standart, EK-2 Açıklama 1 uyarınca ilçe projeksiyon nüfusunun grubundan alınır.
-        ek2_grup_nufusu = projeksiyon_nufus if ek2_nufus is None else ek2_nufus
+        # 9. MPYY Ek-2 Yeterlilik Tablosu
+        # Standart, EK-2 Açıklama 1 uyarınca ilçe projeksiyon nüfusunun grubundan alınır (K4: girilmezse
+        # hedef + kırsal; o da yoksa planın üst nüfusu, uyarıyla).
+        kirsal = max(0, int(kirsal_nufus or 0))
+        if ek2_nufus is not None and int(ek2_nufus) > 0:
+            ek2_grup_nufusu = int(ek2_nufus)
+        elif hedef_var or kirsal:
+            ek2_grup_nufusu = hedef + kirsal
+        else:
+            ek2_grup_nufusu = toplam_ust_nufus
+            uyarilar.append("İlçe projeksiyon nüfusu ve hedef nüfus girilmedi: Ek-2 nüfus grubu planın üst "
+                            "nüfusundan seçildi.")
+        if not hedef_var:
+            uyarilar.append("Hedef nüfus girilmedi: hedef nüfusa göre kişi başı alan ve Ek-2 durumu "
+                            "hesaplanmadı.")
         ek2_grup = ek2_nufus_grubu_etiketi(ek2_grup_nufusu)
         ek2_rapor = []
+        hedefsiz = {"gerekli_m2": None, "fark_m2": None, "kisi_basi_m2": None, "durum": HEDEF_YOK}
         for cat_id, info in MPYY_DONATI_STANDARTLARI.items():
             toplam_m2 = donati_stats.get(cat_id, 0.0)
             std = ek2_standart(cat_id, ek2_grup_nufusu)
 
             e_alt = ek2_degerlendir(toplam_m2, std, toplam_alt_nufus)
             e_ust = ek2_degerlendir(toplam_m2, std, toplam_ust_nufus)
-            e_proj = ek2_degerlendir(toplam_m2, std, projeksiyon_nufus)
+            e_proj = ek2_degerlendir(toplam_m2, std, hedef) if hedef_var else hedefsiz
 
             ek2_rapor.append({
                 "kategori_id": cat_id,
@@ -818,7 +972,7 @@ class NipCalculatorEngine:
                 "standarda sayıldı; bu sayım kamu-özel oranının ilgili Bakanlıkça belirlenmiş olmasına "
                 "bağlıdır. DOP hesabında bu alanlar özel tahsistir.")
 
-        # 9. Nüfus Kıyaslama Raporu (referanslar ve kırsal nüfus parametredir)
+        # 10. Nüfus Kıyaslama Raporu (referanslar ve kırsal nüfus parametredir)
         kiyaslama = []
         for b_info in (kiyas_referanslari or {}).values():
             kiyaslama.append({
@@ -828,7 +982,6 @@ class NipCalculatorEngine:
                 "kaynak": b_info["kaynak"]
             })
 
-        kirsal = max(0, int(kirsal_nufus or 0))
         if kirsal > 0:
             ilce_metni = f"{(toplam_alt_nufus + kirsal):,} - {(toplam_ust_nufus + kirsal):,}".replace(",", ".")
             kaynak_metni = f"PLN3113 NİP Analiz Modeli (Alt - Üst Sınır; kırsal nüfus +{kirsal:,})".replace(",", ".")
@@ -842,7 +995,7 @@ class NipCalculatorEngine:
             "kaynak": kaynak_metni
         })
 
-        # 10. Elenen adalar ve NULL değerler sessizce kaybolmaz
+        # 11. Elenen adalar ve NULL değerler sessizce kaybolmaz
         if elenen["bos_geometri"]:
             uyarilar.append(f"{elenen['bos_geometri']} ada boş/geçersiz geometri nedeniyle hesaba katılmadı.")
         if elenen["sifir_alan"]:
@@ -865,9 +1018,18 @@ class NipCalculatorEngine:
         summary = {
             "toplam_plan_alani_ha": round(toplam_plan_alani_ha, 2),
             "toplam_konut_alani_ha": round(toplam_konut_alani_ha, 2),
+            "toplam_brut_alani_ha": round(toplam_brut_m2 / 10000.0, 2),
+            "brut_yapi": {
+                "konut_m2": round(toplam_konut_alani_ha * 10000.0, 2),
+                "yerel_donati_m2": round(yerel_donati_m2, 2),
+                "kavsak_m2": round(kavsak_m2, 2),
+                "ic_yol_m2": round(ic_yol_platform_m2, 2),
+                "ic_yol_orani": ic_yol_orani,
+                "brut_m2": round(toplam_brut_m2, 2),
+            },
             "toplam_alt_nufus": toplam_alt_nufus,
             "toplam_ust_nufus": toplam_ust_nufus,
-            "projeksiyon_nufus": projeksiyon_nufus,
+            "projeksiyon_nufus": hedef if hedef_var else None,
             "toplam_istihdam": sum(it["istihdam"] for it in parsed_items),
             "toplam_gunluk_arac": int(sum(it["gunluk_arac"] for it in parsed_items)),
             "toplam_gunluk_yaya": int(sum(it["gunluk_yaya"] for it in parsed_items)),
@@ -881,7 +1043,90 @@ class NipCalculatorEngine:
             "kiyaslama": kiyaslama,
             "kirsal_nufus": kirsal,
             "elenen_ada": elenen,
+            "taninan_pay": taninan_pay,
+            "taninmayan": taninmayan,
             "uyarilar": uyarilar
         }
 
         return parsed_items, summary
+
+
+# Adaların toplamı sınırdan büyükken DOP hükmü yerine yazılır
+DOP_GUVENILMEZ = "GÜVENİLMEZ: adaların toplamı plan onama sınırından büyük"
+# Hedef nüfus girilmeden hesaplanan Ek-2 satırlarının hedef durumu
+HEDEF_YOK = "HEDEF NÜFUS GİRİLMEDİ"
+
+
+# ---------------------------------------------------------------------------
+# Tabloların dışa aktarımı
+# ---------------------------------------------------------------------------
+def nip_tablolari(summary: dict, dop_rows: list, uyarilar=None) -> list:
+    """Dışa aktarılan tablolar: [(sayfa adı, başlıklar, satırlar)]; hücreler sayı ya da metin."""
+    def ya_da_bos(v):
+        return "" if v is None else v
+    return [
+        ("DOP ve kamu-özel", ["Parametre", "Alan (m²)", "Alan (ha)", "Oran (%)", "Açıklama / Değerlendirme"],
+         [list(r) for r in dop_rows]),
+        ("Kent karakteri", ["Plan fonksiyonu", "Toplam alan (m²)", "Alt nüfusa göre (m²/kişi)",
+                            "Üst nüfusa göre (m²/kişi)", "Hedef nüfusa göre (m²/kişi)"],
+         [[k["fonksiyon"], k["toplam_m2"], k["alt_nufus_m2_kisi"], k["ust_nufus_m2_kisi"],
+           ya_da_bos(k["proj_nufus_m2_kisi"])] for k in summary.get("kent_karakter", [])]),
+        ("Ek-2", ["Donatı grubu", "Mevcut alan (m²)", "Ek-2 standardı (m²/kişi)", "Nüfus grubu",
+                  "Hedef nüfusa göre (m²/kişi)", "Gerekli (hedef, m²)", "Durum (hedef)",
+                  "Üst nüfusa göre (m²/kişi)", "Gerekli (üst, m²)", "Durum (üst)"],
+         [[e["kategori_adi"], e["toplam_m2"], e["standart_m2"], e["nufus_grubu"], ya_da_bos(e["kb_proj"]),
+           ya_da_bos(e["gerekli_proj"]), e["durum_proj"], e["kb_ust"], e["gerekli_ust"], e["durum_ust"]]
+          for e in summary.get("ek2_rapor", [])]),
+        ("Fonksiyon dağılımı", ["Fonksiyon", "DOP durumu", "Alan türü", "Poligon adedi", "Alan (m²)", "Alan (ha)",
+                                "Kişi başı (m²)", "Plan payı (%)", "DOP içi payı (%)"],
+         [[f["fonksiyon"], f["dop_durumu"], f["dop_turu"], f["adet"], f["alan_m2"], f["alan_ha"],
+           f["kisi_basi_m2"], f["tum_plan_yuzdesi"], f["dop_ici_yuzde"]] for f in summary.get("fonksiyon_dagilim", [])]),
+        ("Uyarılar", ["Uyarı"], [[u] for u in (uyarilar if uyarilar is not None else summary.get("uyarilar", []))]),
+    ]
+
+
+def nip_tablolari_yaz(yol: str, summary: dict, dop_rows: list, uyarilar=None) -> list:
+    """NİP & DOP tablolarını tek bir Excel dosyasına (sayfa başına bir tablo) yazar. Sayılar sayı olarak
+    yazılır: Türkçe Excel "46.24" metnini sayı değil metin ya da tarih okurdu. openpyxl yoksa her tablo
+    ";" ayraçlı, ondalık virgüllü bir CSV'ye yazılır. Yazılan dosyaların listesini döndürür."""
+    import os
+    tablolar = nip_tablolari(summary, dop_rows, uyarilar)
+    try:
+        from openpyxl import Workbook
+        from openpyxl.styles import Font
+    except ImportError:
+        import csv
+        from .arayuz import sayi
+        kok = yol[:-5] if yol.lower().endswith(".xlsx") else os.path.splitext(yol)[0]
+        yazilan = []
+        for ad, basliklar, satirlar in tablolar:
+            dosya = f"{kok}_{clean_key(ad)}.csv"
+            with open(dosya, "w", newline="", encoding="utf-8-sig") as f:
+                w = csv.writer(f, delimiter=";")
+                w.writerow(basliklar)
+                for satir in satirlar:
+                    w.writerow([sayi(v, 2) if isinstance(v, float) else v for v in satir])
+            yazilan.append(dosya)
+        return yazilan
+    wb = Workbook()
+    kalin = Font(bold=True)
+    for i, (ad, basliklar, satirlar) in enumerate(tablolar):
+        ws = wb.active if i == 0 else wb.create_sheet()
+        ws.title = ad
+        ws.append(basliklar)
+        for c in ws[1]:
+            c.font = kalin
+        for satir in satirlar:
+            ws.append(satir)
+            for c in ws[ws.max_row]:
+                if isinstance(c.value, float):
+                    c.number_format = "#,##0.00"
+                elif isinstance(c.value, int) and not isinstance(c.value, bool):
+                    c.number_format = "#,##0"
+        ws.column_dimensions["A"].width = 46
+        for kolon in "BCDEFGHIJ":
+            ws.column_dimensions[kolon].width = 18
+    if not yol.lower().endswith(".xlsx"):
+        yol += ".xlsx"
+    wb.save(yol)
+    return [yol]
