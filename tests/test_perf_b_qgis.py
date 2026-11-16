@@ -1016,6 +1016,115 @@ def test_tur_kaymasi(tmpdir):
         f"denetim farkı {s.get('yerel_denetim_farki')}, günlük {len(gunluk)}, çakışma {cakisma:.4f}")
 
 
+def _akslar(cizgi):
+    from pln3113_nip.core import mpyy_road as mr
+    return [(f.id(), QgsGeometry(f.geometry()), mr.profil_alanlardan(f)) for f in cizgi.getFeatures()
+            if f["mpyy_tur"] == "Yolorta" and f.hasGeometry()]
+
+
+def _sakin(izleyici, en_cok=60.0):
+    """Zamanlayıcı durup kurma bitene dek olayları işler; kurma başlamadıysa hemen döner."""
+    t = time.perf_counter()
+    while time.perf_counter() - t < en_cok:
+        QgsApplication.processEvents()
+        if not izleyici._kuruluyor and not izleyici._zamanlayici.isActive():
+            QgsApplication.processEvents()
+            if not izleyici._kuruluyor and not izleyici._zamanlayici.isActive():
+                return
+        time.sleep(0.01)
+
+
+def _yerel_tam_farki(alan, cizgi):
+    """Şimdiki platform ile bütün ağın yeniden kurulmuşu arasındaki tür başına simetrik fark (m²) ve ortak
+    adaların farkı; sonunda ağ tam kurulmuş kalır."""
+    from pln3113_nip.maptools import yol_agi_izleyici as yi
+    from pln3113_nip.tests.test_yol_agi_qgis import _anlik
+    yt, _yk, ya = _anlik(alan, cizgi)
+    yi.yol_agini_guncelle()
+    tt, _tk, ta = _anlik(alan, cizgi)
+    fark = {t: round((yt[t].symDifference(tt[t]) if t in yt and t in tt else (yt.get(t) or tt.get(t))).area(), 3)
+            for t in set(yt) | set(tt)}
+    ada = sum(ya[i].symDifference(ta[i]).area() for i in set(ya) & set(ta)) + 1e6 * len(set(ya) ^ set(ta))
+    return fark, round(ada, 3)
+
+
+def test_yoltip_kurar(tmpdir):
+    """Tur 5 madde 1 (inceleme): fonksiyon değişince YolTip güncellemede uygulanan varsayılanla değişir; canlı
+    izleyici bunu da kurar (enkesit alanları yol motorununkilerdir). Kurmazsa platform eski tipin zincirleriyle
+    kalıyor, zincir başı aksın sonraki kaldırım düzenlemesinde yerel kurma eski ağı yanlış kuruyordu (150 ha planda
+    4,9 ha'lık pencere, yerel ile tam kurma farkı 49,9 m²)."""
+    from pln3113_nip.core import mpyy_road as mr
+    from pln3113_nip.maptools import yol_agi_izleyici as yi
+
+    print("Canlı izleyici: YolTip değişimi (fonksiyondan ya da doğrudan) kurulur; sonraki yerel kurma tam kurmayla aynı")
+    alan, cizgi, _ = _ag(tmpdir, "yoltip", 4)
+    zincirler = sorted((u for _f, _g, _p, u in mr.zincir_uyeleri(_akslar(cizgi)) if len(u) >= 3), key=min)
+    bas = min(zincirler[len(zincirler) // 2])  # bir zincirin başı (en küçük fid'li üyesi)
+    ic = sorted(zincirler[0])[1]  # başka bir zincirin baş olmayan üyesi
+    izleyici = yi.YolAgiIzleyici(gecikme_ms=50)
+    gelen, hatalar = [], []
+    izleyici.guncellendi.connect(gelen.append)
+    izleyici.hata.connect(hatalar.append)
+    izleyici.etkin(True)
+    ai = cizgi.fields().indexOf
+
+    def oku(fid):
+        f = next(cizgi.getFeatures(QgsFeatureRequest(fid)))
+        return f["YolTip"], float(f["SagKaldirimGenisligi"])
+
+    def kaydet():
+        cizgi.commitChanges()
+        if alan.isEditable():
+            alan.commitChanges()
+        _sakin(izleyici)
+
+    try:
+        cizgi.startEditing()
+        once = oku(bas)[0]
+        cizgi.changeAttributeValue(bas, ai("fonksiyon"), "BİRİNCİ DERECE YOL")
+        _sakin(izleyici)
+        tip, sag = oku(bas)
+        n1 = len(gelen)
+        kaydet()
+        n_kayit = len(gelen)
+        cizgi.startEditing()
+        cizgi.changeAttributeValue(bas, ai("SagKaldirimGenisligi"), sag + 1.0)
+        _sakin(izleyici)
+        son = gelen[-1] if len(gelen) > n_kayit else {}
+        kaydet()
+    finally:
+        izleyici.etkin(False)
+    fark, ada = _yerel_tam_farki(alan, cizgi)
+    _ok("fonksiyon değişince YolTip değişir ve izleyici kurar (zincir başı aks)",
+        once == "2DereceYol" and tip == "1DereceYol" and n1 == 1 and n_kayit == 1 and not hatalar,
+        f"YolTip {once} -> {tip}, kurma {n1}, kayıttan sonra {n_kayit} {hatalar}")
+    _ok("sonraki kaldırım düzenlemesi yerel kurulur, sonuç bütün ağın kurulmasıyla aynı",
+        son.get("yerel") and all(v < 0.05 for v in fark.values()) and ada < 0.05,
+        f"yerel {son.get('yerel')}, pencere {son.get('pencere_alani')} m², fark {fark}, ada {ada}")
+
+    # YolTip doğrudan (öznitelik tablosundan) değişir: kurulur, sonuç tam kurmayla aynı.
+    izleyici = yi.YolAgiIzleyici(gecikme_ms=50)
+    gelen2 = []
+    izleyici.guncellendi.connect(gelen2.append)
+    izleyici.hata.connect(hatalar.append)
+    izleyici.etkin(True)
+    try:
+        cizgi.startEditing()
+        cizgi.changeAttributeValue(ic, ai("YolTip"), "1DereceYol")
+        _sakin(izleyici)
+        n2 = len(gelen2)
+        cizgi.commitChanges()
+        if alan.isEditable():
+            alan.commitChanges()
+        _sakin(izleyici)
+    finally:
+        izleyici.etkin(False)
+    fark2, ada2 = _yerel_tam_farki(alan, cizgi)
+    _ok("yalnız YolTip değişimi de kurulur; sonuç bütün ağın kurulmasıyla aynı",
+        n2 == 1 and len(gelen2) == 1 and not hatalar and all(v < 0.05 for v in fark2.values()) and ada2 < 0.05,
+        f"kurma {n2} (yerel {gelen2[0].get('yerel') if gelen2 else None}), fark {fark2}, ada {ada2} {hatalar}")
+
+
 def run_all(tmpdir):
     test_okumalar(tmpdir)
     test_kavsak_dizini(tmpdir)
@@ -1031,6 +1140,7 @@ def run_all(tmpdir):
     test_islem_icinde_kurmaz(tmpdir)
     test_eski_enkesit(tmpdir)
     test_tur_kaymasi(tmpdir)
+    test_yoltip_kurar(tmpdir)
     QgsProject.instance().clear()
     passed = sum(_RESULTS)
     print("-" * 60)

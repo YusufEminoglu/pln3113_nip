@@ -11,6 +11,8 @@ from __future__ import annotations
 from qgis.core import QgsFeature, QgsFeatureRequest, QgsGeometry, QgsProject
 from qgis.PyQt.QtCore import QObject, QTimer, pyqtSignal
 
+from ..core.mpyy_road import ENKESIT_ALANLARI as _MOTOR_ENKESIT_ALANLARI
+
 _IZLEME_DISI = [0]
 _CALISAN = [0]  # süren yol_agini_guncelle çağrıları
 _IZLEYICILER = []  # etkin canlı izleyiciler (zayıf başvuru): uzun işlem başlamadan bekleyen düzenlemeleri kurulur
@@ -86,8 +88,11 @@ def ag_durumu(project=None) -> str | None:
     return None
 
 
-ENKESIT_ALANLARI = {"YolGenisligi", "SolSeritSayisi", "SagSeritSayisi", "SeritGenisligi", "RefujGenisligi", "KoseYaricapi", "DonusCebi",
-                    "DonusCebiTipi", "DonusCebiKolGenisligi", "SolKaldirimGenisligi", "SagKaldirimGenisligi"}
+# Değişince kurulan enkesit alanları yol motorununkilerdir (tek kaynak): profil ve zincir eşleşmesi bunları okur.
+# Buradaki ayrı liste YolTip'i içermiyordu: fonksiyon değişince güncellemede uygulanan varsayılan YolTip'i
+# değiştiriyor, izleyici kurmuyordu; platform eski tipin zincirleriyle kalıyor, sonraki düzenlemenin yerel kurması
+# eski ağı yanlış kuruyordu (150 ha planda zincir başı aks: 4,9 ha'lık pencere, yerel ile tam kurma farkı 49,9 m²).
+ENKESIT_ALANLARI = frozenset(_MOTOR_ENKESIT_ALANLARI)
 
 
 def _katmanlar(project=None):
