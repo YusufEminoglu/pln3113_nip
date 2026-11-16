@@ -1931,6 +1931,12 @@ def _duzenlenecek_ada_katmanlari(adalar, bagli, kesilecek, hafiza=None, pencere=
     return [k for no, k in enumerate(katmanlar) if no in nolar]
 
 
+# Ada yeni bloğu, eski bloğuyla en az bu kadar örtüşüyorsa (kesişim / birleşim) alır. Yalnız 5 cm'lik tamponla değen
+# komşu blok ya da kutunun dışına taşan dev yüz (oran 0,01'den az) adayı alamaz; yol silinince birleşen bloklar,
+# yolun böldüğü parçalar ve daralan blok bunun çok üstündedir.
+ADA_ESLESME_ORANI = 0.1
+
+
 def _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, pencere=None, kutu=None,
                    ada_hedefi=None, ada_suzgeci=None, hafiza=None) -> None:
     """Adalar yeni bloklara uyar; yeni kapanan ya da yolun böldüğü bloklar fonksiyonsuz ada
@@ -1960,7 +1966,7 @@ def _adalari_uydur(adalar, bagli, kesilecek, ada_kenari, diger, sinir, sayac, pe
     for (no, fid), eski in sorted(bagli.items(), key=lambda t: -t[1].area()):
         adaylar = [(i, _ortusme(eski, b)) for i, b in enumerate(yeni_bloklar) if i not in kullanilan]
         i, oran = max(adaylar, key=lambda t: t[1]) if adaylar else (None, 0.0)
-        if i is None or oran <= 0.0:
+        if i is None or oran < ADA_ESLESME_ORANI:
             # Bloğu başka bir ada aldıysa (birleşen bloklar): bu ada kendi parçasını korur, sahibinden çıkar.
             ev = next((j for j in sahip if yeni_bloklar[j].intersects(eski)
                        and hassas_kesisim(yeni_bloklar[j], eski).area() > 0.5 * eski.area()), None)

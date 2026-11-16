@@ -1327,6 +1327,44 @@ def test_ada_kutusu_siniri(tmpdir):
         f"kutudan taşan / içteki: {sonuclar}, kutusuz {sorted(round(a.area()) for a in tum)}")
 
 
+def test_ada_eslesme_orani(tmpdir):
+    """Tur 5 madde 3b: ada, yeni bloğu eski bloğuyla anlamlı örtüşüyorsa alır (kesişim / birleşim >=
+    ADA_ESLESME_ORANI). Önce sıfırdan büyük her örtüşme yetiyordu: eski bloğu kalmayan ada, 5 cm'lik tamponla
+    değen komşu bloğa (ya da kutudan taşan dev yüze) taşınıyordu."""
+    from pln3113_nip.core import mpyy_road as mr
+
+    print("Adalar: eski bloğu kalmayan ada yalnız tamponla değen komşu bloğu almaz")
+    crs = QgsProject.instance().crs()
+    adalar = QgsVectorLayer("MultiPolygon?crs=EPSG:5253&field=fonksiyon:string", "adalar", "memory")
+    kenar = QgsVectorLayer("LineString?crs=EPSG:5253", "kenar", "memory")
+    diger = mr._gecici_platform(QgsWkbTypes.Type.MultiPolygon, crs)
+    eski = QgsGeometry.fromWkt("POLYGON((0 0,40 0,40 30,0 30,0 0))")
+    komsu = QgsGeometry.fromWkt("POLYGON((39.95 0,80 0,80 30,39.95 30,39.95 0))")  # 5 cm'lik bant ortak
+    adalar.startEditing()
+    f = QgsFeature(adalar.fields())
+    f.setGeometry(QgsGeometry(eski))
+    f["fonksiyon"] = "KONUT ALANI"
+    adalar.addFeature(f)
+    adalar.commitChanges()
+    fid = next(adalar.getFeatures()).id()
+    pencere = QgsGeometry.fromWkt("POLYGON((-5 -5,85 -5,85 35,-5 35,-5 -5))")
+    asil = mr.adalari_olustur
+    mr.adalari_olustur = lambda *a_, **k_: {"adalar": [QgsGeometry(komsu)], "yol": 0, "mevcut": 0, "mevcut_adalar": []}
+    sayac = {"guncellenen_ada": 0, "yeni_ada": 0, "hata": []}
+    adalar.startEditing()
+    try:
+        mr._adalari_uydur(adalar, {(0, fid): eski}, [], kenar, diger, None, sayac, pencere, pencere.boundingBox())
+    finally:
+        mr.adalari_olustur = asil
+    adalar.commitChanges()
+    sonra = {g.id(): g.geometry() for g in adalar.getFeatures()}
+    oran = mr._ortusme(eski, komsu)
+    _ok("eski bloğu kalmayan ada yerinde kalır; tamponla değen komşu blok fonksiyonsuz yeni ada olur",
+        oran < mr.ADA_ESLESME_ORANI and sonra[fid].equals(eski) and len(sonra) == 2 and sayac["guncellenen_ada"] == 0
+        and sayac["yeni_ada"] == 1,
+        f"örtüşme {oran:.4f}, ada {sonra[fid].boundingBox().toString(1)}, {len(sonra)} ada, sayaç {sayac}")
+
+
 def run_all(tmpdir):
     test_okumalar(tmpdir)
     test_kavsak_dizini(tmpdir)
@@ -1346,6 +1384,7 @@ def run_all(tmpdir):
     test_yoltip_kurar(tmpdir)
     test_yol_turu_degisimi(tmpdir)
     test_ada_kutusu_siniri(tmpdir)
+    test_ada_eslesme_orani(tmpdir)
     QgsProject.instance().clear()
     passed = sum(_RESULTS)
     print("-" * 60)
