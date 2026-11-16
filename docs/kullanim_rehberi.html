@@ -873,7 +873,7 @@
       <a href="#dop" class="btn">DOP Motoru</a>
     </div>
     <div class="hero-meta">
-      <span><strong>Sürüm:</strong> 1.13</span>
+      <span><strong>Sürüm:</strong> 1.14.0</span>
       <span><strong>QGIS:</strong> 3.28+ / 4.x</span>
       <span><strong>Lisans:</strong> GPL-3.0-or-later</span>
       <span><strong>Geliştirici:</strong> Geophilo</span>
@@ -1321,7 +1321,7 @@
           <tbody>
             <tr><td>Ad</td><td>PLN3113 NİP ve Kentsel Analiz Stüdyosu</td></tr>
             <tr><td>Paket</td><td><code>pln3113_nip</code></td></tr>
-            <tr><td>Sürüm</td><td>1.13</td></tr>
+            <tr><td>Sürüm</td><td>1.14.0</td></tr>
             <tr><td>QGIS</td><td>3.28 veya daha yeni; QGIS 4 desteklenir</td></tr>
             <tr><td>Lisans</td><td>GPL-3.0-or-later</td></tr>
             <tr><td>Geliştirici</td><td>Geophilo</td></tr>
@@ -1333,7 +1333,7 @@
           </tbody>
         </table>
       </div>
-      <p style="margin-top:14px">Bu kılavuz, eklentinin 1.7 sürümünü tanımlar. Ayrıntılı kuramsal ve metodolojik arka plan için <a href="#teorik">Teorik ve Metodolojik Rehber</a> bölümünü okuyun.</p>
+      <p style="margin-top:14px">Bu kılavuz, eklentinin 1.14.0 sürümünü tanımlar. Ayrıntılı kuramsal ve metodolojik arka plan için <a href="#teorik">Teorik ve Metodolojik Rehber</a> bölümünü okuyun.</p>
     </section>
 
     <section id="teorik" class="teorik">
@@ -1368,6 +1368,7 @@
                 <li class="highlight"><a href="#t-bolum0">🚀 0. A'dan Z'ye Adım Adım Kullanım</a></li>
                 <li><a href="#t-eplan-denetim">✅ 0.5. e-Plan Ön Denetimi</a></li>
                 <li><a href="#t-plan-ciz">✏️ 0.6. Plan Çiz: Yollar ve Adalar</a></li>
+                <li><a href="#t-hizli-cizim">⏱️ 0.6. Hızlı Çizim ve Büyük Planlar</a></li>
                 <li><a href="#t-yol-sembol">⭕ 0.6. Yol Genişlik Sembolü</a></li>
                 <li><a href="#t-cizim-yardimcilari">🧰 0.6. Çizim Yardımcıları</a></li>
                 <li><a href="#t-stil-boyacisi">🖌️ 0.6. Stil Boyacısı</a></li>
@@ -1676,7 +1677,7 @@
                 ve ada kenarları bu akstan üretilir. Yolların kapattığı her blok kendiliğinden ada olur, siz de adalara plan fonksiyonunu verirsiniz.
                 Aks değiştikçe çevresindeki platform, kavşaklar, ada kenarları ve adalar yeniden kurulur. Plan çizildikten sonra aynı sayfada
                 nüfusu hesaplanır ve paftası basılır. Sayfa yedi bölümdür:
-                <em>1. Yolları çiz ve düzenle</em> (simgelerle: MPYY Yol Çiz, yay ile yol çiz, köşeleri yuvarlatılmış yol, Kavşak / Aks Taşı; yol genişlik sembolü: Ata, Göster / Gizle, Elle ekle, Elle kaldır),
+                <em>1. Yolları çiz ve düzenle</em> (simgelerle: MPYY Yol Çiz, yay ile yol çiz, köşeleri yuvarlatılmış yol, Kavşak / Aks Taşı; canlı güncelleme ve hızlı çizim kutuları; yol genişlik sembolü: Ata, Göster / Gizle, Elle ekle, Elle kaldır),
                 <em>2. Çizim yardımcıları</em> (dönel kavşak, kavşak adası, paralel yol, ada bölme ve birleştirme, yeşil şerit ve ölçme gibi on iki araç),
                 <em>3. Kavşak çözümü</em> (simge düğmeleriyle düğümün kavşak tipi ve kavşak aralığı eşikleri),
                 <em>4. Adalar: fonksiyon, stil ve statü</em> (seçili adalara fonksiyon ver ve ada numaralandırma, hızlı fonksiyon paleti: dört grupta 21
@@ -1701,13 +1702,22 @@
                 <li>Panelde yol tipini (Erişme Kontrollü Karayolu, Birinci Derece Yol, İkinci Derece Yol) seçin; şerit sayısını, şerit genişliğini, refüjü, sol ve sağ kaldırımı ve kavşak köşe yarıçapını kaydırıcıyla, kesin değeri yanındaki kutuyla girin. Panelin üstünde enkesit gerçek oranlarıyla çizilir. Son girilen enkesit hatırlanır. İkinci derece yolda refüj olmaz (Ek-1e NİP): İkinci Derece Yol seçilince refüj 0'a iner ve kutusu kapanır.</li>
                 <li>Haritada yolun orta aksını sol tıkla nokta nokta çizin. Platform önizlemesi haritada aksla birlikte görünür; değerleri çizim sırasında da değiştirebilirsiniz, önizleme hemen güncellenir.</li>
                 <li><kbd>Backspace</kbd> son noktayı geri alır, <kbd>Esc</kbd> çizimi temizler. Sağ tık ya da <kbd>Enter</kbd> yolu yazar: aks, platform ve ada kenarları üç tabloya birlikte eklenir.</li>
-                <li>Var olan bir yolu kesen yeni yolda kavşak açılır. Kavşak köşeleri yuvarlanır: ada kenarı köşe yarıçapı R ile (varsayılan 8 m; 0 girilirse yuvarlanmaz), bordür onunla eş merkezli olarak R + kaldırım genişliğiyle. Köşedeki kaldırım eşit genişlikte bir halka olarak kalır. Yarıçap yolun "Kavşak köşe yarıçapı (m)" alanında saklanır. Bir kavşakta buluşan yolların en büyük yarıçapı geçerlidir: ana yola bağlanan ara sokağın köşesi ana yolun geniş yarıçapıyla yuvarlanır. Buluşan yollardan birinin yarıçapı 0 ise o kavşak yuvarlanmaz. Kaldırımı iki yanda farklı olan yolda her köşenin bordürü o köşedeki kaldırımla eş merkezli kurulur. 15°'ye kadar dar açılı kavşakların köşeleri de yuvarlanır. Önceki sürümle çizilmiş yollarda bu alan boştur ve 8 m sayılır; değiştirmek için öznitelik tablosunda alanı düzeltin, ağ kendiliğinden güncellenir.</li>
+                <li>Var olan bir yolu kesen yeni yolda kavşak açılır. Kavşak köşeleri yuvarlanır: ada kenarı köşe yarıçapı R ile (varsayılan 3 m; 0 girilirse yuvarlanmaz), bordür onunla eş merkezli olarak R + kaldırım genişliğiyle. Köşedeki kaldırım eşit genişlikte bir halka olarak kalır. Yarıçap yolun "Kavşak köşe yarıçapı (m)" alanında saklanır. Bir kavşakta buluşan yolların en büyük yarıçapı geçerlidir: ana yola bağlanan ara sokağın köşesi ana yolun geniş yarıçapıyla yuvarlanır. Buluşan yollardan birinin yarıçapı 0 ise o kavşak yuvarlanmaz. Kaldırımı iki yanda farklı olan yolda her köşenin bordürü o köşedeki kaldırımla eş merkezli kurulur. 15°'ye kadar dar açılı kavşakların köşeleri de yuvarlanır. Yuvarlama kavşaktaki bir adayı neredeyse tümüyle örtecek (alanının %95'i) ya da ikiye bölecekse o köşe yuvarlanmaz ve sivri kalır; ağ kurulunca gelen uyarı böyle köşelerin sayısını ve adayı koruyan güvenli yarıçapı yazar. Alanı boş yollarda (alanın eklenmesinden önceki bir sürümle çizilmiş yollar) varsayılan yarıçap kullanılır; değiştirmek için öznitelik tablosunda alanı doldurun, ağ kendiliğinden güncellenir.</li>
                 <li>Çıkmaz sokak için panelde "Çıkmaz uçta dönüş cebi" yarıçapını girin (0: cep yok). Değer yolun "Çıkmaz uçta dönüş cebi yarıçapı (m)" alanına yazılır. Başka bir yola değmeyen aks ucunda taşıt yolu bu yarıçapla daireye açılır, kaldırım dairenin çevresinden dolanır. Cebin yola bağlandığı boyun kavşak köşe yarıçapıyla yuvarlanır, ada kenarı tek çizgi olarak cebin çevresinden geçer. Kavşağa bağlanan uçta cep açılmaz. Sonradan bu uca yeni bir yol bağlarsanız cep kendiliğinden kalkar ve yol düz devam eder.
                     "Dönüş cebi biçimi" listesinden <em>Çekiç (T)</em> seçilirse uçta daire yerine aksa dik iki kol açılır: araç kollardan birine geri girip döner.
                     Bu durumda ölçü kol yarı uzunluğudur (varsayılan 9 m); kol genişliği en az 6,1 m'dir (IFC 2021 D103.4) ya da elle verilir. 9 m binek araç içindir;
                     itfaiye aracının çekiç dönüşü için IFC kol başına 18,3 m ister. Biçim ve kol genişliği Yolorta'nın <code>DonusCebiTipi</code> ve
                     <code>DonusCebiKolGenisligi</code> alanlarına yazılır; bu alanları olmayan eski planlarda cep daire kalır.</li>
             </ol>
+
+            <div class="callout callout-info">
+                <div class="callout-title">Varsayılan köşe yarıçapı 3 m</div>
+                Onaylı 1/1000 uygulama imar planlarında ada köşesi yaylarının ortancası 2–3 m'dir; önceki sürümlerin varsayılanı olan 8 m bu planlardaki
+                yayların en büyük onda birine girer. Yeni varsayılan Yol Çiz'de, yol ağının kurulmasında ve Processing'deki <em>MPYY Yolorta'dan Yol
+                Platformu Üret</em> algoritmasında geçerlidir. Yarıçapı alanına yazılmış yollar değişmez; alanı boş bir yol artık 3 m sayılır ve bu
+                yolun kavşakları ağ yeniden kurulunca yeni değere göre yuvarlanır. Önceki görünümü korumak için alana 8 yazın. Yol Çiz paneli son girilen
+                enkesiti hatırladığı için önceki bir sürümde kullandığınız yarıçap panelde kalır; 3 m ile çizmek için değeri panelde değiştirin.
+            </div>
 
             <h4>Kavisli yollar: yay ve köşeleri yuvarlatılmış yol</h4>
             <p>
@@ -1731,7 +1741,7 @@
             </p>
             <p>
                 <kbd>Shift</kbd> basılıyken çizdiğiniz parça önceki parçaya göre, ilk parçada ise yakaladığınız aksa göre açı adımlarıyla kilitlenir.
-                Adım, "Aks düzenlenince ağı güncelle" kutusunun altındaki <em>Shift açı adımı</em> listesinden seçilir: 15°, 30°, 45° (varsayılan) ya da 90°.
+                Adım, "Hızlı çizim (sade görünüm)" kutusunun altındaki <em>Shift açı adımı</em> listesinden seçilir: 15°, 30°, 45° (varsayılan) ya da 90°.
                 Dik bir T kavşağı bu yolla çizilir. İmleç bir aksın üzerindeyse kilitli doğru o aksı keser.
             </p>
             <p>
@@ -1777,8 +1787,8 @@
 
             <h4>Aks düzenlenince ağı güncelle (canlı güncelleme)</h4>
             <p>
-                Bu kutu varsayılan olarak işaretlidir. İşaretliyken aşağıdaki işlerden sonra platform, kavşaklar, ada kenarları ve yollara bağlı adalar
-                kendiliğinden yeniden kurulur. Yalnız değişen aksın çevresi kurulduğu için büyük ağlarda da kısa sürer:
+                Bu kutu varsayılan olarak işaretlidir. İşaretliyken aşağıdaki işlerden sonra değişen aksın çevresindeki platform, kavşaklar, ada
+                kenarları ve yollara bağlı adalar kendiliğinden yeniden kurulur:
             </p>
             <ul class="bullet-list">
                 <li>QGIS'in Düğüm Aracı (Vertex Tool) ile bir Yolorta düğümünü taşımak ya da çift tıklayıp yeni düğüm eklemek,</li>
@@ -1789,6 +1799,42 @@
             <p>
                 Yollarla çevrili bir bloğa oturan ada yeni bloğun şeklini alır, fonksiyonu ve bilgileri korunur. Yolun böldüğü yeni bloklar
                 fonksiyonu seçilmemiş ada olur.
+            </p>
+
+            <h4 id="t-hizli-cizim">Hızlı çizim (sade görünüm)</h4>
+            <p>
+                Plan katmanları tam stilde e-Plan taramaları, yazı tipiyle çizilen simgeler, yol genişlik sembolü, sınır yazıları ve ada numaralarıyla
+                çizilir. Büyük bir planda harita her kaydırıldığında, yakınlaştırıldığında ya da düzenlendiğinde bunların hepsi yeniden çizilir.
+                "1. Yolları çiz ve düzenle" bölümünde, "Aks düzenlenince ağı güncelle" kutusunun altındaki <em>Hızlı çizim (sade görünüm)</em> kutusu
+                işaretliyken plan katmanları taramasız, simgesiz ve yazısız çizilir: her alan kullanımının rengiyle düz dolgu ve ince kenarla görünür,
+                yol aksları yol tipine göre farklı kalınlıkta çizilir. 150–500 ha'lık planlarda ekran yaklaşık beş kat daha hızlı çizilir. Yalnız görünüm
+                sadeleşir; plan verisi değişmez.
+            </p>
+            <p>
+                Büyük bir planı çizerken ve düzenlerken kutuyu işaretleyin; taramaları, simgeleri ve yazıları görmek istediğinizde işaretini kaldırın.
+                İşaret kaldırılınca tam stil ve lejant geri gelir. Çıktılar bu kutudan etkilenmez: pafta, e-Plan aktarımı ve sürüm kaydı her zaman tam
+                stille yapılır, QGIS'te bir düzen açıkken harita tam stile döner, proje kaydedilirken dosyaya tam stil yazılır. Hızlı çizim açıkken ilk
+                kez kullandığınız bir fonksiyon da tam stile ve lejanta girer. Kutunun durumu projeyle saklanmaz: proje kapanınca işaret kalkar, plan
+                yeniden açılınca tam stille gelir.
+            </p>
+
+            <h4 id="t-buyuk-plan">Büyük planlarda çalışmak</h4>
+            <p>
+                Sürüm 1.14 büyük planlarda (yaklaşık 140 ha ve üstü) çalışmayı hızlandırır. Plan açılırken, kaydedilirken ve adalara fonksiyon verilirken
+                QGIS artık donmaz; MPYY Yol Çiz büyük bir planda da hemen açılır, kavşak araçlarında ve çizim yardımcılarında imleç takılmadan gezer.
+                Plan bilançosunun canlı özeti son kayıttan 3 saniye sonra ve yalnız Plan Çiz sayfası açıkken yenilenir (bkz.
+                <a href="#t-plan-bilancosu">6. Plan bilançosu</a>); yol genişlik sembolü uzak ölçeklerde çizilmez (bkz.
+                <a href="#t-yol-sembol">Yol genişlik sembolü</a>). Bu değişiklikler planın çıktısını değiştirmez: platform, adalar, öznitelikler, lejant
+                ve bilanço önceki gibi çıkar.
+            </p>
+            <p>
+                MPYY Yol Çiz bir yol yazınca yeni adaları bütün planda değil, yeni yolun çevresinde arar; sonuç bütün planı taramakla aynıdır. Yoldan
+                sonra yalnız bu çevredeki fonksiyonu seçilmemiş adalar seçili gelir. Planın başka bir yerinde eksik kalmış bir ada (ör. elle silinmiş)
+                bu aramaya girmez; onu Yollar sayfasındaki <kbd>🧩 Ada Kenarlarından Adaları Oluştur</kbd> düğmesi üretir.
+            </p>
+            <p>
+                Yol çizmek, bir aksı taşımak ya da enkesitini değiştirmek çevresindeki ağı yine yeniden kurar; çok büyük planlarda bu birkaç saniye
+                sürebilir.
             </p>
 
             <h4 id="t-kavsak-cozumu">Kavşak çözümü: düğümün gerçek kavşak tipi</h4>
@@ -1928,6 +1974,8 @@
             <p>
                 Yollar çizildikçe ve ağ güncellendikçe kapanan her blok kendiliğinden fonksiyonu seçilmemiş ada olur ve haritada turuncu kesik çizgiyle görünür.
                 Ada ile yol platformu ortak sınırı paylaşır; arada boşluk ya da bindirme kalmaz. Adaları oluşturmak için ayrıca bir düğmeye basmanız gerekmez.
+                Yol Çiz'den sonra yeni yolun çevresindeki fonksiyonu seçilmemiş adalar seçili gelir; fonksiyonlarını hemen verebilirsiniz. Planın
+                başka bir yerinde eksik kalmış bir ada için bkz. <a href="#t-buyuk-plan">Büyük planlarda çalışmak</a>.
             </p>
             <ol class="step-list">
                 <li>Haritada fonksiyon vereceğiniz adaları seçin (birden çok ada seçebilirsiniz).</li>
@@ -1945,6 +1993,20 @@
                 <code>İmar Adaları (fonksiyonu seçilmemiş)</code> katmanı GeoPackage'a değil belleğe yazılır. Projeyi kapatmadan önce bütün adalara fonksiyon verin;
                 fonksiyon verilen adalar MPYY tablolarına kaydedilir, ara katmanda kalanlar proje kapanınca kaybolur.
             </div>
+
+            <h4 id="t-secim-vurgusu">Seçili alanların görünümü</h4>
+            <p>
+                QGIS 3.34 ve sonrasında seçili plan alanları QGIS'in klasik sarısıyla görünür. e-Plan taramaları opak resim dolgusu olduğu için seçim
+                rengini örtüyordu; taramalı bir alanın seçili olduğu haritada görünmüyordu. Eklenti bu yüzden taramalı alanlara projenin seçim renginde
+                düz dolgu ve ince koyu kenardan oluşan bir seçim sembolü kurar. Plan onama sınırı gibi yalnız sınır çizgisiyle çizilen türler dolgusuz,
+                seçim renginde kalın bir kenarla seçilir; dolgu, sınırın altındaki adaları da seçiliymiş gibi gösterirdi. Üstteki katmanların örttüğü
+                bir seçim (resmî şemada ada kenarı gibi) haritada en üste çizilir.
+            </p>
+            <p>
+                Vurgu yalnız seçili nesnelerin çizimini değiştirir: seçimsiz görünüm, lejant, pafta ve e-Plan çıktısı aynı kalır. Renk projenin seçim
+                rengini izler (Proje Özellikleri &gt; Genel) ve hızlı çizimde de geçerlidir. QGIS 3.34'ten eski sürümlerde taramalı alanlara seçim
+                sembolü kurulmaz.
+            </p>
 
             <h4 id="t-ada-no">Ada numaralandırma</h4>
             <p>
@@ -2020,6 +2082,7 @@
                 <li>Yazılar Arial, beyaz haleli ve harita biriminde boyutlanır; yakınlaştıkça daireyle birlikte büyür.</li>
                 <li>Sembol katmandaki öbür çizgilerin (ada kenarları, akslar) üstünde çizilir.</li>
                 <li>Çizgiler yolun kendi enkesit alanlarından üretilir; sembol başka bir katmana başvurmaz.</li>
+                <li>Sembol ve yazıları 1:15.000'den uzak ölçeklerde çizilmez: 1:15.000'de 12 m'lik yolun dairesi 1,1 mm'dir ve yazısı okunmaz. 1:10.000 ve daha yakın ölçeklerde, 1:5000 pafta dahil, sembolün görünümü bu sınırdan etkilenmez.</li>
             </ul>
 
             <h4>Sembol düğmeleri</h4>
@@ -2439,8 +2502,9 @@
                 <li>Ek-2 açığı: üst nüfusa göre NİP kademesinde eksik kalan kategoriler ve eksik alan (m²). Açık yoksa "bütün kategoriler üst nüfusa yetiyor" yazılır.</li>
             </ul>
             <p>
-                Özet canlıdır. <kbd>Hesapla</kbd>'ya bir kez bastıktan sonra ada katmanları, Yolorta ya da yol platformu her kaydedildiğinde bir saniye içinde
-                yeniden hesaplanır; plan çizilirken nüfusun ve donatı açığının nasıl değiştiği izlenir.
+                Özet canlıdır. <kbd>Hesapla</kbd>'ya bir kez bastıktan sonra ada katmanları, Yolorta ya da yol platformu kaydedildikçe yeniden
+                hesaplanır; plan çizilirken nüfusun ve donatı açığının nasıl değiştiği izlenir. Hesap son kayıttan 3 saniye sonra ve yalnız Plan Çiz
+                sayfası açıkken yapılır: art arda kayıtlar sürerken bekler, başka bir sayfadayken yapılan kayıtlar Plan Çiz sayfasına dönünce hesaba girer.
             </p>
             <p>Hesapta şunlara dikkat edin:</p>
             <ul class="bullet-list">
@@ -2626,10 +2690,11 @@
 
             <h4>Yollar sayfası ne zaman gerekir?</h4>
             <p>
-                Plan Çiz sayfasıyla çizilen bir planda Yollar sayfasına gerek kalmaz; bu sayfa toplu ve eski işler içindir. <kbd>🧱 Yolorta'dan Platform</kbd>,
+                Plan Çiz sayfasıyla çizilen bir planda Yollar sayfasına çoğu zaman gerek kalmaz; bu sayfa toplu ve eski işler içindir. <kbd>🧱 Yolorta'dan Platform</kbd>,
                 daha önce çizilmiş ve platformu olmayan Yolorta akslarına YolGenisligi değerinden toplu platform üretir; platformu olan aksları atlar.
-                <kbd>🧩 Ada Kenarlarından Adaları Oluştur</kbd> yalnız ada kenarlarını QGIS araçlarıyla elle çizdiğinizde gerekir: yolların çevrelediği alanları
-                imar adası poligonu yapar, önceden oluşturulmuş adaları yeniden eklemez.
+                <kbd>🧩 Ada Kenarlarından Adaları Oluştur</kbd> ada kenarlarını QGIS araçlarıyla elle çizdiğinizde ya da planın bir yerinde eksik
+                kalmış bir adayı yeniden üretmek için gerekir: bütün planda yolların çevrelediği alanları imar adası poligonu yapar, önceden
+                oluşturulmuş adaları yeniden eklemez.
             </p>
             <p>
                 Kapalı başlayan <em>Eski yol araçları</em> grubundaki üç aşama (Yol Platformu, Kavşak Kırpma ve Poligonlaştırma) MPYY dışı bir aks çizgi katmanı,
