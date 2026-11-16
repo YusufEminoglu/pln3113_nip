@@ -40,6 +40,7 @@ from ..core.planx_engine.planx_base import (
     check_cancel,
     layer_units_per_metre,
     parse_number_list,
+    progress_callback,
 )
 
 ALL_LABEL = "TUM_DONATILAR"
@@ -287,6 +288,7 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
             node_src_a, node_off_a, cutoff=max_break)
 
         check_cancel(feedback)
+        feedback.setProgress(20.0)
         scopes = [(ALL_LABEL, dist_all, entries, None)]
         if per_facility:
             for i in range(n_fac):
@@ -395,7 +397,9 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
             QgsWkbTypes.Type.MultiPolygon, crs)
 
         cum_area = {}
-        for lab, dist, ent, fi in scopes:
+        ilerleme = progress_callback(feedback, 40.0, 55.0)
+        for si, (lab, dist, ent, fi) in enumerate(scopes):
+            ilerleme(si / max(1, len(scopes)))
             prev_geom = None
             fac_pts = ([QgsPointXY(*f_xy[i]) for i in range(n_fac)]
                        if fi is None else [QgsPointXY(*f_xy[fi])])

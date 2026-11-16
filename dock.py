@@ -5492,7 +5492,9 @@ class TireNipDockWidget(QDockWidget):
         f_syntax.addRow("Yol ağı katmanı:", self.cmb_syntax_roads)
 
         self.txt_syntax_radii = QLineEdit("400, 800, 1200, n")
-        self.txt_syntax_radii.setToolTip("Metrik yarıçaplar (m): Yaya koridorları için 400/800, kent ölçeği için n")
+        self.txt_syntax_radii.setToolTip(
+            "Virgülle ayrılmış yarıçaplar (m): 400 ve 800 yaya, 1200 mahalle ölçeği; n bütün ağ "
+            "(büyük ağda uzun sürer)")
         f_syntax.addRow("Yarıçaplar (m):", self.txt_syntax_radii)
 
         l_syntax.addLayout(f_syntax)
@@ -5520,9 +5522,21 @@ class TireNipDockWidget(QDockWidget):
         self.cmb_cent_roads.setFilters(katman_suzgeci("cizgi"))
         f_cent.addRow("Yol Ağı Katmanı:", self.cmb_cent_roads)
 
-        self.txt_cent_radii = QLineEdit("800, 5000, n")
-        self.txt_cent_radii.setToolTip("R=800m yaya/ticaret koridorları, R=5000m taşıt/lojistik koridorları")
-        f_cent.addRow("Yarıçaplar (R metre):", self.txt_cent_radii)
+        self.txt_cent_radii = QLineEdit("800")
+        self.txt_cent_radii.setToolTip(
+            "Yarıçap (m): 800 yaya ve ticaret koridorları, 5000 taşıt koridorları; n bütün ağ. "
+            "Virgülle birkaç yarıçap yazılırsa her biri ayrı katman üretir.")
+        f_cent.addRow("Yarıçap (m):", self.txt_cent_radii)
+
+        self.spn_cent_samples = QSpinBox()
+        self.spn_cent_samples.setRange(0, 10000000)
+        self.spn_cent_samples.setValue(0)
+        self.spn_cent_samples.setSpecialValueText("Otomatik")
+        self.spn_cent_samples.setSuffix(" düğüm")
+        self.spn_cent_samples.setToolTip(
+            "Betweenness için kaynak düğüm sayısı. Otomatik: 5.000 düğüme kadar tam hesap, üstünde "
+            "eşit aralıklı 1.000 kaynak. Düğüm sayısından büyük bir sayı tam hesap demektir.")
+        f_cent.addRow("Betweenness örneklemi:", self.spn_cent_samples)
 
         self.chk_cent_edges = QCheckBox("Aks merkezilikleri (Edges)")
         self.chk_cent_edges.setChecked(True)
@@ -5571,12 +5585,12 @@ class TireNipDockWidget(QDockWidget):
         f_od.addRow(self.chk_od_routes)
 
         self.chk_od_desire = QCheckBox("Arzu hatları ve bariyer analizi")
-        self.chk_od_desire.setToolTip("Kuş uçuşu arzu hatları ve Detour bariyer analizini üret (> 1.35)")
+        self.chk_od_desire.setToolTip("Kuş uçuşu arzu hatları ve sapma oranı (detour) engel analizi; 1,35 üstü engel sayılır")
         self.chk_od_desire.setChecked(True)
         f_od.addRow(self.chk_od_desire)
 
         l_od.addLayout(f_od)
-        lbl_od_hint = QLabel("💡 Detour Ratio = Ağ Mesafesi / Kuş Uçuşu. 1.35 üzerindeki akslar kopukluk/bariyer işaretidir.")
+        lbl_od_hint = QLabel("💡 Sapma oranı (detour) = ağ mesafesi / kuş uçuşu. 1,35 üstü kopukluk ya da engel işaretidir.")
         lbl_od_hint.setStyleSheet(text_css("subtle", "8pt", italic=True))
         l_od.addWidget(lbl_od_hint)
 
@@ -5605,7 +5619,7 @@ class TireNipDockWidget(QDockWidget):
         f_iso.addRow("Yol Ağı Katmanı:", self.cmb_iso_roads)
 
         self.txt_iso_breaks = QLineEdit("400, 800, 1200")
-        f_iso.addRow("Yürüme Eşikleri (metre):", self.txt_iso_breaks)
+        f_iso.addRow("Yürüme eşikleri (m):", self.txt_iso_breaks)
 
         self.cmb_iso_method = QComboBox()
         self.cmb_iso_method.addItems([
@@ -5616,7 +5630,7 @@ class TireNipDockWidget(QDockWidget):
         f_iso.addRow("İzokron yöntemi:", self.cmb_iso_method)
 
         l_iso.addLayout(f_iso)
-        lbl_iso_hint = QLabel("💡 Virgülle ayrılmış mesafeler girilebilir (örn: 200, 400, 600 veya 400, 800, 1200). Pedshed < 0.40 izoledir.")
+        lbl_iso_hint = QLabel("💡 Virgülle ayrılmış mesafeler (m), örneğin 200, 400, 600 ya da 400, 800, 1200. Pedshed 0,40 altındaysa donatı izoledir.")
         lbl_iso_hint.setStyleSheet(text_css("subtle", "8pt", italic=True))
         l_iso.addWidget(lbl_iso_hint)
 
@@ -5669,7 +5683,7 @@ class TireNipDockWidget(QDockWidget):
         self.spn_fca_cost = QDoubleSpinBox()
         self.spn_fca_cost.setRange(50.0, 10000.0)
         self.spn_fca_cost.setValue(800.0)
-        self.spn_fca_cost.setSuffix(" metre")
+        self.spn_fca_cost.setSuffix(" m")
         f_fca.addRow("Azami servis mesafesi:", self.spn_fca_cost)
 
         self.cmb_fca_facilities.layerChanged.connect(self._fca_fac_combo_changed)
@@ -5681,7 +5695,7 @@ class TireNipDockWidget(QDockWidget):
             self._on_fca_dem_layer_changed(self.cmb_fca_demand.currentLayer())
 
         l_fca.addLayout(f_fca)
-        lbl_fca_hint = QLabel("💡 E2SFCA yöntemiyle aşırı yüklü (Overloaded) ve hizmet alamayan (Uncovered) nüfus tespit edilir.")
+        lbl_fca_hint = QLabel("💡 E2SFCA: her donatının yükü kapasitesiyle kıyaslanır; azami mesafede donatıya ulaşamayan adalar kırmızıdır.")
         lbl_fca_hint.setStyleSheet(text_css("subtle", "8pt", italic=True))
         l_fca.addWidget(lbl_fca_hint)
 
@@ -5712,7 +5726,7 @@ class TireNipDockWidget(QDockWidget):
         self.spn_scen_radius = QDoubleSpinBox()
         self.spn_scen_radius.setRange(200.0, 5000.0)
         self.spn_scen_radius.setValue(800.0)
-        self.spn_scen_radius.setSuffix(" metre")
+        self.spn_scen_radius.setSuffix(" m")
         f_scen.addRow("Kıyas yarıçapı:", self.spn_scen_radius)
 
         l_scen.addLayout(f_scen)
@@ -5747,7 +5761,7 @@ class TireNipDockWidget(QDockWidget):
         self.spn_cephe_dist = QDoubleSpinBox()
         self.spn_cephe_dist.setRange(5.0, 500.0)
         self.spn_cephe_dist.setValue(100.0)
-        self.spn_cephe_dist.setSuffix(" metre")
+        self.spn_cephe_dist.setSuffix(" m")
         f_cephe.addRow("Azami arama mesafesi:", self.spn_cephe_dist)
 
         l_cephe.addLayout(f_cephe)
@@ -5767,238 +5781,328 @@ class TireNipDockWidget(QDockWidget):
     # -----------------------------------------------------------------
     # NETWORK ANALİZ TETİKLEYİCİLERİ
     # -----------------------------------------------------------------
-    def _on_run_space_syntax(self):
-        road_layer = self.cmb_syntax_roads.currentLayer()
-        if not road_layer or not isinstance(road_layer, QgsVectorLayer):
-            QMessageBox.warning(self, "Uyarı", "Lütfen geçerli bir yol ağı katmanı seçin!")
-            return
+    #: Ağ sayfası çıktılarının katman ağacındaki grubu; her araç bir alt grup.
+    AG_GRUBU = "Ulaşım ve ağ analizleri"
+    #: Bu parça sayısının üstünde Space Syntax ve merkezilik süreyi söyleyip onay ister.
+    AG_BUYUK_PARCA = 5000
 
-        radii = self.txt_syntax_radii.text().strip() or "400, 800, 1200, n"
-        params = {
-            'NETWORK': road_layer,
-            'RADII': radii,
-            'OUTPUT': 'TEMPORARY_OUTPUT'
-        }
+    def _ag_katman(self, kutu, baslik, ne):
+        """Kutudaki geçerli vektör katmanı; yoksa "<ne> seçin." uyarısı ve None."""
+        katman = kutu.currentLayer()
+        if not katman or not isinstance(katman, QgsVectorLayer) or not katman.isValid():
+            QMessageBox.warning(self, baslik, f"{ne} seçin.")
+            return None
+        return katman
+
+    @staticmethod
+    def _ag_sure_metni(saniye: float) -> str:
+        from .core.arayuz import sayi
+        if saniye < 90.0:
+            return f"{sayi(max(1, round(saniye)))} saniye"
+        if saniye < 90.0 * 60.0:
+            return f"{sayi(round(saniye / 60.0))} dakika"
+        return f"{sayi(saniye / 3600.0, 1)} saat"
+
+    @contextlib.contextmanager
+    def _ag_bekle(self):
+        """Süre ölçümü gibi kısa ama ilerlemesiz işlerde bekleme imleci."""
+        from qgis.PyQt.QtWidgets import QApplication
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            self.btn_run_syntax.setEnabled(False)
-            res = processing.run("pln3113:nip_space_syntax", params)
-            out_id = res.get('OUTPUT')
-            layer = self._to_vector_layer(out_id, f"Space Syntax ({road_layer.name()})")
-            if layer and layer.isValid():
-                layer.setName(f"Space Syntax - NAIN & NACH ({road_layer.name()})")
-                style_space_syntax(layer, "NACH_R800")
-                self._safe_add_map_layer(layer)
-                QMessageBox.information(
-                    self, "Başarılı",
-                    f"Space Syntax (Açısal Segment Analizi) tamamlandı!\n"
-                    f"Aks Sayısı: {layer.featureCount()}\n"
-                    f"Hesaplanan Yarıçaplar: {radii}\n"
-                    f"Katman haritaya eklendi ve spektral NACH/NAIN renk skalasıyla stillendirildi."
-                )
-        except Exception as e:
-            QMessageBox.critical(self, "Hata", f"Space Syntax analizi sırasında hata:\n{str(e)}")
+            yield
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    def _ag_buyuk_ag_onayi(self, baslik, parca, saniye, ek="") -> bool:
+        """Büyük ağda tahmini süreyi söyler, onay ister; onaylanırsa True."""
+        from .core.arayuz import sayi
+        metin = (f"Yol ağında {sayi(parca)} parça var. {baslik} bu bilgisayarda yaklaşık "
+                 f"{self._ag_sure_metni(saniye)} sürer. Bu sürede QGIS meşgul kalır; ilerleme "
+                 "penceresindeki İptal düğmesiyle durdurabilirsiniz.")
+        if ek:
+            metin += "\n\n" + ek
+        metin += "\n\nDevam edilsin mi?"
+        yanit = QMessageBox.question(
+            self, baslik, metin,
+            QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel)
+        return yanit == QMessageBox.StandardButton.Ok
+
+    def _ag_grubuna_koy(self, katmanlar, alt_grup):
+        """Katmanları "Ulaşım ve ağ analizleri" grubunun ``alt_grup`` alt grubuna taşır.
+
+        ``katmanlar`` üstten alta sırasıyladır. Önceki koşunun aynı adlı katmanının yerine geçen
+        katman zaten gruptadır ve yerinde kalır (core.arayuz.katman_ekle)."""
+        proje = QgsProject.instance()
+        kok = proje.layerTreeRoot()
+        grup = kok.findGroup(self.AG_GRUBU)
+        if grup is None:
+            grup = kok.insertGroup(0, self.AG_GRUBU)
+        alt = grup.findGroup(alt_grup)
+        if alt is None:
+            alt = grup.addGroup(alt_grup)
+        for katman in katmanlar:
+            if katman is None or alt.findLayer(katman.id()) is not None:
+                continue
+            dugum = kok.findLayer(katman.id())
+            if dugum is None or dugum.parent() is None:
+                continue
+            ebeveyn = dugum.parent()
+            alt.addChildNode(dugum.clone())
+            ebeveyn.removeChildNode(dugum)
+
+    def _ag_calistir(self, algoritma, parametreler, baslik, katmanlar, stiller=None, alt_grup=None,
+                     sira=None):
+        """Ağ aracını ortak işlem çalıştırıcıyla koşar (core.arayuz.islem_calistir).
+
+        İlerleme penceresi ve İptal düğmesi vardır; iptalde katman eklenmez; algoritmanın uyarıları
+        döner. ``katmanlar``: {çıktı: katman adı}; ``stiller``: {çıktı: stil işlevi(katman)};
+        ``sira``: katman ağacında üstten alta çıktı sırası. Başarıda katmanlar "Ulaşım ve ağ
+        analizleri" grubunun ``alt_grup`` alt grubuna konur. Döndürür (ok, sonuçlar, uyarılar)."""
+        from .core.arayuz import IPTAL_METNI, islem_calistir
+
+        def hazirla(anahtar, katman):
+            stil = (stiller or {}).get(anahtar)
+            if stil is not None:
+                stil(katman)
+
+        ok, sonuc, uyarilar = islem_calistir(self, algoritma, parametreler, baslik=baslik,
+                                             katmanlar=katmanlar, hazirla=hazirla)
+        if ok:
+            anahtarlar = sira or list(katmanlar)
+            self._ag_grubuna_koy([sonuc.get(a) for a in anahtarlar if isinstance(sonuc.get(a), QgsVectorLayer)],
+                                 alt_grup or baslik)
+        elif IPTAL_METNI in uyarilar and self.iface:
+            self.iface.messageBar().pushInfo(baslik, "İşlem iptal edildi; katman eklenmedi.")
+        return ok, sonuc, uyarilar
+
+    @staticmethod
+    def _ag_say(katman, alan, deger) -> int:
+        """Katmanda ``alan`` = ``deger`` olan nesne sayısı (alan yoksa 0)."""
+        if katman is None or katman.fields().indexOf(alan) < 0:
+            return 0
+        return sum(1 for f in katman.getFeatures() if f[alan] == deger)
+
+    @staticmethod
+    def _syntax_stil_alani(yaricaplar) -> str:
+        """Space Syntax katmanının renklendirileceği alan: NACH_800 varsa o, yoksa ilk yarıçap."""
+        from .core.planx_engine import syntax
+        etiketler = [syntax.radius_label(r) for r in yaricaplar]
+        return "NACH_800" if "800" in etiketler else f"NACH_{etiketler[0]}"
+
+    def _on_run_space_syntax(self):
+        from .algorithms.alg_space_syntax import parse_radii_text, sure_tahmini
+        from .core.arayuz import sayi, uyari_metni
+        baslik = "Space Syntax"
+        road_layer = self._ag_katman(self.cmb_syntax_roads, baslik, "Yol ağı katmanı")
+        if road_layer is None:
+            return
+        radii_text = self.txt_syntax_radii.text().strip() or "400, 800, 1200, n"
+        try:
+            radii = parse_radii_text(radii_text)
+        except Exception as exc:  # QgsProcessingException: Türkçe ileti
+            QMessageBox.warning(self, baslik, str(exc))
+            return
+        if road_layer.featureCount() > self.AG_BUYUK_PARCA:
+            with self._ag_bekle():
+                saniye, _n = sure_tahmini(road_layer, radii, QgsProject.instance().transformContext())
+            ek = ("Global yarıçap (n) en uzun kısımdır; yalnız metrik yarıçaplar ya da çalışma alanına "
+                  "kırpılmış bir ağ çok daha kısa sürer.") if None in radii else ""
+            if not self._ag_buyuk_ag_onayi(baslik, road_layer.featureCount(), saniye, ek):
+                return
+        alan = self._syntax_stil_alani(radii)
+        ad = f"Space Syntax - NAIN ve NACH ({road_layer.name()})"
+        params = {'NETWORK': road_layer, 'RADII': radii_text, 'OUTPUT': 'TEMPORARY_OUTPUT'}
+        self.btn_run_syntax.setEnabled(False)
+        try:
+            ok, sonuc, uyarilar = self._ag_calistir(
+                "pln3113:nip_space_syntax", params, baslik, {"OUTPUT": ad},
+                {"OUTPUT": lambda k: style_space_syntax(k, alan)})
         finally:
             self.btn_run_syntax.setEnabled(True)
+        if not ok:
+            return
+        katman = sonuc["OUTPUT"]
+        QMessageBox.information(
+            self, baslik,
+            f"Space Syntax tamamlandı: {sayi(katman.featureCount())} segment, yarıçaplar {radii_text} m.\n"
+            f"Harita {alan} değerine göre eşit sayıda segment içeren beş dilimle renklendirildi. "
+            "NAIN varış, NACH geçiş potansiyelidir." + uyari_metni(uyarilar))
 
     def _on_run_network_centrality(self):
-        road_layer = self.cmb_cent_roads.currentLayer()
-        if not road_layer or not isinstance(road_layer, QgsVectorLayer):
-            QMessageBox.warning(self, "Uyarı", "Lütfen geçerli bir yol ağı katmanı seçin!")
+        from .algorithms.alg_network_centrality import BUYUK_AG_DUGUM, BUYUK_AG_ORNEK, sure_tahmini
+        from .core.arayuz import sayi, uyari_metni
+        from .core.planx_engine.planx_base import parse_number_list
+        baslik = "Ağ merkeziliği"
+        road_layer = self._ag_katman(self.cmb_cent_roads, baslik, "Yol ağı katmanı")
+        if road_layer is None:
             return
-
-        radii = self.txt_cent_radii.text().strip() or "800, 5000, n"
-        params = {
-            'NETWORK': road_layer,
-            'RADIUS': 800.0,
-            'EDGES': 'TEMPORARY_OUTPUT' if self.chk_cent_edges.isChecked() else None,
-            'NODES': 'TEMPORARY_OUTPUT' if self.chk_cent_nodes.isChecked() else None,
-        }
+        aks, kavsak = self.chk_cent_edges.isChecked(), self.chk_cent_nodes.isChecked()
+        if not aks and not kavsak:
+            QMessageBox.warning(self, baslik, "Aks ya da kavşak merkeziliklerinden en az birini işaretleyin.")
+            return
+        radii_text = self.txt_cent_radii.text().strip() or "800"
         try:
-            self.btn_run_cent.setEnabled(False)
-            res = processing.run("pln3113:nip_network_centrality", params)
-            edges_out = res.get('EDGES')
-            nodes_out = res.get('NODES')
-
-            lyr = self._to_vector_layer(edges_out, f"Ağ Merkezilikleri - Akslar ({road_layer.name()})")
-            if lyr and lyr.isValid():
-                lyr.setName(f"Ağ Merkezilikleri - Akslar ({road_layer.name()})")
-                style_od_and_centrality(centrality_layer=lyr)
-                self._safe_add_map_layer(lyr)
-
-            lyr_n = self._to_vector_layer(nodes_out, f"Kavşak Merkezilikleri - Düğümler ({road_layer.name()})")
-            if lyr_n and lyr_n.isValid():
-                lyr_n.setName(f"Kavşak Merkezilikleri - Düğümler ({road_layer.name()})")
-                self._safe_add_map_layer(lyr_n)
-
-            QMessageBox.information(
-                self, "Başarılı",
-                f"Primal Ağ Merkeziliği Analizi tamamlandı!\n"
-                f"Hesaplanan Metrikler: Betweenness (Aradalık), Closeness (Yakınlık), Straightness (Doğrusallık)."
-            )
-        except Exception as e:
-            QMessageBox.critical(self, "Hata", f"Ağ merkeziliği analizi sırasında hata:\n{str(e)}")
+            radii = parse_number_list(radii_text, "Yarıçap", "800 ya da 800, n", allow_global=True,
+                                      unit_suffixes=("m",))
+        except Exception as exc:  # QgsProcessingException: Türkçe ileti
+            QMessageBox.warning(self, baslik, str(exc))
+            return
+        ornek = self.spn_cent_samples.value()
+        if road_layer.featureCount() > self.AG_BUYUK_PARCA:
+            toplam, dugum = 0.0, 0
+            with self._ag_bekle():
+                for r in radii:
+                    saniye, dugum = sure_tahmini(road_layer, r, ornek or BUYUK_AG_ORNEK,
+                                                 QgsProject.instance().transformContext())
+                    toplam += saniye
+            ek = ""
+            if ornek == 0 and dugum > BUYUK_AG_DUGUM:
+                ornek = BUYUK_AG_ORNEK
+                ek = (f"Ağda {sayi(dugum)} düğüm var: betweenness eşit aralıklı {sayi(ornek)} kaynak "
+                      "düğümle örneklenir. Tam hesap için örneklemi düğüm sayısından büyük girin.")
+            if not self._ag_buyuk_ag_onayi(baslik, road_layer.featureCount(), toplam, ek):
+                return
+        satirlar, tum_uyarilar = [], []
+        self.btn_run_cent.setEnabled(False)
+        try:
+            for r in radii:
+                lab = "n" if r is None else f"{r:g}"
+                katmanlar = {}
+                if aks:
+                    katmanlar["EDGES"] = f"Ağ merkeziliği R{lab} - akslar ({road_layer.name()})"
+                if kavsak:
+                    katmanlar["NODES"] = f"Ağ merkeziliği R{lab} - kavşaklar ({road_layer.name()})"
+                params = {'NETWORK': road_layer, 'RADIUS': r or 0.0, 'SAMPLES': ornek,
+                          'EDGES': 'TEMPORARY_OUTPUT' if aks else None,
+                          'NODES': 'TEMPORARY_OUTPUT' if kavsak else None}
+                ok, sonuc, uyarilar = self._ag_calistir(
+                    "pln3113:nip_network_centrality", params, f"{baslik} (R = {lab} m)", katmanlar,
+                    {"EDGES": lambda k: style_od_and_centrality(centrality_layer=k),
+                     "NODES": lambda k: style_od_and_centrality(centrality_layer=k)},
+                    alt_grup=baslik, sira=["NODES", "EDGES"])
+                tum_uyarilar += uyarilar
+                if not ok:
+                    return
+                parca = []
+                if aks:
+                    parca.append(f"{sayi(sonuc['EDGES'].featureCount())} aks")
+                if kavsak:
+                    parca.append(f"{sayi(sonuc['NODES'].featureCount())} kavşak düğümü")
+                satirlar.append(f"R = {lab} m: " + ", ".join(parca))
         finally:
             self.btn_run_cent.setEnabled(True)
+        orneklem = (f"Betweenness {sayi(ornek)} eşit aralıklı kaynak düğümle örneklendi."
+                    if ornek else "Betweenness tam hesaplandı.")
+        QMessageBox.information(
+            self, baslik,
+            "Ağ merkeziliği tamamlandı.\n" + "\n".join(satirlar) + f"\n{orneklem} Akslar ve kavşaklar "
+            "betw_norm değerine göre eşit sayıda nesne içeren beş dilimle renklendirildi."
+            + uyari_metni(tum_uyarilar))
 
     def _on_run_od_rotalama(self):
-        orig_layer = self.cmb_od_origins.currentLayer()
-        dest_layer = self.cmb_od_destinations.currentLayer()
-        road_layer = self.cmb_od_road.currentLayer()
-
-        if not orig_layer or not isinstance(orig_layer, QgsVectorLayer):
-            QMessageBox.warning(self, "Uyarı", "Lütfen geçerli bir başlangıç (Origin) katmanı seçin!")
+        from .core.arayuz import sayi, uyari_metni
+        baslik = "OD matrisi ve rota"
+        orig_layer = self._ag_katman(self.cmb_od_origins, baslik, "Başlangıç (menşe) katmanı")
+        if orig_layer is None:
             return
-        if not dest_layer or not isinstance(dest_layer, QgsVectorLayer):
-            QMessageBox.warning(self, "Uyarı", "Lütfen geçerli bir hedef (Destination) katmanı seçin!")
+        dest_layer = self._ag_katman(self.cmb_od_destinations, baslik, "Hedef katmanı")
+        if dest_layer is None:
             return
-        if not road_layer or not isinstance(road_layer, QgsVectorLayer):
-            QMessageBox.warning(self, "Uyarı", "Lütfen geçerli bir yol ağı katmanı seçin!")
+        road_layer = self._ag_katman(self.cmb_od_road, baslik, "Yol ağı katmanı")
+        if road_layer is None:
             return
-
+        rota, arzu = self.chk_od_routes.isChecked(), self.chk_od_desire.isChecked()
         params = {
             'NETWORK': road_layer,
             'ORIGINS': orig_layer,
             'DESTINATIONS': dest_layer,
-            'OUTPUT_DESIRE': 'TEMPORARY_OUTPUT' if self.chk_od_desire.isChecked() else None,
-            'OUTPUT_ROUTES': 'TEMPORARY_OUTPUT' if self.chk_od_routes.isChecked() else None,
+            'OUTPUT_DESIRE': 'TEMPORARY_OUTPUT' if arzu else None,
+            'OUTPUT_ROUTES': 'TEMPORARY_OUTPUT' if rota else None,
             'OUTPUT_MATRIX': 'TEMPORARY_OUTPUT',
         }
+        cift = f"{orig_layer.name()} - {dest_layer.name()}"
+        katmanlar = {"OUTPUT_MATRIX": f"OD mesafe matrisi ({cift})"}
+        if rota:
+            katmanlar["OUTPUT_ROUTES"] = f"En kısa ağ rotaları ({cift})"
+        if arzu:
+            katmanlar["OUTPUT_DESIRE"] = f"Arzu hatları ve engeller ({cift})"
+        self.btn_run_od.setEnabled(False)
         try:
-            self.btn_run_od.setEnabled(False)
-            res = processing.run("pln3113:nip_od_rotalama", params)
-            routes_out = res.get('OUTPUT_ROUTES')
-            desire_out = res.get('OUTPUT_DESIRE')
-            matrix_out = res.get('OUTPUT_MATRIX')
-
-            lyr_r = self._to_vector_layer(routes_out, "En Kısa Yol Ağ Rotaları")
-            if lyr_r and lyr_r.isValid():
-                lyr_r.setName(f"En Kısa Yol Ağ Rotaları ({orig_layer.name()} -> {dest_layer.name()})")
-                style_od_and_centrality(routes_layer=lyr_r)
-                self._safe_add_map_layer(lyr_r)
-
-            lyr_d = self._to_vector_layer(desire_out, "Kuş Uçuşu Arzu Hatları ve Detour")
-            if lyr_d and lyr_d.isValid():
-                lyr_d.setName(f"Arzu Hatları ve Bariyerler (Detour > 1.35)")
-                style_detour_barrier(lyr_d)
-                self._safe_add_map_layer(lyr_d)
-
-            lyr_m = self._to_vector_layer(matrix_out, "OD Mesafe Matrisi Tablosu")
-            if lyr_m and lyr_m.isValid():
-                lyr_m.setName("OD Mesafe Matrisi Tablosu")
-                self._safe_add_map_layer(lyr_m)
-
-            QMessageBox.information(
-                self, "Başarılı",
-                f"OD Matrisi ve Rotalama analizi başarıyla tamamlandı!\n"
-                f"Detour Ratio > 1.35 olan kopuk/bariyerli koridorlar kırmızı kesikli çizgiyle stillendirildi."
-            )
-        except Exception as e:
-            QMessageBox.critical(self, "Hata", f"OD Rotalama analizi sırasında hata:\n{str(e)}")
+            ok, sonuc, uyarilar = self._ag_calistir(
+                "pln3113:nip_od_rotalama", params, baslik, katmanlar,
+                {"OUTPUT_ROUTES": lambda k: style_od_and_centrality(routes_layer=k),
+                 "OUTPUT_DESIRE": style_detour_barrier},
+                sira=["OUTPUT_ROUTES", "OUTPUT_DESIRE", "OUTPUT_MATRIX"])
         finally:
             self.btn_run_od.setEnabled(True)
+        if not ok:
+            return
+        matris = sonuc.get("OUTPUT_MATRIX")
+        satir = matris.featureCount() if matris is not None else 0
+        engel = self._ag_say(matris, "is_barrier", 1)
+        kopuk = self._ag_say(matris, "ulasilamaz", 1)
+        metin = (f"OD matrisi tamamlandı: {sayi(satir)} çift.\n"
+                 f"Sapma oranı 1,35 ve üstü olan {sayi(engel - kopuk)} çift engel sayıldı "
+                 "(arzu hatlarında kırmızı kesikli).")
+        if kopuk:
+            metin += f"\n{sayi(kopuk)} çift yol ağı üzerinden ulaşılamaz (ulasilamaz = 1)."
+        QMessageBox.information(self, baslik, metin + uyari_metni(uyarilar))
 
     def _on_run_hizmet_izokron(self):
-        fac_layer = self.cmb_iso_facilities.currentLayer()
-        road_layer = self.cmb_iso_roads.currentLayer()
-        if not fac_layer or not isinstance(fac_layer, QgsVectorLayer):
-            QMessageBox.warning(self, "Uyarı", "Lütfen geçerli bir donatı katmanı seçin!")
+        from .algorithms.alg_service_areas import ALL_LABEL, parse_breaks
+        from .core.arayuz import sayi, uyari_metni
+        baslik = "Yürüme izokronları"
+        fac_layer = self._ag_katman(self.cmb_iso_facilities, baslik, "Donatı katmanı")
+        if fac_layer is None:
             return
-        if not road_layer or not isinstance(road_layer, QgsVectorLayer):
-            QMessageBox.warning(self, "Uyarı", "Lütfen geçerli bir yol ağı katmanı seçin!")
+        road_layer = self._ag_katman(self.cmb_iso_roads, baslik, "Yol ağı katmanı")
+        if road_layer is None:
             return
-
-        breaks = self.txt_iso_breaks.text().strip() or "400, 800, 1200"
-        method = self.cmb_iso_method.currentIndex()
+        breaks_text = self.txt_iso_breaks.text().strip() or "400, 800, 1200"
+        try:
+            esikler = parse_breaks(breaks_text)
+        except Exception as exc:  # QgsProcessingException: Türkçe ileti
+            QMessageBox.warning(self, baslik, str(exc))
+            return
         params = {
             'NETWORK': road_layer,
             'FACILITIES': fac_layer,
-            'BREAKS': breaks,
-            'METHOD': method,
+            'BREAKS': breaks_text,
+            'METHOD': self.cmb_iso_method.currentIndex(),
             'AREAS': 'TEMPORARY_OUTPUT',
             'CIRCLES': 'TEMPORARY_OUTPUT',
             'EDGES': 'TEMPORARY_OUTPUT',
             'SUMMARY': 'TEMPORARY_OUTPUT'
         }
+        katmanlar = {
+            "SUMMARY": f"Pedshed erişilebilirlik karnesi ({fac_layer.name()})",
+            "EDGES": f"Erişilen yol parçaları ({fac_layer.name()})",
+            "AREAS": f"Yürüme izokronları ({fac_layer.name()})",
+            "CIRCLES": f"Mevzuat etki daireleri ({fac_layer.name()})",
+        }
+        self.btn_run_iso.setEnabled(False)
         try:
-            self.btn_run_iso.setEnabled(False)
-            res = processing.run("pln3113:nip_hizmet_izokron", params)
-            areas_out = res.get('AREAS')
-            circles_out = res.get('CIRCLES')
-            edges_out = res.get('EDGES')
-            summary_out = res.get('SUMMARY')
-
-            lyr_c = self._to_vector_layer(circles_out, "Mevzuat Kuş Uçuşu Dairesel Tamponlar")
-            if lyr_c and lyr_c.isValid():
-                lyr_c.setName(f"Mevzuat Etki Daireleri ({fac_layer.name()})")
-                style_service_area(buffer_layer=lyr_c)
-                self._safe_add_map_layer(lyr_c)
-
-            lyr_a = self._to_vector_layer(areas_out, "Yürüme İzokron Poligonları (Pedshed)")
-            if lyr_a and lyr_a.isValid():
-                lyr_a.setName(f"Yürüme İzokronları ({fac_layer.name()})")
-                custom_brk_nums = []
-                for b_tok in breaks.replace(";", ",").split(","):
-                    with contextlib.suppress(ValueError, TypeError):
-                        if b_tok.strip():
-                            custom_brk_nums.append(float(b_tok.strip()))
-                style_isochrone_bands(lyr_a, custom_breaks=custom_brk_nums)
-                self._safe_add_map_layer(lyr_a)
-
-            lyr_e = self._to_vector_layer(edges_out, "Erişilen Kırpılmış Yol Parçaları")
-            if lyr_e and lyr_e.isValid():
-                lyr_e.setName(f"Erişilen Yol Parçaları ({fac_layer.name()})")
-                style_service_area(roads_layer=lyr_e)
-                self._safe_add_map_layer(lyr_e)
-
-            lyr_s = self._to_vector_layer(summary_out, "Pedshed Erişilebilirlik Karnesi")
-            if lyr_s and lyr_s.isValid():
-                lyr_s.setName("Pedshed Erişilebilirlik Karnesi (Tablo)")
-                self._safe_add_map_layer(lyr_s)
-
-            # Eşik sürelerini dinamik hesapla
-            min_labels = []
-            for b_tok in breaks.replace(";", ",").split(","):
-                with contextlib.suppress(ValueError, TypeError):
-                    if b_tok.strip():
-                        b_val = float(b_tok.strip())
-                        s_min = round(b_val / (4800.0 / 60.0), 1)
-                        s_str = f"{int(s_min)}" if s_min.is_integer() else f"{s_min:.1f}"
-                        min_labels.append(f"{s_str} dk")
-            min_suffix = f" ({', '.join(min_labels)} @ 4.8 km/s)" if min_labels else ""
-
-            QMessageBox.information(
-                self, "Başarılı",
-                f"Yürüme izokronları ve pedshed analizi tamamlandı!\n"
-                f"Eşikler: {breaks} metre{min_suffix}\n"
-                f"Pedshed Oranı < 0.40 çıkan donatılar 'İzole' olarak etiketlendi."
-            )
-        except Exception as e:
-            QMessageBox.critical(self, "Hata", f"İzokron analizi sırasında hata:\n{str(e)}")
+            ok, sonuc, uyarilar = self._ag_calistir(
+                "pln3113:nip_hizmet_izokron", params, baslik, katmanlar,
+                {"AREAS": lambda k: style_isochrone_bands(k, custom_breaks=esikler),
+                 "EDGES": lambda k: style_service_area(roads_layer=k),
+                 "CIRCLES": lambda k: style_service_area(buffer_layer=k)})
         finally:
             self.btn_run_iso.setEnabled(True)
-
-    @staticmethod
-    def _to_vector_layer(out_val, default_name="Sonuc Katmani"):
-        """processing.run çıktısını (QgsVectorLayer nesnesi, katman ID'si veya dosya yolu) güvenli bir QgsVectorLayer'a çevirir."""
-        if isinstance(out_val, QgsVectorLayer):
-            return out_val
-        if isinstance(out_val, str):
-            lyr = QgsProject.instance().mapLayer(out_val)
-            if lyr and lyr.isValid():
-                return lyr
-            if os.path.exists(out_val) or "|" in out_val:
-                lyr = QgsVectorLayer(out_val, default_name, "ogr")
-                if lyr and lyr.isValid():
-                    return lyr
-        return None
-
-    @staticmethod
-    def _safe_add_map_layer(layer: QgsVectorLayer) -> None:
-        """Adds a map layer to QgsProject only if valid and not already registered."""
-        if layer and isinstance(layer, QgsVectorLayer) and layer.isValid():
-            proj = QgsProject.instance()
-            if layer.id() not in proj.mapLayers():
-                proj.addMapLayer(layer)
+        if not ok:
+            return
+        satirlar = []
+        ozet = sonuc.get("SUMMARY")
+        if ozet is not None:
+            for f in sorted((f for f in ozet.getFeatures() if f["donati"] == ALL_LABEL),
+                            key=lambda f: f["mesafe_m"]):
+                satirlar.append(f"{sayi(f['mesafe_m'])} m ({sayi(f['sure_dk'], 1)} dk): pedshed "
+                                f"{sayi(f['pedshed'], 2)}, erişilen yol {sayi(f['yol_uzunlugu_m'])} m")
+        QMessageBox.information(
+            self, baslik,
+            "Yürüme izokronları tamamlandı (4,8 km/sa yürüyüş).\n" + "\n".join(satirlar)
+            + "\nPedshed 0,40 altındaki donatılar 'İzole' etiketlendi." + uyari_metni(uyarilar))
 
     def _on_fca_fac_layer_changed(self, layer):
         """Donatı katmanı seçilince ad ve kapasite sütunlarını ortak tahminle seçer.
@@ -6027,18 +6131,17 @@ class TireNipDockWidget(QDockWidget):
                               yasak=ALAN_BENZERI + NUFUS_YASAK)
 
     def _on_run_2sfca(self):
-        fac_layer = self.cmb_fca_facilities.currentLayer()
-        dem_layer = self.cmb_fca_demand.currentLayer()
-        road_layer = self.cmb_fca_roads.currentLayer()
-
-        if not fac_layer or not isinstance(fac_layer, QgsVectorLayer) or not fac_layer.isValid():
-            QMessageBox.warning(self, "Uyarı", "Lütfen geçerli bir donatı katmanı seçin!")
+        from .algorithms.alg_facility_adequacy import DURUM_ASIRI, DURUM_KULLANILMAYAN
+        from .core.arayuz import sayi, uyari_metni, yuzde
+        baslik = "2SFCA"
+        fac_layer = self._ag_katman(self.cmb_fca_facilities, baslik, "Donatı katmanı")
+        if fac_layer is None:
             return
-        if not dem_layer or not isinstance(dem_layer, QgsVectorLayer) or not dem_layer.isValid():
-            QMessageBox.warning(self, "Uyarı", "Lütfen geçerli bir talep/nüfus katmanı seçin!")
+        dem_layer = self._ag_katman(self.cmb_fca_demand, baslik, "Talep (nüfus) katmanı")
+        if dem_layer is None:
             return
-        if not road_layer or not isinstance(road_layer, QgsVectorLayer) or not road_layer.isValid():
-            QMessageBox.warning(self, "Uyarı", "Lütfen geçerli bir yol ağı katmanı seçin!")
+        road_layer = self._ag_katman(self.cmb_fca_roads, baslik, "Yol ağı katmanı")
+        if road_layer is None:
             return
 
         fac_id = self.cmb_fca_id_field.currentField().strip() or None
@@ -6047,14 +6150,14 @@ class TireNipDockWidget(QDockWidget):
         default_cap = self.spn_fca_default_cap.value()
         if not pop_field:
             QMessageBox.warning(
-                self, "2SFCA",
+                self, baslik,
                 "Nüfus sütununu seçin. 2SFCA her talep noktasını nüfusuyla tartar; sütun boş "
                 "kalırsa her ada 1 kişi sayılır.")
             return
 
         is_dem_poly = (QgsWkbTypes.geometryType(dem_layer.wkbType()) == QgsWkbTypes.GeometryType.PolygonGeometry)
         is_fac_poly = (QgsWkbTypes.geometryType(fac_layer.wkbType()) == QgsWkbTypes.GeometryType.PolygonGeometry)
-
+        esik = self.spn_fca_cost.value()
         params = {
             'NETWORK': road_layer,
             'FACILITIES': fac_layer,
@@ -6063,71 +6166,68 @@ class TireNipDockWidget(QDockWidget):
             'DEFAULT_CAPACITY': default_cap,
             'DEMAND': dem_layer,
             'POP_FIELD': pop_field,
-            'MAX_COST': self.spn_fca_cost.value(),
+            'MAX_COST': esik,
             'FCA_DECAY': 1.0,
             'OUT_FACILITIES': 'TEMPORARY_OUTPUT',
             'OUT_DEMAND': 'TEMPORARY_OUTPUT',
             'OUT_DEMAND_POINTS': 'TEMPORARY_OUTPUT' if is_dem_poly else None,
             'OUT_FACILITY_POINTS': 'TEMPORARY_OUTPUT' if is_fac_poly else None,
         }
+        katmanlar = {"OUT_FACILITIES": f"2SFCA donatı yeterliliği ({fac_layer.name()})",
+                     "OUT_DEMAND": f"2SFCA talep kapsaması ({dem_layer.name()})"}
+        if is_fac_poly:
+            katmanlar["OUT_FACILITY_POINTS"] = f"2SFCA donatı giriş noktaları ({fac_layer.name()})"
+        if is_dem_poly:
+            katmanlar["OUT_DEMAND_POINTS"] = f"2SFCA talep merkez noktaları ({dem_layer.name()})"
+        self.btn_run_fca.setEnabled(False)
         try:
-            self.btn_run_fca.setEnabled(False)
-            res = processing.run("pln3113:nip_2sfca_yeterlilik", params)
-            out_f = res.get('OUT_FACILITIES')
-            out_d = res.get('OUT_DEMAND')
-            out_d_pts = res.get('OUT_DEMAND_POINTS')
-            out_f_pts = res.get('OUT_FACILITY_POINTS')
-
-            lyr_f = self._to_vector_layer(out_f, "2SFCA Donatı Yeterlilik")
-            if lyr_f and lyr_f.isValid():
-                geom_f_desc = "Poligon" if is_fac_poly else "Noktalar"
-                lyr_f.setName(f"2SFCA Donatı Yeterlilik ({fac_layer.name()}) [{geom_f_desc}]")
-                style_facility_adequacy_points(lyr_f)
-                self._safe_add_map_layer(lyr_f)
-
-            if out_f_pts:
-                lyr_f_pts = self._to_vector_layer(out_f_pts, "2SFCA Donatı Giriş Noktaları")
-                if lyr_f_pts and lyr_f_pts.isValid():
-                    lyr_f_pts.setName(f"2SFCA Donatı Giriş Noktaları ({fac_layer.name()})")
-                    style_facility_adequacy_points(lyr_f_pts)
-                    self._safe_add_map_layer(lyr_f_pts)
-
-            lyr_d = self._to_vector_layer(out_d, "2SFCA Talep Kapsama")
-            if lyr_d and lyr_d.isValid():
-                geom_d_desc = "Adalar/Binalar Poligon" if is_dem_poly else "Noktalar"
-                lyr_d.setName(f"2SFCA Talep Kapsama ({dem_layer.name()}) [{geom_d_desc}]")
-                style_fca_demand_points(lyr_d)
-                self._safe_add_map_layer(lyr_d)
-
-            if out_d_pts:
-                lyr_d_pts = self._to_vector_layer(out_d_pts, "2SFCA Talep Merkez Noktaları")
-                if lyr_d_pts and lyr_d_pts.isValid():
-                    lyr_d_pts.setName(f"2SFCA Talep Merkez Noktaları ({dem_layer.name()})")
-                    style_fca_demand_points(lyr_d_pts)
-                    self._safe_add_map_layer(lyr_d_pts)
-
-            poly_info = "\n\n💡 Girdiğiniz ada/bina/parsel poligon geometrisi korunarak analiz skorlarıyla tematik olarak renklendirildi ve hesaplama merkez noktaları da haritanıza eklendi." if is_dem_poly else ""
-            QMessageBox.information(
-                self, "Başarılı",
-                f"2SFCA Donatı Yeterliliği ve Kapasite Analizi tamamlandı!\n\n"
-                f"✅ 1. Donatılar: Yeterli (Yeşil), Aşırı Yüklü (Kırmızı), Kullanılmayan (Gri).\n"
-                f"✅ 2. Talep Alanları: Kapsanan (Yeşil) ve Kapsanamayan (Kırmızı) alanlar haritaya eklendi.{poly_info}"
-            )
-        except Exception as e:
-            QMessageBox.critical(self, "Hata", f"2SFCA analizi sırasında hata:\n{str(e)}")
+            ok, sonuc, uyarilar = self._ag_calistir(
+                "pln3113:nip_2sfca_yeterlilik", params, baslik, katmanlar,
+                {"OUT_FACILITIES": style_facility_adequacy_points,
+                 "OUT_FACILITY_POINTS": style_facility_adequacy_points,
+                 "OUT_DEMAND": style_fca_demand_points,
+                 "OUT_DEMAND_POINTS": style_fca_demand_points},
+                sira=["OUT_FACILITY_POINTS", "OUT_FACILITIES", "OUT_DEMAND_POINTS", "OUT_DEMAND"])
         finally:
             self.btn_run_fca.setEnabled(True)
+        if not ok:
+            return
+        talep, donati = sonuc["OUT_DEMAND"], sonuc["OUT_FACILITIES"]
+        toplam_ada = talep.featureCount()
+        kapsanan_ada, toplam_nufus, kapsanan_nufus = 0, 0.0, 0.0
+        for f in talep.getFeatures():
+            nufus = f[pop_field] if talep.fields().indexOf(pop_field) >= 0 else None
+            try:
+                nufus = float(nufus) if nufus is not None else 0.0
+            except (TypeError, ValueError):
+                nufus = 0.0
+            toplam_nufus += nufus
+            if f["kapsandi"] == 1:
+                kapsanan_ada += 1
+                kapsanan_nufus += nufus
+        asiri = self._ag_say(donati, "durum", DURUM_ASIRI)
+        bos = self._ag_say(donati, "durum", DURUM_KULLANILMAYAN)
+        metin = (
+            f"2SFCA tamamlandı (azami mesafe {sayi(esik)} m).\n"
+            f"Kapsanan ada: {sayi(kapsanan_ada)} / {sayi(toplam_ada)} "
+            f"({yuzde(kapsanan_ada / toplam_ada if toplam_ada else 0.0, oran=True)})\n"
+            f"Kapsanan nüfus: {sayi(kapsanan_nufus)} / {sayi(toplam_nufus)} "
+            f"({yuzde(kapsanan_nufus / toplam_nufus if toplam_nufus else 0.0, oran=True)})\n"
+            f"Aşırı yüklü donatı: {sayi(asiri)} / {sayi(donati.featureCount())}; kullanılmayan: {sayi(bos)}.\n"
+            "Durum her adanın en yakın donatıya atanmasıyla bulunur (atanan nüfus / kapasite); "
+            "arz_orani_R ve fca_erisim_skoru 2SFCA değerleridir.")
+        QMessageBox.information(self, baslik, metin + uyari_metni(uyarilar))
 
     def _on_run_scenario_compare(self):
-        road_a = self.cmb_scen_road_a.currentLayer()
-        road_b = self.cmb_scen_road_b.currentLayer()
-        if not road_a or not isinstance(road_a, QgsVectorLayer):
-            QMessageBox.warning(self, "Uyarı", "Lütfen Senaryo A (Mevcut Yol Ağı) katmanını seçin!")
+        from .algorithms import alg_scenario_compare as sc
+        from .core.arayuz import sayi, uyari_metni
+        baslik = "A/B senaryo karşılaştırması"
+        road_a = self._ag_katman(self.cmb_scen_road_a, baslik, "A (mevcut) yol ağı katmanı")
+        if road_a is None:
             return
-        if not road_b or not isinstance(road_b, QgsVectorLayer):
-            QMessageBox.warning(self, "Uyarı", "Lütfen Senaryo B (Meri / Öneri Plan Yol Ağı) katmanını seçin!")
+        road_b = self._ag_katman(self.cmb_scen_road_b, baslik, "B (öneri) yol ağı katmanı")
+        if road_b is None:
             return
-
         radius = self.spn_scen_radius.value()
         params = {
             'NETWORK_A': road_a,
@@ -6136,43 +6236,41 @@ class TireNipDockWidget(QDockWidget):
             'DIFF_NETWORK': 'TEMPORARY_OUTPUT',
             'SUMMARY_TABLE': 'TEMPORARY_OUTPUT'
         }
+        katmanlar = {"DIFF_NETWORK": f"A/B fark haritası ({road_a.name()} - {road_b.name()})",
+                     "SUMMARY_TABLE": "A/B karşılaştırma karnesi (tablo)"}
+        self.btn_run_scen.setEnabled(False)
         try:
-            self.btn_run_scen.setEnabled(False)
-            res = processing.run("pln3113:nip_scenario_compare", params)
-            diff_out = res.get('DIFF_NETWORK')
-            sum_out = res.get('SUMMARY_TABLE')
-
-            lyr_diff = self._to_vector_layer(diff_out, "A/B Fark Haritası")
-            if lyr_diff and lyr_diff.isValid():
-                lyr_diff.setName(f"A/B Senaryo Fark Haritası (Mevcut vs Meri)")
-                style_scenario_diff_network(lyr_diff)
-                self._safe_add_map_layer(lyr_diff)
-
-            lyr_sum = self._to_vector_layer(sum_out, "A/B Senaryo Karşılaştırma Karnesi")
-            if lyr_sum and lyr_sum.isValid():
-                lyr_sum.setName("A/B Senaryo Karşılaştırma Karnesi (Tablo)")
-                self._safe_add_map_layer(lyr_sum)
-
-            QMessageBox.information(
-                self, "Başarılı",
-                f"A/B Senaryo Karşılaştırması tamamlandı!\n"
-                f"Fark haritası 4 plan karar başlığına (Kademelenme Revizyonu, Yayalaştırma vb.) göre stillendirildi."
-            )
-        except Exception as e:
-            QMessageBox.critical(self, "Hata", f"Senaryo karşılaştırma analizi sırasında hata:\n{str(e)}")
+            ok, sonuc, uyarilar = self._ag_calistir(
+                "pln3113:nip_scenario_compare", params, baslik, katmanlar,
+                {"DIFF_NETWORK": style_scenario_diff_network}, sira=["DIFF_NETWORK", "SUMMARY_TABLE"])
         finally:
             self.btn_run_scen.setEnabled(True)
+        if not ok:
+            return
+        fark = sonuc["DIFF_NETWORK"]
+        say = {}
+        if fark.fields().indexOf("plan_karar_grubu") >= 0:
+            for f in fark.getFeatures():
+                say[f["plan_karar_grubu"]] = say.get(f["plan_karar_grubu"], 0) + 1
+        yeni = say.get("Stratejik Yeni Bağlantı Aksı", 0) + say.get("İşlemeyen Öneri Yol (Kademelenme Revizyonu)", 0)
+        QMessageBox.information(
+            self, baslik,
+            f"A/B karşılaştırması tamamlandı (R = {sayi(radius)} m).\n"
+            f"Yük artışı (kademelenme revizyonu): {sayi(say.get(sc.DECISION_UPGRADE, 0))} aks\n"
+            f"Sakinleşen (yayalaştırma): {sayi(say.get(sc.DECISION_CALM, 0))} aks\n"
+            f"Değişmeyen: {sayi(say.get('Mevcut Karakter Korunacak', 0))} aks\n"
+            f"B'de yeni: {sayi(yeni)} aks; A'dan kaldırılan: {sayi(say.get('Yayalaştırma / Yol Kapatma', 0))} aks"
+            + uyari_metni(uyarilar))
 
     def _on_run_on_cephe(self):
-        poly_layer = self.cmb_cephe_poly.currentLayer()
-        road_layer = self.cmb_cephe_road.currentLayer()
-        if not poly_layer or not isinstance(poly_layer, QgsVectorLayer):
-            QMessageBox.warning(self, "Uyarı", "Lütfen geçerli bir ada/parsel/bina poligon katmanı seçin!")
+        from .core.arayuz import sayi, uyari_metni
+        baslik = "Ön cephe"
+        poly_layer = self._ag_katman(self.cmb_cephe_poly, baslik, "Ada, parsel ya da bina katmanı")
+        if poly_layer is None:
             return
-        if not road_layer or not isinstance(road_layer, QgsVectorLayer):
-            QMessageBox.warning(self, "Uyarı", "Lütfen geçerli bir yol ağı katmanı seçin!")
+        road_layer = self._ag_katman(self.cmb_cephe_road, baslik, "Yol ağı katmanı")
+        if road_layer is None:
             return
-
         params = {
             'INPUT_POLYGONS': poly_layer,
             'INPUT_ROADS': road_layer,
@@ -6180,39 +6278,28 @@ class TireNipDockWidget(QDockWidget):
             'OUTPUT_LINES': 'TEMPORARY_OUTPUT',
             'OUTPUT_POINTS': 'TEMPORARY_OUTPUT'
         }
-
+        katmanlar = {"OUTPUT_POINTS": f"Ön cephe servis noktaları ({poly_layer.name()})",
+                     "OUTPUT_LINES": f"Servis bağlantı çizgileri ({poly_layer.name()})"}
+        self.btn_run_cephe.setEnabled(False)
         try:
-            self.btn_run_cephe.setEnabled(False)
-            res = processing.run("pln3113:on_cephe_ve_servis_noktasi_bulucu", params)
-            lines_layer = res.get('OUTPUT_LINES')
-            pts_layer = res.get('OUTPUT_POINTS')
-
-            lines_layer = self._to_vector_layer(lines_layer, f"Servis Bağlantı Çizgileri ({poly_layer.name()})")
-            if lines_layer and lines_layer.isValid():
-                lines_layer.setName(f"Servis Bağlantı Çizgileri ({poly_layer.name()})")
-                style_front_facade(lines_layer=lines_layer)
-                self._safe_add_map_layer(lines_layer)
-
-            pts_layer = self._to_vector_layer(pts_layer, f"Ön Cephe Servis Noktaları - Origin ({poly_layer.name()})")
-            if pts_layer and pts_layer.isValid():
-                pts_layer.setName(f"Ön Cephe Servis Noktaları - Origin ({poly_layer.name()})")
-                style_front_facade(points_layer=pts_layer)
-                self._safe_add_map_layer(pts_layer)
-                self.cmb_od_origins.setLayer(pts_layer)
-
-            cnt_lines = lines_layer.featureCount() if lines_layer else 0
-            cnt_pts = pts_layer.featureCount() if pts_layer else 0
-            QMessageBox.information(
-                self, "Başarılı",
-                f"Ön cephe tespiti ve servis noktaları başarıyla üretildi!\n\n"
-                f"1. Servis Bağlantı Çizgileri: {cnt_lines} adet\n"
-                f"2. Servis Noktaları (Origin): {cnt_pts} adet\n\n"
-                f"Noktalar OD Matrisi menşeler bölümüne otomatik aktarıldı."
-            )
-        except Exception as e:
-            QMessageBox.critical(self, "Hata", f"Ön cephe analizi sırasında hata:\n{str(e)}")
+            ok, sonuc, uyarilar = self._ag_calistir(
+                "pln3113:on_cephe_ve_servis_noktasi_bulucu",
+                params, baslik, katmanlar,
+                {"OUTPUT_POINTS": lambda k: style_front_facade(points_layer=k),
+                 "OUTPUT_LINES": lambda k: style_front_facade(lines_layer=k)})
         finally:
             self.btn_run_cephe.setEnabled(True)
+        if not ok:
+            return
+        noktalar, cizgiler = sonuc.get("OUTPUT_POINTS"), sonuc.get("OUTPUT_LINES")
+        if noktalar is not None:
+            self.cmb_od_origins.setLayer(noktalar)
+        QMessageBox.information(
+            self, baslik,
+            f"Ön cephe tamamlandı: {sayi(noktalar.featureCount() if noktalar else 0)} servis noktası, "
+            f"{sayi(cizgiler.featureCount() if cizgiler else 0)} bağlantı çizgisi "
+            f"({sayi(poly_layer.featureCount())} poligondan).\n"
+            "Servis noktaları OD sekmesinde başlangıç katmanı olarak seçildi." + uyari_metni(uyarilar))
 
 
 

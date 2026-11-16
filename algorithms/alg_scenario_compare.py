@@ -35,6 +35,7 @@ from ..core.planx_engine.planx_base import (
     PlanXBaseAlgorithm,
     check_cancel,
     layer_units_per_metre,
+    progress_callback,
 )
 
 # --------------------------------------------------------------------------- #
@@ -158,7 +159,7 @@ class ScenarioCompareAlgorithm(PlanXBaseAlgorithm):
             self.SUMMARY_TABLE, self.tr("A/B Senaryo Karşılaştırma Karnesi"),
             type=QgsProcessing.SourceType.TypeVector))
 
-    def _run_syntax(self, network_source, radius, feedback, step_label, context=None):
+    def _run_syntax(self, network_source, radius, feedback, step_label, context=None, progress=None):
         feedback.pushInfo(self.tr(f"{step_label}: Space Syntax grafı kuruluyor..."))
         polylines, line_feats = self.source_polylines(network_source)
         seg_graph = graphs.build_segment_graph(polylines)
@@ -167,7 +168,7 @@ class ScenarioCompareAlgorithm(PlanXBaseAlgorithm):
             context.transformContext() if context is not None else None)
         feedback.pushInfo(self.tr(f"{step_label}: {seg_graph.n} segment analiz ediliyor (R={radius:g} m)..."))
         res = syntax.segment_angular_analysis(
-            seg_graph, radius=radius * per_metre, cancel=feedback.isCanceled)
+            seg_graph, radius=radius * per_metre, cancel=feedback.isCanceled, progress=progress)
         if res.get("cancelled"):
             # Yarım diziler asla sonuç olarak yazılmaz.
             raise QgsProcessingException(CANCELLED_MESSAGE)
@@ -193,12 +194,14 @@ class ScenarioCompareAlgorithm(PlanXBaseAlgorithm):
                 "Senaryo A ve B yol ağları aynı koordinat sisteminde olmalıdır "
                 f"({source_a.sourceCrs().authid()} / {crs.authid()}); akslar orta noktalarıyla eşlenir.")
         _, polys_a, feats_a, nach_a, nain_a = self._run_syntax(
-            source_a, radius, feedback, "Senaryo A (Mevcut)", context)
+            source_a, radius, feedback, "Senaryo A (Mevcut)", context,
+            progress=progress_callback(feedback, 0.0, 45.0))
         check_cancel(feedback)
 
         # Run Syntax on Network B
         _, polys_b, feats_b, nach_b, nain_b = self._run_syntax(
-            source_b, radius, feedback, "Senaryo B (Meri)", context)
+            source_b, radius, feedback, "Senaryo B (Meri)", context,
+            progress=progress_callback(feedback, 45.0, 45.0))
         check_cancel(feedback)
         per_metre_b = layer_units_per_metre(crs, source_b.sourceExtent(), context.transformContext())
 

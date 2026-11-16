@@ -41,6 +41,11 @@ NUFUS_ADAYLARI = ("nufus", "population", "pop", "toplam_nufus", "fiili_nufus", "
 #: Nüfus diye seçilmeyecek ad parçaları (yoğunluk ve oran kişi sayısı değildir).
 NUFUS_YASAK = ("yogunluk", "density", "oran", "ratio", "yuzde", "artis")
 
+#: Donatı "durum" değerleri (stil ve panel aynı değerleri kullanır).
+DURUM_YETERLI = "Yeterli (Adequate)"
+DURUM_ASIRI = "Aşırı Yüklü (Overloaded)"
+DURUM_KULLANILMAYAN = "Kullanılmayan (Unused)"
+
 
 def alan_benzeri_mi(sutun_adi) -> bool:
     """Sütun adı alan ya da uzunluk ölçüsü gibi mi (alan_m2, AdaAlani, Shape_Area ...).
@@ -371,11 +376,11 @@ class FacilityAdequacyAlgorithm(PlanXBaseAlgorithm):
             load = assigned.get(j, 0.0)
             util = load / cap if cap > 0 else (0.0 if load == 0 else 9999.0)
             if load == 0:
-                status = "Kullanılmayan (Unused)"
+                status = DURUM_KULLANILMAYAN
             elif util <= 1.0:
-                status = "Yeterli (Adequate)"
+                status = DURUM_YETERLI
             else:
-                status = "Aşırı Yüklü (Overloaded)"
+                status = DURUM_ASIRI
                 overloaded += 1
 
             attrs = [
