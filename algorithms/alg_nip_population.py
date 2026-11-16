@@ -22,8 +22,8 @@ from qgis.core import (
     QgsProcessingParameterVectorLayer,
     QgsWkbTypes
 )
-from qgis.PyQt.QtCore import QVariant
 
+from ..core.compat import FIELD_DOUBLE, FIELD_INT, FIELD_STRING
 from ..core.nip_calculator import (
     NipCalculatorEngine,
     HesapIptalEdildi,
@@ -308,19 +308,19 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
 
         # 1. Çıktı Katmanı Oluştur
         out_fields = QgsFields(layer.fields())
-        out_fields.append(QgsField('AlanHa', QVariant.Double))
-        out_fields.append(QgsField('ALT_SNR', QVariant.Double))
-        out_fields.append(QgsField('UST_SNR', QVariant.Double))
-        out_fields.append(QgsField('ALT_NUFUS', QVariant.Double))
-        out_fields.append(QgsField('UST_NUFUS', QVariant.Double))
-        out_fields.append(QgsField('k_m2_ALT_NUFUS', QVariant.Double))
-        out_fields.append(QgsField('k_m2_UST_NUFUS', QVariant.Double))
-        out_fields.append(QgsField('T_ISTIHDAM', QVariant.Int))
-        out_fields.append(QgsField('GUNLUK_ARAC', QVariant.Double))
-        out_fields.append(QgsField('GUNLUK_YAYA', QVariant.Double))
-        out_fields.append(QgsField('DOP_DURUMU', QVariant.String))
-        out_fields.append(QgsField('DOP_TURU', QVariant.String))
-        out_fields.append(QgsField('DONATI_KATEGORI', QVariant.String))
+        out_fields.append(QgsField('AlanHa', FIELD_DOUBLE))
+        out_fields.append(QgsField('ALT_SNR', FIELD_DOUBLE))
+        out_fields.append(QgsField('UST_SNR', FIELD_DOUBLE))
+        out_fields.append(QgsField('ALT_NUFUS', FIELD_DOUBLE))
+        out_fields.append(QgsField('UST_NUFUS', FIELD_DOUBLE))
+        out_fields.append(QgsField('k_m2_ALT_NUFUS', FIELD_DOUBLE))
+        out_fields.append(QgsField('k_m2_UST_NUFUS', FIELD_DOUBLE))
+        out_fields.append(QgsField('T_ISTIHDAM', FIELD_INT))
+        out_fields.append(QgsField('GUNLUK_ARAC', FIELD_DOUBLE))
+        out_fields.append(QgsField('GUNLUK_YAYA', FIELD_DOUBLE))
+        out_fields.append(QgsField('DOP_DURUMU', FIELD_STRING))
+        out_fields.append(QgsField('DOP_TURU', FIELD_STRING))
+        out_fields.append(QgsField('DONATI_KATEGORI', FIELD_STRING))
 
         (sink_layer, dest_layer_id) = self.parameterAsSink(
             parameters,
@@ -356,11 +356,11 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
 
         # 2. DOP ve Kamu-Özel Hesap Özeti Tablosu
         dop_fields = QgsFields()
-        dop_fields.append(QgsField('parametre', QVariant.String))
-        dop_fields.append(QgsField('deger_m2', QVariant.Double))
-        dop_fields.append(QgsField('deger_ha', QVariant.Double))
-        dop_fields.append(QgsField('oran_yuzde', QVariant.Double))
-        dop_fields.append(QgsField('aciklama', QVariant.String))
+        dop_fields.append(QgsField('parametre', FIELD_STRING))
+        dop_fields.append(QgsField('deger_m2', FIELD_DOUBLE))
+        dop_fields.append(QgsField('deger_ha', FIELD_DOUBLE))
+        dop_fields.append(QgsField('oran_yuzde', FIELD_DOUBLE))
+        dop_fields.append(QgsField('aciklama', FIELD_STRING))
 
         dest_dop_id = None
         if self.OUTPUT_DOP in parameters and parameters[self.OUTPUT_DOP] is not None:
@@ -413,11 +413,11 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
 
         # 3. Kent Karakter Tablosu
         kk_fields = QgsFields()
-        kk_fields.append(QgsField('nip_fonksiyon', QVariant.String))
-        kk_fields.append(QgsField('toplam_m2', QVariant.Double))
-        kk_fields.append(QgsField('alt_nufus_m2_kisi', QVariant.Double))
-        kk_fields.append(QgsField('ust_nufus_m2_kisi', QVariant.Double))
-        kk_fields.append(QgsField('proj_nufus_m2_kisi', QVariant.Double))
+        kk_fields.append(QgsField('nip_fonksiyon', FIELD_STRING))
+        kk_fields.append(QgsField('toplam_m2', FIELD_DOUBLE))
+        kk_fields.append(QgsField('alt_nufus_m2_kisi', FIELD_DOUBLE))
+        kk_fields.append(QgsField('ust_nufus_m2_kisi', FIELD_DOUBLE))
+        kk_fields.append(QgsField('proj_nufus_m2_kisi', FIELD_DOUBLE))
 
         dest_kk_id = None
         if self.OUTPUT_KENT_KARAKTER in parameters and parameters[self.OUTPUT_KENT_KARAKTER] is not None:
@@ -432,15 +432,15 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
 
         # 4. Detaylı Fonksiyon Dağılım Tablosu
         fd_fields = QgsFields()
-        fd_fields.append(QgsField('nip_fonksiyon', QVariant.String))
-        fd_fields.append(QgsField('dop_durumu', QVariant.String))
-        fd_fields.append(QgsField('alan_turu', QVariant.String))
-        fd_fields.append(QgsField('adet', QVariant.Int))
-        fd_fields.append(QgsField('alan_m2', QVariant.Double))
-        fd_fields.append(QgsField('alan_ha', QVariant.Double))
-        fd_fields.append(QgsField('kisi_basi_m2', QVariant.Double))
-        fd_fields.append(QgsField('tum_plan_yuzdesi', QVariant.Double))
-        fd_fields.append(QgsField('dop_ici_yuzde', QVariant.Double))
+        fd_fields.append(QgsField('nip_fonksiyon', FIELD_STRING))
+        fd_fields.append(QgsField('dop_durumu', FIELD_STRING))
+        fd_fields.append(QgsField('alan_turu', FIELD_STRING))
+        fd_fields.append(QgsField('adet', FIELD_INT))
+        fd_fields.append(QgsField('alan_m2', FIELD_DOUBLE))
+        fd_fields.append(QgsField('alan_ha', FIELD_DOUBLE))
+        fd_fields.append(QgsField('kisi_basi_m2', FIELD_DOUBLE))
+        fd_fields.append(QgsField('tum_plan_yuzdesi', FIELD_DOUBLE))
+        fd_fields.append(QgsField('dop_ici_yuzde', FIELD_DOUBLE))
 
         dest_fd_id = None
         if self.OUTPUT_FONKSIYON_DAGILIM in parameters and parameters[self.OUTPUT_FONKSIYON_DAGILIM] is not None:
@@ -458,15 +458,15 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
 
         # 5. MPYY Ek-2 Tablosu
         ek2_fields = QgsFields()
-        ek2_fields.append(QgsField('donati_turu', QVariant.String))
-        ek2_fields.append(QgsField('toplam_m2', QVariant.Double))
-        ek2_fields.append(QgsField('mpyy_standart_m2', QVariant.Double))
-        ek2_fields.append(QgsField('mevcut_m2_alt_nufus', QVariant.Double))
-        ek2_fields.append(QgsField('mevcut_m2_ust_nufus', QVariant.Double))
-        ek2_fields.append(QgsField('mevcut_m2_projeksiyon', QVariant.Double))
-        ek2_fields.append(QgsField('durum_alt_nufus', QVariant.String))
-        ek2_fields.append(QgsField('durum_ust_nufus', QVariant.String))
-        ek2_fields.append(QgsField('durum_projeksiyon', QVariant.String))
+        ek2_fields.append(QgsField('donati_turu', FIELD_STRING))
+        ek2_fields.append(QgsField('toplam_m2', FIELD_DOUBLE))
+        ek2_fields.append(QgsField('mpyy_standart_m2', FIELD_DOUBLE))
+        ek2_fields.append(QgsField('mevcut_m2_alt_nufus', FIELD_DOUBLE))
+        ek2_fields.append(QgsField('mevcut_m2_ust_nufus', FIELD_DOUBLE))
+        ek2_fields.append(QgsField('mevcut_m2_projeksiyon', FIELD_DOUBLE))
+        ek2_fields.append(QgsField('durum_alt_nufus', FIELD_STRING))
+        ek2_fields.append(QgsField('durum_ust_nufus', FIELD_STRING))
+        ek2_fields.append(QgsField('durum_projeksiyon', FIELD_STRING))
 
         dest_ek2_id = None
         if self.OUTPUT_EK2 in parameters and parameters[self.OUTPUT_EK2] is not None:
@@ -485,10 +485,10 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
 
         # 6. Kıyaslama Tablosu
         kiyas_fields = QgsFields()
-        kiyas_fields.append(QgsField('kapsam', QVariant.String))
-        kiyas_fields.append(QgsField('kentsel_merkez', QVariant.String))
-        kiyas_fields.append(QgsField('ilce_geneli', QVariant.String))
-        kiyas_fields.append(QgsField('kaynak', QVariant.String))
+        kiyas_fields.append(QgsField('kapsam', FIELD_STRING))
+        kiyas_fields.append(QgsField('kentsel_merkez', FIELD_STRING))
+        kiyas_fields.append(QgsField('ilce_geneli', FIELD_STRING))
+        kiyas_fields.append(QgsField('kaynak', FIELD_STRING))
 
         dest_kiyas_id = None
         if self.OUTPUT_KIYAS in parameters and parameters[self.OUTPUT_KIYAS] is not None:

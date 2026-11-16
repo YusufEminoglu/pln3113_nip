@@ -24,7 +24,8 @@ from qgis.core import (
     QgsPointXY,
     QgsWkbTypes
 )
-from qgis.PyQt.QtCore import QVariant
+
+from ..core.compat import FIELD_DOUBLE, FIELD_LONG
 
 
 class OnCepheBulucuAlgorithm(QgsProcessingAlgorithm):
@@ -126,7 +127,7 @@ class OnCepheBulucuAlgorithm(QgsProcessingAlgorithm):
 
         # Line sink tanımla
         fields_line = QgsFields(short_obj.fields())
-        fields_line.append(QgsField("servis_mesafe_m", QVariant.Double))
+        fields_line.append(QgsField("servis_mesafe_m", FIELD_DOUBLE))
         (sink_lines, dest_lines_id) = self.parameterAsSink(
             parameters,
             self.OUTPUT_LINES,
@@ -138,8 +139,8 @@ class OnCepheBulucuAlgorithm(QgsProcessingAlgorithm):
 
         # Point sink tanımla
         fields_pt = QgsFields(source_poly.fields())
-        fields_pt.append(QgsField("poly_fid", QVariant.LongLong))
-        fields_pt.append(QgsField("servis_mesafe_m", QVariant.Double))
+        fields_pt.append(QgsField("poly_fid", FIELD_LONG))
+        fields_pt.append(QgsField("servis_mesafe_m", FIELD_DOUBLE))
         (sink_pts, dest_pts_id) = self.parameterAsSink(
             parameters,
             self.OUTPUT_POINTS,

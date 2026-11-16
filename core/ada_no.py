@@ -21,11 +21,12 @@ ETIKET = "ADA NO"
 
 def ada_no_alani_tamamla(katman) -> bool:
     from qgis.core import QgsField
-    from qgis.PyQt.QtCore import QVariant
+
+    from .compat import FIELD_STRING
     if katman is None or katman.fields().indexOf(ADA_NO) >= 0:
         return False
     try:
-        if katman.dataProvider().addAttributes([QgsField(ADA_NO, QVariant.String)]):
+        if katman.dataProvider().addAttributes([QgsField(ADA_NO, FIELD_STRING)]):
             katman.updateFields()
             return True
     except Exception:  # salt okunur kaynak

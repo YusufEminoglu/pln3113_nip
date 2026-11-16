@@ -21,7 +21,8 @@ from qgis.core import (
     QgsProcessingParameterNumber,
     QgsWkbTypes
 )
-from qgis.PyQt.QtCore import QVariant
+
+from ..core.compat import FIELD_DOUBLE, FIELD_LONG, FIELD_STRING
 
 
 class YolPlatformAlgorithm(QgsProcessingAlgorithm):
@@ -163,11 +164,11 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
         def_refuj = self.parameterAsDouble(parameters, self.DEFAULT_REFUJ, context)
 
         fields = QgsFields()
-        fields.append(QgsField("source_fid", QVariant.LongLong))
-        fields.append(QgsField("yolTipi", QVariant.String))
-        fields.append(QgsField("type", QVariant.String))
-        fields.append(QgsField("side", QVariant.String))
-        fields.append(QgsField("genislik_m", QVariant.Double))
+        fields.append(QgsField("source_fid", FIELD_LONG))
+        fields.append(QgsField("yolTipi", FIELD_STRING))
+        fields.append(QgsField("type", FIELD_STRING))
+        fields.append(QgsField("side", FIELD_STRING))
+        fields.append(QgsField("genislik_m", FIELD_DOUBLE))
 
         (sink, dest_id) = self.parameterAsSink(
             parameters,

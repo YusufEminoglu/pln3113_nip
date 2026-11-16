@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import os
 
-from qgis.core import QgsMapLayerProxyModel, QgsProject, QgsSettings
+from qgis.core import QgsProject, QgsSettings
 from qgis.gui import QgsFieldComboBox, QgsFileWidget, QgsMapLayerComboBox
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QBrush, QColor
@@ -40,6 +40,7 @@ from qgis.PyQt.QtWidgets import (
 )
 
 from ..core import meri_aktar as ma
+from ..core.compat import katman_suzgeci
 
 SECENEK_ANAHTARI = ma.AYAR_ANAHTARI + "secenekler"
 SUTUNLAR = ("Kaynak metin", "Ada", "ha", "Kip", "Ada fonksiyonu", "Statü", "Not")
@@ -105,7 +106,7 @@ class MeriAktarPenceresi(QDialog):
         lay.addWidget(aciklama)
         form = QFormLayout()
         self.cmb_ada = QgsMapLayerComboBox()
-        self.cmb_ada.setFilters(QgsMapLayerProxyModel.Filter.PolygonLayer)
+        self.cmb_ada.setFilters(katman_suzgeci("poligon"))
         self.cmb_ada.setToolTip("Meri planın imar adası poligonları")
         self.fld_fonk = QgsFieldComboBox()
         self.fld_fonk.setToolTip("Plan kararının yazılı olduğu alan (ör. plan_fonksiyon)")
@@ -117,11 +118,11 @@ class MeriAktarPenceresi(QDialog):
         self.fld_adano.setAllowEmptyFieldName(True)
         self.fld_adano.setToolTip("Seçilirse AdaNo bu alandan; seçilmezse adalar numaralanır")
         self.cmb_yol = QgsMapLayerComboBox()
-        self.cmb_yol.setFilters(QgsMapLayerProxyModel.Filter.LineLayer)
+        self.cmb_yol.setFilters(katman_suzgeci("cizgi"))
         self.cmb_yol.setAllowEmptyLayer(True)
         self.cmb_yol.setToolTip("Elle sayısallaştırılmış yol orta aksları (niteliksiz olabilir)")
         self.cmb_sinir = QgsMapLayerComboBox()
-        self.cmb_sinir.setFilters(QgsMapLayerProxyModel.Filter.PolygonLayer)
+        self.cmb_sinir.setFilters(katman_suzgeci("poligon"))
         self.cmb_sinir.setAllowEmptyLayer(True)
         self.cmb_sinir.setToolTip("Plan onama sınırı; PlanSiniri olarak yazılır, dışı atılır")
         form.addRow("İmar adaları", self.cmb_ada)
@@ -136,7 +137,7 @@ class MeriAktarPenceresi(QDialog):
         lay.addWidget(baslik)
         satir = QHBoxLayout()
         self.cmb_statu_katman = QgsMapLayerComboBox()
-        self.cmb_statu_katman.setFilters(QgsMapLayerProxyModel.Filter.PolygonLayer)
+        self.cmb_statu_katman.setFilters(katman_suzgeci("poligon"))
         self.cmb_statu_fonk = QComboBox()
         self.cmb_statu_fonk.addItems(ma.katalog()["statu"])
         btn_ekle = QPushButton("Ekle")

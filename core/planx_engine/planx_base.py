@@ -9,7 +9,7 @@ import math
 import os
 import numpy as np
 
-from qgis.PyQt.QtCore import QCoreApplication, QVariant
+from qgis.PyQt.QtCore import QCoreApplication
 from qgis.PyQt.QtGui import QColor, QIcon
 from qgis.core import (
     QgsCoordinateTransform,
@@ -26,12 +26,15 @@ from qgis.core import (
     QgsSymbol,
 )
 
+from ..compat import FIELD_DOUBLE, FIELD_INT, FIELD_LONG, FIELD_STRING
 from . import graphs
 
-DOUBLE = QVariant.Double
-INT = QVariant.Int
-LONG = QVariant.LongLong
-STRING = QVariant.String
+# Alan türleri compat'tan: 3.38+ QMetaType, öncesi QVariant (QgsField'ın QVariant kurucusu
+# 3.38'den beri kullanımdan kalkmıştır).
+DOUBLE = FIELD_DOUBLE
+INT = FIELD_INT
+LONG = FIELD_LONG
+STRING = FIELD_STRING
 
 GROUP_NETWORK = "05. Ulaşım ve Network Analizleri"
 GROUP_STANDARDS = "04. NİP Nüfus, Donatı ve DOP Analizi"
