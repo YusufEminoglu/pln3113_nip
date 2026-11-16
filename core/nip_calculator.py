@@ -12,8 +12,6 @@ from qgis.core import (
     QgsFeature,
     QgsFields,
     QgsGeometry,
-    QgsPointXY,
-    QgsSpatialIndex,
     QgsWkbTypes
 )
 
@@ -28,7 +26,6 @@ from .tire_constants import (
     get_trips_for_function,
     clean_key,
     norm_tr,
-    get_tucbs_info,
     OZEL_TAHSIS_ANAHTARLAR,
     DOP_DISI_ANAHTARLAR,
     DOP_YASAL_SINIR_YUZDE,
@@ -766,10 +763,10 @@ class NipCalculatorEngine:
             if sinir_asimi:
                 from .arayuz import sayi
                 uyarilar.append(
-                    f"Adaların toplamı ({sayi(adalar_toplam_m2)} m²) plan onama sınırından "
-                    f"({sayi(toplam_plan_alani_m2)} m²) büyük: sınırı aşan adaların tamamı sayıldı ya da "
-                    "adalar çakışıyor. Yol alanı ve DOP oranı bu durumda güvenilir değil; 'Sınırla Kırp' "
-                    "kipini kullanın ve çakışan adaları düzeltin.")
+                    f"Adaların toplamı plan onama sınırından büyük ({sayi(adalar_toplam_m2)} m² > "
+                    f"{sayi(toplam_plan_alani_m2)} m²): sınırı aşan adaların tamamı sayıldı ya da adalar "
+                    "çakışıyor. Yol alanı ve DOP oranı bu durumda güvenilir değil; 'Sınırla Kırp' kipini "
+                    "kullanın ve çakışan adaları düzeltin.")
             if yol_olculdu:
                 # Çizilmiş yol platformu: yol alanı poligonlardan; sınırda kalan boşluk ayrıca raporlanır
                 hesaplanan_yol_m2 = olculen_yol_m2
