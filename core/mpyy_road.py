@@ -1790,7 +1790,15 @@ def adalari_olustur(ada_kenari, diger, sinir: QgsGeometry | None = None, mevcut:
     if sinirli:
         for parca in sinir.asGeometryCollection():
             if parca.type() == QgsWkbTypes.GeometryType.PolygonGeometry:
-                cizgiler.append(QgsGeometry(parca.constGet().boundary()))
+                halka = QgsGeometry(parca.constGet().boundary())
+                if kutu is None:
+                    cizgiler.append(halka)
+                    continue
+                # Kenarlar gibi plan sınırı da kutuya kırpılır (kayan noktada: kutunun içindeki köşeler aynı kalır).
+                # Kırpılmamış sınır, kutunun dışında kenar kalmadığı için planın bütününü çevreleyen dev bir yüz
+                # kapatıyordu (150 ha: 1,42 km²); kutuda yalnız tamamı kutunun içinde kalan adalar aranır.
+                cizgiler += [QgsGeometry(p) for p in halka.intersection(dikdortgen).asGeometryCollection()
+                             if p.type() == QgsWkbTypes.GeometryType.LineGeometry]
     # 2. Ada kenarı ve plan sınırının çevrelediği adalar (yol ağının kenarı sınırla kapanır).
     yuzler = []
     if cizgiler:

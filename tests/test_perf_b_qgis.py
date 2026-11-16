@@ -1291,6 +1291,42 @@ def test_yol_turu_degisimi(tmpdir):
         f"tür {tur2}, kurma {n2} (yerel {yerel2}), platform ortada {orta2}, tam kurmayla fark {fark2}, ada {ada2} {h2}")
 
 
+def test_ada_kutusu_siniri(tmpdir):
+    """Tur 5 madde 3a: adalari_olustur(kutu=...) plan sınırını da kutuya kırpar. Kenarlar kutuya kırpılırken sınır
+    bütün kalınca kutunun dışında kenar olmadığından sınır, planın bütününü çevreleyen dev bir yüz kapatıyordu
+    (inceleme, 150 ha: 1,42 km²); kutuda yalnız tamamı kutunun içinde kalan adalar aranır."""
+    from qgis.core import QgsRectangle
+    from pln3113_nip.core import mpyy_road as mr
+
+    print("Adalar: kutuda plan sınırı da kırpılır, kutudan taşan dev yüz çıkmaz")
+    # 100 x 100 m'lik ada, çevresinde 10 m'lik halka yol; ada kenarları adanın ve yolun dış kenarında; plan sınırı
+    # 1,1 km'lik kare.
+    kenar = QgsVectorLayer("LineString?crs=EPSG:5253", "kenar", "memory")
+    diger = mr._gecici_platform(QgsWkbTypes.Type.MultiPolygon, QgsProject.instance().crs())
+    kenar.startEditing()
+    for wkt in ("LINESTRING(0 0,100 0,100 100,0 100,0 0)", "LINESTRING(-10 -10,110 -10,110 110,-10 110,-10 -10)"):
+        f = QgsFeature(kenar.fields())
+        f.setGeometry(QgsGeometry.fromWkt(wkt))
+        kenar.addFeature(f)
+    kenar.commitChanges()
+    diger.startEditing()
+    diger.addFeature(mr._new_feature(diger, QgsGeometry.fromWkt(
+        "POLYGON((-10 -10,110 -10,110 110,-10 110,-10 -10),(0 0,0 100,100 100,100 0,0 0))"), {mr.NESNE_TIP_ALANI: mr.TASIT_YOLU}))
+    diger.commitChanges()
+    sinir = QgsGeometry.fromWkt("POLYGON((-500 -500,600 -500,600 600,-500 600,-500 -500))")
+    kutu = QgsRectangle(-15, -15, 115, 115)
+    sonuclar = {}
+    for ad, ilgili in (("ilgilisiz", None), ("ilgili", [QgsRectangle(0, 0, 100, 100)])):
+        adalar = mr.adalari_olustur(kenar, diger, sinir, kutu=kutu, ilgili=ilgili)["adalar"]
+        genis = QgsGeometry.fromRect(kutu).buffer(0.5, 2)
+        sonuclar[ad] = ([round(a.area()) for a in adalar if not genis.contains(a)],
+                        [round(a.area()) for a in adalar if genis.contains(a)])
+    tum = mr.adalari_olustur(kenar, diger, sinir)["adalar"]  # kutusuz: sınırla kapanan dış yüz de aranır
+    _ok("kutuda bulunan adaların hepsi kutunun içinde, kutudaki ada bulunur (ilgili dikdörtgenle de)",
+        all(not tasan and len(ic) == 1 and abs(ic[0] - 10000) <= 1 for tasan, ic in sonuclar.values()),
+        f"kutudan taşan / içteki: {sonuclar}, kutusuz {sorted(round(a.area()) for a in tum)}")
+
+
 def run_all(tmpdir):
     test_okumalar(tmpdir)
     test_kavsak_dizini(tmpdir)
@@ -1309,6 +1345,7 @@ def run_all(tmpdir):
     test_tur_kaymasi_denetimi(tmpdir)
     test_yoltip_kurar(tmpdir)
     test_yol_turu_degisimi(tmpdir)
+    test_ada_kutusu_siniri(tmpdir)
     QgsProject.instance().clear()
     passed = sum(_RESULTS)
     print("-" * 60)
