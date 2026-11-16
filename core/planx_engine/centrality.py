@@ -103,7 +103,7 @@ def brandes_betweenness(indptr, adj, weights, n, adj_edge=None, num_edges=0,
     for done, s in enumerate(src_list):
         if cancel is not None and cancel():
             break
-        if progress is not None and done % 64 == 0:
+        if progress is not None:  # her kaynakta; seyreltme geri çağrının işi (progress_callback)
             progress(done / max(1, total_sources))
         dist.fill(INF)
         prune_d.fill(INF)

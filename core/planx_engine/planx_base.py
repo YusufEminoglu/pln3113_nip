@@ -168,6 +168,33 @@ def check_cancel(feedback):
         raise QgsProcessingException(CANCELLED_MESSAGE)
 
 
+def progress_callback(feedback, start=0.0, span=100.0, interval=0.1):
+    """Motorun ilerleme kesrini (0-1) ``feedback.setProgress``e çevirir, en çok ``interval`` s'de bir.
+
+    QgsFeedback ilerleme sinyalini ancak değer binde bir değişince yayar. Tek kökeni saniyeler
+    süren hesaplarda (30.000 parçada global yarıçap) sinyal saniyelerce gelmez; panel
+    (core.arayuz.islem_calistir) o arada çizilmez ve İptal düğmesi yanıt vermez. Değer son
+    bildirimle aynı binde kalırsa binde bir kaydırılarak bildirilir: sinyal yayılır, yüzde göstergesi
+    değişmez.
+    """
+    import time
+    son = {"deger": None, "zaman": 0.0}
+
+    def bildir(kesir):
+        if feedback is None:
+            return
+        simdi = time.monotonic()
+        if son["deger"] is not None and simdi - son["zaman"] < interval:
+            return
+        deger = start + span * min(1.0, max(0.0, float(kesir)))
+        if son["deger"] is not None and int(deger * 10) == int(son["deger"] * 10):
+            deger = deger + 0.1 if deger + 0.1 <= 100.0 else deger - 0.1
+        feedback.setProgress(deger)
+        son["deger"], son["zaman"] = deger, simdi
+
+    return bildir
+
+
 def parse_number_list(text, label, example, allow_global=False, unit_suffixes=()):
     """``"400, 800; n"`` gibi bir metni yazıldığı sırayla sayılara çevirir.
 
