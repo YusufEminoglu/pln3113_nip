@@ -1,0 +1,640 @@
+# -*- coding: utf-8 -*-
+"""QGIS yapı testleri: büyük planda yol motorunun ve canlı izleyicinin düzenleme başına işi.
+
+Süre eşiği yerine yapı denetlenir (aynı sonuç, daha az iş):
+- Yerel kurma Yolorta'yı bir kez okur; Kontrol sanal alanını hesaplatan (bütün sütunlu) okuma yapmaz.
+  Tam kurma ve adalari_olustur da bütün sütunlu okumaz.
+- Kavşak çözümleri: düğümler işlem başına bir kez, kollar dizinle; pencereden uzak düğümlere bakılmaz
+  (8 x 8 ağda yerel kurmanın düğüm işi 4 x 4 ağdakiyle aynı kalır). Dizinli sonuçlar düz listeyle aynı.
+- Çıkmaz uçlar, yerel pencere ve pencerenin kavşak bölgeleriyle genişlemesi eski (bütün ağı tarayan)
+  hesapla aynı geometriyi verir.
+- Kavşakta birleştirme ağ boyunca birleşmiş dev parçayı her parçada değil, yalnız yanında aday olan
+  parçada kesiştirir; adalari_olustur yinelenen ada sınamasını dizinle yapar.
+- Yerel kurmanın eşitlik denetimi (geniş pencere) ada kenarlarını kurmaz; platformu kenarlı kurmayla aynıdır.
+- Canlı izleyicinin önbelleği yalnız değişen fid'leri okur ve her adımda (düzenleme, ekleme, silme, kayıt,
+  geri alma, vazgeçme, yeniden yükleme) baştan okumayla aynıdır; yavaş kurmadan sonra gecikme uzar.
+- Yol aracının ve izleyicinin zaten kurduğu aksların kaydı (geçici fid'ler kalıcı olur) ikinci bir kurma
+  başlatmaz; kurulmadan kaydedilen gerçek düzenleme yine kurulur.
+
+Çalıştırma (monorepo kökünden, offscreen):
+    python-qgis-ltr.bat -m pln3113_nip.tests.test_perf_b_qgis
+"""
+from __future__ import annotations
+
+import math
+import os
+import random
+import shutil
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+PLUGIN_DIR = Path(__file__).resolve().parent.parent
+if str(PLUGIN_DIR.parent) not in sys.path:
+    sys.path.insert(0, str(PLUGIN_DIR.parent))
+
+from qgis.core import (QgsApplication, QgsFeature, QgsFeatureRequest, QgsGeometry, QgsPointXY,  # noqa: E402
+                       QgsProject, QgsVectorLayer, QgsVectorLayerUtils, QgsWkbTypes)
+
+_RESULTS = []
+
+
+def _ok(name, condition, detail=""):
+    tag = "PASS" if condition else "FAIL"
+    print(f"  [{tag}] {name}" + (f" - {detail}" if detail else ""))
+    _RESULTS.append(bool(condition))
+    return bool(condition)
+
+
+class _Okumalar:
+    """QgsVectorLayer.getFeatures çağrılarını sayar: (katman, çeşit, bütün sütunlu mu)."""
+
+    def __init__(self):
+        self.kayit = []
+
+    def __enter__(self):
+        self.asil = vars(QgsVectorLayer)["getFeatures"]  # ham tanımlayıcı: geri konunca bağlanmaya devam eder
+        kayit, asil = self.kayit, self.asil
+
+        def sarmal(katman, *a, **k):
+            istek = a[0] if a and isinstance(a[0], QgsFeatureRequest) else None
+            if istek is None:
+                cesit = "tam" if not a else "diger"
+            elif istek.filterType() in (QgsFeatureRequest.FilterType.FilterFid, QgsFeatureRequest.FilterType.FilterFids):
+                cesit = "fid"
+            elif not istek.filterRect().isNull():
+                cesit = "kutu"
+            else:
+                cesit = "tam"
+            tum = istek is None or not (istek.flags() & QgsFeatureRequest.Flag.SubsetOfAttributes)
+            kayit.append((katman.id(), cesit, tum, katman.fields().indexOf("Kontrol") >= 0))
+            return asil.__get__(katman, QgsVectorLayer)(*a, **k)
+        QgsVectorLayer.getFeatures = sarmal
+        return self
+
+    def __exit__(self, *_):
+        QgsVectorLayer.getFeatures = self.asil
+        return False
+
+    def tam(self, katman):
+        return sum(1 for lid, cesit, _t, _k in self.kayit if lid == katman.id() and cesit == "tam")
+
+    def kontrollu(self):
+        """Kontrol alanı olan katmanda bütün sütunlu okuma (her nesnede Kontrol hesaplanır)."""
+        return sum(1 for _l, _c, tum, kontrol in self.kayit if tum and kontrol)
+
+
+def _ag(tmpdir, ad, n, enkesit=None):
+    from pln3113_nip.tests.test_yol_agi_qgis import _izgara
+    return _izgara(tmpdir, ad, n, enkesit)
+
+
+def _buk(cizgi, satir=1.5):
+    """Ortadaki dikey yolun iki kavşak arasındaki parçasını büker; yerel kurmanın eski hali."""
+    from pln3113_nip.tests.test_yol_agi_qgis import ARALIK, _katmanlar_ve_eski, _line, _orta_dikey
+    hedef, c, y1, y2 = _orta_dikey(cizgi, satir)
+    k, eski = _katmanlar_ve_eski(hedef.id())
+    cizgi.startEditing()
+    cizgi.changeGeometry(hedef.id(), _line([(c, y1), (c + 20, 50 + satir * ARALIK), (c, y2)]))
+    cizgi.commitChanges()
+    return k, eski
+
+
+# ---------------------------------------------------------------------------
+# Okumalar
+# ---------------------------------------------------------------------------
+def test_okumalar(tmpdir):
+    from pln3113_nip.core import mpyy_road as mr
+    from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
+
+    print("Okumalar: yerel kurma Yolorta'yı bir kez okur, Kontrol hesaplatmaz")
+    alan, cizgi, _ = _ag(tmpdir, "okuma", 4)
+    k, eski = _buk(cizgi)
+    with _Okumalar() as o:
+        s = yol_agini_guncelle(eski=eski)
+    _ok("yerel kurma (çözümler, kurma, düğümlerde bölme): Yolorta katmanı bir kez baştan okunur",
+        s.get("yerel") and o.tam(cizgi) == 1, f"{o.tam(cizgi)} tam okuma, yerel {s.get('yerel')}")
+    _ok("yerel kurmada Kontrol sanal alanını hesaplatan (bütün sütunlu) okuma yok", o.kontrollu() == 0,
+        str(o.kontrollu()))
+    with _Okumalar() as o:
+        yol_agini_guncelle()
+    _ok("tam kurmada da bütün sütunlu okuma yok (adalar, platform, ada kenarları yalnız geometriyle)",
+        o.kontrollu() == 0, str(o.kontrollu()))
+    with _Okumalar() as o:
+        sonuc = mr.adalari_olustur(k[2], k[1])
+    _ok("adalari_olustur(kutu=None) Kontrol hesaplatmaz", o.kontrollu() == 0 and len(sonuc["adalar"]) > 0,
+        f"{o.kontrollu()} {len(sonuc['adalar'])}")
+    # Ada kenarı bölünüp kopyalanırken kopya kaynağı sanal alanlarsız okunur
+    kaynak = next(f for f in cizgi.getFeatures() if f["mpyy_tur"] == "AdaKenari")
+    with _Okumalar() as o:
+        kopya = mr._kopya_kaynagi(k[2], kaynak.id())
+    tam = cizgi.getFeature(kaynak.id())
+    ayni = all(kopya.attribute(i) == tam.attribute(i) for i in range(cizgi.fields().count())
+               if cizgi.fields().at(i).name() not in ("Kontrol", "uzunluk_m"))
+    _ok("bölünen ada kenarının kopyası: kayıtlı bütün sütunlar aynı, Kontrol okunmaz",
+        ayni and o.kontrollu() == 0, f"aynı {ayni} {o.kontrollu()}")
+
+
+# ---------------------------------------------------------------------------
+# Kavşak çözümleri: dizin ve düğümler
+# ---------------------------------------------------------------------------
+def test_kavsak_dizini(tmpdir):
+    from pln3113_nip.core import kavsak_cozumu as kc
+    from pln3113_nip.core import mpyy_road as mr
+
+    print("Kavşak çözümleri: dizinli kollar ve düğümler düz listeyle aynı")
+    enkesit = {"SolSeritSayisi": 2, "SagSeritSayisi": 2, "SeritGenisligi": 3.5, "RefujGenisligi": 2.5,
+               "SolKaldirimGenisligi": 3.0, "SagKaldirimGenisligi": 3.0}
+    alan, cizgi, _ = _ag(tmpdir, "dizin", 4, enkesit)
+    k, _e = _buk(cizgi)  # bükülmüş aks: eğik kollar
+    ag = mr.YolAgiAnligi(k[0])
+    dizinli = ag.dizin(0.0, 0.0, 8.0)
+    duz = [(g, p) for _f, g, p in kc._ag_akslari(k[0])]
+    d1, d2 = kc.dugumler(dizinli), kc.dugumler(duz)
+    _ok("düğümler aynı (sıra ve koordinat)", [(n.x(), n.y()) for n in d1] == [(n.x(), n.y()) for n in d2] and d1,
+        f"{len(d1)} / {len(d2)}")
+    farkli = 0
+    for n in d2 + [QgsPointXY(n.x() + 3.0, n.y()) for n in d2[:5]]:
+        a, b = kc.kollar(n, dizinli), kc.kollar(n, duz)
+        if [(g.asWkt(6), p, round(x, 9)) for g, p, x in a] != [(g.asWkt(6), p, round(x, 9)) for g, p, x in b]:
+            farkli += 1
+    _ok("her düğümde kollar aynı (aks, profil, açı, sıra)", farkli == 0, f"{farkli} farklı düğüm")
+    r = kc.en_buyuk_etki(dizinli)
+    _ok("en_buyuk_etki her düğümün etki yarıçapından küçük değil", all(kc.etki_yaricapi(n, duz) <= r for n in d2),
+        f"{r:.2f}")
+    b1 = [g.asWkt(6) for g in kc.tam_erisim_bolgeleri(dizinli)]
+    b2 = [g.asWkt(6) for g in kc.tam_erisim_bolgeleri(duz)]
+    _ok("varsayılan kavşak bölgeleri aynı", b1 == b2 and len(b1) > 0, f"{len(b1)} / {len(b2)}")
+    ortak = ag.dizin(0.0, 0.0, 3.0)
+    _ok("köşe varsayılanı farklı iki dizin uzamsal dizini ve düğümleri paylaşır, kolları paylaşmaz",
+        ortak._geo is dizinli._geo and ortak._kollar is not dizinli._kollar)
+
+
+def _yerel_dugum_isi(tmpdir, ad, n):
+    """Ortadaki dikey yol bükülünce yerel kurmanın düğüm işi: hesaplanan düğüm kolları ve düğüm aramaları."""
+    from pln3113_nip.core import kavsak_cozumu as kc
+    from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
+    enkesit = {"SolSeritSayisi": 2, "SagSeritSayisi": 2, "SeritGenisligi": 3.5, "RefujGenisligi": 2.5,
+               "SolKaldirimGenisligi": 3.0, "SagKaldirimGenisligi": 3.0}
+    _alan, cizgi, _ = _ag(tmpdir, ad, n, enkesit)
+    _k, eski = _buk(cizgi, satir=0.5)
+    sayac = {"kollar": 0, "dugumler": 0}
+    asil_k, asil_d = kc.kollar, kc._dugumleri_bul
+
+    def kollar(nokta, akslar):
+        if not (isinstance(akslar, kc.AksDizini) and (nokta.x(), nokta.y()) in akslar._kollar):
+            sayac["kollar"] += 1
+        return asil_k(nokta, akslar)
+
+    def dugumleri_bul(akslar):
+        sayac["dugumler"] += 1
+        return asil_d(akslar)
+    kc.kollar, kc._dugumleri_bul = kollar, dugumleri_bul
+    try:
+        s = yol_agini_guncelle(eski=eski)
+    finally:
+        kc.kollar, kc._dugumleri_bul = asil_k, asil_d
+    return sayac, s
+
+
+def test_pencere_disi_dugumler(tmpdir):
+    print("Yerel kurma: düğümler bir kez, yalnız pencereye yetişebilen düğümlerin kolları")
+    kucuk, s1 = _yerel_dugum_isi(tmpdir, "dugum4", 4)
+    buyuk, s2 = _yerel_dugum_isi(tmpdir, "dugum8", 8)
+    _ok("düğümler işlem başına bir kez hesaplanır (4 x 4 ve 8 x 8 ağ)", kucuk["dugumler"] == 1 and buyuk["dugumler"] == 1,
+        f"{kucuk['dugumler']} {buyuk['dugumler']}")
+    _ok("8 x 8 ağda hesaplanan düğüm kolu 4 x 4 ağdakinden fazla değil (iş pencereye bağlı, ağa değil)",
+        s1.get("yerel") and s2.get("yerel") and buyuk["kollar"] <= kucuk["kollar"] + 4,
+        f"4 x 4: {kucuk['kollar']}, 8 x 8: {buyuk['kollar']} (64 kavşak)")
+
+
+# ---------------------------------------------------------------------------
+# Eski (bütün ağı tarayan) hesapla aynı sonuç
+# ---------------------------------------------------------------------------
+def _bos_uclar_eski(akslar):
+    uclar = []
+    for i, geom in enumerate(akslar):
+        cizgi = geom.asPolyline() if not geom.isMultipart() else [n for p in geom.asMultiPolyline() for n in p]
+        if len(cizgi) < 2:
+            continue
+        for nokta in (cizgi[0], cizgi[-1]):
+            temas = QgsGeometry.fromPointXY(nokta).buffer(0.05, 4)
+            if not any(j != i and g.boundingBox().intersects(temas.boundingBox()) and g.intersects(temas)
+                       for j, g in enumerate(akslar)):
+                uclar.append(QgsPointXY(nokta))
+    return uclar
+
+
+def _yerel_pencere_eski(akslar, degisen):
+    from pln3113_nip.core.mpyy_road import _etki_yaricapi, hassas_kesisim, yari_genislik
+    izler = {fid: (geom, geom.buffer(yari_genislik(p) + 1.0, 8), _etki_yaricapi(p)) for fid, geom, p in akslar}
+    parcalar = []
+    for fid, geom, yari, etki in degisen:
+        kendisi = set(fid) if isinstance(fid, (set, frozenset, tuple)) else {fid}
+        iz = geom.buffer(yari + 1.0, 8)
+        parcalar.append(iz)
+        kutu = iz.boundingBox()
+        for diger_fid, (_g, diger_iz, diger_etki) in izler.items():
+            if diger_fid in kendisi or not kutu.intersects(diger_iz.boundingBox()):
+                continue
+            for parca in hassas_kesisim(iz, diger_iz).asGeometryCollection():
+                if parca.type() != QgsWkbTypes.GeometryType.PolygonGeometry or parca.area() < 0.5:
+                    continue
+                b = parca.boundingBox()
+                yaricap = (b.width() ** 2 + b.height() ** 2) ** 0.5 / 2.0 + max(etki, diger_etki)
+                parcalar.append(parca.centroid().buffer(yaricap, 32))
+    return QgsGeometry.unaryUnion(parcalar) if parcalar else None
+
+
+def _genislet_eski(pencere, ak, cozumler):
+    from pln3113_nip.core.kavsak_cozumu import cozum_bolgesi, tam_erisim_bolgeleri
+    from pln3113_nip.core.mpyy_road import _polygonal
+    bolgeler = [b for b in (cozum_bolgesi(c, ak) for c in cozumler or []) if b is not None]
+    bolgeler += tam_erisim_bolgeleri(ak)
+    if bolgeler:
+        alinan = set()
+        for _tur in range(5):
+            ek = [i for i, b in enumerate(bolgeler) if i not in alinan and b.intersects(pencere)]
+            if not ek:
+                break
+            alinan.update(ek)
+            pencere = _polygonal(QgsGeometry.unaryUnion([pencere] + [bolgeler[i] for i in ek])) or pencere
+    return pencere
+
+
+def test_eski_hesapla_ayni(tmpdir):
+    from pln3113_nip.core import kavsak_cozumu as kc
+    from pln3113_nip.core import mpyy_road as mr
+
+    print("Dizinli hesaplar eski (bütün ağı tarayan) hesapla aynı")
+    rnd = random.Random(5)
+    akslar = []
+    for _ in range(160):
+        x, y = rnd.uniform(0, 400), rnd.uniform(0, 400)
+        a = rnd.uniform(0, 2 * math.pi)
+        b = rnd.uniform(5, 60)
+        akslar.append(QgsGeometry.fromPolylineXY([QgsPointXY(x, y), QgsPointXY(x + b * math.cos(a), y + b * math.sin(a))]))
+    for i in range(0, 60, 3):  # uç uca ve T bağlantılar
+        p = akslar[i].asPolyline()[-1]
+        akslar.append(QgsGeometry.fromPolylineXY([QgsPointXY(p), QgsPointXY(p.x() + 20, p.y() + 5)]))
+    yeni, eski = mr.bos_uclar(akslar), _bos_uclar_eski(akslar)
+    _ok("bos_uclar: dizinli sonuç eskiyle aynı (sıra dahil)", [(p.x(), p.y()) for p in yeni] == [(p.x(), p.y()) for p in eski]
+        and len(eski) > 50, f"{len(yeni)} / {len(eski)}")
+
+    enkesit = {"SolSeritSayisi": 2, "SagSeritSayisi": 2, "SeritGenisligi": 3.5, "RefujGenisligi": 2.5,
+               "SolKaldirimGenisligi": 3.0, "SagKaldirimGenisligi": 3.0}
+    _alan, cizgi, _ = _ag(tmpdir, "esdeger", 5, enkesit)
+    k, eski_hal = _buk(cizgi)
+    ag = mr.YolAgiAnligi(k[0])
+    akslar = ag.akslar(0.0, 0.0, 3.0, {"hata": []})
+    yeni_z = mr.zincir_uyeleri(akslar)
+    degisen = []
+    simdi = {fid: (g, p) for fid, g, p in akslar}
+    for fid, (g0, y0) in eski_hal.items():
+        degisen.append((fid, g0, y0, mr._etki_yaricapi(simdi[fid][1])))
+        degisen.append((fid, simdi[fid][0], y0, mr._etki_yaricapi(simdi[fid][1])))
+    degisen += mr._uyeligi_degisen_zincirler(akslar, eski_hal, 3.0, yeni_z=yeni_z)
+    p_yeni, p_eski = mr._yerel_pencere(akslar, degisen), _yerel_pencere_eski(akslar, degisen)
+    _ok("yerel pencere: yalnız yakın aksların izi hesaplanır, geometri eskiyle aynı",
+        p_yeni is not None and p_yeni.asWkt(9) == p_eski.asWkt(9), f"{p_yeni.area():.1f} / {p_eski.area():.1f}")
+    _ok("zincirler bir kez: _uyeligi_degisen_zincirler verilen yeni zincirlerle aynı sonucu verir",
+        [(sorted(u), g.asWkt(6)) for u, g, _y, _e in mr._uyeligi_degisen_zincirler(akslar, eski_hal, 3.0)]
+        == [(sorted(u), g.asWkt(6)) for u, g, _y, _e in mr._uyeligi_degisen_zincirler(akslar, eski_hal, 3.0, yeni_z)])
+    ak = ag.dizin(0.0, 0.0, 3.0)
+    dugum = kc.dugumler(ak)[len(kc.dugumler(ak)) // 2]
+    cozumler = [kc.Cozum(dugum, kc.DONEL, {"bolge_r": 30.0})]
+    g_yeni = mr._bolgelerle_genislet(p_yeni, ak, cozumler)
+    g_eski = _genislet_eski(p_eski, [(g, p) for g, p in ak], cozumler)
+    _ok("pencerenin kavşak bölgeleriyle genişlemesi (yalnız yakın düğümler) eskiyle aynı",
+        g_yeni.asWkt(9) == g_eski.asWkt(9) and g_yeni.area() > p_yeni.area(),
+        f"{g_yeni.area():.1f} / {g_eski.area():.1f} (pencere {p_yeni.area():.1f})")
+
+
+def test_denetim_kurmasi(tmpdir):
+    from pln3113_nip.core import mpyy_road as mr
+
+    print("Eşitlik denetimi: ada kenarsız kurulan geniş pencerenin platformu kenarlıyla aynı")
+    enkesit = {"SolSeritSayisi": 2, "SagSeritSayisi": 2, "SeritGenisligi": 3.5, "RefujGenisligi": 2.5,
+               "SolKaldirimGenisligi": 3.0, "SagKaldirimGenisligi": 3.0}
+    _alan, cizgi, _ = _ag(tmpdir, "denetim", 5, enkesit)
+    k, eski = _buk(cizgi)
+    ag = mr.YolAgiAnligi(k[0])
+    akslar = ag.akslar(0.0, 0.0, 3.0, {"hata": []})
+    yeni_z = mr.zincir_uyeleri(akslar)
+    simdi = {fid: (g, p) for fid, g, p in akslar}
+    degisen = []
+    for fid, (g0, y0) in eski.items():
+        degisen += [(fid, g0, y0, mr._etki_yaricapi(simdi[fid][1])), (fid, simdi[fid][0], y0, mr._etki_yaricapi(simdi[fid][1]))]
+    pencere = mr._yerel_pencere(akslar, degisen)
+    pay = max(mr._etki_yaricapi(p) for _f, _g, p in akslar)
+    seritler = [(f, g, p) for f, g, p, _u in yeni_z]
+    cikmazlar = mr.bos_uclar([g for _f, g, _p in seritler])
+    kirpma = pencere.buffer(2.0 * pay, 16)
+    t = time.perf_counter()
+    kenarli, kenar_k, _k1 = mr._pencere_kurulumu(seritler, kirpma, cikmazlar, k[1], k[2], {"yol": 0, "kavsak": 0, "hata": []})
+    t_kenarli = time.perf_counter() - t
+    t = time.perf_counter()
+    kenarsiz, yok, _k2 = mr._pencere_kurulumu(seritler, kirpma, cikmazlar, k[1], k[2], {"yol": 0, "kavsak": 0, "hata": []},
+                                               kenarsiz=True)
+    t_kenarsiz = time.perf_counter() - t
+
+    def ozet(katman):
+        return [(f.id(), f[mr.NESNE_TIP_ALANI], f.geometry().asWkt(9)) for f in katman.getFeatures()]
+    _ok("ada kenarsız kurma aynı platformu verir (fid, tür, geometri), kenar katmanı yok",
+        ozet(kenarli) == ozet(kenarsiz) and yok is None and kenar_k.featureCount() > 0 and kenarli.featureCount() > 10,
+        f"{kenarli.featureCount()} parça, {kenar_k.featureCount()} kenar; {t_kenarli:.2f} s -> {t_kenarsiz:.2f} s")
+
+
+def test_dev_parca_birlestirme():
+    from pln3113_nip.core import mpyy_road as mr
+
+    print("Kavşakta birleştirme: ağ boyunca birleşmiş dev parça yalnız aday olan parçada kesiştirilir")
+    katman = QgsVectorLayer("MultiPolygon?crs=EPSG:5253&field=DigerYolNesneTip:string(20)", "dev", "memory")
+    halkalar = []
+    for i in range(10):
+        for j in range(10):
+            x, y = i * 100.0, j * 100.0
+            dis = QgsGeometry.fromWkt(f"POLYGON(({x} {y},{x + 80} {y},{x + 80} {y + 80},{x} {y + 80},{x} {y}))")
+            ic = QgsGeometry.fromWkt(f"POLYGON(({x + 5} {y + 5},{x + 75} {y + 5},{x + 75} {y + 75},{x + 5} {y + 75},"
+                                     f"{x + 5} {y + 5}))")
+            halkalar.append(dis.difference(ic))
+    dev = QgsGeometry.collectGeometry(halkalar)
+    yeni = QgsGeometry.fromWkt("POLYGON((78 20,90 20,90 30,78 30,78 20))")  # tek halkaya değer
+    nesneler = []
+    for g in (dev, yeni):
+        f = QgsFeature(katman.fields())
+        g = QgsGeometry(g)
+        g.convertToMultiType()
+        f.setGeometry(g)
+        f.setAttributes([mr.KALDIRIM])
+        nesneler.append(f)
+    katman.dataProvider().addFeatures(nesneler)
+    katman.startEditing()
+    sayac = [0]
+    asil = mr.hassas_kesisim
+
+    def say(a, b):
+        sayac[0] += 1
+        return asil(a, b)
+    mr.hassas_kesisim = say
+    try:
+        bolge = QgsGeometry.fromRect(dev.boundingBox())
+        silinen = mr._kavsakta_birlestir(katman, list(katman.getFeatures()), 0, bolge)
+    finally:
+        mr.hassas_kesisim = asil
+    kalan = [f for f in katman.getFeatures()]
+    _ok("100 halkalı dev kaldırım + 1 yeni parça: yalnız değdiği halkada kesişim, birleşip tek nesne",
+        silinen == 1 and len(kalan) == 1 and sayac[0] <= 4, f"{sayac[0]} kesişim, {silinen} silinen")
+    katman.rollBack()
+
+
+def test_adalar_dizinli(tmpdir):
+    from pln3113_nip.core import mpyy_road as mr
+
+    print("adalari_olustur: yinelenen ada sınaması dizinle")
+    _alan, _cizgi, _ = _ag(tmpdir, "adalar6", 6)
+    from pln3113_nip.maptools.yol_agi_izleyici import _katmanlar
+    k = _katmanlar()
+    sayac = [0]
+    asil = vars(QgsGeometry)["intersects"]
+
+    def say(self, *a):
+        sayac[0] += 1
+        return asil.__get__(self, QgsGeometry)(*a)
+    QgsGeometry.intersects = say
+    try:
+        sonuc = mr.adalari_olustur(k[2], k[1], k[5])
+    finally:
+        QgsGeometry.intersects = asil
+    n = len(sonuc["adalar"]) + sonuc["mevcut"]
+    _ok("25 adalı ağda ada başına birkaç sınama (her aday öncekilerin hepsiyle sınanmıyor)",
+        n >= 25 and sayac[0] <= 6 * n, f"{n} ada, {sayac[0]} intersects çağrısı (öncekilerin hepsiyle: {n * (n - 1) // 2})")
+
+
+# ---------------------------------------------------------------------------
+# Canlı izleyici
+# ---------------------------------------------------------------------------
+def _bekle(kosul, en_cok=30.0):
+    t = time.perf_counter()
+    while time.perf_counter() - t < en_cok:
+        QgsApplication.processEvents()
+        if kosul():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def test_izleyici_onbellek(tmpdir):
+    from pln3113_nip.tests.test_yol_agi_qgis import ARALIK, _line, _orta_dikey
+    from pln3113_nip.maptools.yol_agi_izleyici import YolAgiIzleyici
+
+    print("Canlı izleyici: önbellek yalnız değişen fid'leri okur, baştan okumayla hep aynı")
+    alan, cizgi, _ = _ag(tmpdir, "onbellek", 4)
+    izleyici = YolAgiIzleyici(gecikme_ms=100)
+    gelen, hatalar = [], []
+    izleyici.guncellendi.connect(gelen.append)
+    izleyici.hata.connect(hatalar.append)
+    izleyici.etkin(True)
+    istekler = []
+    asil = izleyici._yollar
+
+    def yollar(istek):
+        istekler.append(istek.filterType())
+        return asil(istek)
+    izleyici._yollar = yollar
+
+    def ayni():
+        tam = dict(asil(QgsFeatureRequest()))
+        ob = izleyici._onbellek
+        return set(tam) == set(ob) and all(tam[f][0].equals(ob[f][0]) and abs(tam[f][1] - ob[f][1]) < 1e-9 for f in tam)
+
+    def kurma_bekle(n):
+        return _bekle(lambda: len(gelen) + len(hatalar) >= n and not izleyici._kuruluyor
+                      and not izleyici._zamanlayici.isActive())
+
+    adimlar = []
+    hedef, c, y1, y2 = _orta_dikey(cizgi)
+    cizgi.startEditing()
+    cizgi.beginEditCommand("düğüm taşı")
+    cizgi.changeGeometry(hedef.id(), _line([(c, y1), (c + 12, 50 + 1.5 * ARALIK), (c, y2)]))
+    cizgi.endEditCommand()
+    kurma_bekle(1)
+    adimlar.append(("düğüm taşıma ve yerel kurma", ayni()))
+    yeni = QgsVectorLayerUtils.createFeature(cizgi, _line([(50 + 0.5 * ARALIK, -50), (50 + 0.5 * ARALIK, 2 * ARALIK + 100)]),
+                                             {cizgi.fields().indexOf("fonksiyon"): "İKİNCİ DERECE YOL"})
+    cizgi.addFeature(yeni)
+    kurma_bekle(2)
+    adimlar.append(("QGIS aracıyla eklenen aks", ayni()))
+    cizgi.commitChanges()
+    izleyici._yollari_say()
+    adimlar.append(("kayıt (geçici fid'ler kalıcı oldu)", ayni() and all(f >= 0 for f in izleyici._onbellek)))
+    cizgi.startEditing()
+    silinecek = next(f.id() for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta"
+                     and abs(f.geometry().boundingBox().xMinimum() - hedef.geometry().boundingBox().xMinimum()) > 1)
+    cizgi.beginEditCommand("sil")
+    cizgi.deleteFeature(silinecek)
+    cizgi.endEditCommand()
+    kurma_bekle(3)
+    adimlar.append(("aks silme", ayni()))
+    cizgi.beginEditCommand("enkesit")
+    cizgi.changeAttributeValue(hedef.id(), cizgi.fields().indexOf("SagKaldirimGenisligi"), 4.0)
+    cizgi.endEditCommand()
+    kurma_bekle(4)
+    adimlar.append(("enkesit değişimi", ayni()))
+    cizgi.undoStack().undo()
+    _bekle(lambda: not izleyici._kuruluyor and not izleyici._zamanlayici.isActive(), 5.0)
+    izleyici._yollari_say()
+    adimlar.append(("geri alma", ayni()))
+    cizgi.rollBack()
+    alan.rollBack()
+    _bekle(lambda: not izleyici._kuruluyor and not izleyici._zamanlayici.isActive(), 5.0)
+    izleyici._yollari_say()
+    adimlar.append(("vazgeçme (düzenleme bırakıldı)", ayni()))
+    tam_okuma = sum(1 for t in istekler if t != QgsFeatureRequest.FilterType.FilterFids)
+    tam_kurma = sum(1 for s in gelen if not s.get("yerel"))
+    cizgi.reload()
+    QgsApplication.processEvents()
+    adimlar.append(("katman yeniden yüklendi", ayni()))
+    for ad, sonuc in adimlar:
+        _ok(f"önbellek baştan okumayla aynı: {ad}", sonuc)
+    _ok("eşitlemeler yalnız değişen fid'leri okur (baştan okuma yalnız bağlanınca ve tam kurmadan sonra)",
+        tam_okuma <= 1 + tam_kurma and len(istekler) > tam_okuma and not hatalar,
+        f"{tam_okuma} baştan okuma ({tam_kurma} tam kurma), {len(istekler)} okuma {hatalar}")
+    izleyici.etkin(False)
+
+
+def test_kayit_yeniden_kurmaz(tmpdir):
+    from qgis.gui import QgsMapCanvas
+    from pln3113_nip.core import mpyy_road as m
+    from pln3113_nip.maptools.mpyy_road_tool import MpyyYolCizimAraci
+    from pln3113_nip.maptools.yol_agi_izleyici import YolAgiIzleyici
+    from pln3113_nip.tests.test_yol_agi_qgis import ARALIK, X0, Y0, _Bar, _line
+
+    print("Canlı izleyici: yol aracının ve kendi kurduğu aksların kaydı yeniden kurma başlatmaz")
+    alan, cizgi, _ = _ag(tmpdir, "kayit", 4)
+    izleyici = YolAgiIzleyici(gecikme_ms=100)
+    gelen = []
+    izleyici.guncellendi.connect(lambda s: gelen.append("yerel" if s.get("yerel") else "tam"))
+    izleyici.hata.connect(lambda h: gelen.append("hata " + h))
+    izleyici.etkin(True)
+
+    def bekle(sn):
+        t = time.perf_counter()
+        while time.perf_counter() - t < sn:
+            QgsApplication.processEvents()
+            time.sleep(0.01)
+
+    class _Iface:
+        def __init__(self):
+            self.c = QgsMapCanvas()
+            self.c.setDestinationCrs(cizgi.crs())
+
+        def mapCanvas(self):
+            return self.c
+
+        def messageBar(self):
+            return _Bar()
+    arac = MpyyYolCizimAraci(_Iface(), m.YolProfili())
+    arac.activate()
+    arac.noktalar = [QgsPointXY(X0 + 125, Y0 + 50), QgsPointXY(X0 + 125, Y0 + 200)]
+    arac._bitir()
+    bekle(2.0)
+    arac.deactivate()
+    _ok("Yol Çiz çizgisi: araç çevresini kendisi kurar, kaydından sonra izleyici yeniden kurmaz", gelen == [], str(gelen))
+    gelen.clear()
+    cizgi.startEditing()
+    cizgi.addFeature(QgsVectorLayerUtils.createFeature(
+        cizgi, _line([(-50, 50 + 2.5 * ARALIK), (3 * ARALIK + 100, 50 + 2.5 * ARALIK)]),
+        {cizgi.fields().indexOf("fonksiyon"): "İKİNCİ DERECE YOL"}))
+    bekle(3.0)
+    gecici = sum(1 for f in cizgi.getFeatures() if f.id() < 0 and f["mpyy_tur"] == "Yolorta")
+    ilk = list(gelen)
+    gelen.clear()
+    cizgi.commitChanges()
+    if alan.isEditable():
+        alan.commitChanges()
+    bekle(2.0)
+    _ok("QGIS aracıyla eklenen aks bir kez kurulur; kurulan parçalar kaydedilince ikinci kurma yok",
+        len(ilk) == 1 and gecici > 1 and gelen == [], f"{ilk} {gecici} geçici parça, kayıttan sonra {gelen}")
+    gelen.clear()
+    cizgi.startEditing()
+    yeni = QgsVectorLayerUtils.createFeature(cizgi, _line([(50 + 1.5 * ARALIK, -50), (50 + 1.5 * ARALIK, 3 * ARALIK + 100)]),
+                                             {cizgi.fields().indexOf("fonksiyon"): "İKİNCİ DERECE YOL"})
+    cizgi.addFeature(yeni)
+    cizgi.commitChanges()  # izleyici kurmadan kaydedildi: düzenleme kaybolmaz
+    bekle(4.0)
+    nokta = QgsGeometry.fromPointXY(QgsPointXY(X0 + 50 + 1.5 * ARALIK + 2, Y0 + 50 + 0.5 * ARALIK))
+    platform = QgsGeometry.unaryUnion([f.geometry() for f in alan.getFeatures() if f["mpyy_tur"] == "DigerYolNesneleri"])
+    _ok("kurulmadan kaydedilen aks yine kurulur (bekleyen düzenleme kayıtta kaybolmaz)",
+        len(gelen) == 1 and platform.contains(nokta), str(gelen))
+    izleyici.etkin(False)
+
+
+def test_uyarlanir_gecikme():
+    from pln3113_nip.maptools import yol_agi_izleyici as yi
+
+    print("Canlı izleyici: yavaş kurmadan sonra gecikme uzar, hızlı kurmada kısa kalır")
+    izleyici = yi.YolAgiIzleyici(gecikme_ms=100)
+    izleyici._acik = True
+    asil = yi.yol_agini_guncelle
+    sure = [0.0]
+
+    def sahte(eski=None, **_k):
+        time.sleep(sure[0])
+        return {"yerel": True, "hata": []}
+    yi.yol_agini_guncelle = sahte
+    try:
+        sure[0] = yi.YAVAS_KURMA_MS / 1000.0 + 0.1
+        izleyici._degisen = {1: (QgsGeometry(), 0.0)}
+        izleyici._calistir()
+        uzun = izleyici._zamanlayici.interval()
+        sure[0] = 0.0
+        izleyici._degisen = {1: (QgsGeometry(), 0.0)}
+        izleyici._calistir()
+        kisa = izleyici._zamanlayici.interval()
+    finally:
+        yi.yol_agini_guncelle = asil
+    _ok("yavaş kurmadan sonra son düzenlemeden 3 s sonra kurulur, hızlı kurmadan sonra kendi gecikmesi (0,1 s)",
+        uzun == yi.GECIKME_EN_COK_MS and kisa == 100, f"{uzun} ms, {kisa} ms")
+
+
+def run_all(tmpdir):
+    test_okumalar(tmpdir)
+    test_kavsak_dizini(tmpdir)
+    test_pencere_disi_dugumler(tmpdir)
+    test_eski_hesapla_ayni(tmpdir)
+    test_denetim_kurmasi(tmpdir)
+    test_dev_parca_birlestirme()
+    test_adalar_dizinli(tmpdir)
+    test_izleyici_onbellek(tmpdir)
+    test_kayit_yeniden_kurmaz(tmpdir)
+    test_uyarlanir_gecikme()
+    QgsProject.instance().clear()
+    passed = sum(_RESULTS)
+    print("-" * 60)
+    print(f"  {passed}/{len(_RESULTS)} passed")
+    return passed == len(_RESULTS)
+
+
+def main():
+    app = QgsApplication.instance()
+    owns = app is None
+    profile = tempfile.TemporaryDirectory(prefix="pln3113_nip-perfb-")
+    if owns:
+        app = QgsApplication([], False, profile.name, "external")
+        app.initQgis()
+    tmpdir = tempfile.mkdtemp(prefix="nip-perfb-")
+    try:
+        ok = run_all(tmpdir)
+    finally:
+        QgsProject.instance().clear()
+        shutil.rmtree(tmpdir, ignore_errors=True)
+    sys.stdout.flush()
+    os._exit(0 if ok else 1)  # QGIS kapanışına girilmez, karar çıkış kodudur
+
+
+if __name__ == "__main__":
+    main()
