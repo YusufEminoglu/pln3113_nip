@@ -467,6 +467,11 @@ def test_okuma_sayilari(project, alan, cizgi, katalog):
         [_text(f["Kontrol"]) for f in cizgi.getFeatures()]
         plan = nc._PLAN._onbellek.get((alan.id(), "PlanSiniri"))
         katalog_kaydi = nc._KATALOG._onbellek.get(katalog.id())
+        k = nc._INDEX.kayit(alan, "mpyy_tur")
+        hucreler = [p for kayit in k.motor.values() for p in kayit[3].values()]
+        _ok("büyük platformun hücre parçaları kuruldu, hiçbiri hatalı değil (ilk yönteme düşülmedi)",
+            hucreler and all(p is not None for p in hucreler)
+            and any(p[0] is not None and not p[0].isEmpty() for p in hucreler), str(len(hucreler)))
         sayac.update(tam=0, bekleyen=[])
         alan.startEditing()
         bloklar = [f.id() for f in alan.getFeatures() if _text(f["mpyy_tur"]) in ("GelismeKonut", "EgitimTesisAlani")

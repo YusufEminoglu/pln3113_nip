@@ -279,6 +279,7 @@ _ORAN_PAYI = 1e-4
 # büyük geometrinin bütün köşeleri yerine yalnız nesnenin değdiği hücrelerdeki parçalarla bulunur.
 _HUCRE = 100.0
 _EN_COK_HUCRE = 16
+_UST_SEVIYE = 6  # en üst hücre 100 m x 2^6 = 6,4 km: parçalar bu hücrelerden dörde bölünerek iner
 # İki geometrinin çakışma kararı saklanır (anahtar: değerlendirilen geometrinin baytları, hedefin fid ve
 # geometri sürümü); bir düzenlemede aynı nesne onlarca kez okunur. Bu kadar kayıttan sonra boşaltılır.
 _EN_COK_CIFT = 200000
@@ -635,24 +636,36 @@ class _Kaynak:
     hücre parçaları dizinden alınır: her değerlendirmede yeniden kurulmaz.
     """
 
-    def __init__(self, geom, k=None, feature=None):
+    def __init__(self, geom, anahtar, motor=None, hucreler=None):
         self.geom = geom
+        self.anahtar = anahtar  # okunan geometrinin baytları (çift kararı önbelleği)
         self.buyuk = _kose_sayisi(geom) >= _BUYUK
-        self.hucreler = {}
-        self._motor = None
-        self.anahtar = feature.geometry().asWkb().data() if feature is not None else None
-        ayni = (self.buyuk and k is not None and feature is not None and feature.id() in k.ham
-                and feature.geometry().asWkb() == k.ham[feature.id()].asWkb())
-        if ayni:
-            self.geom = k.gecerli_geometri(feature.id())
-            self._motor = k.hazir_motor(feature.id())
-            self.hucreler = k.hucreler(feature.id())
+        self.hucreler = {} if hucreler is None else hucreler
+        self._motor = motor
 
     def motor(self):
         if self._motor is None:
             self._motor = QgsGeometry.createGeometryEngine(self.geom.constGet())
             self._motor.prepareGeometry()
         return self._motor
+
+
+def _kaynak(feature, k=None):
+    """_source_geometry ile aynı geometri (geçerli değilse makeValid), _Kaynak olarak; yoksa None.
+
+    Büyük geometri dizindeki nesnenin kendisiyse (aynı baytlar) doğrulaması, motoru ve hücre
+    parçaları dizinden alınır: ağ boyu platformun kendi Kontrol'ü her okumada yeniden kurulmaz.
+    """
+    if feature is None or not feature.hasGeometry():
+        return None
+    ham = feature.geometry()
+    if ham.isEmpty():
+        return None
+    anahtar = ham.asWkb().data()
+    fid = feature.id()
+    if k is not None and fid in k.ham and _kose_sayisi(ham) >= _BUYUK and anahtar == k.ham[fid].asWkb().data():
+        return _Kaynak(k.gecerli_geometri(fid), anahtar, k.hazir_motor(fid), k.hucreler(fid))
+    return _Kaynak(ham if ham.isGeosValid() else ham.makeValid(), anahtar)
 
 
 def _cakisir(kaynak, k, fid) -> bool:
@@ -688,6 +701,7 @@ def _cakisir(kaynak, k, fid) -> bool:
 
 
 _YOK = object()
+_BOS_PARCA = (QgsGeometry(), QgsRectangle(), None)
 
 
 def _cakisir_sakli(kaynak, k, fid) -> bool:
@@ -706,12 +720,44 @@ def _cakisir_sakli(kaynak, k, fid) -> bool:
     return karar
 
 
+def _hucre(motor, hucreler, seviye, i, j):
+    """Büyük geometrinin (seviye, i, j) ızgara hücresine düşen parçası: (geometri, kutu, motor) ya da None.
+
+    Hücre kenarı _HUCRE x 2^seviye metredir. Parça bir üst hücrenin parçasından kesilir (en üstte
+    geometrinin kendisinden); böylece bütün hücreler geometrinin köşelerinin her hücrede yeniden
+    taranması yerine dörtlü ağaçla çıkar. Kesişimler sağlamdır (OverlayNG); hesaplanamazsa None.
+    """
+    anahtar = (seviye, i, j)
+    parca = hucreler.get(anahtar, _YOK)
+    if parca is not _YOK:
+        return parca
+    boyut = _HUCRE * (1 << seviye)
+    kutu = QgsRectangle(i * boyut, j * boyut, (i + 1) * boyut, (j + 1) * boyut)
+    if seviye >= _UST_SEVIYE:
+        kaynak = motor
+    else:
+        ust = _hucre(motor, hucreler, seviye + 1, i >> 1, j >> 1)
+        if ust is None or ust[0].isEmpty() or not ust[1].intersects(kutu):
+            hucreler[anahtar] = ust if ust is None or ust[0].isEmpty() else _BOS_PARCA
+            return hucreler[anahtar]
+        kaynak = ust[2]
+    hucre = QgsGeometry.fromRect(kutu)  # constGet() geçici geometriye işaret etmesin: değişkende tutulur
+    sonuc = kaynak.intersection(hucre.constGet())
+    if sonuc is None:
+        parca = None
+    else:
+        geom = QgsGeometry(sonuc)
+        parca = (geom, geom.boundingBox(), QgsGeometry.createGeometryEngine(geom.constGet()) if not geom.isEmpty() else None)
+    hucreler[anahtar] = parca
+    return parca
+
+
 def _hucreli_kesit(motor, hucreler, kucuk):
     """Büyük geometriyle (hazırlanmış motoru ve hücre parçaları) küçük geometrinin kesit parçaları.
 
-    Yalnız küçük geometrinin değdiği ızgara hücrelerindeki parçalarla kesişilir; her hücre parçası
-    büyük geometriden bir kez, sağlam kesişimle (OverlayNG) çıkarılır. Hücre sayısı çoksa kesit
-    doğrudan bulunur. Hesaplanamazsa None (karar ilk yöntemle verilir).
+    Yalnız küçük geometrinin değdiği ızgara hücrelerindeki parçalarla kesişilir; hücre parçaları
+    büyük geometriden bir kez çıkarılıp saklanır. Hücre sayısı çoksa kesit doğrudan bulunur.
+    Hesaplanamazsa None (karar ilk yöntemle verilir).
     """
     kutu = kucuk.boundingBox()
     i0, i1 = math.floor(kutu.xMinimum() / _HUCRE), math.floor(kutu.xMaximum() / _HUCRE)
@@ -722,13 +768,7 @@ def _hucreli_kesit(motor, hucreler, kucuk):
     kesitler = []
     for i in range(i0, i1 + 1):
         for j in range(j0, j1 + 1):
-            parca = hucreler.get((i, j), _YOK)
-            if parca is _YOK:
-                hucre = QgsGeometry.fromRect(QgsRectangle(i * _HUCRE, j * _HUCRE, (i + 1) * _HUCRE, (j + 1) * _HUCRE))
-                sonuc = motor.intersection(hucre.constGet())
-                if sonuc is not None:
-                    sonuc = QgsGeometry(sonuc)
-                parca = hucreler[(i, j)] = None if sonuc is None else (sonuc, sonuc.boundingBox())
+            parca = _hucre(motor, hucreler, 0, i, j)
             if parca is None:
                 return None
             if parca[0].isEmpty() or not parca[1].intersects(kutu):
@@ -914,13 +954,12 @@ def nip_cakisma(self_id, targets, feature, parent):
     hedefler = [(layer_id, label, _main_thread_layer(layer_id)) for layer_id, label in dict(targets).items()]
     if all(layer is None for _i, _e, layer in hedefler):
         return []
-    geom = _source_geometry(feature)
-    if geom is None:
+    if feature is None or not feature.hasGeometry() or feature.geometry().isEmpty():
         return []
-    bbox = geom.boundingBox()
     kendi = next((layer for layer_id, _e, layer in hedefler
                   if layer is not None and str(layer_id) == str(self_id)), None)
-    kaynak = _Kaynak(geom, _INDEX.kayit(kendi, None) if kendi is not None else None, feature)
+    kaynak = _kaynak(feature, _INDEX.kayit(kendi, None) if kendi is not None else None)
+    bbox = kaynak.geom.boundingBox()
     found = []
     for layer_id, label, layer in hedefler:
         if layer is None:
@@ -972,12 +1011,11 @@ def nip_cakisma_tur(layer_id, mosaic_csv, feature, parent):
     layer = _main_thread_layer(layer_id)
     if layer is None:
         return []
-    geom = _source_geometry(feature)
-    if geom is None:
+    if feature is None or not feature.hasGeometry() or feature.geometry().isEmpty():
         return []
     k = _INDEX.kayit(layer, _TUR_ALANI)
-    bbox = geom.boundingBox()
-    kaynak = _Kaynak(geom, k, feature)
+    kaynak = _kaynak(feature, k)
+    bbox = kaynak.geom.boundingBox()
     bulunan = {}
     for fid in k.dizin.intersects(bbox):
         if fid == feature.id() or k.deger.get(fid) not in turler:
@@ -1013,6 +1051,16 @@ def nip_platform_orani_tur(layer_id, tur, feature, parent):
         k.gecerli_geometri(f) for f in k.taze_dizin(layer).intersects(bbox) if k.deger.get(f) == tur])
 
 
+def _gecerli_mi(geom, feature, layer) -> bool:
+    """isGeosValid; büyük geometri dizindeki nesnenin kendisiyse dizinin doğrulaması kullanılır."""
+    if _kose_sayisi(geom) >= _BUYUK:
+        k = _INDEX.kayit(layer, _TUR_ALANI)
+        fid = feature.id()
+        if fid in k.ham and geom.asWkb() == k.ham[fid].asWkb():
+            return k.gecerli_geometri(fid) is k.ham[fid]
+    return geom.isGeosValid()
+
+
 @qgsfunction(args="auto", group="PLN3113 NİP", usesgeometry=True, referenced_columns=[], handlesnull=True)
 def nip_plan_disi_tur(layer_id, tur, feature, parent, context):
     """<h3>nip_plan_disi_tur(alan_katman_kimliği, 'PlanSiniri')</h3>
@@ -1028,7 +1076,7 @@ def nip_plan_disi_tur(layer_id, tur, feature, parent, context):
     sinir, motor = _PLAN.al(layer, str(tur))
     if sinir.isNull():
         return None  # sınır çizilmemiş: kontrol atlanır
-    if motor is not None and geom.isGeosValid() and motor.contains(geom.constGet()):
+    if motor is not None and _gecerli_mi(geom, feature, layer) and motor.contains(geom.constGet()):
         return False  # tümüyle sınırın içinde: dışarıda kalan alan yok
     fark = geom.difference(sinir)
     if fark.isNull() or fark.type() != _POLIGON:
