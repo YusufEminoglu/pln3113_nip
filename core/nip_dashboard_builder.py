@@ -1,9 +1,8 @@
 # -*- coding: utf-8 -*-
 """PLN3113 1/5000 NİP & DOP İnteraktif HTML Dashboard Builder.
 
-Mekânsal Planlar Yapım Yönetmeliği (MPYY), 3194 sayılı İmar Kanunu Md. 18 (DOP)
-ve PAİY Md. 9 standartlarını içeren; Plotly.js + Leaflet.js tabanlı,
-yayın kalitesinde zengin interaktif analiz dashboard raporu üretir.
+Mekânsal Planlar Yapım Yönetmeliği (MPYY) Ek-2 standartları ve 3194 sayılı İmar Kanunu
+Md. 18 (DOP) hesabını içeren, Plotly.js + Leaflet.js tabanlı interaktif analiz raporu üretir.
 
 Raporun kendisi kullanıcının tarayıcısında plotly, Leaflet ve OpenStreetMap
 karolarını herkese açık sunuculardan yükler (EXTERNAL_HOSTS). Katman ve alan
@@ -29,6 +28,10 @@ from qgis.core import (
 )
 from qgis.PyQt.QtCore import QUrl
 from qgis.PyQt.QtGui import QDesktopServices
+
+from .arayuz import sayi as _sayi
+from .arayuz import yuzde as _yuzde
+from .tire_constants import norm_tr
 
 PLOTLY_URL = "https://cdn.plot.ly/plotly-2.27.0.min.js"
 LEAFLET_JS_URL = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
@@ -78,6 +81,7 @@ def build_nip_dashboard_html(summary: dict, parsed_items: list[dict],
 
     # 1. GeoJSON Özellikleri (Plan Fonksiyon Adaları)
     ada_features = []
+    # Renk tek sınıflamanın sonucundan: konut kademesi, Ek-2 donatı grubu (kod adlarıyla), DOP dışı
     category_colors = {
         "KONUT": "#fbbf24",
         "TICARET": "#ef4444",
@@ -85,16 +89,29 @@ def build_nip_dashboard_html(summary: dict, parsed_items: list[dict],
         "TURIZM": "#f97316",
         "EGITIM": "#3b82f6",
         "SAGLIK": "#ec4899",
-        "PARK": "#22c55e",
+        "YESIL_ALAN": "#22c55e",
         "IBADET": "#14b8a6",
-        "SOSYAL": "#6366f1",
-        "RESMI": "#0284c7",
-        "ALTYAPI": "#64748b",
-        "TARIM": "#84cc16",
-        "ORMAN": "#15803d",
-        "SU": "#06b6d4",
+        "SOSYAL_KULTUREL": "#6366f1",
+        "TEKNIK_ALTYAPI": "#64748b",
+        "DOP_DISI": "#84cc16",
         "DIGER": "#94a3b8"
     }
+
+    def kategori(item):
+        if item.get("is_konut"):
+            return "KONUT"
+        if item.get("donati_kategori"):
+            return item["donati_kategori"]
+        fonk_u = norm_tr(item.get("fonk_raw", ""))
+        if item.get("is_mixed") or "TICARET" in fonk_u:
+            return "TICARET"
+        if "SANAYI" in fonk_u:
+            return "SANAYI"
+        if "TURIZM" in fonk_u:
+            return "TURIZM"
+        if item.get("dop_durumu") == "DOP DIŞI":
+            return "DOP_DISI"
+        return "DIGER"
 
     for item in parsed_items:
         geom = item.get("geom")
@@ -102,21 +119,14 @@ def build_nip_dashboard_html(summary: dict, parsed_items: list[dict],
         if gj is None:
             continue
 
-        cat = item.get("donati_kategori") or "DIGER"
-        fonk_u = item.get("fonk_raw", "").upper()
-        if "KONUT" in fonk_u:
-            cat = "KONUT"
-        elif "TİCARET" in fonk_u or "TICARET" in fonk_u:
-            cat = "TICARET"
-        elif "SANAYİ" in fonk_u or "SANAYI" in fonk_u:
-            cat = "SANAYI"
-        elif "TURİZM" in fonk_u or "TURIZM" in fonk_u:
-            cat = "TURIZM"
+        cat = kategori(item)
+        feat = item.get("feat")
+        fid = item.get("fid", feat.id() if feat is not None else None)
 
         ada_features.append({
             "type": "Feature",
             "properties": {
-                "fid": item.get("fid", 0),
+                "fid": fid,
                 "fonksiyon": item.get("fonk_raw", "-"),
                 "kategori": cat,
                 "alan_m2": round(item.get("alan_m2", 0.0), 1),
@@ -125,7 +135,7 @@ def build_nip_dashboard_html(summary: dict, parsed_items: list[dict],
                 "dop_turu": item.get("dop_turu", "-"),
                 "alt_nufus": item.get("alt_nufus", 0),
                 "ust_nufus": item.get("ust_nufus", 0),
-                "color": category_colors.get(cat, "#0f766e")
+                "color": category_colors.get(cat, category_colors["DIGER"])
             },
             "geometry": gj
         })
@@ -137,16 +147,13 @@ def build_nip_dashboard_html(summary: dict, parsed_items: list[dict],
     ek2 = summary.get("ek2_rapor", [])
     fonk_list = summary.get("fonksiyon_dagilim", [])
 
-    # Açık ve Yeşil Alan Payı Hesaplama (9. Madde: Park / Toplam Kamu Donatısı)
-    toplam_kamu_donati_m2 = dop.get("kamu_poligonlar_m2", 0.0)
-    yesil_alan_m2 = 0.0
-    for it in parsed_items:
-        fu = it.get("fonk_raw", "").upper()
-        if any(k in fu for k in ["PARK", "YEŞİL", "YESIL", "ÇOCUK", "COCUK", "MEYDAN", "REKREASYON", "SPOR"]):
-            if it.get("dop_durumu") == "DOP İÇİ":
-                yesil_alan_m2 += it.get("alan_m2", 0.0)
-
-    acik_yesil_dop_pct = round((yesil_alan_m2 / max(1.0, toplam_kamu_donati_m2)) * 100.0, 1)
+    # Açık ve yeşil alan yeterliliği (karar K2): Ek-2 açık-yeşil standardının (10 m²/kişi, Açıklama 9)
+    # planın üst nüfusuna göre karşılanma oranı; Ek-2 tablosuyla aynı alan ve ihtiyaç.
+    yesil = next((r for r in ek2 if r.get("kategori_id") == "YESIL_ALAN"), None)
+    yesil_alan_m2 = float((yesil or {}).get("toplam_m2") or 0.0)
+    yesil_gerekli_m2 = float((yesil or {}).get("gerekli_ust") or 0.0)
+    acik_yesil_yeterlilik = (round(yesil_alan_m2 / yesil_gerekli_m2 * 100.0, 1)
+                             if yesil_gerekli_m2 > 0 else None)
 
     # En Büyük 12 Fonksiyon
     sorted_fonk = sorted(fonk_list, key=lambda x: -x.get("alan_m2", 0.0))[:12]
@@ -157,6 +164,8 @@ def build_nip_dashboard_html(summary: dict, parsed_items: list[dict],
     ek2_standart = []
     ek2_fark = []
     ek2_durum = []
+    ek2_hedef = []
+    ek2_durum_hedef = []
 
     for r in ek2:
         ek2_kategoriler.append(r["kategori_adi"])
@@ -164,70 +173,73 @@ def build_nip_dashboard_html(summary: dict, parsed_items: list[dict],
         ek2_standart.append(round(r.get("standart_m2", 0.0), 2))
         ek2_fark.append(round(r.get("fark_ust", 0.0), 1))
         ek2_durum.append(r.get("durum_ust", "YETERLİ"))
+        ek2_hedef.append(None if r.get("kb_proj") is None else round(r["kb_proj"], 2))
+        ek2_durum_hedef.append(r.get("durum_proj") or "-")
 
-    # Akıllı Öneri Metni Derleme
+    # Değerlendirme metinleri: yalnız hesaplanan değerler ve dayanağı olan eşikler (DOP %45 tavanı,
+    # Ek-2 standartları); dayanağı olmayan "ideal aralık" ya da tavsiye yazılmaz.
     oneri_metinleri = []
     dop_pct = dop.get("dop_orani", 0.0)
     tahmini = bool(dop.get("tahmini"))
-    if tahmini:
+    if dop.get("sinir_asimi"):
+        oneri_metinleri.append(
+            f"<b>DOP oranı güvenilir değil:</b> adaların toplamı plan onama sınırından büyük (sınırı aşan adalar "
+            f"tamamıyla sayıldı ya da adalar çakışıyor). Hesaplanan oran ({_yuzde(dop_pct)}) için yasal "
+            f"değerlendirme yapılmadı; analizi 'Sınırla Kırp' kipiyle yeniden çalıştırın."
+        )
+    elif tahmini:
         # Plan onama sınırı yok: yol alanı tahmin edildi, yasal değerlendirme yapılmaz.
         oneri_metinleri.append(
-            f"ℹ️ <b>Tahmini DOP — plan sınırı olmadan yasal değerlendirme yapılmaz:</b> Hesaplanan oran "
-            f"(%{dop_pct:.2f}) tahmini bir yol payına dayanır. Yasal sınır (%{ideal_dop:.0f}) karşılaştırması için "
+            f"<b>Tahmini DOP — plan sınırı olmadan yasal değerlendirme yapılmaz:</b> Hesaplanan oran "
+            f"({_yuzde(dop_pct)}) tahmini bir yol payına dayanır. Yasal sınır (%{ideal_dop:.0f}) karşılaştırması için "
             f"plan onama sınırı katmanını seçip analizi yeniden çalıştırın."
         )
     elif dop_pct > ideal_dop:
         fazla_m2 = (dop_pct - ideal_dop) / 100.0 * dop.get("dop_esas_alan_m2", 1.0)
         oneri_metinleri.append(
-            f"⚠️ <b>DOP Oranı Aşımı Uyarısı:</b> Plan genelindeki DOP kesinti oranı (%{dop_pct:.2f}), "
-            f"3194 sayılı Kanun 18. maddesindeki yasal üst sınır olan %{ideal_dop:.1f}'in üzerindedir. "
-            f"Fazlalık miktarı yaklaşık <b>{fazla_m2:,.0f} m²</b>'dir.<br/>"
-            f"<i>Tavsiye:</i> Planlı Alanlar İmar Yönetmeliği 9. maddesi gereğince, plandaki bazı kamu donatılarının "
-            f"(Özel Eğitim, Özel Sağlık, Özel Sosyal Tesis vb.) %25'i geçmeyecek biçimde özel mülkiyet niteliğinde "
-            f"tahsis edilmesi veya konut adaları yoğunluğunun revize edilmesi önerilir."
-        )
-    elif dop_pct < 40.0:
-        oneri_metinleri.append(
-            f"ℹ️ <b>Düşük DOP Kesintisi:</b> Hesaplanan DOP oranı (%{dop_pct:.2f}) yasal sınırın oldukça altındadır. "
-            f"Bölgedeki kamusal donatı, park ve yol alanlarının artırılması plan kalitesini yükseltecektir."
+            f"<b>DOP Oranı Aşımı:</b> Plan genelindeki kamu kesintisi oranı ({_yuzde(dop_pct)}), 3194 sayılı "
+            f"Kanun 18. maddesindeki %{ideal_dop:.0f} tavanını aşıyor; aşan alan yaklaşık "
+            f"<b>{_sayi(fazla_m2)} m²</b>."
         )
     else:
         oneri_metinleri.append(
-            f"✅ <b>Yasal DOP Uyumu:</b> Hesaplanan DOP oranı (%{dop_pct:.2f}), %40.0 - %45.0 ideal aralığında olup "
-            f"3194 sayılı Kanun Md. 18 hükümlerine tam uyumludur."
+            f"<b>Yasal DOP Uyumu:</b> Hesaplanan DOP oranı ({_yuzde(dop_pct)}), 3194 sayılı Kanun 18. "
+            f"maddesindeki %{ideal_dop:.0f} tavanının altında."
         )
 
-    if acik_yesil_dop_pct < 75.0:
+    if acik_yesil_yeterlilik is None:
+        oneri_metinleri.append("<b>Açık ve yeşil alan:</b> planda konut nüfusu olmadığı için ihtiyaç "
+                               "hesaplanmadı.")
+    elif acik_yesil_yeterlilik < 100.0:
         oneri_metinleri.append(
-            f"⚠️ <b>PAİY Md. 9 Açık ve Yeşil Alan Eşiği:</b> Kamusal donatılar içindeki açık ve yeşil alan payı "
-            f"(%{acik_yesil_dop_pct:.1f}), yönetmelikte hedeflenen <b>%75.0</b> eşiğinin altındadır. "
-            f"Park, çocuk bahçesi, meydan ve rekreasyon alanlarının oranının artırılması mevzuat açısından zorunludur."
+            f"<b>Açık ve yeşil alan yeterliliği:</b> {_sayi(yesil_alan_m2)} m² açık ve yeşil alan, üst nüfusun "
+            f"Ek-2 ihtiyacının ({_sayi(yesil_gerekli_m2)} m²) {_yuzde(acik_yesil_yeterlilik, 1)}'ini karşılıyor."
         )
     else:
         oneri_metinleri.append(
-            f"✅ <b>PAİY Md. 9 Açık ve Yeşil Alan Uyumu:</b> Açık ve yeşil alan oranı (%{acik_yesil_dop_pct:.1f}) "
-            f"yasal %75.0 asgari koşulunu karşılamaktadır."
+            f"<b>Açık ve yeşil alan yeterliliği:</b> {_sayi(yesil_alan_m2)} m² açık ve yeşil alan, üst nüfusun "
+            f"Ek-2 ihtiyacını ({_sayi(yesil_gerekli_m2)} m²) karşılıyor."
         )
 
     yetersiz_donatilar = [html.escape(str(r["kategori_adi"])) for r in ek2 if r.get("durum_ust") == "YETERSİZ"]
     if yetersiz_donatilar:
         oneri_metinleri.append(
-            f"❗ <b>MPYY Ek-2 Asgari Standart Açığı:</b> Üst sınır nüfusa ({summary.get('toplam_ust_nufus', 0):,} kişi) göre "
-            f"şu donatılarda yasal asgari m²/kişi standardı karşılanamamaktadır:<br/>"
-            f"• <b>{', '.join(yetersiz_donatilar)}</b><br/>"
-            f"Planlama kararlarında bu donatıların büyüklüklerinin genişletilmesi gerekmektedir."
+            f"<b>MPYY Ek-2 standart açığı:</b> Üst sınır nüfusa ({_sayi(summary.get('toplam_ust_nufus', 0))} kişi) "
+            f"göre şu donatılarda Ek-2 kişi başı standardı karşılanmıyor:<br/>"
+            f"• <b>{', '.join(yetersiz_donatilar)}</b>"
         )
     else:
         oneri_metinleri.append(
-            f"✅ <b>MPYY Ek-2 Tam Yeterlilik:</b> Hesaplanan plan nüfusu için MPYY Ek-2 tablosundaki tüm donatı grupları "
-            f"yasal asgari standartları sağlamaktadır."
+            "<b>MPYY Ek-2:</b> Üst sınır nüfusa göre Ek-2 tablosundaki bütün donatı grupları kişi başı "
+            "standardı karşılıyor."
         )
 
     data_payload = {
         "summary": _escape_strings(summary),
         "dop": _escape_strings(dop),
-        "acik_yesil_dop_pct": acik_yesil_dop_pct,
+        "acik_yesil_yeterlilik": acik_yesil_yeterlilik,
         "yesil_alan_m2": round(yesil_alan_m2, 1),
+        "yesil_gerekli_m2": round(yesil_gerekli_m2, 1),
         "ideal_dop": ideal_dop,
         "dop_tahmini": bool(dop.get("tahmini")),
         "ek2_kategoriler": _escape_strings(ek2_kategoriler),
@@ -235,6 +247,8 @@ def build_nip_dashboard_html(summary: dict, parsed_items: list[dict],
         "ek2_standart": ek2_standart,
         "ek2_fark": ek2_fark,
         "ek2_durum": _escape_strings(ek2_durum),
+        "ek2_hedef": ek2_hedef,
+        "ek2_durum_hedef": _escape_strings(ek2_durum_hedef),
         "top_fonk_isim": _escape_strings([f.get("fonksiyon", "") for f in sorted_fonk]),
         "top_fonk_alan": [f.get("alan_m2", 0.0) for f in sorted_fonk],
         "top_fonk_yuzde": [f.get("tum_plan_yuzdesi", 0.0) for f in sorted_fonk],
@@ -330,7 +344,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helve
 
 <div class="header">
   <h1>🏛️ PLN3113 1/5000 NİP & DOP Analiz Dashboard</h1>
-  <div class="subtitle">3194 sayılı İmar Kanunu Md. 18 (DOP) · MPYY Ek-2 Kentsel Donatı Standartları · PAİY Md. 9 Açık-Yeşil Analizi · Rapor Tarihi: <span id="lbl_tarih"></span></div>
+  <div class="subtitle">3194 sayılı İmar Kanunu Md. 18 (DOP) · MPYY Ek-2 Kentsel Donatı Standartları · Rapor Tarihi: <span id="lbl_tarih"></span></div>
 </div>
 
 <div class="container">
@@ -381,7 +395,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helve
 
     <div class="row cols-2">
       <div class="card">
-        <h3>3. PAİY Md. 9 — Açık ve Yeşil Alan Oranı (DOP İçinde Asgari Hedef %75)</h3>
+        <h3>3. Açık ve Yeşil Alan Yeterliliği (Ek-2, 10 m²/kişi, üst nüfusa göre)</h3>
         <div id="chart_yesil_gauge" style="height:300px;"></div>
       </div>
       <div class="card">
@@ -452,9 +466,12 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helve
         <br/>
         <b>Yasal Eşik:</b> 7181 sayılı Kanun ile 3194 sayılı İmar Kanunu 18. maddesinde yapılan değişiklik uyarınca azami DOP oranı <b>%45.0</b>'dir.
       </div>
-      <h3>Planlı Alanlar İmar Yönetmeliği (PAİY) Madde 9 — Açık ve Yeşil Alan Kuralı</h3>
+      <h3>MPYY Ek-2 — Açık ve Yeşil Alan Standardı</h3>
       <div class="legal-box">
-        "Düzenleme ortaklık payına tabi çocuk bahçesi, oyun alanı, park, meydan ve semt spor alanları oranı toplamı <b>%75'in altına düşürülemez.</b>"
+        İlçe planlamasında açık ve yeşil alan standardı <b>10 m²/kişi</b>dir (çocuk bahçesi, oyun alanı, park, meydan,
+        semt spor alanı, botanik parkı, mesire yeri, rekreasyon; Ek-2 Açıklama 9). Gösterge, mevcut açık ve yeşil
+        alanın planın üst nüfusuna göre gerekli alana oranıdır. Açıklama 9'a göre bu standart içinde kamuya ait ve
+        DOP'a tabi alanların payı %75'in altına düşürülemez; bu pay analiz uyarılarında denetlenir.
       </div>
       <h3>Bu Raporda Kullanılan Ek-2 Kişi Başı Asgari Donatı Değerleri</h3>
       <div class="legal-box" id="box_ek2_standart"></div>
@@ -472,6 +489,7 @@ const DATA = "__DATA_JSON__";
 const IDEAL_DOP = DATA.ideal_dop || 45.0;
 
 function fmt(n) { return (n || 0).toLocaleString('tr-TR', { maximumFractionDigits: 1 }); }
+function fmt2(n) { return (n || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 
 // Header & KPI
 document.getElementById('lbl_tarih').innerText = DATA.rapor_zamani;
@@ -482,10 +500,13 @@ const brutYog = DATA.dop.toplam_plan_alani_ha > 0 ? (DATA.summary.toplam_ust_nuf
 document.getElementById('kpi_yogunluk').innerText = 'Brüt Yoğunluk: ' + brutYog + ' kişi/ha';
 document.getElementById('kpi_etkin_alan').innerText = fmt(DATA.dop.dop_esas_alan_m2) + ' m²';
 document.getElementById('kpi_haric_alan').innerText = 'Hariç: ' + fmt(DATA.dop.dop_disi_alan_m2) + ' m²';
-document.getElementById('kpi_dop_orani').innerText = '%' + DATA.dop.dop_orani.toFixed(2);
+document.getElementById('kpi_dop_orani').innerText = '%' + fmt2(DATA.dop.dop_orani);
 
 const pill = document.getElementById('pill_dop_durum');
-if (DATA.dop_tahmini) {
+if (DATA.dop.sinir_asimi) {
+  pill.className = 'status-pill neutral';
+  pill.innerText = 'Güvenilmez — adaların toplamı plan onama sınırından büyük';
+} else if (DATA.dop_tahmini) {
   pill.className = 'status-pill neutral';
   pill.innerText = 'Tahmini DOP — plan sınırı olmadan yasal değerlendirme yapılmaz';
 } else if (DATA.dop.dop_orani <= IDEAL_DOP) {
@@ -498,7 +519,7 @@ if (DATA.dop_tahmini) {
 
 document.getElementById('box_oneri').innerHTML = DATA.oneri_html;
 document.getElementById('box_ek2_standart').innerHTML = DATA.ek2_kategoriler.length
-  ? DATA.ek2_kategoriler.map((k, i) => '• ' + k + ': ' + DATA.ek2_standart[i].toFixed(2) + ' m²/kişi').join('<br/>')
+  ? DATA.ek2_kategoriler.map((k, i) => '• ' + k + ': ' + fmt2(DATA.ek2_standart[i]) + ' m²/kişi').join('<br/>')
   : 'Ek-2 karşılaştırması bu analizde üretilmedi.';
 
 // Tab Değiştirme
@@ -539,8 +560,7 @@ const dopGauge = DATA.dop_tahmini ? {
     axis: { range: [0, 80], tickwidth: 1, tickcolor: '#64748b' },
     bar: { color: '#0f766e', thickness: 0.35 },
     steps: [
-      { range: [0, 40], color: '#fef3c7' },
-      { range: [40, IDEAL_DOP], color: '#dcfce7' },
+      { range: [0, IDEAL_DOP], color: '#dcfce7' },
       { range: [IDEAL_DOP, 80], color: '#fee2e2' }
     ],
     threshold: { line: { color: '#000', width: 3 }, thickness: 0.85, value: IDEAL_DOP }
@@ -570,21 +590,20 @@ Plotly.newPlot('chart_alan_donut', [{
   insidetextorientation: 'radial'
 }], { margin: { t: 20, b: 20, l: 20, r: 20 }, legend: { orientation: 'h', y: -0.1 } }, cfg);
 
-// 3. AÇIK VE YEŞİL ALAN GAUGE
+// 3. AÇIK VE YEŞİL ALAN YETERLİLİĞİ (Ek-2): %100 standart karşılanıyor
 Plotly.newPlot('chart_yesil_gauge', [{
   type: 'indicator',
   mode: 'gauge+number',
-  value: DATA.acik_yesil_dop_pct,
+  value: DATA.acik_yesil_yeterlilik === null ? 0 : Math.min(100, DATA.acik_yesil_yeterlilik),
   gauge: {
     axis: { range: [0, 100], tickcolor: '#64748b' },
     bar: { color: '#16a34a', thickness: 0.35 },
     steps: [
-      { range: [0, 75], color: '#fee2e2' },
-      { range: [75, 100], color: '#dcfce7' }
+      { range: [0, 100], color: '#fef3c7' }
     ],
-    threshold: { line: { color: '#000', width: 3 }, thickness: 0.85, value: 75.0 }
+    threshold: { line: { color: '#000', width: 3 }, thickness: 0.85, value: 100.0 }
   },
-  number: { suffix: '%', valueformat: '.1f' }
+  number: { suffix: '%', valueformat: '.0f' }
 }], { margin: { t: 25, b: 10, l: 30, r: 30 } }, cfg);
 
 // 4. m² / KİŞİ BAR
@@ -637,16 +656,18 @@ Plotly.newPlot('chart_ek2_fark', [{
 }], { margin: { t: 20, b: 60, l: 60, r: 20 }, yaxis: { title: 'Fark (Planlanan - Gerekli m²)' } }, cfg);
 
 // Tablo: Ek-2
-let ek2Html = '<thead><tr><th>Donatı Kategorisi</th><th>Planlanan Alan (m²)</th><th>Standart (m²/kişi)</th><th>Planlanan (m²/kişi)</th><th>Fark (m²)</th><th>Yeterlilik Durumu</th></tr></thead><tbody>';
+let ek2Html = '<thead><tr><th>Donatı Kategorisi</th><th>Planlanan Alan (m²)</th><th>Standart (m²/kişi)</th><th>Hedef Nüfusa Göre (m²/kişi)</th><th>Durum (hedef)</th><th>Üst Nüfusa Göre (m²/kişi)</th><th>Fark (üst, m²)</th><th>Durum (üst)</th></tr></thead><tbody>';
+function pillSinifi(durum) { return durum === 'YETERLİ' ? 'success' : (durum === 'YETERSİZ' ? 'danger' : 'neutral'); }
 for (let i = 0; i < DATA.ek2_kategoriler.length; i++) {
-  const isOk = DATA.ek2_durum[i] === 'YETERLİ';
   ek2Html += '<tr>' +
     '<td><b>' + DATA.ek2_kategoriler[i] + '</b></td>' +
     '<td class="num">' + fmt(DATA.summary.ek2_rapor[i].toplam_m2) + '</td>' +
-    '<td class="num">' + DATA.ek2_standart[i].toFixed(2) + '</td>' +
-    '<td class="num"><b>' + DATA.ek2_planlanan[i].toFixed(2) + '</b></td>' +
+    '<td class="num">' + fmt2(DATA.ek2_standart[i]) + '</td>' +
+    '<td class="num">' + (DATA.ek2_hedef[i] === null ? '-' : fmt2(DATA.ek2_hedef[i])) + '</td>' +
+    '<td><span class="status-pill ' + pillSinifi(DATA.ek2_durum_hedef[i]) + '">' + DATA.ek2_durum_hedef[i] + '</span></td>' +
+    '<td class="num"><b>' + fmt2(DATA.ek2_planlanan[i]) + '</b></td>' +
     '<td class="num" style="color:' + (DATA.ek2_fark[i] >= 0 ? '#15803d' : '#b91c1c') + ';font-weight:700;">' + (DATA.ek2_fark[i] >= 0 ? '+' : '') + fmt(DATA.ek2_fark[i]) + '</td>' +
-    '<td><span class="status-pill ' + (isOk ? 'success' : 'danger') + '">' + DATA.ek2_durum[i] + '</span></td>' +
+    '<td><span class="status-pill ' + pillSinifi(DATA.ek2_durum[i]) + '">' + DATA.ek2_durum[i] + '</span></td>' +
     '</tr>';
 }
 ek2Html += '</tbody>';
