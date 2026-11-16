@@ -9,8 +9,11 @@ PLN3113 - nip_eklenti_01
 - TAKS = taban alanı / ada alanı; KAKS = brüt inşaat alanı (taban x kat) / ada alanı;
   ortalama kat = brüt inşaat alanı / taban alanı.
 - Net/brüt oranı kullanım hesaplarına uygulanır: konut sayısı, istihdam ve yolculuk net inşaat
-  alanından. İstihdam ada başına toplanan alandan bir kez hesaplanır.
+  alanından. İstihdam ada başına toplanan alandan bir kez hesaplanır; istihdam tablosunda olmayan iş
+  alanları (MİA, ofis, toplu işyerleri, lojistik ...) en yakın kullanımın katsayısını alır, katsayısı
+  hiç olmayan konut dışı ada uyarılır.
 - Kullanım sınıfı ``saha_kullanim_sinifi`` ile: konut, karma (ticaret + konut) ya da nüfussuz.
+- Kat sayısı ondalıklı okunur ("2,5" kat).
 """
 from __future__ import annotations
 
@@ -23,8 +26,19 @@ from qgis.core import (
     QgsProcessingFeedback
 )
 
+import re
+
 from .arayuz import katla, sutun_tahmin
-from .tire_constants import get_employment_for_function, get_trips_for_function, get_tucbs_info
+from .kullanim_sinifi import karma_mi, konut_kademesi, taninir_mi
+from .statu import statu_mu
+from .tire_constants import (
+    CANONICAL_EMPLOYMENT_RATES,
+    EMPLOYMENT_RATES,
+    get_employment_for_function,
+    get_trips_for_function,
+    get_tucbs_info,
+    varsayilan_istihdam,
+)
 
 # ---------------------------------------------------------------------------
 # Sütunlar ve iletiler
@@ -44,23 +58,51 @@ BAGIMSIZ_ADAYLARI = ("BAGIMSIZBOLUMSAYI", "bagimsiz_bolum", "bagimsiz_bolum_sayi
 
 FONKSIYON_SUTUNU_YOK = "Ada katmanında fonksiyon sütunu bulunamadı (aranan: {aranan}); sütunu seçin."
 TANINMAYAN_FONKSIYON = "{n} adanın fonksiyonu tanınmadı; nüfus 0 sayıldı."
+SIFIR_ISTIHDAM = ("{n} konut dışı adanın kullanımı istihdam tablosunda yok; inşaat alanı olduğu halde "
+                  "istihdam 0 sayıldı ({adlar}).")
 NIZAM_BINA_SINIRI = 500
 NIZAM_SINIRI_UYARISI = f"Yapı nizamı ilk {NIZAM_BINA_SINIRI} binaya göre hesaplandı."
 
 # ---------------------------------------------------------------------------
-# Kullanım sınıfı (Saha/Yapı). Not: B2'nin mpyy_tur'a göre ortak sınıflamasıyla birleştirilebilir.
+# Kullanım sınıfı (Saha/Yapı)
 # ---------------------------------------------------------------------------
+# Konut, karma ve statü kararı ortak sınıflamadan (core/kullanim_sinifi, statu); Saha yalnız mevcut
+# durumda konut sayılan yerleşik alanları ve istihdam tablosunda karşılığı olmayan iş alanlarını ekler.
+# Adlar sözcük sözcük karşılaştırılır: "Mahalle Merkezi"ndeki "hal" pazar yeri değildir.
 KONUT = "konut"        # yaşayan nüfus var, istihdam yok
 KARMA = "karma"        # zemin kat ticaret (istihdam), üst katlar konut (nüfus)
-NUFUSSUZ = "nufussuz"  # çalışma, donatı, açık alan, tarım ...: nüfus 0, istihdam kullanıma göre
+NUFUSSUZ = "nufussuz"  # çalışma, donatı, açık alan, tarım, statü ...: nüfus 0, istihdam kullanıma göre
 
-_KONUT_DISI = ("konutdisi", "konutharici")
-_KONUT = ("konut", "koyyerlesik", "kirsalyerlesik", "kirsalgelisme", "mesken")
-# Tire sözlüğünün (tire_constants.get_tucbs_info) tanımadığı yaygın konut dışı kullanımlar.
-_NUFUSSUZ = ("kentselcalisma", "calisma", "merkeziis", "isyeri", "ofis", "buro", "lojistik", "pazar", "terminal",
-             "otogar", "universite", "yuksekogretim", "kres", "anaokul", "hastane", "otopark", "meydan", "kavsak",
-             "yol", "dere", "akarsu", "golet", "plaj", "kumsal", "koruma", "teknikaltyapi", "aritma", "atiksu",
-             "hal", "mezbaha", "itfaiye", "karakol", "emniyet", "adliye", "cezaevi", "fuar", "stadyum")
+_KOK = 4  # bu uzunluk ve üstündeki aranan sözcük ekli hâliyle de eşleşir (işyeri -> işyerleri)
+
+#: Mevcut durumda konut sayılan yerleşik alanlar (ortak sınıflamada konut kademesi olmayanlar).
+_KONUT_DIZILERI = (("koy", "yerlesik"), ("kirsal", "yerlesik"), ("kirsal", "yerlesme"), ("mesken",),
+                   ("meskun",), ("lojman",))
+
+_MIA = EMPLOYMENT_RATES["MERKEZİ İŞ ALANI (MİA)"]
+#: İstihdam tablosunda (tire_constants) karşılığı bulunmayan iş alanları: sözcük dizisi -> (m²/çalışan,
+#: verimlilik), tablodaki en yakın kullanımınki. Sıra önemlidir: önce daha özel ad.
+IS_ALANLARI = (
+    (("toplu", "isyer"), CANONICAL_EMPLOYMENT_RATES["KUCUK SANAYI"]),
+    (("kentsel", "servis"), CANONICAL_EMPLOYMENT_RATES["KUCUK SANAYI"]),
+    (("merkezi", "is"), _MIA),
+    (("mia",), _MIA),
+    (("is", "merkez"), _MIA),
+    (("ofis",), _MIA),
+    (("buro",), _MIA),
+    (("teknoloji", "gelistirme"), _MIA),
+    (("teknopark",), _MIA),
+    (("isyer",), CANONICAL_EMPLOYMENT_RATES["TICARET"]),
+    (("mahalle", "merkez"), CANONICAL_EMPLOYMENT_RATES["TICARET"]),
+    (("kentsel", "calisma"), CANONICAL_EMPLOYMENT_RATES["KONUT DISI"]),
+    (("endustri",), CANONICAL_EMPLOYMENT_RATES["ORGANIZE SANAYI"]),
+    (("serbest", "bolge"), CANONICAL_EMPLOYMENT_RATES["ORGANIZE SANAYI"]),
+    (("lojistik",), CANONICAL_EMPLOYMENT_RATES["DEPOLAMA"]),
+    (("yuksek", "ogretim"), CANONICAL_EMPLOYMENT_RATES["EGITIM"]),
+    (("yuksekogretim",), CANONICAL_EMPLOYMENT_RATES["EGITIM"]),
+    (("universite",), CANONICAL_EMPLOYMENT_RATES["EGITIM"]),
+    (("hal",), CANONICAL_EMPLOYMENT_RATES["PAZAR"]),
+)
 
 
 def _saha_anahtari(metin) -> str:
@@ -69,23 +111,53 @@ def _saha_anahtari(metin) -> str:
     return "".join(c for c in katla(metin) if c.isalnum())
 
 
+def sozcukler(metin) -> list:
+    """Adın sözcükleri, Türkçe harfleri katlanmış küçük harf: "TicaretKonutAlani" -> ticaret, konut, alani;
+    "TOPLU İŞYERLERİ" -> toplu, isyerleri."""
+    if metin is None or (hasattr(metin, "isNull") and not isinstance(metin, str) and metin.isNull()):
+        return []
+    ayrik = re.sub(r"(?<=[a-zçğıöşü0-9])(?=[A-ZÇĞİÖŞÜ])", " ", str(metin))
+    return [s for s in re.split(r"[^0-9a-z]+", katla(ayrik)) if s]
+
+
+def _sozcuk_uyar(aranan: str, sozcuk: str) -> bool:
+    return sozcuk == aranan or (len(aranan) >= _KOK and sozcuk.startswith(aranan))
+
+
+def dizi_var(dizi, liste) -> bool:
+    """Sözcük dizisi listede ardışık geçiyor mu (her sözcük bütün sözcük ya da 4+ harfte kökü)."""
+    n = len(dizi)
+    return any(all(_sozcuk_uyar(dizi[j], liste[i + j]) for j in range(n)) for i in range(len(liste) - n + 1))
+
+
+def is_orani(metin):
+    """İstihdam tablosunda olmayan iş alanının (m²/çalışan, verimlilik) katsayısı; değilse None."""
+    liste = sozcukler(metin)
+    return next((oran for dizi, oran in IS_ALANLARI if dizi_var(dizi, liste)), None)
+
+
 def saha_kullanim_sinifi(metin):
     """Bir kullanım metninin Saha/Yapı sınıfı: KONUT, KARMA, NUFUSSUZ ya da tanınmazsa None.
 
-    Sıra: "Konut Dışı Kentsel Çalışma" konut değildir (önce); "Karma" ya da ticaret ile konut
-    birlikte ("TicaretKonutAlani", "Konut + Ticaret", "TİCK") karmadır; "konut" geçen ya da köy /
-    kırsal yerleşik alan konuttur; bilinen öteki kullanımlar nüfussuzdur.
+    Sıra: statü (sınır, koruma ...) arazi kullanımı değildir; "Konut Dışı Kentsel Çalışma" konut
+    değildir; ticaret ya da turizm ile konut birlikte ve "Karma", "TİCK" karmadır (ortak sınıflama);
+    ortak sınıflamanın konut kademesi verdiği ad ile köy / kırsal yerleşik alan, mesken, lojman konuttur;
+    istihdam tablosundaki ya da Saha'nın iş alanları ile ortak sınıflamanın tanıdığı öteki kullanımlar
+    nüfussuzdur.
     """
-    k = _saha_anahtari(metin)
-    if not k:
+    liste = sozcukler(metin)
+    if not liste:
         return None
-    if any(a in k for a in _KONUT_DISI):
+    ad = str(metin)
+    if statu_mu(ad):
         return NUFUSSUZ
-    if "karma" in k or ("ticaret" in k and "konut" in k) or k.startswith("tick"):
+    if dizi_var(("konut", "disi"), liste) or dizi_var(("konut", "harici"), liste):
+        return NUFUSSUZ
+    if karma_mi(ad) or "tick" in liste:
         return KARMA
-    if any(a in k for a in _KONUT):
+    if konut_kademesi(ad) is not None or any(dizi_var(d, liste) for d in _KONUT_DIZILERI):
         return KONUT
-    if any(a in k for a in _NUFUSSUZ) or get_tucbs_info(str(metin)) is not None:
+    if is_orani(ad) is not None or taninir_mi(ad):
         return NUFUSSUZ
     return None
 
@@ -100,6 +172,52 @@ def ada_sinifi(fonksiyon, tanim=""):
     if birinci == KONUT and ikinci == KARMA:
         return KARMA
     return birinci
+
+
+def istihdam_orani(fonksiyon, tanim=""):
+    """Konut dışı adanın (m²/çalışan, verimlilik) katsayısı ya da None.
+
+    Önce istihdam tablosu (tire_constants.varsayilan_istihdam: açıklama, kategori kullanım sütunu;
+    açıklama yoksa kullanım sütunu), yoksa Saha'nın iş alanları (IS_ALANLARI)."""
+    metin, kategori = (tanim or fonksiyon), (fonksiyon if tanim else "")
+    dahil, std_m2, eff = varsayilan_istihdam(metin, kategori) if metin else (False, 0.0, 0.0)
+    if dahil and std_m2 > 0:
+        return std_m2, eff
+    return is_orani(fonksiyon) or is_orani(tanim)
+
+
+def istihdamsiz_kullanim(fonksiyon, tanim="") -> bool:
+    """Tire sözlüğünde istihdamı bilerek 0 olan kullanım mı (park, mezarlık, tarım, boş arsa ...)."""
+    tucbs = get_tucbs_info(tanim or fonksiyon) if (tanim or fonksiyon) else None
+    return bool(tucbs) and not tucbs["emp_dahil"]
+
+
+_ADA_SOZCUKLERI = ("ada", "adalar", "adalari", "adasi", "adalarin")
+
+
+def bina_katmani_puani(ad) -> int:
+    """Katman adının bina katmanı olma önceliği: 2 bina/building, 1 yapı, 0 değil. Adında ada geçen
+    katman ("Yapı Adaları") bina katmanı sayılmaz."""
+    liste = sozcukler(ad)
+    if any(s in _ADA_SOZCUKLERI for s in liste):
+        return 0
+    if any(_sozcuk_uyar(k, s) for k in ("bina", "building") for s in liste):
+        return 2
+    if any(_sozcuk_uyar("yapi", s) for s in liste):
+        return 1
+    return 0
+
+
+def bina_katmani_sec(katmanlar, haric=None):
+    """Adı en çok bina katmanına benzeyen katman (bina/building önce, sonra yapı); yoksa None."""
+    en_iyi, puan = None, 0
+    for katman in katmanlar:
+        if katman is haric:
+            continue
+        p = bina_katmani_puani(katman.name())
+        if p > puan:
+            en_iyi, puan = katman, p
+    return en_iyi
 
 
 def _metin(v) -> str:
@@ -181,7 +299,9 @@ class FieldEstimatorEngine:
         bagimsiz_adi = _ayni_adli(bina_layer, BAGIMSIZ_ADAYLARI, haric=(kat_adi,) if kat_adi else ())
 
         eksik = {"kat_bos": 0, "bina_donusum_hatasi": 0, "ada_eslesmeyen_bina": 0, "taninmayan_fonksiyon": 0,
-                 "nizam_sinirli_ada": 0}
+                 "nizam_sinirli_ada": 0, "istihdamsiz_ada": 0}
+        sifir_istihdam_adlari = []
+        siniflar = {}  # (kullanım, açıklama) -> sınıf: adalar birkaç kullanım adını paylaşır
         bina_xform = None
         if bina_layer.crs().isValid() and ada_layer.crs().isValid() and bina_layer.crs() != ada_layer.crs():
             if transform_context is None:
@@ -210,7 +330,9 @@ class FieldEstimatorEngine:
             adano = _metin(f[idx_adano]) if idx_adano != -1 else ""
             alan_m2 = _alan(geom)
 
-            sinif = ada_sinifi(fonk, tanim)
+            if (fonk, tanim) not in siniflar:
+                siniflar[(fonk, tanim)] = ada_sinifi(fonk, tanim)
+            sinif = siniflar[(fonk, tanim)]
             if sinif is None:
                 eksik["taninmayan_fonksiyon"] += 1
             is_karma = sinif == KARMA
@@ -294,11 +416,11 @@ class FieldEstimatorEngine:
             taban_m2 = _alan(b_geom)
             ada_info["toplam_bina_taban_m2"] += taban_m2
 
-            # Kat sayısı NULL/geçersizse 1 kat kabul edilir ama sayılır ve uyarılır
-            kat = 1
+            # Kat sayısı ondalıklı okunur ("2,5" kat); NULL/geçersizse 1 kat kabul edilir, sayılır ve uyarılır
+            kat = 1.0
             kat_degeri = _sayi(b_feat[idx_kat]) if idx_kat != -1 else None
             if kat_degeri is not None and kat_degeri > 0:
-                kat = max(1, int(kat_degeri))
+                kat = max(1.0, kat_degeri)
             elif idx_kat != -1:
                 eksik["kat_bos"] += 1
 
@@ -341,7 +463,7 @@ class FieldEstimatorEngine:
             if ada_info["is_karma"]:
                 ada_info["istihdam_alani_m2"] += taban_m2 * net_oran
 
-                ust_kat = max(0, kat - 1)
+                ust_kat = max(0.0, kat - 1)
                 if ust_kat > 0:
                     max_units = max(1, int((taban_m2 * ust_kat * net_oran) / 50.0))
                     if bagimsiz > 1:
@@ -370,7 +492,7 @@ class FieldEstimatorEngine:
                 elif "seyrek" in tanim_low or "dusuk" in tanim_low:
                     konut = 1 # Müstakil tek aile evi
                 elif kat <= 2:
-                    konut = kat # 1 katlı 1 hane, 2 katlı 2 hane
+                    konut = max(1, int(kat))  # 1 katlı 1 hane, 2 katlı 2 hane
                 else:
                     konut = max(1, int(round(net_m2 / ortalama_daire_m2)))
 
@@ -395,9 +517,17 @@ class FieldEstimatorEngine:
             # İstihdam ada başına toplanan alandan bir kez (40 m²'lik dükkân tek başına 0 iş verirdi).
             if item["is_karma"]:
                 item["istihdam"] = get_employment_for_function("KARMA TİCARET", item["istihdam_alani_m2"], "KARMA")
-            elif item["is_zero_pop"]:
-                item["istihdam"] = get_employment_for_function(item["is_metni"], item["istihdam_alani_m2"],
-                                                               item["is_kategori"])
+            elif item["is_zero_pop"] and item["istihdam_alani_m2"] > 0:
+                # İstihdam tablosu, yoksa Saha'nın iş alanları (MİA, ofis, lojistik ...); katsayısı hiç
+                # olmayan konut dışı ada (park, mezarlık gibi bilerek 0 olanlar dışında) uyarılır.
+                oran = istihdam_orani(item["fonksiyon"], item["tanim"])
+                if oran is not None:
+                    item["istihdam"] = max(0, int(item["istihdam_alani_m2"] * oran[1] / oran[0]))
+                elif not istihdamsiz_kullanim(item["fonksiyon"], item["tanim"]):
+                    eksik["istihdamsiz_ada"] += 1
+                    ad = item["fonksiyon"] or item["tanim"] or "boş"
+                    if ad not in sifir_istihdam_adlari:
+                        sifir_istihdam_adlari.append(ad)
             if item["nizam_sinirli"]:
                 eksik["nizam_sinirli_ada"] += 1
 
@@ -534,6 +664,9 @@ class FieldEstimatorEngine:
         }
         if eksik["taninmayan_fonksiyon"]:
             stats["uyarilar"].append(TANINMAYAN_FONKSIYON.format(n=eksik["taninmayan_fonksiyon"]))
+        if eksik["istihdamsiz_ada"]:
+            adlar = ", ".join(sifir_istihdam_adlari[:4]) + (" …" if len(sifir_istihdam_adlari) > 4 else "")
+            stats["uyarilar"].append(SIFIR_ISTIHDAM.format(n=eksik["istihdamsiz_ada"], adlar=adlar))
         if idx_kat == -1:
             stats["uyarilar"].append("Bina katmanında kat sayısı sütunu bulunamadı; tüm binalar 1 katlı sayıldı.")
         if eksik["kat_bos"]:
