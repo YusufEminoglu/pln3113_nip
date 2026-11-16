@@ -311,6 +311,13 @@ QFrame#nipAccentCard QLabel {{
     background: transparent;
 }}
 
+/* Tanım kartındaki Rehber düğmesi: sayfanın rehberdeki bölümünü açar */
+QPushButton#nipRehberDugmesi {{
+    padding: 2px 8px;
+    font-size: 8pt;
+    font-weight: 600;
+}}
+
 /* Form Controls */
 QLabel {{
     color: {c['text']};

@@ -6,9 +6,7 @@ PLN3113 - pln3113_nip
 from __future__ import annotations
 
 import contextlib
-import csv
 import html
-import inspect
 import os
 import time
 try:
@@ -75,7 +73,7 @@ from qgis.core import (
 )
 from qgis.gui import QgsFieldComboBox, QgsMapLayerComboBox, QgsProjectionSelectionWidget
 
-from .core.arayuz import sutun_kutusunu_ayarla
+from .core.arayuz import sayi, sutun_kutusunu_ayarla
 from .core.compat import FIELD_DOUBLE, FIELD_INT, FIELD_STRING, katman_suzgeci
 from .core.cleaner import GeometryCleanerEngine
 from .core.field_estimator import FieldEstimatorEngine
@@ -213,6 +211,19 @@ class _TabsAdapter:
         return item.text() if item else ""
 
 
+class _SayfaYigini(QStackedWidget):
+    """Kaydırma alanındaki sayfa yığını. QStackedLayout yüksekliği bütün sayfaların en uzununa göre verir
+    (heightForWidth); kısa sayfa o boya uzar, altında boş kaydırma kalır, tablolu kutular boşluğu doldururdu.
+    Burada yükseklik yalnız görünen sayfaya göredir."""
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802 - Qt adı
+        sayfa = self.currentWidget()
+        if sayfa is None:
+            return super().heightForWidth(width)
+        yukseklik = sayfa.heightForWidth(width) if sayfa.hasHeightForWidth() else -1
+        return yukseklik if yukseklik >= 0 else sayfa.sizeHint().height()
+
+
 class TireNipDockWidget(QDockWidget):
     """PLN3113 NİP ve Kentsel Analiz Stüdyosu ana dock paneli.
 
@@ -305,21 +316,24 @@ class TireNipDockWidget(QDockWidget):
         self.nav_list.setSpacing(2)
 
         nav_items = [
-            ("nav_geometry.png", "Geometri", "1. Geometri Onarımı ve Duplike Ayıklama", self._create_tab_cleaner),
-            ("nav_database.png", "Veritabanı", "2. NİP Çizim Veritabanı ve Şablonu (GeoPackage)", self._create_tab_database),
+            ("nav_geometry.png", "Geometri", "1. Geometri onarımı ve kopya ayıklama", self._create_tab_cleaner),
+            ("nav_database.png", "Veritabanı", "2. Plan veritabanı (GeoPackage), denetim ve e-Plan aktarımı",
+             self._create_tab_database),
             ("nav_draw.png", "Plan Çiz", "3. Plan Çiz: yollar, kavşaklar, adalar ve plan fonksiyonu", self._create_tab_plan),
-            ("nav_roads.png", "Yollar", "4. Yol Araçları: toplu platform, elle çizilmiş kenarlardan ada, MPYY dışı aks katmanları",
-             self._create_tab_roads),
-            ("nav_population.png", "Nüfus", "5. Nüfus Projeksiyonu, Kohort, Mahalle Dağıtımı ve Kırılganlık", self._create_tab_projection),
-            ("nav_nip.png", "NİP & DOP", "6. NİP Nüfus, Donatı (Ek-2) ve DOP Analizi", self._create_tab_nip),
-            ("nav_ek2.png", "Ek-2 Kıyas", "7. Ek-2 Kıyas: fiziki mevcut durum, meri plan ve revizyon planı",
+            ("nav_roads.png", "Yollar", "4. Yol araçları: toplu platform, ada kenarlarından ada, meri plan aktarımı, "
+                                        "MPYY dışı aks katmanları", self._create_tab_roads),
+            ("nav_population.png", "Nüfus", "5. Nüfus projeksiyonu, kohort, mahalle dağıtımı ve kırılganlık",
+             self._create_tab_projection),
+            ("nav_nip.png", "NİP & DOP", "6. NİP nüfusu, Ek-2 donatı yeterliliği ve DOP", self._create_tab_nip),
+            ("nav_ek2.png", "Ek-2 Kıyas", "7. Ek-2 kıyası: fiziki mevcut durum, meri plan ve revizyon planı",
              self._create_tab_ek2),
-            ("nav_building.png", "Saha/Yapı", "8. Saha ve Bina Fiili Nüfus Kestirimi", self._create_tab_field),
-            ("nav_network.png", "Network", "9. Ulaşım Ağı, Ön Cephe, Erişim Çapları ve OD Matrisi", self._create_tab_network),
-            ("nav_guide.png", "Rehber", "10. NİP Metodolojisi, Standartlar ve El Kitabı", self._create_tab_guide),
+            ("nav_building.png", "Saha/Yapı", "8. Saha ve yapı: fiili nüfus, istihdam ve yapılaşma", self._create_tab_field),
+            ("nav_network.png", "Ağ", "9. Ulaşım ağı: Space Syntax, merkezilik, OD, izokron, 2SFCA, A/B ve ön cephe",
+             self._create_tab_network),
+            ("nav_guide.png", "Rehber", "10. Kullanım rehberi, Ek-2 standartları ve mevzuat", self._create_tab_guide),
         ]
 
-        self.main_stack = QStackedWidget()
+        self.main_stack = _SayfaYigini()
         self.main_stack.setObjectName("nipMainStack")
         for icon_file, text, tip, factory in nav_items:
             icon_p = os.path.join(PLUGIN_DIR, "icons", icon_file)
@@ -330,6 +344,7 @@ class TireNipDockWidget(QDockWidget):
             self.nav_list.addItem(item)
             self.main_stack.addWidget(factory())
         sayfalar = [f for _i, _t, _tip, f in nav_items]
+        self.plan_page_index = sayfalar.index(self._create_tab_plan)
         self.projection_page_index = sayfalar.index(self._create_tab_projection)
         self.nip_page_index = sayfalar.index(self._create_tab_nip)
 
@@ -347,7 +362,7 @@ class TireNipDockWidget(QDockWidget):
         self.nav_list.currentRowChanged.connect(self.main_stack.setCurrentIndex)
         self.main_stack.currentChanged.connect(self._fit_stack_to_page)
         self.main_stack.currentChanged.connect(self._bilanco_sayfa_degisti)
-        self.nav_list.setCurrentRow(self.nip_page_index)  # Varsayılan: NİP & DOP
+        self.nav_list.setCurrentRow(self.plan_page_index)  # açılış sayfası: Plan Çiz
         self._fit_stack_to_page(self.main_stack.currentIndex())
 
         self.tabs = _TabsAdapter(self)
@@ -419,122 +434,209 @@ class TireNipDockWidget(QDockWidget):
             if not button.toolTip():
                 button.setToolTip(button.text().strip())
 
-    def _open_theoretical_guide(self):
-        """A'dan Z'ye teorik metodoloji el kitabını kullanıcının varsayılan tarayıcısında açar."""
-        # Kullanım rehberi eklentiyle gelir (docs/kullanim_rehberi.html); yoksa geophilo.com'daki sayfa.
+    # -----------------------------------------------------------------
+    # Ortak sayfa parçaları (Plan Çiz düzeni): tanım kartı, rehber düğmesi, ilk koşuya kadar gizli sonuçlar
+    # -----------------------------------------------------------------
+    def _rehberi_ac(self, bolum: str = "teorik") -> None:
+        """Kullanım rehberini (eklentiyle gelen docs/kullanim_rehberi.html; yoksa geophilo.com) bölümünde açar."""
         from .core.rehber import rehberi_ac
-        rehberi_ac("teorik")
+        rehberi_ac(bolum)
+
+    def _open_theoretical_guide(self):
+        """Kullanım rehberinin yöntem bölümünü (#teorik) varsayılan tarayıcıda açar."""
+        self._rehberi_ac("teorik")
+
+    def _rehber_dugmesi(self, bolum: str, metin: str = "Rehber") -> QPushButton:
+        """Kullanım rehberini ``bolum`` çapasında açan düğme (sayfanın rehberdeki bölümü)."""
+        dugme = QPushButton(metin)
+        dugme.setObjectName("nipRehberDugmesi")
+        dugme.setProperty("rehber_bolumu", bolum)
+        dugme.setIcon(QgsApplication.getThemeIcon("/mActionHelpContents.svg"))
+        dugme.setCursor(_POINTING_HAND)
+        dugme.setToolTip("Kullanım rehberini bu sayfanın bölümünde açar.")
+        dugme.clicked.connect(lambda _c=False, b=bolum: self._rehberi_ac(b))
+        return dugme
+
+    def _tanim_karti(self, layout, baslik: str, metin: str, bolum: str | None) -> QFrame:
+        """Sayfanın üstündeki kısa tanım kartı: başlık, bir iki cümle ve rehberde bu sayfanın bölümü."""
+        kart = QFrame()
+        kart.setObjectName("nipAccentCard")
+        lay = QVBoxLayout(kart)
+        lay.setContentsMargins(10, 8, 10, 8)
+        lay.setSpacing(4)
+        satir = QHBoxLayout()
+        satir.setSpacing(6)
+        t_lbl = QLabel(baslik)
+        t_lbl.setStyleSheet(text_css("accent", "10pt", bold=True))
+        satir.addWidget(t_lbl, 1)
+        if bolum:
+            satir.addWidget(self._rehber_dugmesi(bolum), 0, Qt.AlignmentFlag.AlignTop)
+        lay.addLayout(satir)
+        d_lbl = QLabel(metin)
+        d_lbl.setWordWrap(True)
+        d_lbl.setStyleSheet(text_css("subtle", "8.5pt"))
+        lay.addWidget(d_lbl)
+        layout.addWidget(kart)
+        return kart
+
+    @staticmethod
+    def _sonuc_alani(*parcalar) -> QWidget:
+        """İlk koşuya kadar gizli sonuç alanı: verilen widget ve düzenler alt alta; koşu bitince görünür yapılır."""
+        alan = QWidget()
+        lay = QVBoxLayout(alan)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        for parca in parcalar:
+            if isinstance(parca, QWidget):
+                lay.addWidget(parca)
+            else:
+                lay.addLayout(parca)
+        alan.setVisible(False)
+        return alan
 
     def _create_tab_guide(self) -> QWidget:
-        """Metodoloji, Resmî Mevzuat ve El Kitabı sayfası."""
+        """Rehber sayfası: kullanım rehberi, hesapta kullanılan Ek-2 değerleri, DOP ve saha nüfusu yöntemi."""
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(8)
 
-        card_intro = QFrame()
-        card_intro.setObjectName("nipAccentCard")
-        intro_lay = QVBoxLayout(card_intro)
-        intro_lay.setContentsMargins(10, 8, 10, 8)
-        intro_lay.setSpacing(6)
+        kart = self._tanim_karti(
+            layout, "📚 Kullanım rehberi",
+            "Sayfaların adımları, yöntemleri ve dayanakları eklentiyle gelen rehberde; rehber internetsiz de "
+            "açılır. Aşağıda hesapta kullanılan Ek-2 değerleri ve yöntemlerin özeti var.", None)
+        self.btn_rehber_ac = self._rehber_dugmesi("teorik", "Rehberi tarayıcıda aç")
+        self.btn_rehber_ac.setObjectName("PrimaryButton")
+        self.btn_rehber_ac.setToolTip("Kullanım rehberini yöntemler bölümünde açar.")
+        kart.layout().addWidget(self.btn_rehber_ac)
 
-        t_lbl = QLabel("📚 PLN3113 NİP Metodoloji El Kitabı")
-        t_lbl.setStyleSheet(text_css("accent", "10pt", bold=True))
-        intro_lay.addWidget(t_lbl)
-
-        d_lbl = QLabel(
-            "Mekânsal Planlar Yapım Yönetmeliği (MPYY), 3194 sayılı İmar Kanunu Madde 18 (DOP) "
-            "ve PLN3113 Stüdyo standartlarını içeren "
-            "kapsamlı referans ve teorik hesap kütüphanesi."
-        )
-        d_lbl.setWordWrap(True)
-        intro_lay.addWidget(d_lbl)
-
-        btn_launch = QPushButton("📖 El Kitabını Tarayıcıda Aç")
-        btn_launch.setObjectName("PrimaryButton")
-        btn_launch.setCursor(_POINTING_HAND)
-        btn_launch.clicked.connect(self._open_theoretical_guide)
-        intro_lay.addWidget(btn_launch)
-        layout.addWidget(card_intro)
-
-        # Resmî Mevzuat ve Bakanlık Standartları Bağlantıları Kartı
-        box_links = QGroupBox("Resmî Mevzuat")
-        box_links.setToolTip("Resmî Mevzuat, Yönetmelik ve Bakanlık Standartları")
+        box_links = QGroupBox("Mevzuat bağlantıları")
+        box_links.setToolTip("Resmî metinler mevzuat.gov.tr ve Bakanlık sitesinde açılır.")
         links_lay = QVBoxLayout(box_links)
         links_lay.setSpacing(6)
-
         links_data = [
-            (
-                "📜 MPYY (Planlar Yapım Yön.)",
-                "https://www.mevzuat.gov.tr/mevzuat?MevzuatNo=19788&MevzuatTur=7&MevzuatTertip=5",
-                "Asgari kişi başı kentsel donatı standartları (Ek-2 tablosu) ve plan yapım ilkeleri."
-            ),
-            (
-                "🏢 Planlı Alanlar İmar Yön. (PAİY)",
-                "https://www.mevzuat.gov.tr/mevzuat?MevzuatNo=23722&MevzuatTur=7&MevzuatTertip=5",
-                "Yapılaşma şartları, TAKS, KAKS, emsal hesabı, kat yükseklikleri ve bina çekme mesafesi kuralları."
-            ),
-            (
-                "⚖️ İmar Kanunu Md. 18 (DOP)",
-                "https://www.mevzuat.gov.tr/mevzuat?MevzuatNo=3194&MevzuatTur=1&MevzuatTertip=5",
-                "Arazi ve arsa düzenlemesi, Düzenleme Ortaklık Payı (%45 yasal tavan) ve kamuya terk edilecek donatılar."
-            ),
-            (
-                "🎨 Plan Gösterimleri (MPGM)",
-                "https://mpgm.csb.gov.tr/plan-gosterimleri-4926",
-                "Çevre, Şehircilik ve İklim Değişikliği Bakanlığı resmî gösterim (lejant) standartları ve renk kodları."
-            )
+            ("Mekânsal Planlar Yapım Yön.",
+             "https://www.mevzuat.gov.tr/mevzuat?MevzuatNo=19788&MevzuatTur=7&MevzuatTertip=5",
+             "Mekânsal Planlar Yapım Yönetmeliği (MPYY): plan yapım ilkeleri ve Ek-2 kişi başı donatı "
+             "standartları."),
+            ("Planlı Alanlar İmar Yön.",
+             "https://www.mevzuat.gov.tr/mevzuat?MevzuatNo=23722&MevzuatTur=7&MevzuatTertip=5",
+             "Planlı Alanlar İmar Yönetmeliği: yapılaşma koşulları, TAKS, KAKS (emsal), kat yükseklikleri ve "
+             "çekme mesafeleri."),
+            ("3194 sayılı İmar Kanunu",
+             "https://www.mevzuat.gov.tr/mevzuat?MevzuatNo=3194&MevzuatTur=1&MevzuatTertip=5",
+             "Md. 18: arazi ve arsa düzenlemesi, düzenleme ortaklık payı (en çok %45) ve kamuya ayrılan alanlar."),
+            ("Plan gösterimleri (Bakanlık)",
+             "https://mpgm.csb.gov.tr/plan-gosterimleri-4926",
+             "Çevre, Şehircilik ve İklim Değişikliği Bakanlığı plan gösterimleri (lejant) ve renk kodları."),
         ]
-
         for title, url, desc in links_data:
             btn_link = QPushButton(title)
             btn_link.setCursor(_POINTING_HAND)
-            btn_link.setToolTip(f"{desc}\n\nResmî bağlantıyı tarayıcıda aç: {url}")
+            btn_link.setToolTip(f"{desc}\n\nTarayıcıda açılır: {url}")
             btn_link.clicked.connect(lambda checked=False, target_url=url: QDesktopServices.openUrl(QUrl(target_url)))
             links_lay.addWidget(btn_link)
-
         layout.addWidget(box_links)
 
-        # Quick reference cards
-        box_ek2 = QGroupBox("1. Ek-2 Donatı Standartları")
-        box_ek2.setToolTip("MPYY Ek-2 kentsel donatı standartları (kişi başı m²), eklentinin hesapta kullandığı değerler")
+        box_ek2 = QGroupBox("1. Ek-2 donatı standartları")
+        box_ek2.setToolTip("MPYY Ek-2 kişi başı donatı alanları: eklentinin hesapta kullandığı değerler.")
         ek2_lay = QVBoxLayout(box_ek2)
-        ek2_info = QLabel(self._ek2_reference_html())
-        ek2_info.setWordWrap(True)
-        ek2_lay.addWidget(ek2_info)
+        ek2_lay.setSpacing(6)
+        tablo = self._ek2_standart_tablosu()
+        if tablo is not None:
+            ek2_lay.addWidget(tablo)
+        ek2_not = QLabel(
+            "Kişi başı m². Nüfus grubu ilçe projeksiyon nüfusundan seçilir (Ek-2 açıklama 1). Teknik altyapıya "
+            "yol ve otopark girmez; semt spor alanı açık ve yeşil alana sayılır; özel eğitim, sağlık, sosyal ve "
+            "kültürel tesisler standarda dahildir (açıklama 8 ve 9). Kaynak: MPYY (RG 14.06.2014/29030) md. 11 "
+            "ve Ek-2 (değişik: RG 17.05.2017/30069)."
+            if tablo is not None else "Ek-2 standart tablosu bu kurulumda okunamadı.")
+        ek2_not.setWordWrap(True)
+        ek2_not.setStyleSheet(text_css("subtle", "8pt"))
+        ek2_lay.addWidget(ek2_not)
         layout.addWidget(box_ek2)
 
-        box_dop = QGroupBox("2. İmar Kanunu Md. 18 ve DOP")
-        box_dop.setToolTip("3194 Sayılı İmar Kanunu Madde 18 ve DOP ilkeleri")
+        box_dop = QGroupBox("2. Düzenleme ortaklık payı")
+        box_dop.setToolTip("3194 sayılı İmar Kanunu md. 18; NİP & DOP sayfasındaki hesap.")
         dop_lay = QVBoxLayout(box_dop)
         dop_info = QLabel(
-            "• <b>DOP Oranı:</b> (Toplam DOP İçi Donatı) / (Toplam Parsel Alanı)<br>"
-            "• <b>Yasal Tavan:</b> 3194 sayılı Kanun uyarınca azami DOP oranı <b>%45.0</b>'dir.<br>"
-            "• <b>Kamu - Özel Ayrımı:</b><br>"
-            "  - <i>DOP İçi (Kamusal):</i> Yol, Meydan, Park, Temel Eğitim, İbadet, vb.<br>"
-            "  - <i>DOP Dışı (Özel / Tahsis):</i> Konut, Ticaret, Sanayi, Özel Okul, Özel Hastane, Tarım vb."
-        )
+            "DOP oranı = (kamu donatı alanları + yol alanı) ÷ düzenleme sahası. Düzenleme sahası, plan onama "
+            "sınırı içindeki alandan harice ayrılan alanlar çıkarılarak bulunur. Kanun'a göre oran en çok %45'tir. "
+            "Plan onama sınırı verilmezse yol alanı tahmin edilir; oran tahmin olarak gösterilir ve yasal "
+            "değerlendirme yapılmaz.<br><br>"
+            "Yol, meydan, park ve yeşil alan, eğitim, sağlık, ibadet, sosyal ve kültürel tesis, teknik altyapı ve "
+            "afet hizmet alanları kamu kesintisi sayılır. Konut, ticaret ve çalışma alanları; merkezi iş alanı, "
+            "lojistik, toplu işyeri, yükseköğretim ve terminal; günübirlik tesis, endüstriyel gelişme bölgesi, "
+            "tuzla, rafineri, türbin, doğalgaz ve regülatör alanları ile adında “özel” geçen eğitim, sağlık ve "
+            "sosyal tesisler tahsis edilir, kesintiye girmez. Orman, tarım, mera, su yüzeyi, kumsal ve plaj, "
+            "makilik-fundalık ve arazi kullanımı devam ettirilerek korunacak alanlar harice ayrılır.")
         dop_info.setWordWrap(True)
         dop_lay.addWidget(dop_info)
         layout.addWidget(box_dop)
 
-        box_field = QGroupBox("3. Saha Nüfusu Kestirimi")
-        box_field.setToolTip("Fiili yapı ve saha nüfusu kestirim metodu")
+        box_field = QGroupBox("3. Saha nüfusu kestirimi")
+        box_field.setToolTip("Saha/Yapı sayfasındaki hesap.")
         field_lay = QVBoxLayout(box_field)
         field_info = QLabel(
-            "• <b>Yöntem:</b> Nüfus = (Taban Alanı × Kat Adedi × Konut Payı) ÷ (Ortalama Konut m²) × (Ortalama Hanehalkı)<br>"
-            "• Kat verisi olmayan binalar için mahalle/bölge ortalaması otomatik atanır.<br>"
-            "• NİP brüt yoğunluk kapasitesi ile sahadaki fiili mevcut nüfus karşılaştırılarak kapasite doygunluk analizi üretilir."
-        )
+            "Her bina, ağırlık merkezinin düştüğü adaya bağlanır. Brüt inşaat alanı taban alanı × kat sayısıdır; "
+            "KAKS ve ortalama kat brüt alandan, konut sayısı, istihdam ve yolculuk net alandan (brüt alan × net "
+            "alan oranı) hesaplanır. Konut sayısı bağımsız bölüm sütunundan okunur; bu sütun yoksa 1-2 katlı "
+            "binada kat başına bir konut, daha yüksek binada net alan ÷ ortalama daire alanı alınır. Nüfus, "
+            "konut sayısı × hanehalkı büyüklüğüdür ve yalnız konut ve karma (ticaret + konut) adalarında "
+            "hesaplanır; karma adada zemin kat iş yeri sayılır.<br><br>"
+            "Kat sayısı boş ya da geçersiz bina 1 katlı sayılır; kaç bina olduğu sonuçta uyarılır. Kat sütunu "
+            "seçilmezse bütün binalar 1 katlı sayılır. Bağımsız bölümü olmayan 35 m²'den küçük yapılar "
+            "(sundurma, müştemilat) hesaba girmez.")
         field_info.setWordWrap(True)
         field_lay.addWidget(field_info)
         layout.addWidget(box_field)
 
-        layout.addStretch()
+        layout.addStretch(1)
         return page
 
+    def _ek2_standart_tablosu(self) -> QTableWidget | None:
+        """Rehber sayfasındaki Ek-2 tablosu: hesapta kullanılan kişi başı değerler, nüfus grubuna göre."""
+        try:
+            from .core.tire_constants import EK2_NUFUS_GRUPLARI as groups
+            from .core.tire_constants import MPYY_DONATI_STANDARTLARI as table
+            satirlar = [(str(v.get("adi", k)).split(" (")[0], [float(x) for x in v["kademeler"]])
+                        for k, v in table.items()]
+            gruplar = [str(etiket) for _ust, etiket in groups]
+        except (ImportError, AttributeError, KeyError, TypeError, ValueError):
+            return None
+        if not satirlar or not gruplar:
+            return None
+        toplam = [sum(degerler[i] for _ad, degerler in satirlar) for i in range(len(gruplar))]
+        satirlar.append(("Toplam", toplam))
+        tablo = QTableWidget(len(satirlar), 1 + len(gruplar))
+        tablo.setObjectName("nipEk2StandartTablosu")
+        tablo.setHorizontalHeaderLabels(["Donatı", *gruplar])
+        tablo.verticalHeader().setVisible(False)
+        tablo.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        tablo.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        kalin = QFont()
+        kalin.setBold(True)
+        for r, (ad, degerler) in enumerate(satirlar):
+            hucre = QTableWidgetItem(ad)
+            if ad == "Toplam":
+                hucre.setFont(kalin)
+            tablo.setItem(r, 0, hucre)
+            for c, deger in enumerate(degerler, start=1):
+                hucre = QTableWidgetItem(sayi(deger, 2))
+                hucre.setTextAlignment(int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter))
+                if ad == "Toplam":
+                    hucre.setFont(kalin)
+                tablo.setItem(r, c, hucre)
+        tablo.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        tablo.resizeRowsToContents()
+        yukseklik = (tablo.horizontalHeader().sizeHint().height() + 2 * tablo.frameWidth()
+                     + sum(tablo.rowHeight(r) for r in range(tablo.rowCount()))
+                     + tablo.horizontalScrollBar().sizeHint().height())
+        tablo.setFixedHeight(yukseklik)
+        return tablo
+
     # -----------------------------------------------------------------
-    # SEKME 1: GEOMETRİ & DUPLİKE TEMİZLEME (HİYERARŞİK KURGU)
+    # SAYFA 1: GEOMETRİ ONARIMI VE KOPYA AYIKLAMA
     # -----------------------------------------------------------------
     def _create_tab_cleaner(self) -> QWidget:
         tab = QWidget()
