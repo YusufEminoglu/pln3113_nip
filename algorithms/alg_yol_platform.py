@@ -2,11 +2,14 @@
 """1. Yol Platformu, Bordür ve Refüj Hatları Üretme Algoritması.
 
 PLN3113 - Tire NİP Analiz Stüdyosu
+
+Taraflar aksın yönüne göredir: QGIS'te (ve Plan Çiz yol motorunda) pozitif ofset aksın soludur.
+Doğuya giden aksta sol taraf kuzeydir.
 """
 from __future__ import annotations
 
-import contextlib
 from qgis.core import (
+    Qgis,
     QgsFeature,
     QgsFeatureSink,
     QgsField,
@@ -22,7 +25,64 @@ from qgis.core import (
     QgsWkbTypes
 )
 
+from ..core.arayuz import sayi
 from ..core.compat import FIELD_DOUBLE, FIELD_LONG, FIELD_STRING
+
+JOIN_ROUND = Qgis.JoinStyle.Round if hasattr(Qgis, "JoinStyle") else QgsGeometry.JoinStyle.JoinStyleRound
+VARSAYILAN_YOL_TIPI = "Taşıt Yolu"
+
+
+def _metre(x) -> str:
+    """12.0 -> "12", 12.5 -> "12,5" (Türkçe, gereksiz sıfırsız)."""
+    metin = sayi(x, 2)
+    return metin.rstrip("0").rstrip(",") if "," in metin else metin
+
+
+def _bos(v) -> bool:
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return True
+    return hasattr(v, "isNull") and not isinstance(v, (str, int, float)) and v.isNull()
+
+
+def genislik_oku(v):
+    """Genişlik değeri -> float; boşsa None. Ondalık virgül okunur ("12,5"); birim ya da başka yazı
+    içeren değer ("20 m") okunamaz: ValueError."""
+    if _bos(v):
+        return None
+    if isinstance(v, bool):
+        raise ValueError(str(v))
+    if isinstance(v, (int, float)):
+        return float(v)
+    return float(str(v).strip().replace(",", "."))
+
+
+class _Okuyucu:
+    """Bir genişlik sütununu okur; okunamayan değerleri örnekleriyle sayar."""
+
+    def __init__(self, sutun, varsayilan, ad):
+        self.sutun, self.varsayilan, self.ad = sutun, varsayilan, ad
+        self.okunamayan = 0
+        self.ornekler = []
+
+    def oku(self, feat):
+        if not self.sutun:
+            return self.varsayilan
+        v = feat[self.sutun]
+        try:
+            deger = genislik_oku(v)
+        except (TypeError, ValueError):
+            self.okunamayan += 1
+            if len(self.ornekler) < 3 and str(v) not in self.ornekler:
+                self.ornekler.append(str(v))
+            return self.varsayilan
+        return self.varsayilan if deger is None else deger
+
+    def uyari(self):
+        if not self.okunamayan:
+            return None
+        ornek = ", ".join(f"'{o}'" for o in self.ornekler)
+        return (f"{self.okunamayan} aksta {self.ad} okunamadı ({ornek}); varsayılan "
+                f"{_metre(self.varsayilan)} m kullanıldı.")
 
 
 class YolPlatformAlgorithm(QgsProcessingAlgorithm):
@@ -54,8 +114,10 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
             "1/5000 NİP yol orta aksı çizgilerinden, yol genişliği, refüj ve tretuvar/kaldırım "
             "ölçülerine göre otomatik olarak paralel yol sınırlarını, refüj kenarlarını ve "
             "kaldırım bordür çizgilerini üretir.\n\n"
-            "Sütunlar katmanda mevcutsa otomatik eşleştirilir; sütun bulunamazsa belirlenen "
-            "varsayılan genişlik değeri uygulanır."
+            "Sol ve sağ aksın çizim yönüne göredir (doğuya giden aksta sol kuzeydir). Genişlik "
+            "sütunlarında ondalık virgül okunur (12,5); okunamayan değerde (ör. '20 m') varsayılan "
+            "genişlik kullanılır ve uyarı verilir; genişliği 0 olan yol atlanır. Sütun seçilmezse "
+            "varsayılan genişlik uygulanır."
         )
 
     def initAlgorithm(self, config=None):
@@ -80,7 +142,6 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
                 self.FIELD_GENISLIK,
                 'Yol Toplam Genişliği Sütunu (örn: yolGenislik2 veya genislik)',
                 parentLayerParameterName=self.INPUT,
-                type=QgsProcessingParameterField.DataType.Numeric,
                 optional=True
             )
         )
@@ -99,7 +160,6 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
                 self.FIELD_REFUJ,
                 'Refüj Genişliği Sütunu (Opsiyonel - örn: refujGenislik)',
                 parentLayerParameterName=self.INPUT,
-                type=QgsProcessingParameterField.DataType.Numeric,
                 optional=True
             )
         )
@@ -108,7 +168,6 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
                 self.FIELD_SOL_KALDIRIM,
                 'Sol Kaldırım Genişliği Sütunu (Opsiyonel - örn: solKaldirimGenislik)',
                 parentLayerParameterName=self.INPUT,
-                type=QgsProcessingParameterField.DataType.Numeric,
                 optional=True
             )
         )
@@ -117,7 +176,6 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
                 self.FIELD_SAG_KALDIRIM,
                 'Sağ Kaldırım Genişliği Sütunu (Opsiyonel - örn: sagKaldirimGenislik)',
                 parentLayerParameterName=self.INPUT,
-                type=QgsProcessingParameterField.DataType.Numeric,
                 optional=True
             )
         )
@@ -155,13 +213,17 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
             raise QgsProcessingException("Girdi katmanı bulunamadı!")
 
         col_yol_tipi = self.parameterAsString(parameters, self.FIELD_YOL_TIPI, context)
-        col_genislik = self.parameterAsString(parameters, self.FIELD_GENISLIK, context)
-        col_refuj = self.parameterAsString(parameters, self.FIELD_REFUJ, context)
-        col_sol_kald = self.parameterAsString(parameters, self.FIELD_SOL_KALDIRIM, context)
-        col_sag_kald = self.parameterAsString(parameters, self.FIELD_SAG_KALDIRIM, context)
         def_genislik = self.parameterAsDouble(parameters, self.DEFAULT_GENISLIK, context)
         def_kaldirim = self.parameterAsDouble(parameters, self.DEFAULT_KALDIRIM, context)
         def_refuj = self.parameterAsDouble(parameters, self.DEFAULT_REFUJ, context)
+        genislik_oku_ = _Okuyucu(self.parameterAsString(parameters, self.FIELD_GENISLIK, context),
+                                 def_genislik, "genişlik")
+        refuj_oku = _Okuyucu(self.parameterAsString(parameters, self.FIELD_REFUJ, context), def_refuj,
+                             "refüj genişliği")
+        sol_oku = _Okuyucu(self.parameterAsString(parameters, self.FIELD_SOL_KALDIRIM, context), def_kaldirim,
+                           "sol kaldırım genişliği")
+        sag_oku = _Okuyucu(self.parameterAsString(parameters, self.FIELD_SAG_KALDIRIM, context), def_kaldirim,
+                           "sağ kaldırım genişliği")
 
         fields = QgsFields()
         fields.append(QgsField("source_fid", FIELD_LONG))
@@ -180,7 +242,23 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
         )
 
         def offset_geom(geom: QgsGeometry, offset: float) -> QgsGeometry:
-            return geom.offsetCurve(offset, 8, QgsGeometry.JoinStyle.JoinStyleRound, 2.0)
+            # Pozitif ofset aksın sol tarafı, negatif sağ tarafıdır.
+            return geom.offsetCurve(offset, 8, JOIN_ROUND, 2.0)
+
+        def yaz(geom, fid, yol_tipi, tur, yan, genislik):
+            if geom is None or geom.isEmpty():
+                return
+            f = QgsFeature(fields)
+            f.setAttribute("source_fid", fid)
+            f.setAttribute("yolTipi", yol_tipi)
+            f.setAttribute("type", tur)
+            f.setAttribute("side", yan)
+            f.setAttribute("genislik_m", genislik)
+            g = QgsGeometry(geom)
+            if not g.isMultipart():
+                g.convertToMultiType()
+            f.setGeometry(g)
+            sink.addFeature(f, QgsFeatureSink.Flag.FastInsert)
 
         total = source.featureCount()
         for idx, feat in enumerate(source.getFeatures()):
@@ -192,121 +270,52 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
             if not geom or geom.isEmpty():
                 continue
 
-            yol_tipi = "Taşıt Yolu"
-            if col_yol_tipi and feat[col_yol_tipi] is not None:
+            yol_tipi = VARSAYILAN_YOL_TIPI
+            if col_yol_tipi and not _bos(feat[col_yol_tipi]):
                 yol_tipi = str(feat[col_yol_tipi])
 
-            genislik = def_genislik
-            if col_genislik and feat[col_genislik] is not None:
-                with contextlib.suppress(Exception):
-                    genislik = float(feat[col_genislik])
-
-            refuj = def_refuj
-            if col_refuj and feat[col_refuj] is not None:
-                with contextlib.suppress(Exception):
-                    refuj = float(feat[col_refuj])
-
-            sol_kald = def_kaldirim
-            if col_sol_kald and feat[col_sol_kald] is not None:
-                with contextlib.suppress(Exception):
-                    sol_kald = float(feat[col_sol_kald])
-
-            sag_kald = def_kaldirim
-            if col_sag_kald and feat[col_sag_kald] is not None:
-                with contextlib.suppress(Exception):
-                    sag_kald = float(feat[col_sag_kald])
+            genislik = genislik_oku_.oku(feat)
+            if genislik <= 0:
+                feedback.pushWarning(f"Yol {fid}: genişlik {_metre(genislik)}, atlandı.")
+                continue
+            refuj = refuj_oku.oku(feat)
+            sol_kald = sol_oku.oku(feat)
+            sag_kald = sag_oku.oku(feat)
 
             # 1. Merkez Hattı
-            c_feat = QgsFeature(fields)
-            c_feat.setAttribute("source_fid", fid)
-            c_feat.setAttribute("yolTipi", yol_tipi)
-            c_feat.setAttribute("type", "center")
-            c_feat.setAttribute("side", "none")
-            c_feat.setAttribute("genislik_m", genislik)
-            c_geom = QgsGeometry(geom)
-            if not c_geom.isMultipart():
-                c_geom.convertToMultiType()
-            c_feat.setGeometry(c_geom)
-            sink.addFeature(c_feat, QgsFeatureSink.Flag.FastInsert)
+            yaz(geom, fid, yol_tipi, "center", "none", genislik)
 
-            # 2. Refüj Hatları
+            # 2. Refüj Hatları (sol +, sağ -)
             if refuj > 0:
                 half_refuj = refuj / 2.0
-                for side, direction in [("left", -1), ("right", 1)]:
-                    r_geom = offset_geom(geom, direction * half_refuj)
-                    if r_geom and not r_geom.isEmpty():
-                        rf = QgsFeature(fields)
-                        rf.setAttribute("source_fid", fid)
-                        rf.setAttribute("yolTipi", yol_tipi)
-                        rf.setAttribute("type", "refuj")
-                        rf.setAttribute("side", side)
-                        rf.setAttribute("genislik_m", refuj)
-                        if not r_geom.isMultipart():
-                            r_geom.convertToMultiType()
-                        rf.setGeometry(r_geom)
-                        sink.addFeature(rf, QgsFeatureSink.Flag.FastInsert)
+                for side, direction in (("left", 1), ("right", -1)):
+                    yaz(offset_geom(geom, direction * half_refuj), fid, yol_tipi, "refuj", side, refuj)
 
             # 3. Yol Dış Sınırları ve Kaldırımlar
             half_width = genislik / 2.0
-            if half_width > 0:
-                # Sol Taraf
-                l_outer_geom = offset_geom(geom, -1 * half_width)
-                if l_outer_geom and not l_outer_geom.isEmpty():
-                    lf = QgsFeature(fields)
-                    lf.setAttribute("source_fid", fid)
-                    lf.setAttribute("yolTipi", yol_tipi)
-                    lf.setAttribute("type", "yol_siniri")
-                    lf.setAttribute("side", "left_outer")
-                    lf.setAttribute("genislik_m", genislik)
-                    if not l_outer_geom.isMultipart():
-                        l_outer_geom.convertToMultiType()
-                    lf.setGeometry(l_outer_geom)
-                    sink.addFeature(lf, QgsFeatureSink.Flag.FastInsert)
+            # Sol taraf: dış sınır +yarım genişlik, bordür ondan kaldırım kadar içeride
+            l_outer_geom = offset_geom(geom, half_width)
+            if l_outer_geom and not l_outer_geom.isEmpty():
+                yaz(l_outer_geom, fid, yol_tipi, "yol_siniri", "left_outer", genislik)
+                if sol_kald > 0:
+                    yaz(offset_geom(geom, half_width - sol_kald), fid, yol_tipi, "kaldirim_bordur", "left_inner",
+                        sol_kald)
 
-                    if sol_kald > 0:
-                        l_in_geom = offset_geom(geom, -1 * half_width + sol_kald)
-                        if l_in_geom and not l_in_geom.isEmpty():
-                            kf = QgsFeature(fields)
-                            kf.setAttribute("source_fid", fid)
-                            kf.setAttribute("yolTipi", yol_tipi)
-                            kf.setAttribute("type", "kaldirim_bordur")
-                            kf.setAttribute("side", "left_inner")
-                            kf.setAttribute("genislik_m", sol_kald)
-                            if not l_in_geom.isMultipart():
-                                l_in_geom.convertToMultiType()
-                            kf.setGeometry(l_in_geom)
-                            sink.addFeature(kf, QgsFeatureSink.Flag.FastInsert)
-
-                # Sağ Taraf
-                r_outer_geom = offset_geom(geom, 1 * half_width)
-                if r_outer_geom and not r_outer_geom.isEmpty():
-                    rf = QgsFeature(fields)
-                    rf.setAttribute("source_fid", fid)
-                    rf.setAttribute("yolTipi", yol_tipi)
-                    rf.setAttribute("type", "yol_siniri")
-                    rf.setAttribute("side", "right_outer")
-                    rf.setAttribute("genislik_m", genislik)
-                    if not r_outer_geom.isMultipart():
-                        r_outer_geom.convertToMultiType()
-                    rf.setGeometry(r_outer_geom)
-                    sink.addFeature(rf, QgsFeatureSink.Flag.FastInsert)
-
-                    if sag_kald > 0:
-                        r_in_geom = offset_geom(geom, 1 * half_width - sag_kald)
-                        if r_in_geom and not r_in_geom.isEmpty():
-                            rkf = QgsFeature(fields)
-                            rkf.setAttribute("source_fid", fid)
-                            rkf.setAttribute("yolTipi", yol_tipi)
-                            rkf.setAttribute("type", "kaldirim_bordur")
-                            rkf.setAttribute("side", "right_inner")
-                            rkf.setAttribute("genislik_m", sag_kald)
-                            if not r_in_geom.isMultipart():
-                                r_in_geom.convertToMultiType()
-                            rkf.setGeometry(r_in_geom)
-                            sink.addFeature(rkf, QgsFeatureSink.Flag.FastInsert)
+            # Sağ taraf: dış sınır -yarım genişlik
+            r_outer_geom = offset_geom(geom, -half_width)
+            if r_outer_geom and not r_outer_geom.isEmpty():
+                yaz(r_outer_geom, fid, yol_tipi, "yol_siniri", "right_outer", genislik)
+                if sag_kald > 0:
+                    yaz(offset_geom(geom, -half_width + sag_kald), fid, yol_tipi, "kaldirim_bordur", "right_inner",
+                        sag_kald)
 
             if total > 0 and idx % 20 == 0:
                 feedback.setProgress(int((idx / total) * 100))
+
+        for okuyucu in (genislik_oku_, refuj_oku, sol_oku, sag_oku):
+            uyari = okuyucu.uyari()
+            if uyari:
+                feedback.pushWarning(uyari)
 
         return {self.OUTPUT: dest_id}
 
