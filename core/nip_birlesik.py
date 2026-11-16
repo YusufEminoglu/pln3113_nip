@@ -960,15 +960,27 @@ def birlesik_katman(sinif: str, project: QgsProject | None = None):
 # ---------------------------------------------------------------------------
 def build_birlesik_check_expression(sinif: str, refs: dict, fast_ids: dict | None = None,
                                     katalog_ref: str | None = None) -> str:
+    """Birleşik katmanın "Kontrol" ifadesi.
+
+    fast_ids verilirse (eklenti yüklü) çakışma, platform oranı, plan sınırı, katalog ve zorunlu alan
+    maddeleri eklentinin önbellekli işlevleriyle (nip_cakisma_tur, nip_platform_orani_tur,
+    nip_plan_disi_tur, nip_katalog, nip_eksik_tur) yazılır; sonuç yerleşik işlevli ifadeninkiyle aynıdır.
+    Verilmezse (GeoPackage'a kaydedilen varsayılan stil) yalnız yerleşik QGIS işlevleri kullanılır.
+    """
+    from .nip_checks import katalog_degeri_ifadesi, plan_disi_olcusu
     terms = ["CASE WHEN $geometry IS NULL OR is_empty($geometry) THEN 'geometri yok' END",
              f"CASE WHEN \"{FONK}\" IS NULL OR \"{FONK}\" = '' THEN 'plan fonksiyonu seçilmedi' END",
              f"CASE WHEN \"{FONK}\" IS NOT NULL AND \"{TUR}\" IS NULL THEN 'fonksiyon katalogda yok' END"]
     if katalog_ref:
-        satir = f"get_feature({katalog_ref}, 'anahtar', \"{FONK}\" || '|{sinif}')"
+        anahtar = f"\"{FONK}\" || '|{sinif}'"
+        if fast_ids:
+            # Katalog bir kez okunur; get_feature her okumada (kimlik, form) katalogu sorguluyordu.
+            ust, alt = (f"nip_katalog({katalog_ref}, {anahtar}, {_q(a)})" for a in ("detay_sinifi", "detay_alt_sinifi"))
+        else:
+            ust, alt = (katalog_degeri_ifadesi(katalog_ref, anahtar, a) for a in ("detay_sinifi", "detay_alt_sinifi"))
         terms.append(
-            f"CASE WHEN \"{FONK}\" IS NOT NULL AND ((\"{UST}\" IS NOT NULL AND \"{UST}\" <> "
-            f"attribute({satir}, 'detay_sinifi')) OR (\"{ALT}\" IS NOT NULL AND \"{ALT}\" <> "
-            f"attribute({satir}, 'detay_alt_sinifi'))) THEN 'üst grup/alt sınıf plan fonksiyonuyla uyuşmuyor' END")
+            f"CASE WHEN \"{FONK}\" IS NOT NULL AND ((\"{UST}\" IS NOT NULL AND \"{UST}\" <> {ust}) OR "
+            f"(\"{ALT}\" IS NOT NULL AND \"{ALT}\" <> {alt})) THEN 'üst grup/alt sınıf plan fonksiyonuyla uyuşmuyor' END")
     if sinif == "alan":
         terms += [
             "CASE WHEN NOT is_valid($geometry) THEN 'geçersiz geometri (kendini kesen kenar ya da hatalı halka)' END",
@@ -983,27 +995,25 @@ def build_birlesik_check_expression(sinif: str, refs: dict, fast_ids: dict | Non
         terms += ["CASE WHEN NOT is_valid($geometry) THEN 'geçersiz geometri' END",
                   f"CASE WHEN length($geometry) < {MIN_LINE_LENGTH} "
                   f"THEN {_q(f'çok kısa çizgi (< {MIN_LINE_LENGTH:g} m)')} END"]
-    for ft in turler(sinif):
-        for f in ft["fields"]:
-            if f["name"] == "symbolizer" or not f.get("required"):
-                continue
-            ad = fiziksel_ad(sinif, f["name"])
-            terms.append(f"CASE WHEN \"{TUR}\" = '{ft['name']}' AND (\"{ad}\" IS NULL OR "
-                         f"trim(to_string(\"{ad}\")) = '') THEN {_q('eksik: ' + caption(f['name']))} END")
+    eksik = [terim for _tur, terim in _eksik_terimleri(sinif)]
+    sonra = []  # zorunlu alan maddelerinden sonra gelenler
     mozaik = ", ".join(_q(t) for t in MOSAIC_TYPES)
     fast = None
     if sinif == "alan" and "alan" in refs:
         if fast_ids and "alan" in fast_ids:
             fast = f"coalesce(try(nip_cakisma_tur({_q(fast_ids['alan'])}, {_q(','.join(MOSAIC_TYPES))}), array()), array())"
         else:
-            terms.append(
+            sonra.append(
                 f"CASE WHEN \"{TUR}\" IN ({mozaik}) AND try(with_variable('nip_id', $id, coalesce(aggregate("
                 f"{refs['alan']}, 'max', area(intersection($geometry, geometry(@parent))), filter:=$id <> @nip_id "
                 f"AND \"{TUR}\" IN ({mozaik}) AND intersects($geometry, geometry(@parent))), 0)), 0) >= "
                 f"{MIN_OVERLAP_AREA} THEN 'arazi kullanımları çakışıyor' END")
-        plan = f"aggregate({refs['alan']}, 'collect', $geometry, filter:=\"{TUR}\" = '{PLAN_BOUNDARY_TYPE}')"
-        terms.append(f"CASE WHEN \"{TUR}\" IN ({mozaik}) AND try(area(difference($geometry, {plan})) >= "
-                     f"{MIN_OVERLAP_AREA}, false) THEN 'plan sınırı dışına taşıyor' END")
+        if fast_ids and "alan" in fast_ids:
+            # Plan sınırının birleşimi bir kez kurulur; aggregate her okumada alan katmanını tarıyordu.
+            plan_disi = f"try(nip_plan_disi_tur({_q(fast_ids['alan'])}, {_q(PLAN_BOUNDARY_TYPE)}), false)"
+        else:
+            plan_disi = plan_disi_olcusu(refs["alan"], PLAN_BOUNDARY_TYPE)
+        sonra.append(f"CASE WHEN \"{TUR}\" IN ({mozaik}) AND {plan_disi} THEN 'plan sınırı dışına taşıyor' END")
     if sinif == "cizgi" and "alan" in refs:
         if fast_ids and "alan" in fast_ids:
             oran = f"try(nip_platform_orani_tur({_q(fast_ids['alan'])}, {_q(ROAD_PLATFORM_TYPE)}), 1)"
@@ -1011,11 +1021,38 @@ def build_birlesik_check_expression(sinif: str, refs: dict, fast_ids: dict | Non
             platform = (f"aggregate({refs['alan']}, 'collect', $geometry, filter:=\"{TUR}\" = '{ROAD_PLATFORM_TYPE}' "
                         "AND intersects($geometry, geometry(@parent)))")
             oran = f"coalesce(try(length(intersection($geometry, {platform})) / length($geometry), 0), 0)"
-        terms.append(f"CASE WHEN \"{TUR}\" = '{ROAD_CENTER_TYPE}' AND {oran} < 0.9 THEN 'yol platformu üretilmemiş' END")
+        sonra.append(f"CASE WHEN \"{TUR}\" = '{ROAD_CENTER_TYPE}' AND {oran} < 0.9 THEN 'yol platformu üretilmemiş' END")
     if sinif == "cizgi":
-        terms.append(f"CASE WHEN \"{TUR}\" = '{ROAD_CENTER_TYPE}' THEN {IKINCI_DERECE_REFUJ} END")
-    body = ",\n".join(terms)
-    items = f"array_filter(array(\n{body}\n), @element IS NOT NULL)"
-    if fast:
-        items = f"array_cat({items}, {fast})"
-    return f"nullif(array_to_string({items}, ' | '), '')"
+        sonra.append(f"CASE WHEN \"{TUR}\" = '{ROAD_CENTER_TYPE}' THEN {IKINCI_DERECE_REFUJ} END")
+    if not fast_ids:
+        body = ",\n".join(terms + eksik + sonra)
+        return f"nullif(array_to_string(array_filter(array(\n{body}\n), @element IS NOT NULL), ' | '), '')"
+    # Zorunlu alan maddeleri (her türün kendi alanları, yüzü aşkın terim) nip_eksik_tur'da: ifade her
+    # okumada (kimlik, form, varsayılan değer) yeniden hazırlandığı için kısa tutulur; madde sırası aynıdır.
+    diziler = [_dizi(terms), f"nip_eksik_tur({_q(sinif)})"] + ([_dizi(sonra)] if sonra else []) + ([fast] if fast else [])
+    return f"nullif(array_to_string(array_cat({', '.join(diziler)}), ' | '), '')"
+
+
+def _dizi(terimler) -> str:
+    body = ",\n".join(terimler)
+    return f"array_filter(array(\n{body}\n), @element IS NOT NULL)"
+
+
+@lru_cache(maxsize=None)
+def _eksik_terimleri(sinif: str) -> tuple:
+    """Zorunlu alan maddeleri: (tür, Kontrol terimi), Kontrol'deki sırayla."""
+    out = []
+    for ft in turler(sinif):
+        for f in ft["fields"]:
+            if f["name"] == "symbolizer" or not f.get("required"):
+                continue
+            ad = fiziksel_ad(sinif, f["name"])
+            out.append((ft["name"], f"CASE WHEN \"{TUR}\" = '{ft['name']}' AND (\"{ad}\" IS NULL OR "
+                                    f"trim(to_string(\"{ad}\")) = '') THEN {_q('eksik: ' + caption(f['name']))} END"))
+    return tuple(out)
+
+
+def _eksik_ifadesi(sinif: str, tur: str) -> str | None:
+    """nip_eksik_tur için yalnız verilen türün zorunlu alan maddeleri (Kontrol terimlerinin aynısı)."""
+    terimler = [terim for ad, terim in _eksik_terimleri(sinif) if ad == tur]
+    return _dizi(terimler) if terimler else None
