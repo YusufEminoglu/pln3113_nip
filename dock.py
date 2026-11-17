@@ -410,7 +410,7 @@ class TireNipDockWidget(QDockWidget):
     @staticmethod
     def _fit_narrow(root: QWidget) -> None:
         """Lets every page shrink to a ~340 px dock: labels wrap, combo boxes do not
-        demand their longest item, form rows put long labels above the field."""
+        demand their longest item, form rows put long labels above the field, tab bars scroll."""
         for label in root.findChildren(QLabel):
             if label.pixmap() is None or label.pixmap().isNull():
                 label.setWordWrap(True)
@@ -422,8 +422,9 @@ class TireNipDockWidget(QDockWidget):
             form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
             form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         for tabs in root.findChildren(QTabWidget):
+            # Sekme adları kısaltılmaz (Ağ sayfasında yedi sekme "2. …" olurdu); sığmayanlar oklarla kayar.
             tabs.setUsesScrollButtons(True)
-            tabs.setElideMode(Qt.TextElideMode.ElideRight)
+            tabs.setElideMode(Qt.TextElideMode.ElideNone)
         for button in root.findChildren(QPushButton):
             if not button.toolTip():
                 button.setToolTip(button.text().strip())
@@ -641,10 +642,12 @@ class TireNipDockWidget(QDockWidget):
                     hucre.setFont(kalin)
                 tablo.setItem(r, c, hucre)
         tablo.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        tablo.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         tablo.resizeRowsToContents()
+        # Bütün satırlar görünsün: panelin yazı tipi sonra uygulanır, birkaç piksel pay bırakılır.
         yukseklik = (tablo.horizontalHeader().sizeHint().height() + 2 * tablo.frameWidth()
-                     + sum(tablo.rowHeight(r) for r in range(tablo.rowCount()))
-                     + tablo.horizontalScrollBar().sizeHint().height())
+                     + sum(tablo.rowHeight(r) + 2 for r in range(tablo.rowCount()))
+                     + tablo.horizontalScrollBar().sizeHint().height() + 6)
         tablo.setFixedHeight(yukseklik)
         return tablo
 
@@ -4901,6 +4904,7 @@ class TireNipDockWidget(QDockWidget):
     EK2_ESLESME_OZELLIGI = ("pln3113", "ek2_eslesme")  # proje girdisi: eşleşmeler projeyle saklanır
     EK2_GELISMIS_OZELLIGI = ("pln3113", "ek2_gelismis")  # elle eşleştirme kipi açık mı
     EK2_OTOMATIK = "__otomatik__"
+    EK2_SEKME_ADLARI = {"fiziki": "Mevcut durum", "meri": "Meri plan", "revizyon": "Revizyon"}
 
     def _create_tab_ek2(self) -> QWidget:
         """Ek-2 standartlarına göre üç senaryonun kıyası (ayrıntılı ve NİP kademesi)."""
@@ -4961,7 +4965,8 @@ class TireNipDockWidget(QDockWidget):
             plandan.clicked.connect(self._on_ek2_plandan)
             nufus_satiri.addWidget(plandan)
             form.addRow("Nüfus:", nufus_satiri)
-            self.tabs_ek2_senaryo.addTab(sayfa, ad)
+            self.tabs_ek2_senaryo.addTab(sayfa, self.EK2_SEKME_ADLARI.get(kimlik, ad))
+            self.tabs_ek2_senaryo.setTabToolTip(self.tabs_ek2_senaryo.count() - 1, ad)
             self._ek2_girdiler[kimlik] = {"ad": ad, "katman": katman, "sutun": sutun, "sinir": sinir, "nufus": nufus}
         lay_sen.addWidget(self.tabs_ek2_senaryo)
         layout.addWidget(box_sen)

@@ -308,11 +308,17 @@ def _texts_on_screen(dock):
             width = (fm.horizontalAdvance(box.title()) if hasattr(fm, "horizontalAdvance") else fm.width(box.title()))
             out.append((f"QGroupBox title {box.title()[:40]!r}", box,
                         QRect(4, 0, min(box.width() - 4, width + 40), fm.height() + 6)))
+    from qgis.PyQt.QtWidgets import QToolButton
+
     for bar in dock.findChildren(QTabBar):
         if bar.isVisible():
+            # v1.15: sekme adları kısaltılmaz, sığmayan sekmeler oklarla kayar. Çubuğun dışına kaymış ya da
+            # okların altında kalan sekme çizilmez; lowest_contrasts onu seçince görünür alana gelir ve ölçülür.
+            oklar = [b.geometry().left() for b in bar.findChildren(QToolButton) if b.isVisible()]
+            gorunen = QRect(0, 0, min(oklar + [bar.width()]), bar.height())
             for i in range(bar.count()):
                 r = bar.tabRect(i)
-                if r.isValid() and r.width() > 8:
+                if r.isValid() and r.width() > 8 and gorunen.contains(r):
                     out.append((f"tab {bar.tabText(i)[:30]!r}", bar, r))
     return out
 
