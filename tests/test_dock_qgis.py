@@ -308,11 +308,17 @@ def _texts_on_screen(dock):
             width = (fm.horizontalAdvance(box.title()) if hasattr(fm, "horizontalAdvance") else fm.width(box.title()))
             out.append((f"QGroupBox title {box.title()[:40]!r}", box,
                         QRect(4, 0, min(box.width() - 4, width + 40), fm.height() + 6)))
+    from qgis.PyQt.QtWidgets import QToolButton
+
     for bar in dock.findChildren(QTabBar):
         if bar.isVisible():
+            # v1.15: sekme adları kısaltılmaz, sığmayan sekmeler oklarla kayar. Çubuğun dışına kaymış ya da
+            # okların altında kalan sekme çizilmez; lowest_contrasts onu seçince görünür alana gelir ve ölçülür.
+            oklar = [b.geometry().left() for b in bar.findChildren(QToolButton) if b.isVisible()]
+            gorunen = QRect(0, 0, min(oklar + [bar.width()]), bar.height())
             for i in range(bar.count()):
                 r = bar.tabRect(i)
-                if r.isValid() and r.width() > 8:
+                if r.isValid() and r.width() > 8 and gorunen.contains(r):
                     out.append((f"tab {bar.tabText(i)[:30]!r}", bar, r))
     return out
 
@@ -520,7 +526,8 @@ def check_projection_fills_target(rig_factory):
     problems = []
     try:
         dock = rig.dock
-        boxes = [b for b in dock.findChildren(QGroupBox) if "Nüfus Projeksiyonu" in b.title()]
+        # v1.15: başlıklar cümle düzeninde ("1. Nüfus projeksiyonu"); büyük-küçük harf aranmaz.
+        boxes = [b for b in dock.findChildren(QGroupBox) if "nüfus projeksiyonu" in b.title().casefold()]
         check(boxes, "no “Nüfus Projeksiyonu” section in the dock")
         for name in ("tbl_proj_input", "cmb_proj_method", "spn_proj_target_year", "btn_proj_run",
                      "lbl_proj_result", "btn_proj_apply", "spn_proj_nufus"):
