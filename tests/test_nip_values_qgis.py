@@ -149,8 +149,9 @@ def _run_population(params, feedback=None):
     ctx = QgsProcessingContext()
     ctx.setProject(QgsProject.instance())
     fb = feedback or _Feedback()
-    full = {"FONKSIYON_FIELD": "fonk", "OUTPUT_LAYER": "TEMPORARY_OUTPUT", "OUTPUT_DOP": "TEMPORARY_OUTPUT",
-            "OUTPUT_KIYAS": "TEMPORARY_OUTPUT"}
+    # Hedef nüfus zorunludur (varsayılanı yok): denetim fikstürü 65.000 kişiyle koşar
+    full = {"FONKSIYON_FIELD": "fonk", "PROJ_NUFUS": 65000, "OUTPUT_LAYER": "TEMPORARY_OUTPUT",
+            "OUTPUT_DOP": "TEMPORARY_OUTPUT", "OUTPUT_KIYAS": "TEMPORARY_OUTPUT"}
     full.update(params)
     res, ok = alg.run(full, ctx, fb)
     layers = {}
@@ -244,10 +245,11 @@ class TestEstimatedDop(unittest.TestCase):
         self.assertAlmostEqual(konut["ust_nufus"], 500.0, delta=0.1)
         self.assertAlmostEqual(konut["brut_m2"], 20000.0, delta=2.0)
         d = s["dop_ozet"]
-        # yol = 0,18 x 40000 = 7200; esas = 47200 - 10000 = 37200; (10000 + 7200)/37200 = %46,24
-        self.assertAlmostEqual(d["hesaplanan_yol_m2"], 7200.0, delta=1.0)
-        self.assertAlmostEqual(d["dop_esas_alan_m2"], 37200.0, delta=2.0)
-        self.assertAlmostEqual(d["dop_orani"], 46.24, delta=0.01)
+        # yol harice ayrılanlar dışındaki adalardan: 0,18 x (40000 - orman 10000) = 5400;
+        # esas = 45400 - 10000 = 35400; (10000 + 5400)/35400 = %43,50
+        self.assertAlmostEqual(d["hesaplanan_yol_m2"], 5400.0, delta=1.0)
+        self.assertAlmostEqual(d["dop_esas_alan_m2"], 35400.0, delta=2.0)
+        self.assertAlmostEqual(d["dop_orani"], 43.50, delta=0.01)
         self.assertTrue(d["tahmini"])
         self.assertIn("TAHMİNİ", d["dop_uygunluk"])
         self.assertNotIn("AŞIYOR", d["dop_uygunluk"])
