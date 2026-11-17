@@ -497,8 +497,9 @@ class TireNipDockWidget(QDockWidget):
 
         kart = self._tanim_karti(
             layout, "📚 Kullanım rehberi",
-            "Sayfaların adımları, yöntemleri ve dayanakları eklentiyle gelen rehberde; rehber internetsiz de "
-            "açılır. Aşağıda hesapta kullanılan Ek-2 değerleri ve yöntemlerin özeti var.", None)
+            "Sayfaların adımları, yöntemleri ve dayanakları eklentiyle gelen rehberde; rehber internet "
+            "bağlantısı olmadan da açılır. Aşağıda hesapta kullanılan Ek-2 değerleri ve yöntemlerin özeti var.",
+            None)
         self.btn_rehber_ac = self._rehber_dugmesi("teorik", "Rehberi tarayıcıda aç")
         self.btn_rehber_ac.setObjectName("PrimaryButton")
         self.btn_rehber_ac.setToolTip("Kullanım rehberini yöntemler bölümünde açar.")
@@ -550,7 +551,23 @@ class TireNipDockWidget(QDockWidget):
         ek2_lay.addWidget(ek2_not)
         layout.addWidget(box_ek2)
 
-        box_dop = QGroupBox("2. Düzenleme ortaklık payı")
+        box_nip = QGroupBox("2. NİP nüfusu")
+        box_nip.setToolTip("NİP & DOP sayfasındaki ve Plan Çiz'deki plan bilançosundaki hesap.")
+        nip_lay = QVBoxLayout(box_nip)
+        nip_info = QLabel(
+            "Nüfus = brüt yapı alanı × Ek-1e yoğunluk kademesi (kişi/ha); alt ve üst nüfus kademenin "
+            "sınırlarından bulunur. Brüt yapı alanı konut adasıyla birlikte kendi kullanımı için yerel donatıyı, "
+            "yeşil alanı ve iç yol payını kapsar (Ek-1e açıklama 1). YogunlukDeger girilmiş adada kademe yerine o "
+            "değer kullanılır. Açık uçlu kademelerde (seyrek 50 altı; çok yüksek gelişme konutunda 401, mevcut "
+            "konutta 601 üstü) YogunlukDeger boşsa uyarılır ve kademenin bilinen sınırı alınır (seyrek 0-50, çok "
+            "yüksekte alt sınır). NİP & DOP ve plan bilançosu aynı hesabı kullanır.<br><br>"
+            "Açık ve yeşil alan göstergesi Ek-2 standardının karşılanma oranıdır: mevcut alan ÷ (üst nüfus × "
+            "kişi başı standart); %100 standart karşılanıyor demektir.")
+        nip_info.setWordWrap(True)
+        nip_lay.addWidget(nip_info)
+        layout.addWidget(box_nip)
+
+        box_dop = QGroupBox("3. Düzenleme ortaklık payı")
         box_dop.setToolTip("3194 sayılı İmar Kanunu md. 18; NİP & DOP sayfasındaki hesap.")
         dop_lay = QVBoxLayout(box_dop)
         dop_info = QLabel(
@@ -568,7 +585,7 @@ class TireNipDockWidget(QDockWidget):
         dop_lay.addWidget(dop_info)
         layout.addWidget(box_dop)
 
-        box_field = QGroupBox("3. Saha nüfusu kestirimi")
+        box_field = QGroupBox("4. Saha nüfusu kestirimi")
         box_field.setToolTip("Saha/Yapı sayfasındaki hesap.")
         field_lay = QVBoxLayout(box_field)
         field_info = QLabel(
@@ -577,10 +594,12 @@ class TireNipDockWidget(QDockWidget):
             "alan oranı) hesaplanır. Konut sayısı bağımsız bölüm sütunundan okunur; bu sütun yoksa 1-2 katlı "
             "binada kat başına bir konut, daha yüksek binada net alan ÷ ortalama daire alanı alınır. Nüfus, "
             "konut sayısı × hanehalkı büyüklüğüdür ve yalnız konut ve karma (ticaret + konut) adalarında "
-            "hesaplanır; karma adada zemin kat iş yeri sayılır.<br><br>"
+            "hesaplanır; karma adada zemin kat iş yeri sayılır. İstihdam ada başına toplanan net alandan bir kez "
+            "hesaplanır.<br><br>"
             "Kat sayısı boş ya da geçersiz bina 1 katlı sayılır; kaç bina olduğu sonuçta uyarılır. Kat sütunu "
             "seçilmezse bütün binalar 1 katlı sayılır. Bağımsız bölümü olmayan 35 m²'den küçük yapılar "
-            "(sundurma, müştemilat) hesaba girmez.")
+            "(sundurma, müştemilat) hesaba girmez. Ada katmanının koordinat sistemi metre birimli olmalı; "
+            "aynı katman hem ada hem bina olamaz.")
         field_info.setWordWrap(True)
         field_lay.addWidget(field_info)
         layout.addWidget(box_field)
@@ -3406,8 +3425,7 @@ class TireNipDockWidget(QDockWidget):
 
         self._tanim_karti(
             layout, "🏘️ NİP & DOP",
-            "Plan nüfusu (Ek-1e yoğunluk kademeleri), Ek-2 donatı yeterliliği ve düzenleme ortaklık payı.",
-            "t-nip-dop")
+            "Plan nüfusunu (Ek-1e kademeleri), Ek-2 donatı yeterliliğini ve DOP'u hesaplar.", "t-nip-dop")
 
         # 1. Katman ve nüfus
         box_nip = QGroupBox("1. Katman ve nüfus")
@@ -5367,8 +5385,8 @@ class TireNipDockWidget(QDockWidget):
 
         self._tanim_karti(
             layout, "🏢 Saha ve yapı",
-            "Ada ve bina katmanından fiili nüfus, istihdam ve yapılaşma (TAKS, KAKS, ortalama kat). Nüfus yalnız "
-            "konut ve karma adalarda hesaplanır.", "t-saha")
+            "Ada ve bina katmanından fiili nüfusu, istihdamı ve yapılaşmayı (TAKS, KAKS, ortalama kat) hesaplar. "
+            "Nüfus yalnız konut ve karma adalarda sayılır.", "t-saha")
 
         box_field = QGroupBox("1. Ada ve bina katmanları")
         box_field.setToolTip("Koordinat sistemi metre birimli olmalı; ada ve bina aynı katman olamaz.")
