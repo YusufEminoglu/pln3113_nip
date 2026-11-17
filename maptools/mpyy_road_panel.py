@@ -24,6 +24,7 @@ from qgis.PyQt.QtWidgets import (
     QWidget,
 )
 
+from ..core.arayuz import sayi
 from ..core.mpyy_road import (
     CEKIC,
     CEKIC_EN_AZ_KOL,
@@ -70,6 +71,13 @@ def profili_kaydet(p: YolProfili) -> None:
     ayar.setValue(_AYAR + "kayitli", True)
     for ad in _ALANLAR:
         ayar.setValue(_AYAR + ad, getattr(p, ad))
+
+
+def olcu_metni(deger) -> str:
+    """Enkesit ölçüsü Türkçe ve kısa (arayuz.sayi): 12,5; 12; 3,25. En çok iki ondalık, sondaki sıfırlar
+    yazılmaz."""
+    metin = sayi(deger, 2)
+    return metin.rstrip("0").rstrip(",") if "," in metin else metin
 
 
 class _TekerlekSecince:
@@ -227,7 +235,7 @@ class EnkesitCizimi(QWidget):
                     xi = x + w * i / seritler
                     painter.drawLine(int(xi), int(ust + 3), int(xi), int(ust + yukseklik - 3))
             painter.setPen(QColor(self.palette().color(self.foregroundRole())))
-            metin = f"{g:g}"
+            metin = olcu_metni(g)
             if painter.fontMetrics().horizontalAdvance(metin) < w + 4:
                 painter.drawText(QRectF(x - 2, ust + yukseklik + 2, w + 4, 16),
                                  int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop), metin)
@@ -327,8 +335,8 @@ class YolProfilPaneli(QWidget):
         self.cep_kol.setSpecialValueText("Otomatik")
         self.cep_kol.setKeyboardTracking(False)
         self.cep_kol.setToolTip("Çekiç kollarının genişliği (aks yönünde). Otomatik: taşıt yolu genişliği, "
-                                f"en az {CEKIC_EN_AZ_KOL:g} m (IFC 2021 D103.4). Elle verilen değer de "
-                                f"{CEKIC_EN_AZ_KOL:g} m'nin altına inmez.")
+                                f"en az {olcu_metni(CEKIC_EN_AZ_KOL)} m (IFC 2021 D103.4). Elle verilen değer de "
+                                f"{olcu_metni(CEKIC_EN_AZ_KOL)} m'nin altına inmez.")
         self.lbl_cep_kol = ekle("Çekiç kol genişliği:", self.cep_kol)
         lay.addLayout(izgara)
 
@@ -416,8 +424,8 @@ class YolProfilPaneli(QWidget):
         p = self.profil()
         self.cizim.ayarla(p)
         self.lbl_toplam.setText(
-            f"<b>Toplam {p.toplam_genislik:g} m</b> &nbsp;·&nbsp; taşıt {p.tasit_genisligi:g}"
-            + ("" if p.tek_yon or p.refuj <= 0 else f" + refüj {p.refuj:g}")
-            + f" + kaldırım {p.sol_kaldirim:g} / {p.sag_kaldirim:g} m")
+            f"<b>Toplam {olcu_metni(p.toplam_genislik)} m</b> &nbsp;·&nbsp; taşıt {olcu_metni(p.tasit_genisligi)}"
+            + ("" if p.tek_yon or p.refuj <= 0 else f" + refüj {olcu_metni(p.refuj)}")
+            + f" + kaldırım {olcu_metni(p.sol_kaldirim)} / {olcu_metni(p.sag_kaldirim)} m")
         profili_kaydet(p)
         self.profilDegisti.emit(p)
