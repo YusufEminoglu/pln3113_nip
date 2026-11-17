@@ -48,6 +48,8 @@ FERTILE = tuple(range(3, 10))          # 15-19 ... 45-49
 STEP = 5
 # Oran olarak yıllık net göç hızının mutlak üst sınırı (yılda %20): üstü yüzde olarak yazılmış sayılır
 GOC_ORANI_UST = 0.2
+# Bu sınırı (yılda %3) aşan net göç hızı kabul edilir ama uyarılır: ilçe ölçeğinde olağan dışıdır
+GOC_ORANI_UYARI = 0.03
 
 _DATA_PATH = os.path.join(os.path.dirname(__file__), "data", "kohort_varsayilan.json")
 _DEFAULTS_CACHE = {}
@@ -264,6 +266,22 @@ def _prepare_params(params):
     return out
 
 
+def _yuzde_metni(oran: float) -> str:
+    """0.015 -> "%1,5" (en çok iki ondalık, sondaki sıfırlar yazılmaz)."""
+    metin = f"{abs(oran) * 100:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+    return ("-" if oran < 0 else "") + "%" + metin
+
+
+def goc_metni(prm) -> str:
+    """Sonuçta gösterilen göç varsayımı: "Net göç: yılda %1,5 (oran 0,015)" ya da "yılda 300 kişi"."""
+    mode, v = prm["migration_mode"], prm["migration_value"]
+    if mode == "oran":
+        return f"Net göç: yılda {_yuzde_metni(v)} (oran {v:g})".replace(".", ",")
+    if mode == "kisi":
+        return f"Net göç: yılda {v:,.0f} kişi".replace(",", ".")
+    return "Net göç yok"
+
+
 def _survive(vector, sx):
     """Yaşlanma: grup i -> i+1 (etkin Sx[i]; 75-79 -> 80+ 5L80/5L75); açık grup kendi Sx'iyle kalır.
     0-4 boş döner."""
@@ -339,6 +357,10 @@ def project_cohort(base, params, target_year):
         raise CohortError("Başlangıç nüfusu sıfır olamaz.")
     prm = _prepare_params(params)
     warnings = []
+    if prm["migration_mode"] == "oran" and abs(prm["migration_value"]) > GOC_ORANI_UYARI:
+        warnings.append(
+            f"Yıllık net göç hızı yılda {_yuzde_metni(prm['migration_value'])}: yılda %3'ü aşan net göç "
+            "ilçe ölçeğinde olağan dışıdır; değeri denetleyin (0,01 = yılda %1).")
     base_tfr = tfr(prm["asfr"])
     tfr_year = prm["tfr_target_year"]
     tfr_year = float(tfr_year) if tfr_year not in (None, "", 0) else target
@@ -398,5 +420,6 @@ def project_cohort(base, params, target_year):
         "target": {"male": tm, "female": tf, "total": sum(tm) + sum(tf),
                    "indicators": indicators(tm, tf)},
         "warnings": warnings,
+        "goc_metni": goc_metni(prm),
         "sources": load_defaults()["sources"],
     }

@@ -221,6 +221,7 @@ class KohortProjeksiyonuAlgorithm(OngoruBaseAlgorithm):
         except co.CohortError as exc:
             raise QgsProcessingException(str(exc)) from None
         push_warnings(feedback, res["warnings"])
+        feedback.pushInfo(res["goc_metni"])
 
         fields, _ = make_fields([("yil", "double"), ("sira", "int"), ("yas_grubu", "string"),
                                  ("erkek", "double"), ("kadin", "double"), ("toplam", "double"),
@@ -247,7 +248,7 @@ class KohortProjeksiyonuAlgorithm(OngoruBaseAlgorithm):
         gsink, gdest = self.parameterAsSink(parameters, self.GOSTERGELER, context, gfields,
                                             NO_GEOMETRY)
         out = {self.OUTPUT: dest, "TOPLAM_HEDEF": res["target"]["total"],
-               "UYARILAR": res["warnings"]}
+               "UYARILAR": res["warnings"], "GOC": res["goc_metni"]}
         if gsink is not None:
             for y, m, w, interp in snapshots:
                 ind = co.indicators(m, w)
