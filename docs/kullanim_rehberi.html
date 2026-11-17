@@ -982,7 +982,7 @@
         <li>Proje koordinat sistemi <strong>metre</strong> birimli ve yerel bir projeksiyonda olmalıdır (ör. TUREF / TM27).</li>
         <li>Çalışma alanı, plan onama sınırını ve analiz edilecek adaları kapsamalıdır.</li>
         <li>Nüfus ve donatı hesabı için hedef yıl nüfusu girilmelidir; Nüfus sayfasındaki projeksiyondan aktarılabilir. Ek-2 nüfus grubunu ilçe projeksiyon nüfusu belirler.</li>
-        <li>DOP hesabı için plan onama sınırı katmanı gerekir. Harice ayrılan (DOP dışı) alanlar kullanım adından sınıflanır: orman, mera, tarım, su yüzeyi, askeri alan, demiryolu, kumsal-plaj, makilik-fundalık ve arazi kullanımı devam ettirilerek korunacak alanlar. Bir kullanımın sınıfını NİP &amp; DOP sayfasındaki kurallar tablosundan değiştirebilirsiniz (bkz. <a href="#t-nip-dop">Bölüm 0.7</a>).</li>
+        <li>DOP hesabı için plan onama sınırı katmanı gerekir. Harice ayrılan (DOP dışı) alanlar kullanım adından sınıflanır: orman, mera, tarım, su yüzeyi, askeri alan, demiryolu, mezarlık, kumsal-plaj, makilik-fundalık ve arazi kullanımı devam ettirilerek korunacak alanlar. Bir kullanımın sınıfını NİP &amp; DOP sayfasındaki <em>Hesap kuralları</em> tablosundan değiştirebilirsiniz (bkz. <a href="#t-nip-dop">Bölüm 0.7</a>).</li>
       </ul>
 
       <h3>Panel ve Processing</h3>
@@ -1009,7 +1009,7 @@
             <tr><td>02. NİP Çizim Veritabanı ve Şablonu</td><td>MPYY NİP Topoloji ve Öznitelik Denetimi</td><td>Geometri, zorunlu öznitelik, çakışma ve plan sınırı bulguları katmanı</td></tr>
             <tr><td>02. NİP Çizim Veritabanı ve Şablonu</td><td>Birleşik NİP'i Resmî MPYY 1.1.7'ye Aktar (e-Plan)</td><td>Birleşik şemadaki planın resmî tablolara dağıtılmış kopyası</td></tr>
             <tr><td>02. NİP Çizim Veritabanı ve Şablonu</td><td>Meri planı birleşik veritabanına aktar</td><td>Meri plandan yolları, platformu ve adaları kurulmuş birleşik plan</td></tr>
-            <tr><td>03. Yol Platformu ve Geometri Üretimi</td><td>MPYY Yolorta'dan Yol Platformu Üret</td><td>Platformu olmayan Yolorta akslarından taşıt yolu, refüj ve kaldırım poligonları ile ada kenarları (panelde Yollar &rarr; Yolorta'dan Platform)</td></tr>
+            <tr><td>03. Yol Platformu ve Geometri Üretimi</td><td>MPYY Yolorta'dan Yol Platformu Üret</td><td>Platformu olmayan Yolorta akslarından taşıt yolu, refüj ve kaldırım poligonları ile ada kenarları (panelde Yollar &rarr; <kbd>Yolorta'dan platform</kbd>)</td></tr>
             <tr><td>03. Yol Platformu ve Geometri Üretimi</td><td>1. Yol Platformu, Kaldırım ve Refüj Çizgileri Üret</td><td>MPYY dışı aks katmanından platform, bordür ve refüj çizgileri</td></tr>
             <tr><td>03. Yol Platformu ve Geometri Üretimi</td><td>2. Kavşak Kırpma ve Köşe Yuvarlama</td><td>Kavşakları çözülmüş, köşeleri yuvarlanmış yol çizgileri</td></tr>
             <tr><td>03. Yol Platformu ve Geometri Üretimi</td><td>3. Yol Çizgilerini Poligonlaştır ve Plan Alanı Eşle</td><td>Yol ve ada poligonları, plan fonksiyonlarıyla eşlenmiş</td></tr>
@@ -1065,7 +1065,7 @@
         </div>
         <div class="step">
           <h4>Morfoloji, erişilebilirlik ve karşılaştırma</h4>
-          <p>Mevcut yapılaşmanın TAKS, KAKS, kat adedi, açık alan oranı ve yapı nizamı Saha/Yapı sayfasında, yürüme havzaları, merkezilik ve donatı erişimi Network sayfasında hesaplanır. Sonuçlar katman, tablo ve rapor olarak çıkar.</p>
+          <p>Mevcut yapılaşmanın TAKS, KAKS, kat adedi, açık alan oranı ve yapı nizamı Saha/Yapı sayfasında, yürüme havzaları, merkezilik ve donatı erişimi Ağ sayfasında hesaplanır. Sonuçlar katman, tablo ve rapor olarak çıkar.</p>
         </div>
       </div>
     </section>
@@ -1195,7 +1195,7 @@
         </table>
       </div>
 
-      <p>Nüfus grubunu ilçe projeksiyon nüfusu belirler (Ek-2 açıklama 1). Değer NİP &amp; DOP ve Ek-2 Kıyas sayfalarındaki <em>İlçe projeksiyon nüfusu</em> kutusuna girilir; iki kutu aynı değeri gösterir ve değer projeyle saklanır. Varsayılanı hedef nüfus ile kırsal nüfusun toplamıdır; elle değiştirebilir, 0 yazarak varsayılana dönebilirsiniz. NİP &amp; DOP, Ek-2 Kıyas, plan bilançosu ve donatı erişimi aynı grubu kullanır. Örneğin hedef nüfus 65.000, kırsal nüfus 26.000 ise ilçe projeksiyon nüfusu 91.000'dir ve standartlar 75.001-150.000 grubundan alınır.</p>
+      <p>Nüfus grubunu ilçe projeksiyon nüfusu belirler (Ek-2 açıklama 1). Değer NİP &amp; DOP ve Ek-2 Kıyas sayfalarındaki <em>İlçe projeksiyon nüfusu</em> kutusuna girilir; iki kutu aynı değeri gösterir ve değer projeyle saklanır. Varsayılanı hedef nüfus ile kırsal nüfusun toplamıdır; elle değiştirebilir, 0 yazarak varsayılana dönebilirsiniz. Nüfus sayfasındaki <kbd>Hedef nüfusa aktar</kbd> projeksiyonun sonucunu ilçe toplamı olarak bu kutuya da yazar (kırsal nüfus eklenmez). NİP &amp; DOP, Ek-2 Kıyas, plan bilançosu ve donatı erişimi aynı grubu kullanır. Örneğin hedef nüfus 65.000, kırsal nüfus 26.000 ise ilçe projeksiyon nüfusu 91.000'dir ve standartlar 75.001-150.000 grubundan alınır.</p>
 
       <div class="formula">
         <span class="f-label">Kategori bazında yeterlilik</span>
@@ -1231,10 +1231,10 @@
         <span class="f-not"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mtext>plan</mtext></msub></mrow><annotation encoding="application/x-tex">A_{\text{plan}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">A</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">plan</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span>: plan onama sınırı içindeki toplam alan, <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mtext>harice</mtext></msub></mrow><annotation encoding="application/x-tex">A_{\text{harice}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">A</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">harice</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>: düzenlemeye girmeyen, harice ayrılan alanlar, <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mtext>kamu</mtext></msub></mrow><annotation encoding="application/x-tex">A_{\text{kamu}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">A</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">kamu</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>: kamu kesintisi sayılan donatı alanları, <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mtext>yol</mtext></msub></mrow><annotation encoding="application/x-tex">A_{\text{yol}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">A</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">yol</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span>: yol alanı.</span>
       </div>
 
-      <p>Yol alanı çizilmiş yol platformu poligonlarından ölçülür; platform verilmezse plan onama sınırının adalar dışında kalan kısmıdır. Sınır da verilmezse yol alanı adaların %18'i olarak tahmin edilir ve oran tahmini olarak işaretlenir. Statüler (sit alanları, müdahale sınırları gibi) arazi kullanımı olmadığı için hesaba girmez.</p>
+      <p>Yol alanı çizilmiş yol platformu poligonlarından ölçülür; platform verilmezse plan onama sınırının adalar dışında kalan kısmıdır. Sınır da verilmezse yol alanı harice ayrılanlar dışındaki adaların %18'i olarak tahmin edilir (düzenlemeye girmeyen orman, tarım ya da su yüzeyine yol açılmaz) ve oran tahmini olarak işaretlenir. Statüler (sit alanları, müdahale sınırları gibi) arazi kullanımı olmadığı için hesaba girmez.</p>
 
       <h3>Kamu kesintisi, özel tahsis ve harice ayrılan alanlar</h3>
-      <p>Her kullanımın sınıfı adından ve MPYY türünden bulunur; aynı ad bütün sayfalarda aynı sınıfı alır. Sınıfı NİP &amp; DOP sayfasındaki kurallar tablosundan değiştirebilirsiniz.</p>
+      <p>Her kullanımın sınıfı adından ve MPYY türünden bulunur; aynı ad bütün sayfalarda aynı sınıfı alır. Sınıfı NİP &amp; DOP sayfasındaki <em>Hesap kuralları</em> tablosundan değiştirebilirsiniz.</p>
       <div class="grid grid-3">
         <div class="card">
           <span class="kicker">Kamu kesintisi</span>
@@ -1244,12 +1244,12 @@
         <div class="card">
           <span class="kicker">Özel tahsis</span>
           <h4>Parsellere dağıtılan alanlar</h4>
-          <p>Konut, ticaret, sanayi ve turizm. Umumi hizmet listesinde olmayan merkezi iş alanı, lojistik, toplu işyerleri, yükseköğretim ve terminal ile günübirlik tesis, endüstriyel gelişme bölgesi, tuzla, rafineri-petrokimya, türbin, doğalgaz ve regülatör alanları da tahsistir. DOP esas alanına girer, kesintiye girmez.</p>
+          <p>Konut, ticaret, sanayi ve turizm. Umumi hizmet listesinde olmayan merkezi iş alanı, lojistik, toplu işyerleri, yükseköğretim ve terminal; gar, raylı sistem, havaray ve havai hat istasyonu, toplu taşıma aktarma alanı, şarj istasyonu, fuar, tehlikeli atık tesisi, sokak hayvanları barınağı ve kamu hizmet alanı (resmî kurum); günübirlik tesis, endüstriyel gelişme bölgesi, tuzla, rafineri-petrokimya, türbin, doğalgaz ve regülatör alanları da tahsistir. DOP esas alanına girer, kesintiye girmez.</p>
         </div>
         <div class="card">
           <span class="kicker">Harice ayrılan</span>
           <h4>Düzenlemeye girmeyen alanlar</h4>
-          <p>Orman, mera, tarım ve zeytinlik, su yüzeyi, askeri alan, demiryolu, kumsal-plaj, makilik-fundalık ve arazi kullanımı devam ettirilerek korunacak alanlar (doğal ve ekolojik yapısı korunacak alan, ekolojik öneme sahip alan). DOP esas alanından düşülür.</p>
+          <p>Orman, mera, tarım ve zeytinlik, su yüzeyi, askeri alan, demiryolu, mezarlık, kumsal-plaj, makilik-fundalık ve arazi kullanımı devam ettirilerek korunacak alanlar (doğal ve ekolojik yapısı korunacak alan, ekolojik öneme sahip alan). DOP esas alanından düşülür.</p>
         </div>
       </div>
 
@@ -1261,7 +1261,7 @@
         <span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>DOP</mtext><mo>≤</mo><mn>45</mn><mtext>  </mtext><mo>⇒</mo><mtext>  </mtext><mtext>yasal sınırda</mtext><mo separator="true">,</mo><mspace width="2em"/><mtext>DOP</mtext><mo>&gt;</mo><mn>45</mn><mtext>  </mtext><mo>⇒</mo><mtext>  </mtext><mrow><mtext>yasal sınırı a</mtext><mover accent="true"><mtext>s</mtext><mo>¸</mo></mover><mtext>ıyor</mtext></mrow></mrow><annotation encoding="application/x-tex">\text{DOP} \le 45 \;\Rightarrow\; \text{yasal sınırda}, \qquad \text{DOP} &gt; 45 \;\Rightarrow\; \text{yasal sınırı aşıyor}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8193em;vertical-align:-0.136em;"></span><span class="mord text"><span class="mord">DOP</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">45</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">⇒</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">yasal s</span><span class="mord latin_fallback">ı</span><span class="mord">n</span><span class="mord latin_fallback">ı</span><span class="mord">rda</span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">DOP</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">45</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">⇒</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">yasal s</span><span class="mord latin_fallback">ı</span><span class="mord">n</span><span class="mord latin_fallback">ı</span><span class="mord">r</span><span class="mord latin_fallback">ı</span><span class="mord"> a</span><span class="mord accent"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.4306em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord">s</span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.2222em;"><span class="mord">¸</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1701em;"><span></span></span></span></span></span><span class="mord latin_fallback">ı</span><span class="mord">yor</span></span></span></span></span></span>
       </div>
 
-      <p>Yasal değerlendirme yalnız yol alanı ölçüldüğünde yapılır: plan onama sınırı ya da çizilmiş yol platformu verilmiş olmalıdır. Adaların toplamı sınırdan büyükse yol alanı ve oran güvenilir değildir ve öyle işaretlenir; bu durumda sınır kesişim kipini <em>Sınırla Kırp</em> seçin.</p>
+      <p>Yasal değerlendirme yalnız yol alanı ölçüldüğünde yapılır: plan onama sınırı ya da çizilmiş yol platformu verilmiş olmalıdır. Adaların toplamı sınırdan büyükse yol alanı ve oran güvenilir değildir ve öyle işaretlenir; bu durumda NİP &amp; DOP sayfasının <em>2. Ayrıntılar (isteğe bağlı)</em> kutusunda <em>Sınır kesişimi</em> olarak <em>Sınırla kırp (önerilen)</em> seçin.</p>
 
       <p>Denge yalnız oranla kurulmaz: kamuya terk edilecek donatının kategori bazında yeterliliği ve harice ayrılan alanların doğru sınıflanması da gerekir. NİP &amp; DOP sayfasında DOP tablosu, Ek-2 donatı tablosu ve fonksiyon dağılımı birlikte okunur.</p>
 
@@ -1275,7 +1275,7 @@
     <section id="morfoloji">
       <div class="section-kicker">09 · Morfoloji ve erişilebilirlik</div>
       <h2>Plan dokusunu ölçmek</h2>
-      <p>Plan kararları yalnız alan dengesiyle değil, ürettikleri kentsel dokuyla da değerlendirilir. Saha/Yapı sayfası kadastro adası ve bina ayak izlerinden yapılaşma ölçüleri türetir; Network sayfası yol ağı üzerinden erişilebilirliği ölçer.</p>
+      <p>Plan kararları yalnız alan dengesiyle değil, ürettikleri kentsel dokuyla da değerlendirilir. Saha/Yapı sayfası kadastro adası ve bina ayak izlerinden yapılaşma ölçüleri türetir; Ağ sayfası yol ağı üzerinden erişilebilirliği ölçer.</p>
 
       <div class="grid grid-3">
         <div class="card">
@@ -1296,7 +1296,7 @@
       </div>
 
       <h3>Erişilebilirlik havzaları</h3>
-      <p>Network sayfasının İzokron sekmesi ve Processing'deki <em>2. Donatı Erişilebilirlik ve MPYY Etki Çapı Havzaları</em> aracı iki havza üretir: yol ağı üzerinde yürüme mesafesine dayanan yürüme havzası (pedshed) ve mevzuattaki etki yarıçapına dayanan dairesel alan. İki havzanın oranı, gerçek yürüme erişimini mevzuatın öngördüğü hizmet alanıyla karşılaştırır.</p>
+      <p>Ağ sayfasının <em>4. İzokron</em> sekmesi ve Processing'deki <em>2. Donatı Erişilebilirlik ve MPYY Etki Çapı Havzaları</em> aracı iki havza üretir: yol ağı üzerinde yürüme mesafesine dayanan yürüme havzası (pedshed) ve mevzuattaki etki yarıçapına dayanan dairesel alan. İki havzanın oranı, gerçek yürüme erişimini mevzuatın öngördüğü hizmet alanıyla karşılaştırır.</p>
 
       <div class="formula">
         <span class="f-label">Pedshed oranı</span>
@@ -1307,7 +1307,7 @@
       <p>Oran 1'e yaklaştıkça donatının mevzuatın öngördüğü hizmet alanını gerçekten doldurduğu, düştükçe ağ bağlantılarının, engellerin ya da topoğrafyanın erişimi kestiği anlaşılır. İzokron aracı oranı 0,40'ın altında kalan donatıyı izole sayar. Böylece yalnız "donatı var mı?" sorusu değil, "o donatıya yürüyerek ulaşılabiliyor mu?" sorusu da yanıtlanır.</p>
 
       <h3>Karşılaştırma araçları</h3>
-      <p>Plan alternatifleri dört yoldan karşılaştırılır. Ek-2 Kıyas sayfası fiziki mevcut durum, meri plan ve revizyon planının donatı alanlarını Ek-2 ile yan yana koyar; aynı sayfadaki <em>Meri → revizyon farkı</em> kullanımı değişen alanları ve geçiş matrisini verir. Plan Çiz sayfasındaki plan sürümleri, planın iki halini aynı yolla karşılaştırır. Network sayfasının A/B sekmesi iki yol ağını Space Syntax değerleriyle (NACH ve NAIN farkı) karşılaştırır ve aksları plan karar gruplarına ayırır.</p>
+      <p>Plan alternatifleri dört yoldan karşılaştırılır. Ek-2 Kıyas sayfası fiziki mevcut durum, meri plan ve revizyon planının donatı alanlarını Ek-2 ile yan yana koyar; aynı sayfadaki <em>4. Meri ve revizyon farkı</em> kutusu kullanımı değişen alanları ve geçiş matrisini verir. Plan Çiz sayfasındaki plan sürümleri, planın iki halini aynı yolla karşılaştırır. Ağ sayfasının <em>6. A/B</em> sekmesi iki yol ağını Space Syntax değerleriyle (NACH ve NAIN farkı) karşılaştırır ve aksları plan karar gruplarına ayırır.</p>
     </section>
 
     <section id="ciktilar">
@@ -1340,7 +1340,7 @@
         <li>Analiz araçları girdi katmanını değiştirmez, sonucu yeni bir katmana yazar. Plan Çiz ve Yolorta'dan platform üretimi plan dosyasının katmanlarına yazar.</li>
         <li>Geometri temizliğinde geometrisi ve öznitelikleri aynı kopya ayıklanır; öznitelikleri farklı kopya korunur ve bildirilir.</li>
         <li>Hesap alanları (gerekli alan, fark, DOP sınıfı, brüt yapı alanı) kaynak alanlardan yeniden üretilebilir.</li>
-        <li>Her kullanımın DOP sınıfı analiz katmanına yazılır; sınıfı değiştirmek için NİP &amp; DOP sayfasındaki kurallar tablosu kullanılır.</li>
+        <li>Her kullanımın DOP sınıfı analiz katmanına yazılır; sınıfı değiştirmek için NİP &amp; DOP sayfasındaki <em>Hesap kuralları</em> tablosu kullanılır.</li>
         <li>Aynı katmanla yeniden çalıştırılan analiz aynı adlı önceki çıktının yerine geçer. Bir senaryoyu saklamak için katmanı yeniden adlandırın, dosyaya kaydedin ya da plan sürümü alın.</li>
       </ul>
     </section>
@@ -1431,12 +1431,12 @@
                 <li><a href="#t-meri-aktar">📥 0.5. Meri Planı Aktarma</a></li>
                 <li><a href="#t-nufus">📈 0.6. Nüfus: Projeksiyon ve Dağıtım</a></li>
                 <li><a href="#t-nip-dop">🧾 0.7. NİP &amp; DOP: Nüfus, Ek-2 ve DOP</a></li>
-                <li><a href="#t-kurallar">⚙️ 0.7. Kurallar Tablosu</a></li>
+                <li><a href="#t-kurallar">⚙️ 0.7. Hesap Kuralları</a></li>
                 <li><a href="#t-ek2">📊 0.8. Ek-2 Kıyas Tablosu</a></li>
-                <li><a href="#t-ek2-gelismis">🔗 0.8. Gelişmiş Eşleştirme</a></li>
+                <li><a href="#t-ek2-gelismis">🔗 0.8. Elle Eşleştirme</a></li>
                 <li><a href="#t-plan-farki">🔀 0.8. Meri → Revizyon Farkı</a></li>
                 <li><a href="#t-saha">🏠 0.9. Saha/Yapı: Fiili Nüfus ve Yapılaşma</a></li>
-                <li><a href="#t-ag">🌐 0.10. Network: Ağ ve Erişim Analizleri</a></li>
+                <li><a href="#t-ag">🌐 0.10. Ağ: Ulaşım Ağı ve Erişim</a></li>
                 <li><a href="#t-sozluk">📖 0.11. Çıktı Sütunları Sözlüğü</a></li>
                 <li><a href="#t-bolum1">🏙️ 1. Planlama 101 ve Tire Bağlamı</a></li>
                 <li><a href="#t-bolum2">👥 2. Yoğunluk Kademeleri ve Plan Nüfusu</a></li>
@@ -1463,8 +1463,8 @@
             <div class="callout callout-info">
                 <div class="callout-title">Bu bölüm nasıl okunur?</div>
                 Alt bölümler paneldeki sayfaları gezinme çubuğundaki sırayla anlatır: hangi katmanı ve sütunu seçeceğinizi, hangi
-                düğmeye basacağınızı, sonucun nerede göründüğünü ve uyarıların ne anlama geldiğini. Panel sayfalarındaki rehber
-                düğmesi bu kılavuzu o sayfanın bölümünde açar. Hesapların kuramsal ve mevzuat dayanağı Bölüm 1-9'dadır.
+                düğmeye basacağınızı, sonucun nerede göründüğünü ve uyarıların ne anlama geldiğini. Panel sayfalarının üstündeki
+                <kbd>Rehber</kbd> düğmesi bu kılavuzu o sayfanın bölümünde açar. Hesapların kuramsal ve mevzuat dayanağı Bölüm 1-9'dadır.
             </div>
 
             <h3 id="t-panel">0.1. Eklentiyi açma ve panel düzeni</h3>
@@ -1478,19 +1478,29 @@
                 <li><a href="#t-geometri">Geometri</a> sayfası poligon katmanlarını onarır ve kopya (mükerrer) poligonları ayıklar.</li>
                 <li><a href="#t-veritabani">Veritabanı</a> sayfası NİP çizim veritabanını (GeoPackage) kurar, planı denetler ve e-Plan'a aktarır.</li>
                 <li><a href="#t-plan-ciz">Plan Çiz</a> sayfasında plan yol aksından çizilir; kavşaklar, adalar, fonksiyonlar, statüler, plan bilançosu ve paftalar buradadır.</li>
-                <li><a href="#t-yollar">Yollar</a> sayfasında toplu yol araçları, meri planı aktarma ve MPYY dışı aks katmanları için eski yol araçları bulunur.</li>
+                <li><a href="#t-yollar">Yollar</a> sayfasında MPYY katmanlarında toplu yol işleri, meri planı aktarma ve MPYY dışı aks katmanları için üç aşamalı yol araçları bulunur.</li>
                 <li><a href="#t-nufus">Nüfus</a> sayfası hedef yıl nüfusunu kestirir; kohort-bileşen projeksiyonu, mahallelere dağıtım ve kırılganlık endeksi araçlarını açar.</li>
                 <li><a href="#t-nip-dop">NİP &amp; DOP</a> sayfası plan poligonlarından alt ve üst nüfusu, MPYY Ek-2 donatı yeterliliğini, kamu-özel dengesini ve DOP'u hesaplar.</li>
                 <li><a href="#t-ek2">Ek-2 Kıyas</a> sayfası fiziki mevcut durum, meri plan ve revizyon planındaki donatı alanlarını Ek-2 ile kıyaslar.</li>
                 <li><a href="#t-saha">Saha/Yapı</a> sayfası ada ve bina katmanlarından fiili nüfusu, istihdamı, TAKS, KAKS, kat adedini ve yapı nizamını hesaplar.</li>
-                <li><a href="#t-ag">Network</a> sayfasında Space Syntax, merkezilik, OD matrisi, yürüme izokronları, 2SFCA, A/B karşılaştırması ve ön cephe araçları bulunur.</li>
-                <li><a href="#teorik">Rehber</a> sayfası resmî mevzuat bağlantılarını, Ek-2 ve DOP özetlerini ve bu kılavuzu açan düğmeyi verir.</li>
+                <li><a href="#t-ag">Ağ</a> sayfasında Space Syntax, merkezilik, OD matrisi, yürüme izokronları, 2SFCA, A/B karşılaştırması ve ön cephe araçları bulunur.</li>
+                <li><a href="#teorik">Rehber</a> sayfası bu kılavuzu açan <kbd>Rehberi tarayıcıda aç</kbd> düğmesini, mevzuat bağlantılarını, hesapta kullanılan Ek-2 standartlarını ve NİP nüfusu, düzenleme ortaklık payı ve saha nüfusu yöntemlerinin özetini verir. Kılavuz eklentiyle gelir, internet bağlantısı olmadan da açılır.</li>
             </ol>
+
+            <h4>Sayfaların ortak düzeni</h4>
+            <p>
+                Her sayfa üstteki bir tanım kartıyla başlar: kartta sayfanın adı, ne yaptığını söyleyen bir iki cümle ve kılavuzu o sayfanın bölümünde
+                açan <kbd>Rehber</kbd> düğmesi bulunur. Altında numaralı kutular iş sırasıyla dizilir (ör. NİP &amp; DOP sayfasında <em>1. Katman ve
+                nüfus</em>, <em>2. Ayrıntılar (isteğe bağlı)</em>). Ayrıntı kutuları kapalı başlayabilir; başlığına tıklayınca açılır. Sonuç alanları
+                (sayaçlar, tablolar, göstergeler ve stil düğmeleri) ilk çalıştırmaya kadar gizlidir, hesap bitince açılır. İmleci bir kutunun, alanın
+                ya da düğmenin üzerinde tutunca kısa bir açıklama görünür. Dar panelde sekme adları kısaltılmaz; sığmayan sekmelere sekme çubuğunun
+                ucundaki oklarla geçilir.
+            </p>
 
             <h4>Uzun süren işler ve İptal</h4>
             <p>
-                Saha/Yapı sayfasındaki hesap, Network sayfasındaki yedi araç, Veritabanı sayfasındaki NİP Denetimi ve Yollar sayfasındaki
-                eski yol araçları İptal düğmeli bir ilerleme penceresiyle çalışır. Pencere açıkken QGIS başka bir işe yanıt vermez.
+                Saha/Yapı sayfasındaki hesap, Ağ sayfasındaki yedi araç, Veritabanı sayfasındaki NİP denetimi ve Yollar sayfasındaki
+                MPYY dışı aks katmanları araçları İptal düğmeli bir ilerleme penceresiyle çalışır. Pencere açıkken QGIS başka bir işe yanıt vermez.
                 <em>İptal</em>'e basınca işlem durur, projeye katman eklenmez ve "İşlem iptal edildi; sonuç ve katman eklenmedi."
                 yazılır. Aynı anda yalnız bir işlem çalışır; başka bir işlem sürerken yeni bir araç başlatılmaz.
             </p>
@@ -1526,34 +1536,35 @@
             <p>
                 Geometri sayfası bir poligon katmanını analizden önce denetler ve onarır. CAD'den ya da başka kaynaklardan gelen
                 katmanlarda kendini kesen halkalar, boş geometriler ve aynı yere iki kez çizilmiş poligonlar bulunabilir; bunlar
-                alanların iki kez sayılmasına ya da hesabın hata vermesine yol açar. Sayfa iki aşamadır: önce denetim, sonra onarım
-                ve tekilleştirme. Girdi katmanı değişmez, sonuç yeni bir katmana yazılır.
+                alanların iki kez sayılmasına ya da hesabın hata vermesine yol açar. Sayfa üç kutudur: <em>1. Poligon katmanı</em>,
+                <em>2. Hataları denetle</em> ve <em>3. Onar ve kopyaları ayıkla</em>. Girdi katmanı değişmez, sonuç yeni bir katmana yazılır.
             </p>
 
             <h4>1. aşama: hata denetimi</h4>
             <ol class="step-list">
-                <li><em>Girdi Poligon Katmanı</em> kutusundan denetlenecek katmanı seçin.</li>
-                <li><kbd>🔍 Geçerliliği Denetle</kbd> düğmesine basın. Dört sayaç dolar: toplam, geçersiz, mükerrer ve geçerli nesne sayısı.</li>
-                <li>Bulunan sorunlar tabloda listelenir: nesne kimliği (FID), hata türü, açıklama ve konum. Hata türleri boş geometri, geçersiz geometri (kendini kesen halka gibi), mükerrer poligon ve çakışan kopyadır. Bir satıra tıklayınca harita o nesneye yaklaşır.</li>
-                <li><kbd>📍 Hata Noktalarını Haritaya Ekle</kbd> bütün bulguları <code>&lt;katman&gt;_GEOMETRI_HATALARI</code> adlı geçici bir nokta katmanına yazar. Her bulgu beyaz kenarlı kırmızı bir dairedir; noktada hata numarası, poligonun FID'si, hata türü ve açıklama bulunur.</li>
+                <li><em>1. Poligon katmanı</em> kutusundan denetlenecek katmanı seçin (ör. adalar ya da plan kullanım alanları).</li>
+                <li><em>2. Hataları denetle</em> kutusundaki <kbd>Geçerliliği denetle</kbd> düğmesine basın. Sonuç alanı ilk denetimden sonra açılır. Dört sayaç dolar: <em>Toplam</em>, <em>Geçersiz</em>, <em>Kopya</em> ve <em>Geçerli</em> nesne sayısı.</li>
+                <li>Bulunan sorunlar tabloda listelenir: <code>fid</code>, hata türü, açıklama ve konum. Hata türleri boş geometri, geçersiz geometri (kendini kesen halka gibi), mükerrer poligon ve çakışan kopyadır. Bir satıra tıklayınca harita o nesneye gider.</li>
+                <li><kbd>Hata noktalarını haritaya ekle</kbd> bütün bulguları <code>&lt;katman&gt;_GEOMETRI_HATALARI</code> adlı geçici bir nokta katmanına yazar. Her bulgu beyaz kenarlı kırmızı bir dairedir; noktada hata numarası, poligonun fid'i, hata türü ve açıklama bulunur.</li>
             </ol>
 
             <h4>Kopya nasıl bulunur?</h4>
             <p>
                 Her poligonun bir geometri imzası çıkarılır: sınır kutusu, ağırlık merkezi, alan ve çevre, 10 cm duyarlıkla. İmzası
-                aynı olan poligonlar GEOS eşitliğiyle doğrulanır; köşe sırası ve başlangıç noktası önemsizdir, simetrik farkı en çok
-                0,01 m² olan, ayrı ayrı sayısallaştırılmış kopyalar da aynı sayılır. Geometrisi aynı iki poligonun öznitelikleri de aynıysa
-                ikincisi <em>mükerrer</em> sayılır; nesne kimliği (ör. GeoPackage fid'i) bu karşılaştırmaya girmez. Öznitelikleri farklıysa
-                <em>çakışan kopya</em> olarak bildirilir ve hangisinin kalacağına siz karar verirsiniz. Ada ya da parsel numarası kopya
-                ölçütü değildir.
+                aynı olan poligonlar GEOS ile doğrulanır. Köşe sırası ve başlangıç noktası önemsizdir. Ayrı ayrı sayısallaştırılmış ya da
+                dönüştürülüp yeniden yazılmış kopyalarda simetrik farkın alanı poligon alanının milyonda birini aşmıyorsa (100 m'lik bir
+                karede 0,01 m²) iki poligon aynı sayılır. GEOS farkı hesaplayamazsa (ör. iki ayrı kendini kesen poligon) poligonlar kopya
+                sayılmaz. Geometrisi aynı iki poligonun öznitelikleri de aynıysa ikincisi <em>mükerrer</em> sayılır; nesne kimliği (ör.
+                GeoPackage fid'i) bu karşılaştırmaya girmez. Öznitelikleri farklıysa <em>çakışan kopya</em> olarak bildirilir ve hangisinin
+                kalacağına siz karar verirsiniz. Ada ya da parsel numarası kopya ölçütü değildir.
             </p>
 
-            <h4>2. aşama: onarım ve tekilleştirme</h4>
+            <h4>2. aşama: onarım ve kopya ayıklama</h4>
             <ol class="step-list">
-                <li><kbd>⚡ Onar ve Duplikeleri Ayıkla</kbd> düğmesine basın.</li>
-                <li>Geçersiz poligon <code>makeValid</code> ile, gerekirse sıfır tamponla onarılır ve onarımdan yalnız alanı olan poligon parçaları tutulur; onarılan poligon çıktıda kalır. Onarımdan sonra hiç alanı kalmayan nesne (ör. sıfır alanlı halka) çıktıya alınmaz ve FID'leri uyarıda listelenir.</li>
-                <li>Mükerrer poligonun ikincisi çıktıya yazılmaz. Çakışan kopyaların ikisi de çıktıda kalır, sayıları raporda yazılır.</li>
-                <li>Sonuç <code>&lt;katman&gt;_TEMIZLENMIS</code> adlı yeni bir katmandır ve NİP &amp; DOP sayfasında analiz katmanı olarak seçilir. Sayfadaki özet; taranan nesne, ayıklanan kopya, onarılan, onarılamayan ve çakışan kopya sayılarını ve çıktıdaki nesne sayısını yazar.</li>
+                <li><em>3. Onar ve kopyaları ayıkla</em> kutusundaki <kbd>Onar ve kopyaları ayıkla</kbd> düğmesine basın.</li>
+                <li>Geçersiz poligon GEOS <code>makeValid</code> ile, gerekirse sıfır tamponla onarılır ve onarımdan yalnız alanı olan poligon parçaları tutulur; onarılan poligon çıktıda kalır. Onarımdan sonra hiç alanı kalmayan nesne (ör. sıfır alanlı halka) çıktıya alınmaz ve fid'leri sonuçta listelenir.</li>
+                <li>Mükerrer poligonun ikincisi çıktıya yazılmaz. Çakışan kopyaların ikisi de çıktıda kalır, sayıları sonuçta yazılır.</li>
+                <li>Sonuç <code>&lt;katman&gt;_TEMIZLENMIS</code> adlı yeni bir katmandır ve NİP &amp; DOP sayfasında analiz katmanı olarak seçilir. Sayfadaki özet taranan nesne, ayıklanan kopya, onarılan, onarılamayan ve çakışan kopya sayılarını ve çıktıdaki nesne sayısını yazar.</li>
             </ol>
             <p>
                 Sayfa her çalıştırmada yeni bir katman ekler; eski çıktıyı projeden siz kaldırın. Katmanda kopya ya da geçersiz geometri
@@ -1572,11 +1583,11 @@
 
             <h4>Veritabanını oluşturma</h4>
             <ol class="step-list">
-                <li><em>Plan Şeması / Standart</em> listesinden şemayı seçin. <em>Resmî MPYY 1.1.7 XSD (87 katman)</em> her plan fonksiyonu için ayrı tablo kurar: 58 alan, 23 çizgi ve 6 nokta katmanı ile Ek-1e sembol kataloğu. <em>Birleşik MPYY (alan, çizgi, nokta)</em> bütün planı üç katmanda tutar; her nesnenin fonksiyonu Ek-1e listesinden seçilir. <em>PLN3113 Yerel NİP (MpyyNipDB 1/5000)</em> stüdyonun klasik şablonudur. Plan Çiz için birleşik ya da resmî şemayı seçin.</li>
-                <li><em>Hedef GeoPackage (.gpkg)</em> kutusuna dosya yolunu yazın ya da yanındaki düğmeyle seçin. Aynı adda bir dosya varsa veritabanı oluşturulmaz; yeni bir ad verin.</li>
-                <li><em>Projeksiyon / CRS</em> kutusunda koordinat sistemini seçin (varsayılan EPSG:5253, TUREF / TM27). Coğrafi (derece) bir koordinat sistemi seçilirse veritabanı oluşturulmaz ve bir TM dilimi seçmeniz istenir. Kod numarası olmayan özel bir koordinat sistemi tanımıyla birlikte dosyaya yazılır.</li>
-                <li><em>Seçenekler</em> kutusundaki işaretler varsayılan olarak açıktır: katmanları projeye ekle, resmî lejant stillerini bağla, öznitelik formlarını kur ve fonksiyon ilişkilerini kur (ilişkiler yerel şema içindir).</li>
-                <li><kbd>🚀 Veritabanını Oluştur</kbd> düğmesine basın. Pencere dosyayı, koordinat sistemini ve projeye yüklenen katmanları yazar.</li>
+                <li><em>1. Şema ve dosya</em> kutusunun <em>Şema</em> listesinden şemayı seçin. <em>Resmî MPYY 1.1.7 XSD (87 katman)</em> her plan fonksiyonu için ayrı tablo kurar: 58 alan, 23 çizgi ve 6 nokta katmanı ile Ek-1e sembol kataloğu. <em>Birleşik MPYY (alan, çizgi, nokta)</em> bütün planı üç katmanda tutar; her nesnenin fonksiyonu Ek-1e listesinden seçilir. <em>PLN3113 yerel NİP (MpyyNipDB 1/5000)</em> stüdyonun klasik şablonudur. Plan Çiz için birleşik ya da resmî şemayı seçin. Sayfanın altındaki <em>Şemanın katmanları</em> kutusu seçilen şemanın katmanlarını özetler.</li>
+                <li><em>Dosya</em> kutusuna dosya yolunu yazın ya da yanındaki düğmeyle seçin. Aynı adda bir dosya varsa veritabanı oluşturulmaz; yeni bir ad verin.</li>
+                <li><em>Koordinat sistemi</em> kutusunda koordinat sistemini seçin (varsayılan EPSG:5253, TUREF / TM27). Coğrafi (derece) bir koordinat sistemi seçilirse veritabanı oluşturulmaz ve bir TM dilimi seçmeniz istenir. Kod numarası olmayan özel bir koordinat sistemi tanımıyla birlikte dosyaya yazılır.</li>
+                <li><em>Seçenekler</em> kutusundaki işaretler varsayılan olarak açıktır: <em>Katmanları projeye ekle</em>, <em>Resmî lejant stillerini bağla</em>, <em>Öznitelik formlarını kur</em> ve <em>Fonksiyon ilişkilerini kur</em> (ilişkiler yerel NİP şeması içindir; birleşik şemada bu işaret kapalıdır). Kapatılan adım atlanır.</li>
+                <li><kbd>Veritabanını oluştur</kbd> düğmesine basın. Pencere dosyayı, koordinat sistemini ve projeye yüklenen katmanları yazar.</li>
             </ol>
             <p>
                 Processing'deki <em>1/5000 NİP Çizim Veritabanı ve Şablonu Oluştur (GeoPackage)</em> aracı aynı üç şemayı kurar ve aynı
@@ -1592,9 +1603,10 @@
                 önce projeden kaldırın.
             </div>
 
-            <h4>NİP Denetimi</h4>
+            <h4>2. Denetim ve e-Plan teslimi: NİP denetimi</h4>
             <p>
-                <kbd>🔍 NİP Denetimi</kbd> projede yüklü MPYY planının dosyasını baştan sona denetler: geçersiz ve boş geometri, çok küçük
+                Sayfanın ikinci kutusu projede yüklü plan veritabanını denetler ve e-Plan'a aktarır; üç düğmesi vardır.
+                <kbd>NİP denetimi</kbd> projede yüklü MPYY planının dosyasını baştan sona denetler: geçersiz ve boş geometri, çok küçük
                 parça ve çok kısa çizgi, zorunlu özniteliği boş nesneler, arazi kullanımları ile yol platformu arasındaki çakışmalar, plan
                 sınırı dışına taşan nesneler, sınır içinde hiçbir kullanıma ayrılmamış boşluklar ve platformu üretilmemiş yol aksları.
                 Sınır, koruma, afet tehlike ve mania gibi bindirme katmanları çakışma sayılmaz. Bulgular <code>NİP Denetim Bulguları</code>
@@ -1605,7 +1617,7 @@
 
             <h4 id="t-eplan-denetim">e-Plan ön denetimi: plan teslime hazır mı?</h4>
             <p>
-                Veritabanı sayfasındaki <kbd>✅ e-Plan'a hazır mı? (ön denetim)</kbd> düğmesi, plan resmî MPYY 1.1.7 (e-Plan) biçimine aktarılmadan önce
+                Veritabanı sayfasındaki <kbd>e-Plan'a hazır mı? (ön denetim)</kbd> düğmesi, plan resmî MPYY 1.1.7 (e-Plan) biçimine aktarılmadan önce
                 projedeki planı denetler. Sonuç bir bulgu listesinde açılır: en üstte planın e-Plan aktarımına hazır olup olmadığı ve seviyelere göre
                 bulgu sayıları, altında seviye, tür, katman ve açıklamayla her bulgu. Bir satırı seçince nesne katmanında seçilir ve harita ona yaklaşır
                 (liste Plan Çiz'deki <a href="#t-denetim">plan denetimiyle</a> aynıdır). Bulgular iki düzeydedir: <strong>hata</strong> e-Plan'a gitmeyi engeller,
@@ -1632,12 +1644,12 @@
             <p>
                 Topoloji denetimi kayıtlı veriyi okur. Kaydedilmemiş düzenleme varsa uyarı verilir; önce katmanları kaydedin, sonra listedeki
                 <kbd>Yeniden denetle</kbd> ile denetimi yineleyin. Hataları giderdikten sonra birleşik şemadaki planı
-                <kbd>📤 Resmî MPYY'ye aktar (e-Plan)</kbd> ile e-Plan biçimine çevirin.
+                <kbd>Resmî MPYY'ye aktar (e-Plan)</kbd> ile e-Plan biçimine çevirin.
             </p>
 
             <h4>Resmî MPYY'ye aktarma (e-Plan)</h4>
             <p>
-                Birleşik şemada çizilen plan <kbd>📤 Resmî MPYY'ye aktar (e-Plan)</kbd> ile resmî MPYY 1.1.7 tablolarına dağıtılır. Düğme
+                Birleşik şemada çizilen plan <kbd>Resmî MPYY'ye aktar (e-Plan)</kbd> ile resmî MPYY 1.1.7 tablolarına dağıtılır. Düğme
                 Processing'deki <em>Birleşik NİP'i Resmî MPYY 1.1.7'ye Aktar (e-Plan)</em> penceresini, çıktı olarak plan dosyasının yanında
                 <code>&lt;plan&gt;_eplan_mpyy117.gpkg</code> önerisiyle açar. Her nesne kendi türünün tablosuna gider ve yalnız o tablonun XSD
                 alanları taşınır; plan fonksiyonu, Kontrol ve Yolorta enkesit alanları atılır, tek parçalı tablolarda çok parçalı geometri
@@ -1661,8 +1673,8 @@
                 <em>3. Kavşak çözümü</em> (simge düğmeleriyle düğümün kavşak tipi ve kavşak aralığı eşikleri),
                 <em>4. Adalar: fonksiyon, stil ve statü</em> (seçili adalara fonksiyon ver ve ada numaralandırma, hızlı fonksiyon paleti: dört grupta 21
                 kullanım, stil boyacısı, statü: Y, K, S müdahale sınırları ve öbür statüler),
-                <em>5. Onarım</em> (Yol Ağını Onar, Yolları plan sınırında kes),
-                <em>6. Plan bilançosu</em> (arazi kullanımı, alt-üst nüfus, Ek-2 açığı) ve <em>7. Çıktı: plan paftaları (PDF)</em>.
+                <em>5. Onarım ve denetim</em> (Yol Ağını Onar, Yolları plan sınırında kes, Planı denetle),
+                <em>6. Plan bilançosu</em> (arazi kullanımı, alt-üst nüfus, Ek-2 açığı) ve <em>7. Çıktı ve sürümler</em> (plan paftaları ve plan sürümleri).
                 Adalara arazi kullanımı fonksiyonla verilir; statü ise adaların üstüne konan bir sınırdır ve arazi kullanımı değildir
                 (bkz. <a href="#t-statu">Statü (sınır)</a>).
             </p>
@@ -1809,7 +1821,7 @@
             <p>
                 MPYY Yol Çiz bir yol yazınca yeni adaları bütün planda değil, yeni yolun çevresinde arar; sonuç bütün planı taramakla aynıdır. Yoldan
                 sonra yalnız bu çevredeki fonksiyonu seçilmemiş adalar seçili gelir. Planın başka bir yerinde eksik kalmış bir ada (ör. elle silinmiş)
-                bu aramaya girmez; onu Yollar sayfasındaki <kbd>🧩 Ada Kenarlarından Adaları Oluştur</kbd> düğmesi üretir (bkz. <a href="#t-yollar">Bölüm 0.5</a>).
+                bu aramaya girmez; onu Yollar sayfasındaki <kbd>Ada kenarlarından adaları oluştur</kbd> düğmesi üretir (bkz. <a href="#t-yollar">Bölüm 0.5</a>).
             </p>
             <p>
                 Yol çizmek, bir aksı taşımak ya da enkesitini değiştirmek çevresindeki ağı yine yeniden kurar; çok büyük planlarda bu birkaç saniye
@@ -2490,9 +2502,11 @@
             </p>
             <p>Hesapta şunlara dikkat edin:</p>
             <ul class="bullet-list">
-                <li>Konut adası, Gelişme Konut ya da Mevcut Konut adasıdır. Alt ve üst yoğunluk adanın kademesinden alınır (<code>GelismeKonutAlaniYogunluk</code>, <code>MevcutKonutYogunluk</code>); adaya <code>YogunlukDeger</code> girilmişse alt ve üst sınırın ikisi de o değerdir.</li>
+                <li>Konut adası, Gelişme Konut ya da Mevcut Konut adasıdır. Alt ve üst yoğunluk adanın kademesinden alınır (<code>GelismeKonutAlaniYogunluk</code>, <code>MevcutKonutYogunluk</code>); adaya <code>YogunlukDeger</code> girilmişse alt ve üst sınırın ikisi de o değerdir. Değer kademenin Ek-1e aralığının dışındaysa yine o kullanılır ve uyarılır.</li>
                 <li>Seyrek kademenin alt sınırı yoktur: alt nüfus 0 sayılır. Çok yüksek kademenin üst sınırı yoktur: üst nüfus alt sınırla hesaplanır. İki durumda da uyarı verilir; bu adalara <code>YogunlukDeger</code> girin.</li>
                 <li>Kademesi seçilmemiş konut adası nüfusa sayılmaz ve uyarılır.</li>
+                <li>Ticaret-konut gibi karma alanın nüfusu alanı ile <code>YogunlukDeger</code>'in çarpımıdır; karma alan donatı ve iç yol payı almaz. <code>YogunlukDeger</code> girilmemiş karma alanın nüfusu 0 sayılır ve uyarılır (bkz. <a href="#t-bolum2">Bölüm 2.4</a>).</li>
+                <li>Uyarılar adaları adlarıyla verir: <code>AdaNo</code> doluysa "ada 12", boşsa "nesne 7". Aynı fonksiyon ve aynı uyarı tek satırdadır; en çok altı ada yazılır, fazlası "ve N ada daha" diye sayılır.</li>
                 <li>Yerel donatı, Ek-2 kategorilerindeki alanlardır (eğitim, sağlık, sosyal-kültürel, ibadet, açık ve yeşil alan, teknik altyapı). Bölge ölçekli kullanımlar bunun dışındadır: rekreasyon, mesire, millet bahçesi, atıksu arıtma ve içme suyu tesisleri, yüksek öğretim ve fuar alanları brüt yapı alanına girmez.</li>
                 <li>İç yollar ikinci derece yollar ve kavşak adalarıdır. Yol platformunun alanı, aksların uzunluğu ile genişliğinin çarpımıyla ağırlıklandırılarak yol tiplerine bölünür; birinci derece ve erişme kontrollü yolların payı girmez. Tipi boş akslar ikinci derece sayılır ve uyarılır.</li>
                 <li>Planlama birimi seçiliyken içinde konut adası olmayan bir birimin donatı ve yol payı hiçbir konuta dağıtılamaz; özet bu payı hektar olarak uyarır.</li>
@@ -2604,7 +2618,7 @@
 
             <h4 id="t-denetim">Planı denetle ve bulgu listesi</h4>
             <p>
-                <kbd>🔎 Planı denetle</kbd> yol ağını ve adaları denetler; Veritabanı sayfasındaki <kbd>✅ e-Plan'a hazır mı? (ön denetim)</kbd> de aynı denetimleri içerir. Bulgular
+                <kbd>🔎 Planı denetle</kbd> yol ağını ve adaları denetler; Veritabanı sayfasındaki <kbd>e-Plan'a hazır mı? (ön denetim)</kbd> de aynı denetimleri içerir. Bulgular
                 bir listede açılır: seviye (hata, uyarı, not), tür, katman ve açıklama. Satıra tıklayınca nesne katmanında seçilir, harita ona yaklaşır ve
                 nesne yanıp söner. Liste seviyeye göre süzülür, <kbd>Yeniden denetle</kbd> düzelttikten sonra listeyi yeniler, <kbd>Panoya kopyala</kbd>
                 görünen satırları metin olarak kopyalar.
@@ -2644,29 +2658,31 @@
 
             <h3 id="t-yollar">0.5. Yollar sayfası: toplu yol araçları ve meri planı aktarma</h3>
             <p>
-                Plan Çiz sayfasıyla çizilen bir planda Yollar sayfasına çoğu zaman gerek kalmaz; bu sayfa toplu ve eski işler içindir. Sayfa
-                üç kutudan oluşur: <em>MPYY toplu araçlar</em> var olan Yolorta akslarına platform üretir ve elle çizilmiş ada kenarlarından ada
-                oluşturur, <em>Meri planı aktarma</em> başka bir kaynaktan gelen meri planı birleşik veritabanına aktarır, kapalı başlayan
-                <em>Eski yol araçları</em> MPYY dışı bir aks katmanından çizgi tabanlı platform üretir.
+                Plan Çiz sayfasıyla çizilen bir planda Yollar sayfasına çoğu zaman gerek kalmaz; bu sayfa toplu işler ve başka kaynaktan gelen
+                planlar içindir. Sayfa üç kutudan oluşur: <em>1. MPYY katmanlarında toplu işler</em> var olan Yolorta akslarına platform üretir ve
+                elle çizilmiş ada kenarlarından ada oluşturur, <em>2. Meri planı aktarma</em> başka bir kaynaktan gelen meri planı birleşik
+                veritabanına aktarır, kapalı başlayan <em>3. MPYY dışı aks katmanları</em> MPYY dışı bir aks katmanından çizgi tabanlı platform
+                üretir.
             </p>
 
             <h4>Yolorta'dan platform</h4>
             <ol class="step-list">
                 <li>Planın <code>Yolorta</code>, <code>DigerYolNesneleri</code> ve <code>AdaKenari</code> katmanları projede yüklü olmalıdır (birleşik şemada alan ve çizgi katmanları). Eksik katman varsa adı yazılır.</li>
-                <li><kbd>🧱 Yolorta'dan Platform</kbd> düğmesine basın. Processing'deki <em>MPYY Yolorta'dan Yol Platformu Üret</em> penceresi katmanlar seçili olarak açılır.</li>
+                <li><em>1. MPYY katmanlarında toplu işler</em> kutusundaki <kbd>Yolorta'dan platform</kbd> düğmesine basın. Processing'deki <em>MPYY Yolorta'dan Yol Platformu Üret</em> penceresi katmanlar seçili olarak açılır.</li>
                 <li>Enkesit Yolorta'nın şerit sayısı, şerit, refüj ve kaldırım alanlarından okunur. Bu alanları boş olan aksta taşıt yolu, <code>YolGenisligi</code> değerinden iki yandaki kaldırım ve refüj çıkarılarak bulunur; kaldırım (varsayılan 2 m), refüj (varsayılan 0) ve kavşak köşe yarıçapı (varsayılan 3 m) pencerede verilir.</li>
                 <li><em>Yalnız platformu olmayan aksları işle</em> varsayılan olarak işaretlidir: uzunluğunun en az %90'ı platformla örtülen aks atlanır. Çalıştırın.</li>
             </ol>
             <p>
-                Platform Plan Çiz'in yol ağı kurucusuyla üretilir: düz devam eden parçalar tek yol olarak kurulur, kavşaklar bir kez çözülür ve köşeler
-                Plan Çiz'deki gibi yuvarlanır. Bütün yollar tek düzenleme olarak yazılır. Katmanlar düzenleme kipindeyse işlem tek bir geri alma adımıdır;
-                düzenleme kipinde değilse sonda bir kez kaydedilir. İptal ederseniz katmanlar değişmez. <code>YolGenisligi</code> boş olan ya da kaldırım
-                ve refüjü taşımaya yetmeyen aks atlanır ve uyarılır; pencere üretilen ve atlanan aks sayısını yazar.
+                Platform Plan Çiz'in yol motoruyla üretilir: düz devam eden parçalar tek yol olarak kurulur, kavşaklar bir kez çözülür ve köşeler
+                Plan Çiz'deki gibi yuvarlanır. Bütün yollar
+                tek düzenleme olarak yazılır. Katmanlar düzenleme kipindeyse işlem tek bir geri alma adımıdır; düzenleme kipinde değilse sonda bir kez
+                kaydedilir. İptal ederseniz katmanlar değişmez. <code>YolGenisligi</code> boş olan ya da kaldırım ve refüjü taşımaya yetmeyen aks
+                atlanır ve uyarılır; pencere üretilen ve atlanan aks sayısını yazar.
             </p>
 
             <h4>Ada kenarlarından adaları oluşturma</h4>
             <p>
-                MPYY Yol Çiz ve canlı yol ağı adaları kendiliğinden oluşturur. <kbd>🧩 Ada Kenarlarından Adaları Oluştur</kbd> ada kenarlarını QGIS
+                MPYY Yol Çiz ve canlı yol ağı adaları kendiliğinden oluşturur. <kbd>Ada kenarlarından adaları oluştur</kbd> ada kenarlarını QGIS
                 araçlarıyla elle çizdiğinizde ya da planın bir yerinde eksik kalmış bir adayı yeniden üretmek için gerekir. Yolların çevrelediği alanlar
                 (kaldırımın iç tarafı) imar adası poligonu olur; ada ile yol platformu aynı sınırı paylaşır. Çizgiler katmanında ada kenarı seçiliyse
                 yalnız seçili kenarların sınırladığı adalar oluşur, seçim yoksa hepsi.
@@ -2683,7 +2699,7 @@
             <p>
                 Revizyon ya da ilk kez çizilen bir plan Plan Çiz'le kurulur. Elinizde başka bir kaynaktan gelen bir meri plan varsa
                 (imar adası poligonları ve fonksiyonu yazı olarak, elle çizilmiş niteliksiz yol aksları, plan onama sınırı), onu Yollar sayfasındaki
-                <kbd>📥 Meri planı aktar…</kbd> sihirbazıyla birleşik veritabanına aktarın; aynı iş Processing'de <em>Meri planı birleşik veritabanına aktar</em> algoritmasıdır.
+                <kbd>Meri planı aktar…</kbd> sihirbazıyla (<em>2. Meri planı aktarma</em> kutusu) birleşik veritabanına aktarın; aynı iş Processing'de <em>Meri planı birleşik veritabanına aktar</em> algoritmasıdır.
                 Sonuçta yollar genişlik ve tipiyle Yolorta'dadır, platform, kavşaklar ve ada kenarı eklentinin motoruyla kurulmuştur ve plan Plan Çiz'le
                 düzenlenebilir.
             </p>
@@ -2715,17 +2731,17 @@
                 stüdyo çalışma alanı gibi birkaç yüz hektarlık bir alanı aktarmak daha hızlıdır.
             </p>
 
-            <h4>Eski yol araçları: MPYY dışı aks katmanları</h4>
+            <h4>MPYY dışı aks katmanları: üç aşama</h4>
             <p>
-                Kapalı başlayan <em>Eski yol araçları</em> kutusundaki üç aşama, MPYY dışı bir aks çizgi katmanından (ör. CAD ya da OSM'den gelen
-                yol aksları) çizgi tabanlı platform, kavşak ve poligon üretir. MPYY katmanlarıyla çalışıyorsanız bunlara gerek yoktur; Plan Çiz aynı
-                işi MPYY poligonları olarak yapar. Her aşama İptal düğmeli bir ilerleme penceresiyle çalışır; sonuç yeni bir katmandır ve aynı adlı
-                önceki çıktının yerine geçer. Bir aşamanın çıktısı bir sonrakinin girdi kutusunda kendiliğinden seçilir.
+                Kapalı başlayan <em>3. MPYY dışı aks katmanları</em> kutusundaki üç aşama, MPYY dışı bir aks çizgi katmanından (ör. CAD ya da OSM'den
+                gelen yol aksları) çizgi tabanlı platform, kavşak ve poligon üretir. MPYY katmanlarıyla çalışıyorsanız bunlara gerek yoktur; Plan Çiz
+                aynı işi MPYY poligonlarıyla yapar ve adaları kendiliğinden oluşturur. Her aşama İptal düğmeli bir ilerleme penceresiyle çalışır; sonuç
+                yeni bir katmandır ve aynı adlı önceki çıktının yerine geçer. Bir aşamanın çıktısı bir sonrakinin girdi kutusunda kendiliğinden seçilir.
             </p>
             <ol class="step-list">
-                <li><em>1. Aşama: Yol Platformu</em> kutusunda <em>Yol Orta Çizgisi Katmanı</em>'nı seçin. <em>Yol genişliği alanı</em> listesi bir genişlik sütununu (<code>genislik</code>, <code>width</code>, <code>yol_genisligi</code> gibi) kendiliğinden seçer; sütun yoksa <em>Sabit / Varsayılan Genişlik</em> (varsayılan 12 m) kullanılır. <em>Kaldırım / Bordür Genişliği</em> ve <em>Orta Refüj Genişliği</em>'ni girip <kbd>📐 Platform ve Kaldırımı Üret</kbd> düğmesine basın. Sonuç <code>Yol Platformu (&lt;katman&gt;)</code> katmanıdır: platform kenarları, bordürler ve refüj kenarları.</li>
-                <li><em>2. Aşama: Kavşak Kırpma</em> kutusunda 1. aşamanın çıktısı seçili gelir. <em>Köşe (ada) yarıçapı</em>'nı girin (varsayılan 8 m; 0 köşeyi yuvarlamaz) ve <kbd>✂️ Kavşak Hatlarını Kırp</kbd> düğmesine basın. Her yol 1. aşamanın yazdığı ölçülerle Plan Çiz'in kurucusuyla yeniden kurulur; kavşakta kalan sınır, bordür ve refüj çizgileri silinir, ada köşesi verilen yarıçapla, bordür yarıçap ile kaldırım genişliğinin toplamıyla yuvarlanır. Sonuç <code>Kavşak Trim (&lt;katman&gt;)</code> katmanıdır.</li>
-                <li><em>3. Aşama: Poligonlaştırma</em> kutusunda 2. aşamanın çıktısı seçili gelir. <em>NİP İmar Planı Fonksiyon Katmanı</em>'nı seçip <kbd>🔄 Yolları Poligonlaştır</kbd> düğmesine basın. Kapalı yol sınırları poligona çevrilir ve her poligon plan fonksiyonunu en çok örtüştüğü plan poligonundan alır.</li>
+                <li><em>1. aşama: yol platformu</em> kutusunda <em>Aks katmanı</em>'nı seçin. <em>Genişlik sütunu</em> listesi bir genişlik sütununu (<code>genislik</code>, <code>width</code>, <code>yol_genisligi</code> gibi) kendiliğinden seçer; sütun yoksa <em>Varsayılan genişlik</em> (12 m) kullanılır. <em>Kaldırım genişliği</em> (varsayılan 2 m) ve <em>Orta refüj</em> (varsayılan 0; refüj yok) değerlerini girip <kbd>Platform ve kaldırımı üret</kbd> düğmesine basın. Kesit Plan Çiz'deki gibidir: refüj aksın ortasında, taşıt yolu aksa ortalanmış, kaldırımlar kendi yanındadır; kaldırım ve refüjün sığmadığı yol atlanır ve uyarılır. Sonuç <code>Yol Platformu (&lt;katman&gt;)</code> katmanıdır: platform kenarları, bordürler ve refüj kenarları.</li>
+                <li><em>2. aşama: kavşak kırpma</em> kutusunda <em>Platform çizgileri</em> olarak 1. aşamanın çıktısı seçili gelir. <em>Köşe yarıçapı</em>'nı girin (varsayılan 8 m; 0 köşeyi yuvarlamaz) ve <kbd>Kavşak hatlarını kırp</kbd> düğmesine basın. Her yol 1. aşamanın yazdığı ölçülerle Plan Çiz'in yol motoruyla yeniden kurulur; kavşakta kalan sınır, bordür ve refüj çizgileri silinir, ada köşesi verilen yarıçapla, bordür yarıçap ile kaldırım genişliğinin toplamıyla yuvarlanır. Sonuç <code>Kavşak Trim (&lt;katman&gt;)</code> katmanıdır.</li>
+                <li><em>3. aşama: poligonlaştırma</em> kutusunda <em>Yol sınır çizgileri</em> olarak 2. aşamanın çıktısı seçili gelir. <em>Plan kullanım katmanı</em>'nı (fonksiyonları poligonlara aktarılacak NİP plan katmanı) seçip <kbd>Yolları poligonlaştır</kbd> düğmesine basın. Kapalı yol sınırları poligona çevrilir ve her poligon plan fonksiyonunu en çok örtüştüğü plan poligonundan alır.</li>
             </ol>
             <p>
                 Genişlik sütunu ondalık virgülle yazılmışsa (<code>12,5</code>) doğru okunur. Okunamayan bir değerde (ör. <code>20 m</code>) varsayılan
@@ -2738,13 +2754,14 @@
             <h3 id="t-nufus">0.6. Nüfus sayfası: projeksiyon, kohort, mahalle dağıtımı ve kırılganlık</h3>
             <p>
                 Nüfus sayfası geçmiş sayım ya da adrese dayalı nüfus kayıt sistemi (ADNKS) değerlerinden plan hedef yılının nüfusunu kestirir ve sonucu
-                NİP &amp; DOP sayfasının hedef nüfusuna aktarır. Sayfanın altındaki <em>İleri Nüfus Araçları</em> kutusu kohort-bileşen projeksiyonu,
-                mahallelere dağıtım ve kırılganlık endeksi için Processing araçlarını açar. Yöntemlerin formülleri <a href="#nufus">Bölüm 6</a>'dadır.
+                NİP &amp; DOP sayfasının hedef nüfusuna aktarır. Sayfa iki kutudur: <em>1. Nüfus projeksiyonu</em> hesabı panelde yapar,
+                <em>2. İleri nüfus araçları</em> kohort-bileşen projeksiyonu, mahallelere dağıtım ve kırılganlık endeksi için Processing araçlarını açar.
+                Yöntemlerin formülleri <a href="#nufus">Bölüm 6</a>'dadır.
             </p>
 
             <h4>1. Yıl ve nüfus değerlerini girin</h4>
             <ol class="step-list">
-                <li><em>Nüfus Projeksiyonu</em> kutusundaki tabloya en az iki yıl ve nüfus girin. <kbd>Ekle</kbd> yeni satır açar, <kbd>Sil</kbd> seçili satırı (seçim yoksa sonuncuyu) siler. <kbd>Örnek: Tire</kbd> Tire ilçe toplamının 1990, 2015 ve 2025 değerlerini doldurur; kendi yerleşmenizin değerleriyle değiştirin.</li>
+                <li><em>1. Nüfus projeksiyonu</em> kutusundaki <em>Yıl ve nüfus (en az iki yıl)</em> tablosuna en az iki yıl ve nüfus girin. <kbd>Ekle</kbd> yeni satır açar, <kbd>Sil</kbd> seçili satırı (seçim yoksa sonuncuyu) siler. <kbd>Örnek: Tire</kbd> Tire ilçe toplamının 1990, 2015 ve 2025 değerlerini doldurur; kendi yerleşmenizin değerleriyle değiştirin.</li>
                 <li>Nüfusu tam sayı olarak yazın: <code>87571</code>, <code>87.571</code> ya da <code>87 571</code>. Ondalıklı ya da virgüllü yazım (<code>87571.0</code>, <code>87,571</code>) belirsizdir ve satır numarasıyla reddedilir; ileti doğru yazımı önerir.</li>
                 <li>Aynı yıl iki kez girilemez. Ardışık iki gözlem arasında nüfus yılda %10'dan hızlı değişiyorsa (ör. binlik noktası silinmiş bir değer) sonuçla birlikte uyarı verilir.</li>
             </ol>
@@ -2753,7 +2770,7 @@
             <ol class="step-list">
                 <li><em>Yöntem</em> listesinden birini seçin: aritmetik (doğrusal artış), geometrik (sabit oranlı artış), İller Bankası yöntemi, en küçük kareler (doğrusal regresyon), polinom (2. derece) ya da lojistik (doyum sınırlı). Polinom ve lojistik en az üç gözlem ister.</li>
                 <li><em>Hedef yıl</em>'ı girin (varsayılan 2045). Hedef yıl son veri yılından sonra olmalıdır.</li>
-                <li><kbd>📈 Projeksiyonu Hesapla</kbd> düğmesine basın. Sonuç kutusunda hedef yıl nüfusu, yöntemin katsayısı (ör. geometrikte yıllık artış oranı, lojistikte doyum nüfusu <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi></mrow><annotation encoding="application/x-tex">K</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.07153em;">K</span></span></span></span>), <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>R</mi><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">R^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.00773em;">R</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span> ve geriye dönük sınama hatası yazılır. Yöntemin uyarıları aynı kutuda listelenir: İller Bankası katsayısının %1–%3 aralığına çekilmesi, polinomun aşağı bükülmesi, lojistik aramanın sınıra dayanması ya da kestirimin sıfır veya negatif çıkması gibi.</li>
+                <li><kbd>Projeksiyonu hesapla</kbd> düğmesine basın. Sonuç alanı ilk hesaptan sonra açılır: hedef yıl nüfusu, yöntemin katsayısı (ör. geometrikte yıllık artış oranı, lojistikte doyum nüfusu <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi></mrow><annotation encoding="application/x-tex">K</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.07153em;">K</span></span></span></span>), <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>R</mi><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">R^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.00773em;">R</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span> ve geriye dönük sınama hatası yazılır. Yöntemin uyarıları aynı alanda listelenir: İller Bankası katsayısının %1–%3 aralığına çekilmesi, polinomun aşağı bükülmesi, lojistik aramanın sınıra dayanması ya da kestirimin sıfır veya negatif çıkması gibi.</li>
             </ol>
             <p>
                 İller Bankası yöntemi serinin ilk ve son gözlemini kullanır (İlbank İçmesuyu Etüt-Fizibilite Teknik Şartnamesi Ek-1); aradaki gözlemler
@@ -2762,24 +2779,30 @@
 
             <h4>3. Hedef nüfusa aktarın</h4>
             <p>
-                Hesaptan sonra <kbd>⤵ Hedef Nüfusa Aktar</kbd> açılır. Düğme sonucu tam sayıya yuvarlayıp NİP &amp; DOP sayfasındaki <em>Hedef nüfus</em>
-                kutusuna yazar ve o sayfayı açar. Sonuç 1 ile 50 milyon arasında değilse aktarılmaz; bu, nüfus girişinin yanlış olduğunun işaretidir.
-                Hedef nüfus değişince <em>İlçe projeksiyon nüfusu</em> kutusunun varsayılanı (hedef + kırsal nüfus) da güncellenir; kutuya elle bir değer
-                girdiyseniz o korunur. NİP &amp; DOP sayfasındaki <kbd>📈 Projeksiyondan Hesapla</kbd> bu sayfaya geri döner.
+                Hesaptan sonra <kbd>Hedef nüfusa aktar</kbd> açılır. Düğme sonucu tam sayıya yuvarlar ve iki kutuya yazar, sonra NİP &amp; DOP
+                sayfasını açar:
+            </p>
+            <ul class="bullet-list">
+                <li>NİP &amp; DOP sayfasındaki <em>Hedef nüfus</em> kutusu: plan hedef yılı nüfusu.</li>
+                <li><em>İlçe projeksiyon nüfusu</em>: projeksiyon ilçe toplamıdır, Ek-2 nüfus grubunu da o seçer. Kırsal nüfus eklenmez ve değer elle girilmiş sayılır; kırsal ya da hedef nüfus sonradan değişse de kendiliğinden değişmez. NİP &amp; DOP ve Ek-2 Kıyas sayfalarındaki kutular aynı değeri gösterir, değer projeyle saklanır. Kutuya 0 yazınca varsayılana (hedef + kırsal nüfus) döner.</li>
+            </ul>
+            <p>
+                Sonuç 1 ile 50 milyon arasında değilse aktarılmaz; bu, nüfus girişinin yanlış olduğunun işaretidir. NİP &amp; DOP sayfasında
+                <em>Hedef nüfus</em> kutusunun yanındaki nüfus simgeli düğme bu sayfaya geri döner.
             </p>
 
             <h4>İleri nüfus araçları</h4>
             <p>
-                Kutudaki dört düğme ilgili Processing aracını kendi penceresiyle açar; çıktılar Processing'in olağan çıktılarıdır (tablo ya da katman).
-                Araç bulunamazsa düğmenin altında bunu söyleyen bir ileti çıkar; eklentiyi yeniden yükleyin.
+                <em>2. İleri nüfus araçları</em> kutusundaki dört düğme ilgili Processing aracını kendi penceresiyle açar; çıktılar Processing'in olağan çıktılarıdır (tablo ya da katman).
+                Araç bulunamazsa düğmelerin altında bunu söyleyen bir ileti çıkar; eklentiyi yeniden yükleyin.
             </p>
             <table class="ref-table">
                 <thead><tr><th>Düğme</th><th>Ne yapar?</th></tr></thead>
                 <tbody>
-                    <tr><td><kbd>⚙️ Projeksiyon Aracı (tablo çıktısı)</kbd></td><td>Aynı seriyi altı yöntemle birlikte hesaplar: yöntem özet tablosu (hedef yıl nüfusu, <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>R</mi><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">R^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.00773em;">R</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span>, sınama hatası) ve yıllık seri tablosu. Seri metin olarak (<code>2007, 2010, 2015</code> ve <code>76327, 78372, 82102</code>) ya da yıl ve nüfus sütunları olan bir tablodan girilir. Lojistik için doyum nüfusu elle verilebilir ya da Pearl-Reed üç nokta yöntemi (eşit aralıklı ilk, orta ve son yıl) seçilebilir. İsteğe bağlı ekonomik taban göçü, yeni istihdamı çalışan başına nüfusla (varsayılan 2,7 kişi) çarpıp her yöntemin sonucuna ekler.</td></tr>
-                    <tr><td><kbd>⚙️ Kohort-Bileşen Projeksiyonu</kbd></td><td>17 beşli yaş grubu (0-4 … 80+) ve iki cinsiyet için beşer yıllık adımlarla projeksiyon: yaşlanma, doğumlar ve yaş profiline göre net göç. Başlangıç nüfusu 17 erkek ve 17 kadın değeri, bir tablo ya da altı geniş grup olarak girilir. Yaşama oranları, doğurganlık ve göç profili Türkiye geneli varsayılanlarıyla gelir ve düzenlenebilir. Göç oran olarak yazılıyorsa yıllık hızdır (0,01 = %1); %20'yi aşan değer yüzde yazılmış sayılır ve reddedilir. Çıktılar yaş piramidi tablosu ve gösterge tablosudur (bağımlılık oranları, yaşlanma endeksi, medyan yaş, doğum, net göç).</td></tr>
-                    <tr><td><kbd>⚙️ Mahalle Dağıtımı</kbd></td><td>Hedef yıl toplam nüfusunu mahallelere dağıtır: mevcut nüfus payıyla (oransal), planlama bölgesi paylarıyla ya da boş kapasiteyle orantılı (kapasite sınırlı; sığmayan nüfus "dağıtılamayan" olarak raporlanır). Sonuçlar en büyük kalan yöntemiyle tam sayıya yuvarlanır, toplam hedefe eşittir. Hedef 0 girilirse dağıtım yapılmaz ve hedefi girmeniz istenir.</td></tr>
-                    <tr><td><kbd>⚙️ Kırılganlık Endeksi</kbd></td><td>Mahalle katmanına pay/payda yapısında kırılganlık endeksleri yazar: her gösterge 1-5 puanlanır, endeks maruziyet ve hassasiyet göstergelerinin çarpımının uyum kapasitesi göstergelerinin çarpımına oranıdır. Hazır endeksler sel ve taşkın (<code>K_Y</code>), aşırı sıcak (<code>K_S</code>) ve deprem ve tahliye (<code>K_D</code>) içindir; özel endeks de tanımlanabilir. Eksik veride bölgenin puanı nötr alınır ve eksik gösterge sayısı yazılır. Uzaklık ve alanlar elipsoit üzerinde ölçülür, sonuç koordinat sistemine bağlı değildir. Endeksler 0-100 aralığına ölçeklenip bileşik endekste (<code>K_BIL</code>) birleşir ve sınıflanır.</td></tr>
+                    <tr><td><kbd>Projeksiyon aracı (tablo çıktısı)</kbd></td><td>Aynı seriyi altı yöntemle birlikte hesaplar: yöntem özet tablosu (hedef yıl nüfusu, <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>R</mi><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">R^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.00773em;">R</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span>, sınama hatası) ve yıllık seri tablosu. Seri metin olarak (<code>2007, 2010, 2015</code> ve <code>76327, 78372, 82102</code>) ya da yıl ve nüfus sütunları olan bir tablodan girilir. Lojistik için doyum nüfusu elle verilebilir ya da Pearl-Reed üç nokta yöntemi (eşit aralıklı ilk, orta ve son yıl) seçilebilir. İsteğe bağlı ekonomik taban göçü, yeni istihdamı çalışan başına nüfusla (varsayılan 2,7 kişi) çarpıp her yöntemin sonucuna ekler.</td></tr>
+                    <tr><td><kbd>Kohort-bileşen projeksiyonu</kbd></td><td>17 beşli yaş grubu (0-4 … 80+) ve iki cinsiyet için beşer yıllık adımlarla projeksiyon: yaşlanma, doğumlar ve yaş profiline göre net göç. Başlangıç nüfusu 17 erkek ve 17 kadın değeri, bir tablo ya da altı geniş grup olarak girilir. Yaşama oranları, doğurganlık ve göç profili Türkiye geneli varsayılanlarıyla gelir ve düzenlenebilir. Göç oran olarak yazılıyorsa yıllık hızdır (0,01 = yılda %1); %20'yi aşan değer yüzde yazılmış sayılır ve reddedilir. Yılda %3'ü aşan net göç hızı ilçe ölçeğinde olağan dışıdır: kabul edilir ama uyarılır. Sonuç göç varsayımını da yazar (ör. "Net göç: yılda %1,5"). Çıktılar yaş piramidi tablosu ve gösterge tablosudur (bağımlılık oranları, yaşlanma endeksi, medyan yaş, doğum, net göç).</td></tr>
+                    <tr><td><kbd>Mahalle dağıtımı</kbd></td><td>Hedef yıl toplam nüfusunu mahallelere dağıtır: mevcut nüfus payıyla (oransal), planlama bölgesi paylarıyla ya da boş kapasiteyle orantılı (kapasite sınırlı; sığmayan nüfus "dağıtılamayan" olarak raporlanır). Sonuçlar en büyük kalan yöntemiyle tam sayıya yuvarlanır, toplam hedefe eşittir. Hedef 0 girilirse dağıtım yapılmaz ve hedefi girmeniz istenir.</td></tr>
+                    <tr><td><kbd>Kırılganlık endeksi</kbd></td><td>Mahalle katmanına pay/payda yapısında kırılganlık endeksleri yazar: her gösterge 1-5 puanlanır, endeks maruziyet ve hassasiyet göstergelerinin çarpımının uyum kapasitesi göstergelerinin çarpımına oranıdır. Hazır endeksler sel ve taşkın (<code>K_Y</code>), aşırı sıcak (<code>K_S</code>) ve deprem ve tahliye (<code>K_D</code>) içindir; özel endeks de tanımlanabilir. Eksik veride bölgenin puanı nötr alınır ve eksik gösterge sayısı yazılır. Uzaklık ve alanlar elipsoit üzerinde ölçülür, sonuç koordinat sistemine bağlı değildir. Endeksler 0-100 aralığına ölçeklenip bileşik endekste (<code>K_BIL</code>) birleşir ve sınıflanır.</td></tr>
                 </tbody>
             </table>
             <p>
@@ -2792,37 +2815,44 @@
             <p>
                 NİP &amp; DOP sayfası bir plan poligon katmanından planın alt ve üst nüfusunu, MPYY Ek-2 donatı yeterliliğini, kamu-özel dengesini ve
                 düzenleme ortaklık payını (DOP) hesaplar. Aynı hesap fiziki mevcut durum katmanına (TUCBS ya da arazi kullanımı sınıfları) da
-                uygulanır. Hesabın dayanakları <a href="#t-bilanco-teori">Bölüm 2.5</a> (nüfus), <a href="#donati">Bölüm 7</a> (Ek-2) ve
+                uygulanır. Sayfada iki kutu vardır: <em>1. Katman ve nüfus</em> hesabın zorunlu girdilerini, kapalı başlayan
+                <em>2. Ayrıntılar (isteğe bağlı)</em> varsayılanlarla boş bırakılabilecek seçenekleri toplar. Sonuç alanı ilk analizden sonra açılır.
+                Hesabın dayanakları <a href="#t-bilanco-teori">Bölüm 2.5</a> (nüfus), <a href="#donati">Bölüm 7</a> (Ek-2) ve
                 <a href="#dop">Bölüm 8</a> (DOP) içindedir.
             </p>
 
-            <h4>1. Katmanı ve sütunları seçin</h4>
+            <h4>1. Katman ve nüfus</h4>
             <ol class="step-list">
                 <li><em>Analiz katmanı</em> kutusundan plan poligonlarını seçin: birleşik şemada çizilen planın alan katmanı ya da plan fonksiyonu yazılı herhangi bir poligon katmanı. Geometri sayfasında temizlenen katman burada kendiliğinden seçilir.</li>
-                <li><em>Analiz modu</em> katman seçilince kendiliğinden belirlenir. Katmanda <code>tucbs_sinifi</code> ya da <code>arazi_kullanim_tanimi</code> sütunu varsa ya da katmanın adında "kadastro", "fiziki" veya "mevcut" geçiyorsa <em>Fiziki Mevcut Durum (TUCBS / Arazi Kullanımı)</em>, yoksa <em>Nazım İmar Planı (NİP - Öneri / Revizyon)</em> seçilir. Gerekirse elle değiştirin.</li>
-                <li><em>Fonksiyon sütunu</em> da kendiliğinden seçilir: NİP kipinde <code>Ort__Detay</code>, <code>nipfonksiyon</code>, <code>plan_fonksiyon</code>, <code>fonksiyon</code> ya da <code>kullanim</code> gibi, fiziki kipte <code>tucbs_sinifi</code> ya da <code>arazi_kullanim_tanimi</code> gibi adlardan. Yalnız metin sütunları seçilir; uygun sütun yoksa kutu boş kalır ve analiz sütunu seçmenizi ister. <em>İkincil sütun (ops.)</em>, birincil sütunu boş olan nesnelerde okunur.</li>
-                <li>İsterseniz <em>Plan onama sınırı (ops.)</em> kutusundan sınır poligonunu seçin. Kutu boş başlar; analiz katmanının kendisi sınır olarak seçilirse analiz başlamaz. <em>Sınır kesişim modu</em> sınırı aşan poligonların nasıl sayılacağını belirler: <em>Sınırla Kırp</em> (önerilen) taşan kısmı keser, <em>Değenleri Dahil Et</em> sınıra değen poligonun tamamını alır, <em>Yalnız Tamamen İçeridekiler</em> taşan poligonu atar, <em>Ağırlık Merkezine Göre</em> ağırlık merkezi içeride olanı alır. Sınırın tamamen dışındaki poligonlar hesaba girmez.</li>
-                <li>İsterseniz <em>Yol aksları (ops.)</em> kutusundan Yolorta aks katmanını seçin. Aksların uzunluğu ortalama yol genişliğini verir; <code>YolTip</code> ve <code>YolGenisligi</code> alanlarından çizilmiş yol platformunun iç yol (ikinci derece yol) payı bulunur ve bu pay brüt yapı alanına girer. Tipi boş akslar ikinci derece sayılır ve uyarılır.</li>
-                <li>Plan Çiz ile çizilmiş yol platformu ayrı bir katmandaysa <em>Yol platformu poligonları (ops.)</em> kutusundan seçin (resmî şemada <code>DigerYolNesneleri</code>, birleşik şemada alan katmanı). Yol alanı tahmin ya da sınır boşluğu yerine bu poligonlardan ölçülür ve taşıt yolu, refüj ve kaldırım olarak kırılır. Analiz katmanındaki TAŞIT YOLU, REFÜJ ve KALDIRIM poligonları zaten yol sayılır; aynı katmanı burada yeniden seçmeyin.</li>
+                <li><em>Fonksiyon sütunu</em> katman seçilince kendiliğinden seçilir: plan katmanında <code>Ort__Detay</code>, <code>nipfonksiyon</code>, <code>plan_fonksiyon</code>, <code>fonksiyon</code> ya da <code>kullanim</code> gibi, fiziki mevcut durum katmanında <code>tucbs_sinifi</code> ya da <code>arazi_kullanim_tanimi</code> gibi adlardan. Yalnız metin sütunları seçilir; uygun sütun yoksa kutu boş kalır ve analiz sütunu seçmenizi ister.</li>
+                <li>İsterseniz <em>Plan onama sınırı</em> kutusundan sınır poligonunu seçin. Kutu boş başlar. Sınır verilirse yol alanı sınır ile adalar arasındaki boşluktan ölçülür ve DOP oranı yasal sınırla karşılaştırılır; kutunun altındaki not "Sınır dışındaki adalar analize girmez." olur. Sınır verilmezse not "Sınır verilmezse DOP oranı tahmindir." der. Analiz katmanının kendisi sınır olarak seçilirse analiz başlamaz.</li>
+                <li><em>Hedef nüfus</em> plan hedef yılı nüfusudur ve "Girilmedi" olarak başlar. Nüfus sayfasındaki projeksiyondan aktarılabilir; kutunun yanındaki nüfus simgeli düğme Nüfus sayfasını açar. Girilmezse hedefe göre kişi başı alan ve Ek-2 durumu hesaplanmaz ve bu uyarılır.</li>
+                <li><em>Kırsal nüfus</em> ilçe toplamı için NİP nüfusuna eklenir; yoksa 0 bırakın.</li>
+                <li><em>İlçe projeksiyon nüfusu</em> Ek-2 nüfus grubunu seçer; altındaki satır seçilen grubu yazar (ör. "Ek-2 grubu 75.001-150.000"). Varsayılanı hedef nüfus ile kırsal nüfusun toplamıdır ve onlar değişince güncellenir; elle girdiğiniz değer korunur, 0 yazınca varsayılana döner. Nüfus sayfasındaki <kbd>Hedef nüfusa aktar</kbd> projeksiyonu bu kutuya da ilçe toplamı olarak yazar (bkz. <a href="#t-nufus">Bölüm 0.6</a>). Değer projeyle saklanır ve Ek-2 Kıyas sayfasındaki kutuyla aynıdır. İlçe nüfusu da hedef nüfus da girilmemişse grup planın üst nüfusundan seçilir ve uyarılır.</li>
             </ol>
 
-            <h4>2. Nüfus girdileri</h4>
-            <ul class="bullet-list">
-                <li><em>Hedef nüfus</em> plan hedef yılı nüfusudur ve "Girilmedi" olarak başlar; Nüfus sayfasındaki projeksiyondan aktarılabilir (<kbd>📈 Projeksiyondan Hesapla</kbd> o sayfayı açar). Girilmezse hedefe göre kişi başı alan ve Ek-2 durumu hesaplanmaz ve bu uyarılır.</li>
-                <li><em>Kırsal nüfus (ops.)</em> ilçe toplamı için NİP nüfusuna eklenir; yoksa 0 bırakın.</li>
-                <li><em>İlçe projeksiyon nüfusu</em> Ek-2 nüfus grubunu seçer; yanındaki etiket seçilen grubu yazar (ör. "Ek-2 grubu 75.001-150.000"). Varsayılanı hedef nüfus ile kırsal nüfusun toplamıdır ve onlar değişince güncellenir; elle değiştirebilir, 0 yazarak varsayılana dönebilirsiniz. Değer projeyle saklanır ve Ek-2 Kıyas sayfasındaki kutuyla aynıdır. İlçe nüfusu da hedef nüfus da girilmemişse grup planın üst nüfusundan seçilir ve uyarılır.</li>
-                <li><em>Nüfus Kıyaslaması</em> kutusunda karşılaştırma için tarihsel nüfus seçilebilir; hazır veri yalnız Tire örneğidir. Analizden sonra tabloya hesaplanan plan nüfusu eklenir.</li>
-            </ul>
-
-            <h4 id="t-kurallar">3. Kurallar tablosu: DOP, istihdam ve yolculuk</h4>
+            <h4>2. Ayrıntılar (isteğe bağlı)</h4>
             <p>
-                <em>⚙️ DOP, İstihdam ve Yolculuk</em> kutusunun başlığında bir onay kutusu vardır ve kutu işaretsiz başlar. İşaretsizken tablo kullanılmaz:
-                her kullanım varsayılan kuralla hesaplanır. Kutuyu işaretleyince tablo düzenlenebilir olur ve tablodaki seçimler hesaba girer. Tablonun
-                varsayılan değerleri kutu kapalıyken kullanılanların aynısıdır; kutuyu açıp hiçbir şeyi değiştirmeden hesaplamak aynı sonucu verir.
+                Kutu kapalı başlar; başlığına tıklayınca açılır. İçindeki seçenekler boş bırakılırsa varsayılanlar kullanılır.
             </p>
             <ul class="bullet-list">
-                <li><kbd>🔄 Katmandan Oku</kbd> tabloyu katmandaki fonksiyonlarla yeniden doldurur; aynı adlı fonksiyonlarda yaptığınız değişiklikler korunur, yeni fonksiyonlar varsayılanı alır.</li>
-                <li><kbd>Sıfırla</kbd> bütün satırları varsayılana döndürür. Fonksiyon sütununu değiştirmek de tabloyu varsayılana döndürür. Tablodaki değişiklikler projeyle saklanmaz.</li>
+                <li><em>Analiz türü</em> katman seçilince kendiliğinden belirlenir. Katmanda <code>tucbs_sinifi</code> ya da <code>arazi_kullanim_tanimi</code> sütunu varsa ya da katmanın adında "kadastro", "fiziki" veya "mevcut" geçiyorsa <em>Fiziki mevcut durum (TUCBS arazi kullanımı)</em>, yoksa <em>Nazım imar planı (öneri ya da revizyon)</em> seçilir. Fiziki mevcut durumda kullanım TUCBS sınıflarından okunur. Gerekirse elle değiştirin.</li>
+                <li><em>İkincil sütun</em>, fonksiyon sütunu boş olan nesnelerde okunur.</li>
+                <li><em>Sınır kesişimi</em> plan onama sınırını kesen adaların nasıl sayılacağını belirler: <em>Sınırla kırp (önerilen)</em> taşan kısmı keser, <em>Sınıra değenlerin tamamı</em> sınıra değen adanın tamamını alır, <em>Yalnız tamamı içeride olanlar</em> taşan adayı atar, <em>Ağırlık merkezi içeride olanlar</em> ağırlık merkezi içeride olanı alır. Sınırın tamamen dışındaki adalar her kipte hesaba girmez. Liste yalnız sınır seçiliyken açıktır.</li>
+                <li><em>Yol aksları</em> Yolorta aks katmanıdır. Aksların uzunluğu ortalama yol genişliğini verir; <code>YolTip</code> ve <code>YolGenisligi</code> alanlarından çizilmiş yol platformunun iç yol (ikinci derece yol) payı bulunur ve bu pay brüt yapı alanına girer. Birleşik şemanın çizgi katmanında yalnız yol aksları okunur; tipi boş akslar ikinci derece sayılır ve uyarılır. Kutu boşsa ve analiz katmanı projedeki MPYY planının ada katmanıysa iç yol payı planın Yolorta'sından alınır; nüfus plan bilançosuyla aynı çıkar.</li>
+                <li><em>Yol platformu</em> Plan Çiz ile çizilmiş ya da Yolorta'dan üretilmiş yol platformudur (resmî şemada <code>DigerYolNesneleri</code>, birleşik şemada alan katmanı; yalnız yol platformu parçaları sayılır). Verilirse yol alanı tahmin ya da sınır boşluğu yerine bu poligonlardan ölçülür ve taşıt yolu, refüj ve kaldırım olarak kırılır. Analiz katmanındaki TAŞIT YOLU, KALDIRIM ve REFÜJ poligonları zaten yol sayılır; aynı katmanı burada seçmek gerekmez.</li>
+                <li><em>Hesap kuralları</em> ve <em>Nüfus kıyaslaması</em> kutuları aşağıda anlatılır.</li>
+            </ul>
+
+            <h4 id="t-kurallar">Hesap kuralları: DOP sınıfı, istihdam ve yolculuk</h4>
+            <p>
+                <em>Hesap kuralları</em> kutusunun başlığında bir onay kutusu vardır ve kutu işaretsiz başlar. İşaretsizken tablo gizlidir ve kullanılmaz:
+                her kullanım varsayılan kuralla hesaplanır. Kutuyu işaretleyince tablo görünür, düzenlenebilir olur ve tablodaki seçimler hesaba girer.
+                Tablonun varsayılan değerleri kutu kapalıyken kullanılanların aynısıdır; kutuyu açıp hiçbir şeyi değiştirmeden hesaplamak aynı sonucu verir.
+            </p>
+            <ul class="bullet-list">
+                <li><kbd>Katmandan oku</kbd> tabloyu katmandaki fonksiyonlarla yeniden doldurur; aynı adlı fonksiyonlarda yaptığınız değişiklikler korunur, yeni fonksiyonlar varsayılanı alır.</li>
+                <li><kbd>Varsayılana döndür</kbd> bütün satırları varsayılan kurallarla yeniden doldurur. Fonksiyon sütununu değiştirmek de tabloyu varsayılana döndürür. Tablodaki değişiklikler projeyle saklanmaz.</li>
                 <li>Sütunda 120'den çok farklı değer varsa (kimlik ya da kot sütunu gibi) bu bir fonksiyon sütunu sayılmaz ve tablo doldurulmaz.</li>
             </ul>
             <table class="ref-table">
@@ -2830,16 +2860,16 @@
                     <tr><th>#</th><th>Sütun</th><th>Tipi</th><th>Ne işe yarar?</th></tr>
                 </thead>
                 <tbody>
-                    <tr><td>1</td><td>Plan Fonksiyonu</td><td>Salt okunur metin</td><td>Katmandaki benzersiz kullanım değeri (ör. GELİŞME KONUT ALANI, TİCARET ALANI, EĞİTİM ALANI, ORMAN).</td></tr>
-                    <tr><td>2</td><td>DOP İçi (Dahil)?</td><td>Onay kutusu</td><td>İşaretliyse alan düzenleme sahasına (DOP esas alanına) girer; işaretsizse harice ayrılır (nDOP). Varsayılanı kullanımın sınıfıdır (bkz. <a href="#dop">Bölüm 8</a>).</td></tr>
-                    <tr><td>3</td><td>DOP Türü</td><td>Açılır liste</td><td><em>DOP İçi - Özel (Tahsis)</em> parsellere dağıtılan, <em>DOP İçi - Kamu (Kesinti)</em> kamu kesintisiyle karşılanan, <em>nDOP - DOP Dışı (Hariç)</em> düzenlemeye girmeyen alandır. Liste ile 2. sütundaki onay kutusu birbirini izler.</td></tr>
-                    <tr><td>4</td><td>İstihdam Dahil?</td><td>Onay kutusu</td><td>İşaretliyse bu kullanımda çalışan sayısı hesaplanır.</td></tr>
-                    <tr><td>5</td><td>m²/Çalışan</td><td>Sayı</td><td>Bir çalışana düşen alan (ör. ticarette 30 m², sanayide 90 m², küçük sanayide 50 m²).</td></tr>
+                    <tr><td>1</td><td>Plan fonksiyonu</td><td>Salt okunur metin</td><td>Katmandaki benzersiz kullanım değeri (ör. GELİŞME KONUT ALANI, TİCARET ALANI, EĞİTİM ALANI, ORMAN).</td></tr>
+                    <tr><td>2</td><td>DOP içi</td><td>Onay kutusu</td><td>İşaretliyse alan düzenleme sahasına (DOP esas alanına) girer ve hücre "DOP içi" yazar; işaretsizse harice ayrılır ("DOP dışı"). Varsayılanı kullanımın sınıfıdır (bkz. <a href="#dop">Bölüm 8</a>).</td></tr>
+                    <tr><td>3</td><td>DOP sınıfı</td><td>Açılır liste</td><td><em>Tahsis (özel)</em> parsellere dağıtılan, <em>Kamu kesintisi</em> kamu kesintisiyle karşılanan, <em>Harice ayrılan (DOP dışı)</em> düzenlemeye girmeyen alandır. Liste ile 2. sütundaki onay kutusu birbirini izler.</td></tr>
+                    <tr><td>4</td><td>İstihdam</td><td>Onay kutusu</td><td>İşaretliyse ("Dahil") bu kullanımda çalışan sayısı hesaplanır.</td></tr>
+                    <tr><td>5</td><td>m²/çalışan</td><td>Sayı</td><td>Bir çalışana düşen alan (ör. ticarette 30 m², sanayide 90 m², küçük sanayide 50 m²).</td></tr>
                     <tr><td>6</td><td>Verim (0-1)</td><td>Ondalık sayı</td><td>Alanın çalışma için kullanılan payı (ör. 0,75).</td></tr>
-                    <tr><td>7</td><td>Araç Dahil?</td><td>Onay kutusu</td><td>İşaretliyse günlük araç yolculuğu (otomobil eşdeğeri) hesaplanır.</td></tr>
-                    <tr><td>8</td><td>Yaya Dahil?</td><td>Onay kutusu</td><td>İşaretliyse günlük yaya yolculuğu hesaplanır.</td></tr>
-                    <tr><td>9</td><td>Araç (100m²)</td><td>Sayı</td><td>100 m² alan başına günlük üretilen ya da çekilen araç yolculuğu.</td></tr>
-                    <tr><td>10</td><td>Yaya (100m²)</td><td>Sayı</td><td>100 m² alan başına günlük yaya yolculuğu.</td></tr>
+                    <tr><td>7</td><td>Araç</td><td>Onay kutusu</td><td>İşaretliyse günlük araç yolculuğu (otomobil eşdeğeri) hesaplanır.</td></tr>
+                    <tr><td>8</td><td>Yaya</td><td>Onay kutusu</td><td>İşaretliyse günlük yaya yolculuğu hesaplanır.</td></tr>
+                    <tr><td>9</td><td>Araç (100 m²)</td><td>Sayı</td><td>100 m² alan başına günlük üretilen ya da çekilen araç yolculuğu.</td></tr>
+                    <tr><td>10</td><td>Yaya (100 m²)</td><td>Sayı</td><td>100 m² alan başına günlük yaya yolculuğu.</td></tr>
                 </tbody>
             </table>
             <div class="formula-box">
@@ -2848,12 +2878,19 @@
                 <span class="f-not"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi></mrow><annotation encoding="application/x-tex">A</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">A</span></span></span></span>: poligonun alanı (m²), <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>v</mi></mrow><annotation encoding="application/x-tex">v</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">v</span></span></span></span>: verim, <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi></mrow><annotation encoding="application/x-tex">m</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">m</span></span></span></span>: çalışan başına alan (m²), <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>r</mi></mrow><annotation encoding="application/x-tex">r</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">r</span></span></span></span>: 100 m² başına günlük yolculuk, <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>E</mi></mrow><annotation encoding="application/x-tex">E</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.05764em;">E</span></span></span></span>: çalışan sayısı (tam sayıya aşağı yuvarlanır).</span>
             </div>
 
-            <h4>4. Analizi başlatın</h4>
+            <h4>Nüfus kıyaslaması</h4>
+            <p>
+                <em>Nüfus kıyaslaması</em> kutusunda raporda hesaplanan nüfusla birlikte gösterilecek kıyas verisi seçilir: <em>Kıyas verisi yok</em> ya da
+                <em>Örnek: Tire (İzmir) tarihsel nüfusu</em>. Hazır veri yalnız örnektir. Tablonun sütunları kapsam, kentsel merkez ve ilçe toplamıdır;
+                analizden sonra tabloya hesaplanan plan nüfusu eklenir.
+            </p>
+
+            <h4>Analizi başlatın</h4>
             <ol class="step-list">
-                <li><kbd>NİP Analizini Başlat</kbd> düğmesine basın. Hesaptan önce Geometri sayfasındaki kopya ayıklaması kendiliğinden yapılır; ayıklanan mükerrer poligon sayısı raporda yazılır.</li>
+                <li><kbd>NİP analizini başlat</kbd> düğmesine basın. Hesaptan önce Geometri sayfasındaki kopya ayıklaması kendiliğinden yapılır; ayıklanan mükerrer poligon sayısı raporda yazılır.</li>
                 <li>Seçilen sütunun değerleri plan fonksiyonu olarak tanınmazsa analiz durur: dolu poligonların alanının yarısından azı bilinen bir fonksiyona eşleşiyorsa ileti eşleşmeyen değerleri listeler ve doğru sütunu seçmenizi ister.</li>
-                <li>Analiz bitince bir pencere alt ve üst nüfusu, DOP oranını ve uygunluğunu, net yol alanını ve uyarıları gösterir. Projeye <code>&lt;katman&gt;_NIP_ANALIZ</code> katmanı (fiziki modda <code>&lt;katman&gt;_TUCBS_ANALIZ</code>) ile DOP, kent karakteri, Ek-2 ve fonksiyon dağılımı tabloları eklenir; hepsi "PLN3113 1/5000 NİP Analiz Çıktıları (&lt;katman&gt;)" grubundadır. Aynı katmanla yeniden çalıştırınca yeni çıktılar öncekilerin yerine geçer, katman çoğalmaz.</li>
-                <li>Analiz katmanı üst yoğunluğa (<code>UST_SNR</code>) göre renklendirilir. <kbd>📊 Yoğunluk</kbd> bu stili, <kbd>🎨 MPYY Lejantı</kbd> resmî MPYY lejantını uygular. Katmana eklenen sütunlar <a href="#t-sozluk">Bölüm 0.11</a>'dedir.</li>
+                <li>Analiz bitince bir pencere alt ve üst nüfusu, DOP oranını ve uygunluğunu, net yol alanını ve uyarıları gösterir. Projeye <code>&lt;katman&gt;_NIP_ANALIZ</code> katmanı (fiziki mevcut durumda <code>&lt;katman&gt;_TUCBS_ANALIZ</code>) ile DOP, kent karakteri, Ek-2 ve fonksiyon dağılımı tabloları eklenir; hepsi "PLN3113 1/5000 NİP Analiz Çıktıları (&lt;katman&gt;)" grubundadır. Aynı katmanla yeniden çalıştırınca yeni çıktılar öncekilerin yerine geçer, katman çoğalmaz.</li>
+                <li>Analiz katmanı üst yoğunluğa (<code>UST_SNR</code>) göre renklendirilir. Sonuç alanındaki <kbd>Yoğunluk stili</kbd> bu stili, <kbd>MPYY lejantı</kbd> resmî MPYY lejantını uygular. Katmana eklenen sütunlar <a href="#t-sozluk">Bölüm 0.11</a>'dedir.</li>
             </ol>
 
             <h4>Nüfus nasıl hesaplanır?</h4>
@@ -2865,41 +2902,45 @@
                 yapı alanı yoğunluk kademesinin alt ve üst sınırıyla çarpılır.
             </p>
             <ul class="bullet-list">
-                <li>Adaya <code>YogunlukDeger</code> girilmişse alt ve üst sınırın ikisi de o değerdir.</li>
+                <li>Adaya <code>YogunlukDeger</code> girilmişse alt ve üst sınırın ikisi de o değerdir. Değer kademenin Ek-1e aralığının dışındaysa yine o kullanılır; uyarı girilen değeri ve kademenin aralığını yazar.</li>
                 <li>Seyrek kademenin alt sınırı yoktur: alt nüfus 0 sayılır. Çok yüksek kademenin üst sınırı yoktur: üst nüfus alt sınırla (gelişme konutta 401, mevcut konutta 601 kişi/ha) hesaplanır. İki durumda da uyarı verilir; bu adalara <code>YogunlukDeger</code> girin.</li>
-                <li>Kod alanı olan şemalarda (birleşik ve resmî) kademesi seçilmemiş konut adası nüfusa sayılmaz ve uyarılır. Kod alanı olmayan katmanlarda kademe adın içindeki düzeyden (seyrek, düşük, orta, yüksek, çok yüksek ya da kademe sınırı) okunur; düzey yazılmamış konut alanı orta kademe sayılır.</li>
-                <li>Ticaret-konut gibi karma kullanımlara MPYY yoğunluk kademesi vermez: bu alanlar nüfusa katılmaz ve kaç tane oldukları uyarıda yazılır.</li>
-                <li>Yol aksları verilmezse çizilmiş yolların iç yol payı brüt yapı alanına girmez; nüfus plan bilançosundakinden az çıkabilir ve bu uyarılır.</li>
+                <li>Kod alanı olan şemalarda (birleşik ve resmî) kademesi seçilmemiş konut adası nüfusa sayılmaz ve uyarılır. Kod alanı olmayan katmanlarda kademe adın içindeki düzeyden okunur: sözcükle (seyrek, düşük, orta, yüksek, çok yüksek) ya da kademe sınırı olan bir sayıyla (51, 121, 251, 401 gibi). Adında düzey yazmayan konut alanı <code>YogunlukDeger</code>'le, o da yoksa orta kademeyle hesaplanır ve uyarılır.</li>
+                <li>Ticaret-konut gibi karma kullanımlara MPYY yoğunluk kademesi vermez. Karma alanın nüfusu alanı ile <code>YogunlukDeger</code>'in çarpımıdır; karma alan donatı ve iç yol payı almaz. <code>YogunlukDeger</code> girilmemiş karma alanın nüfusu 0 sayılır ve uyarıda adlarıyla listelenir (bkz. <a href="#t-bolum2">Bölüm 2.4</a>).</li>
+                <li>Yol aksları verilmez ve analiz katmanı projedeki planın ada katmanı değilse çizilmiş yolların iç yol payı brüt yapı alanına girmez; nüfus plan bilançosundakinden az çıkabilir ve bu uyarılır.</li>
+                <li>Uyarılar adaları adlarıyla verir: <code>AdaNo</code> doluysa "ada 12", boşsa "nesne 7". Aynı fonksiyon ve aynı uyarı tek satırdadır; en çok altı ada yazılır, fazlası "ve N ada daha" diye sayılır.</li>
             </ul>
 
             <h4>Sonuçları okuyun</h4>
             <p>
-                <em>Yasal Oran Göstergeleri</em> kutusunda iki çubuk vardır. <em>DOP oranı</em> çubuğu oranı %45 yasal tavanla karşılaştırır ve "YASAL UYGUN",
-                "AŞIM", "TAHMİNİ" (plan onama sınırı yok, yol alanı tahmin edildi) ya da "GÜVENİLMEZ" (adaların toplamı sınırdan büyük; <em>Sınırla Kırp</em>
-                kipini kullanın) yazar. <em>Açık ve yeşil alan yeterliliği</em> çubuğu Ek-2 açık ve yeşil alan standardının planın üst nüfusuna göre ne
-                kadar karşılandığını gösterir: planda ayrılan açık ve yeşil alanın, üst nüfus ile 10 m²/kişi standardının çarpımına oranı. %100 standart
-                karşılanıyor demektir ("YETERLİ"); fazlası Ek-2 tablosunda görünür.
+                <em>DOP ve açık-yeşil göstergeleri</em> kutusunda iki çubuk vardır. <em>DOP oranı (Kanun'daki üst sınır %45)</em> çubuğu oranı yasal tavanla
+                karşılaştırır ve yanında "YASAL UYGUN", "AŞIM", "TAHMİNİ" ya da "GÜVENİLMEZ" yazar. TAHMİNİ, plan onama sınırı ve yol platformu
+                verilmediği için yol alanının harice ayrılanlar dışındaki adaların %18'i olarak tahmin edildiğini söyler. GÜVENİLMEZ, adaların toplamının
+                sınırdan büyük olduğunu söyler; <em>Sınırla kırp (önerilen)</em> kipini kullanın. <em>Açık ve yeşil alan yeterliliği (Ek-2, üst nüfusa göre)</em>
+                çubuğu planda ayrılan açık ve yeşil alanın, üst nüfus ile 10 m²/kişi standardının çarpımına oranıdır. %100 standart karşılanıyor
+                demektir ("YETERLİ"), altı "EKSİK" yazılır; çubuk %100'de durur, fazlası Ek-2 tablosunda görünür.
             </p>
             <table class="ref-table">
                 <thead><tr><th>Sekme</th><th>İçerik</th></tr></thead>
                 <tbody>
-                    <tr><td>⚖️ Kamu-Özel &amp; DOP</td><td>Plan alanı, imar adaları, net yol alanı (çizilmiş platformda taşıt yolu, refüj ve kaldırım satırları), ortalama yol genişliği, harice ayrılan alanlar, DOP esas alanı, özel tahsis, kamu donatıları, toplam kamu kesintisi, kamu/özel oranı ve DOP oranı.</td></tr>
-                    <tr><td>🏛️ Kent Karakteri</td><td>Her fonksiyonun toplam alanı ve alt, üst ve hedef nüfusa göre kişi başı alanı.</td></tr>
-                    <tr><td>📋 Ek-2 Donatı</td><td>Her Ek-2 kategorisinin plandaki alanı, standardı, kişi başı alanı ve üst nüfusa ve hedef nüfusa göre YETERLİ ya da YETERSİZ durumu.</td></tr>
-                    <tr><td>📊 Fonksiyon Dağılımı</td><td>Her kullanımın DOP durumu, adedi, alanı (m² ve ha), kişi başı alanı, plan içindeki ve DOP esas alanı içindeki payı.</td></tr>
-                    <tr><td>📑 Detaylı Rapor</td><td>Uyarılar, hesap dışı kalan poligonlar (boş geometri, sıfır alan, sınır dışı, fonksiyonu boş, statü) ve bütün tabloların özeti.</td></tr>
+                    <tr><td>Kamu-özel ve DOP</td><td>Plan alanı, imar adaları, net yol alanı (çizilmiş platformda taşıt yolu, refüj ve kaldırım satırları), ortalama yol genişliği, harice ayrılan alanlar, DOP esas alanı, özel tahsis, kamu donatıları, toplam kamu kesintisi, kamu/özel oranı ve DOP oranı.</td></tr>
+                    <tr><td>Kent karakteri</td><td>Her fonksiyonun toplam alanı ve alt, üst ve hedef nüfusa göre kişi başı alanı.</td></tr>
+                    <tr><td>Ek-2 donatı</td><td>Her Ek-2 kategorisinin plandaki alanı, standardı, kişi başı alanı ve üst nüfusa ve hedef nüfusa göre YETERLİ ya da YETERSİZ durumu.</td></tr>
+                    <tr><td>Fonksiyon dağılımı</td><td>Her kullanımın DOP durumu, adedi, alanı (m² ve ha), kişi başı alanı, plan içindeki ve DOP esas alanı içindeki payı.</td></tr>
+                    <tr><td>Ayrıntılı rapor</td><td>Uyarılar, hesap dışı kalan poligonlar (boş geometri, sıfır alan, sınır dışı, fonksiyonu boş, statü) ve bütün tabloların özeti.</td></tr>
                 </tbody>
             </table>
             <p>
                 <kbd>Excel'e kaydet…</kbd> dört tabloyu ve uyarıları tek bir Excel dosyasında ayrı sayfalara, sayıları sayı olarak yazar; QGIS'te
-                <code>openpyxl</code> yoksa her tablo noktalı virgülle ayrılmış, ondalık virgüllü bir CSV dosyasına yazılır. <kbd>HTML Rapor</kbd> etkileşimli raporu bir HTML dosyası olarak kaydeder,
-                <kbd>📊 İnteraktif Raporu Aç</kbd> aynı raporu tarayıcıda açar. Rapor grafikler ve harita için plotly, Leaflet ve OpenStreetMap karolarını
-                internetten yükler.
+                <code>openpyxl</code> yoksa her tablo noktalı virgülle ayrılmış, ondalık virgüllü bir CSV dosyasına yazılır. <kbd>HTML raporu kaydet…</kbd>
+                etkileşimli raporu bir HTML dosyası olarak kaydeder, <kbd>Etkileşimli raporu aç</kbd> aynı raporu tarayıcıda açar. Rapor grafikler ve
+                harita için plotly, Leaflet ve OpenStreetMap karolarını internetten yükler; düğmenin altındaki not bu adresleri yazar.
             </p>
             <p>
                 Statüler (müdahale sınırları, sit alanları, koruma kuşakları gibi) arazi kullanımı olmadığı için hesaba girmez; katmanda statü varsa kaç
                 nesnenin dışarıda kaldığı raporda yazılır (bkz. <a href="#t-statu">Statü (sınır)</a>). Processing'de aynı hesap
-                <em>2. PLN3113 NİP Nüfus, Donatı, Kamu-Özel ve DOP Analizi</em> aracıdır.
+                <em>2. PLN3113 NİP Nüfus, Donatı, Kamu-Özel ve DOP Analizi</em> aracıdır. Araçta hedef nüfus zorunludur ve varsayılanı yoktur. İlçe
+                projeksiyon nüfusu 0 bırakılırsa projede kayıtlı değer, o da yoksa hedef ile kırsal nüfusun toplamı kullanılır. Yol aksı verilmezse
+                araç da planın Yolorta'sını kullanır.
             </p>
             <span id="t-ek2-kiyas"></span>
             <h3 id="t-ek2">0.8. Ek-2 Kıyas sayfası: mevcut durum, meri plan ve revizyon planının donatı kıyası</h3>
@@ -2910,31 +2951,36 @@
             </p>
 
             <h4>Senaryoları tanımlayın</h4>
-            <p>Sayfada her senaryo için ayrı bir kutu vardır. Her senaryo kendi katmanı, kendi sınırı ve o sınırdaki nüfusla hesaplanır:</p>
+            <p>
+                Sayfa dört kutudur: <em>1. Senaryolar</em>, <em>2. İlçe projeksiyon nüfusu</em>, <em>3. Kullanım eşleştirmesi</em> ve
+                <em>4. Meri ve revizyon farkı</em>. <em>1. Senaryolar</em> kutusunda her senaryonun bir sekmesi vardır: <em>Mevcut durum</em>,
+                <em>Meri plan</em> ve <em>Revizyon</em>; imleci sekmenin üzerinde tutunca senaryonun tam adı görünür. Her senaryo kendi katmanı,
+                kendi sınırı ve o sınırdaki nüfusla hesaplanır:
+            </p>
             <table class="ref-table">
                 <thead>
-                    <tr><th>Senaryo</th><th>Katman</th><th>Esas sınır</th><th>Nüfus</th></tr>
+                    <tr><th>Senaryo (sekme)</th><th>Katman</th><th>Esas sınır</th><th>Nüfus</th></tr>
                 </thead>
                 <tbody>
-                    <tr><td><strong>Fiziki mevcut durum</strong></td><td>Mevcut arazi kullanımı poligonları</td><td>Çalışma alanı sınırı</td><td>Çalışma alanındaki bugünkü nüfus</td></tr>
+                    <tr><td><strong>Fiziki mevcut durum</strong> (Mevcut durum)</td><td>Mevcut arazi kullanımı poligonları</td><td>Çalışma alanı sınırı</td><td>Çalışma alanındaki bugünkü nüfus</td></tr>
                     <tr><td><strong>Meri plan</strong></td><td>Yürürlükteki planın poligonları</td><td>Meri plan sınırı</td><td>Meri planın nüfusu</td></tr>
-                    <tr><td><strong>Revizyon planı</strong></td><td>Önerdiğiniz planın poligonları</td><td>Plan onama sınırı</td><td>Revizyon planının hedef nüfusu</td></tr>
+                    <tr><td><strong>Revizyon planı</strong> (Revizyon)</td><td>Önerdiğiniz planın poligonları</td><td>Plan onama sınırı</td><td>Revizyon planının hedef nüfusu</td></tr>
                 </tbody>
             </table>
             <ol class="step-list">
-                <li>Senaryonun <em>Katman</em> kutusundan poligon katmanını seçin. Kullanmadığınız senaryonun katmanını boş bırakın; en az bir senaryo gerekir.</li>
+                <li>Senaryonun sekmesinde <em>Katman</em> kutusundan poligon katmanını seçin. Kullanmadığınız senaryonun katmanını boş bırakın; en az bir senaryo gerekir.</li>
                 <li><em>Kullanım sütunu</em> kullanım adını taşıyan sütundur. Katman seçilince <code>fonksiyon</code>, <code>Ort_Detay</code>, <code>nipfonksiyon</code>, <code>kullanim</code> gibi adlardan tahmin edilir; uygun sütun yoksa kutu boş kalır ve hesap sütunu seçmenizi ister. Kullanımı boş alanlar sayılmaz ve uyarılır.</li>
-                <li>Sınır kutusu senaryonun esas sınırıdır. Verilirse yalnız sınırın içinde kalan kısımlar ölçülür; boş bırakılırsa katmanın bütünü sayılır. Üç sınırın yüzölçümü aynı olmak zorunda değildir. Alanlar elipsoit üzerinde ölçülür.</li>
+                <li><em>Sınır</em> kutusu senaryonun esas sınırıdır. Verilirse yalnız sınırın içinde kalan kısımlar ölçülür; boş bırakılırsa katmanın bütünü sayılır. Üç sınırın yüzölçümü aynı olmak zorunda değildir. Alanlar elipsoit üzerinde ölçülür.</li>
                 <li><em>Nüfus</em> o sınırdaki nüfustur; kullanılan her senaryoda girilmelidir. Ek-2 ihtiyacı (nüfus ile standardın çarpımı) ve kişi başı alan bu nüfusla hesaplanır. Nüfus kutusunun yanındaki <kbd>Plandan</kbd> düğmesi projede yüklü MPYY planının <strong>üst nüfusunu</strong> kutuya yazar; hesap Plan Çiz &gt; <a href="#t-plan-bilancosu">6. Plan bilançosu</a> ile aynıdır (brüt yapı alanı ile yoğunluk kademesinin çarpımı). İleti çubuğu alt ve üst nüfusu birlikte gösterir; alt sınırla kıyaslamak isterseniz değeri elle değiştirin. Düğme çoğunlukla revizyon planı senaryosunda kullanılır.</li>
-                <li>Sayfanın <em>Ek-2 nüfus grubu</em> kutusundaki <em>İlçe projeksiyon nüfusu</em> standartların nüfus grubunu seçer (Ek-2 açıklama 1). Kutu NİP &amp; DOP sayfasındakiyle aynı değeri gösterir ve projeyle saklanır; üç senaryo aynı grupla değerlendirilir. Kutu boşsa her senaryonun grubu kendi nüfusundan seçilir ve sayfa bunu yazar.</li>
-                <li><kbd>Kıyas tablosunu hesapla</kbd> düğmesine basın. Sayfanın altında her senaryonun eşleşme özeti ve kullanılan nüfus grubu yazılır.</li>
+                <li><em>2. İlçe projeksiyon nüfusu</em> kutusu standartların nüfus grubunu seçer (Ek-2 açıklama 1); altındaki satır seçilen grubu yazar. Kutu NİP &amp; DOP sayfasındakiyle aynı değeri gösterir ve projeyle saklanır; Nüfus sayfasındaki <kbd>Hedef nüfusa aktar</kbd> da bu değeri yazar. Üç senaryo aynı grupla değerlendirilir. Kutu boşsa ("Girilmedi") her senaryonun grubu kendi nüfusundan seçilir ve sayfa bunu yazar.</li>
+                <li><kbd>Kıyas tablosunu hesapla</kbd> düğmesine basın. Düğmenin altında her senaryonun eşleşme özeti ve kullanılan nüfus grubu yazılır; sonuç sekmeleri ilk hesaptan sonra açılır.</li>
             </ol>
 
             <h4>İki tablo ve eşleşmeler</h4>
             <ul class="bullet-list">
-                <li><span class="ui-tag">1. Ayrıntılı (UİP)</span> &rarr; Uygulama imar planı kademesinde EK-2'nin alt kullanımları: anaokulu, ilkokul, ortaokul, liseler, park, çocuk bahçesi, aile sağlık merkezi, ibadet yerleri ve diğerleri. Her senaryo için alan (m²), adet, asgari birim alanı sağlayan ve sağlamayan adet, kişi başı alan (m²/kişi) ve fark (m²). Alt türü adından anlaşılamayan alanlar (ör. NİP'teki "EĞİTİM ALANI") kategorinin "Alt türü belirtilmemiş" satırına girer.</li>
-                <li><span class="ui-tag">2. NİP kademesi</span> &rarr; Altı ana kullanım (eğitim, açık ve yeşil alanlar, sağlık, sosyal ve kültürel tesisler, ibadet yeri, teknik altyapı) ve toplam: alan, kişi başı alan, ihtiyaç (nüfusun kategori standardıyla çarpımı), fark, asgariyi sağlayan ve sağlamayan adet.</li>
-                <li><span class="ui-tag">Eşleşmeler</span> &rarr; Katmanlardaki her kullanım adının hangi EK-2 satırına sayıldığı. Bu sekme yalnız gelişmiş eşleştirme açıkken görünür (bkz. <a href="#t-ek2-gelismis">Gelişmiş eşleştirme</a>).</li>
+                <li><span class="ui-tag">Ayrıntılı (UİP)</span> &rarr; Uygulama imar planı kademesinde EK-2'nin alt kullanımları: anaokulu, ilkokul, ortaokul, liseler, park, çocuk bahçesi, aile sağlık merkezi, ibadet yerleri ve diğerleri. Her senaryo için alan (m²), adet, asgari birim alanı sağlayan ve sağlamayan adet, kişi başı alan (m²/kişi) ve fark (m²). Alt türü adından anlaşılamayan alanlar (ör. NİP'teki "EĞİTİM ALANI") kategorinin "Alt türü belirtilmemiş" satırına girer.</li>
+                <li><span class="ui-tag">NİP kademesi</span> &rarr; Altı ana kullanım (eğitim, açık ve yeşil alanlar, sağlık, sosyal ve kültürel tesisler, ibadet yeri, teknik altyapı) ve toplam: alan, kişi başı alan, ihtiyaç (nüfusun kategori standardıyla çarpımı), fark, asgariyi sağlayan ve sağlamayan adet.</li>
+                <li><span class="ui-tag">Eşleşmeler</span> &rarr; Katmanlardaki her kullanım adının hangi EK-2 satırına sayıldığı. Bu sekme yalnız elle eşleştirme açıkken görünür (bkz. <a href="#t-ek2-gelismis">Elle eşleştirme</a>).</li>
             </ul>
             <p>
                 İki tabloda da negatif fark (eksik alan) kırmızı yazılır. Asgari birim alanlar EK-2 tablosundan alınır; aralık verilmişse alt sınırı kullanılır (ör. 501.000 ve üstü nüfus grubunda anaokulu 2.000 m²,
@@ -2946,7 +2992,7 @@
                 kaç nesnenin katılmadığı uyarı olarak yazılır (bkz. <a href="#t-statu">Statü (sınır)</a>).
             </p>
 
-            <h4 id="t-ek2-gelismis">Gelişmiş eşleştirme</h4>
+            <h4 id="t-ek2-gelismis">Kullanım eşleştirmesi: elle eşleştirme</h4>
             <p>
                 Varsayılan eşleştirme otomatiktir: eklenti her kullanım adını, NİP &amp; DOP hesabındaki kurallarla ve adda geçen sözcüklerle bir Ek-2
                 satırına ya da Ek-2 dışına koyar. Katmanınızdaki adlar Ek-1e adları değilse (ör. mevcut durum paftasında "Ortaokul+Lise", "Cami",
@@ -2954,13 +3000,13 @@
             </p>
             <ol class="step-list">
                 <li>Senaryoların katmanlarını ve kullanım sütunlarını seçin.</li>
-                <li><em>Gelişmiş eşleştirme (elle)</em> kutusunu işaretleyin. <span class="ui-tag">Eşleşmeler</span> sekmesi açılır ve seçili sütunlardaki <strong>benzersiz kullanım değerleri</strong>, hesaplamadan önce listelenir. Her değerin yanında senaryo başına kaç nesnede geçtiği yazılır (Fiziki, Meri, Revizyon sütunları). Katmanı ya da sütunu değiştirdikten sonra listeyi <kbd>Değerleri oku</kbd> ile yenileyin.</li>
-                <li>Her satırın son sütunundaki listeden değerin sayılacağı Ek-2 satırını (ör. eğitim tesisleri alanı / ilkokul) ya da <em>Ek-2 dışı (sayılmaz)</em> seçeneğini seçin.</li>
+                <li><em>3. Kullanım eşleştirmesi</em> kutusundaki <em>Elle eşleştirme</em> işaretini koyun. <span class="ui-tag">Eşleşmeler</span> sekmesi açılır ve seçili sütunlardaki <strong>benzersiz kullanım değerleri</strong>, hesaplamadan önce listelenir. Tablonun sütunları <em>Kullanım değeri</em>, senaryo başına kaç nesnede geçtiği (<em>Fiziki</em>, <em>Meri</em>, <em>Revizyon</em>) ve <em>Ek-2 satırı</em>'dır. Kutuda dört düğme belirir: <kbd>Değerleri oku</kbd>, <kbd>Otomatiğe dön</kbd>, <kbd>Dışa aktar…</kbd> ve <kbd>İçe aktar…</kbd>. Katmanı ya da sütunu değiştirdikten sonra listeyi <kbd>Değerleri oku</kbd> ile yenileyin.</li>
+                <li>Her satırın <em>Ek-2 satırı</em> sütunundaki listeden değerin sayılacağı Ek-2 satırını (ör. eğitim tesisleri alanı / ilkokul) ya da <em>Ek-2 dışı (sayılmaz)</em> seçeneğini seçin.</li>
                 <li>İlk seçenek <em>Otomatik: …</em> otomatik eşleşmenin ne olduğunu gösterir. Bu seçeneği seçmek o değerin elle seçimini kaldırır, değer otomatik eşleşmeye döner. Elle eşlenen değerler kalın yazılır.</li>
                 <li><kbd>Kıyas tablosunu hesapla</kbd> düğmesine basın. Hesaptan sonra bir eşleşmeyi değiştirirseniz tablolar hemen yenilenir.</li>
             </ol>
             <ul class="bullet-list">
-                <li>Elle seçimler projeyle saklanır. Kutunun işaretini kaldırınca eşleştirme yeniden bütünüyle otomatik olur; elle seçimler silinmez ama kullanılmaz, kutu yeniden işaretlenince geri gelir.</li>
+                <li>Elle seçimler projeyle saklanır. <em>Elle eşleştirme</em> işaretini kaldırınca eşleştirme yeniden bütünüyle otomatik olur; elle seçimler silinmez ama kullanılmaz, yeniden işaretlenince geri gelir.</li>
                 <li><kbd>Otomatiğe dön</kbd> bütün elle seçimleri siler.</li>
                 <li><kbd>Dışa aktar…</kbd> elle seçimleri bir CSV dosyasına yazar, <kbd>İçe aktar…</kbd> başka bir projede bu dosyayı yükler; aynı adlı değerlerin seçimi dosyadakiyle değişir. Dosya noktalı virgülle ayrılır ve Excel'de açılır. Sütunları <code>kullanim</code>, <code>kategori</code> ve <code>alt_kullanim</code>'dır; Ek-2 dışına eşlenen değerde <code>kategori</code> <code>EK2_DISI</code> olur ve <code>alt_kullanim</code> boş kalır. Dosyada Ek-2'de olmayan bir kategori ya da alt kullanım varsa içe aktarma o satırın numarasıyla durur.</li>
                 <li>Statüler eşleştirmeden önce ayıklanır: listede görünseler bile otomatik eşleşmeleri "Ek-2 dışı"dır ve elle bir Ek-2 satırına eşlenseler de kıyasa girmezler.</li>
@@ -2973,14 +3019,14 @@
                 aynı tablolar noktalı virgülle ayrılmış bir CSV dosyasına yazılır.
             </p>
 
-            <h4 id="t-plan-farki">Meri → revizyon farkı</h4>
+            <h4 id="t-plan-farki">4. Meri ve revizyon farkı</h4>
             <p>
                 <kbd>Meri → revizyon farkı…</kbd> düğmesi meri plan ile revizyon planını çakıştırır ve kullanımı değişen alanları bulur. Plan değişikliğinin
-                gerekçe tablosu ve haritası buradan çıkar. Düğme, yukarıda meri plan ve revizyon planı kutularında seçtiğiniz katmanları ve kullanım sütunlarını kullanır;
+                gerekçe tablosu ve haritası buradan çıkar. Düğme, <em>1. Senaryolar</em> kutusunun <em>Meri plan</em> ve <em>Revizyon</em> sekmelerinde seçtiğiniz katmanları ve kullanım sütunlarını kullanır;
                 revizyon planının sınırı seçiliyse yalnız sınırın içi karşılaştırılır. Alanlar elipsoit üzerinde ölçülür.
             </p>
             <ol class="step-list">
-                <li>Meri plan ve revizyon planı kutularında katmanı ve kullanım sütununu seçin.</li>
+                <li><em>Meri plan</em> ve <em>Revizyon</em> sekmelerinde katmanı ve kullanım sütununu seçin.</li>
                 <li><kbd>Meri → revizyon farkı…</kbd> düğmesine basın. Kullanımı değişen alan (ha), parça sayısı ve karşılaştırılan toplam alan sayfada yazılır.</li>
                 <li>Haritaya <em>Plan değişiklikleri (meri → revizyon)</em> adlı bir katman eklenir. Her parça meri kullanımı, revizyon kullanımı, alanı ve geçişi (ör. "TARIM ALANI → GELİŞME KONUT ALANI") taşır; katman geçişe göre kategorili renklendirilir.</li>
                 <li>Ardından açılan pencerede Excel dosyasının adını verin; vazgeçerseniz yalnız katman kalır.</li>
@@ -3003,17 +3049,18 @@
             <p>
                 Saha/Yapı sayfası planlanan geleceği değil, kentin bugün sahada nasıl yapılaştığını ölçer. Kadastro ya da saha adaları ile bina
                 katmanını eşleştirerek her ada için fiili nüfusu, istihdamı, TAKS, KAKS, ortalama kat adedini, açık alan oranını ve yapı nizamını
-                hesaplar. Hesabın yöntemi <a href="#t-bolum6">Bölüm 6</a> ve <a href="#t-bolum7">Bölüm 7</a>'dedir.
+                hesaplar. Sayfa iki kutudur: <em>1. Ada ve bina katmanları</em> ve <em>2. Konut varsayımları</em>. Hesabın yöntemi
+                <a href="#t-bolum6">Bölüm 6</a> ve <a href="#t-bolum7">Bölüm 7</a>'dedir.
             </p>
 
             <h4>1. Katmanları ve sütunları seçin</h4>
             <ol class="step-list">
-                <li><em>Kadastro / saha adaları</em> kutusundan ada katmanını seçin. Ada katmanı metre birimli bir koordinat sisteminde olmalıdır (ör. EPSG:5253); coğrafi ya da feet birimli katman reddedilir.</li>
+                <li><em>1. Ada ve bina katmanları</em> kutusunda <em>Ada katmanı</em>'nı seçin (kadastro ya da saha adaları). Ada katmanı metre birimli bir koordinat sisteminde olmalıdır (ör. EPSG:5253); coğrafi ya da feet birimli katman reddedilir.</li>
                 <li><em>Kullanım sütunu</em> adanın kullanımını yazan sütundur ve kendiliğinden seçilir (<code>tucbs_sinifi</code>, <code>Ort_Detay</code>, <code>nipfonksiyon</code>, <code>fonksiyon</code>, <code>kullanim</code> gibi; KULLANIM ya da Fonksiyon yazımları da bulunur). Uygun sütun yoksa kutu boş kalır ve hesap sütunu seçmenizi ister. Nüfus yalnız konut ve karma (ticaret + konut) adalarında hesaplanır.</li>
-                <li><em>Bina katmanı</em> kutusu boş başlar; adında "bina", "yapı" ya da "building" geçen poligon katmanı varsa o seçilir. Ada ve bina için aynı katman seçilirse hesap başlamaz. Bina katmanı başka bir koordinat sistemindeyse ada katmanınınkine dönüştürülür.</li>
-                <li><em>Kat sayısı sütunu</em> kendiliğinden seçilir (<code>ZEMINUSTUKATSAYISI</code>, <code>KAT_ADEDI</code>, <code>kat_sayisi</code>, <code>kat</code>, <code>floors</code> gibi). Sütun yoksa her bina 1 kat sayılır; sütun varken değeri boş ya da geçersiz olan bina da 1 kat sayılır. İki durumda da kaç binanın böyle sayıldığı uyarıda yazılır.</li>
-                <li>Parametreleri girin: <em>Ort. hanehalkı büyüklüğü</em> (varsayılan 2,85 kişi), <em>Ortalama Daire Alanı</em> (varsayılan 110 m²) ve <em>İnşaat Net Alan Oranı</em> (varsayılan 0,85: merdiven, duvar ve ortak alanlar düşüldükten sonra kalan pay).</li>
-                <li><kbd>Fiili Nüfusu Hesapla</kbd> düğmesine basın. Hesap İptal düğmeli bir ilerleme penceresiyle çalışır.</li>
+                <li><em>Bina katmanı</em> kutusu boş başlar; adında "bina" ya da "building" geçen poligon katmanı, o yoksa adında "yapı" geçen katman seçilir. Adında "ada" geçen katman (ör. "Yapı Adaları") bina katmanı sayılmaz. Ada ve bina için aynı katman seçilirse hesap başlamaz. Bina katmanı başka bir koordinat sistemindeyse ada katmanınınkine dönüştürülür.</li>
+                <li><em>Kat sayısı sütunu</em> kendiliğinden seçilir (<code>ZEMINUSTUKATSAYISI</code>, <code>KAT_ADEDI</code>, <code>kat_sayisi</code>, <code>kat</code>, <code>floors</code> gibi). Kat sayısı ondalıklı da okunur (<code>2,5</code> kat). Sütun yoksa her bina 1 kat sayılır; sütun varken değeri boş ya da geçersiz olan bina da 1 kat sayılır. İki durumda da kaç binanın böyle sayıldığı uyarıda yazılır.</li>
+                <li><em>2. Konut varsayımları</em> kutusunda <em>Hanehalkı büyüklüğü</em> (varsayılan 2,85 kişi), <em>Ortalama daire alanı</em> (varsayılan 110 m²) ve <em>Net alan oranı</em>'nı (varsayılan 0,85: merdiven, duvar ve ortak alanlar düşüldükten sonra kalan pay) girin.</li>
+                <li><kbd>Fiili nüfusu hesapla</kbd> düğmesine basın. Hesap İptal düğmeli bir ilerleme penceresiyle çalışır.</li>
             </ol>
 
             <h4>Hesap nasıl yapılır?</h4>
@@ -3022,7 +3069,9 @@
                 <li>Brüt inşaat alanı taban alanı ile kat sayısının çarpımıdır. KAKS ve ortalama kat brüt inşaat alanından hesaplanır; net alan oranı yalnız konut sayısı, istihdam ve yolculuk hesaplarına uygulanır.</li>
                 <li>35 m²'den küçük ve bağımsız bölüm sayısı olmayan yapılar (sundurma, kömürlük, müştemilat) nüfus ve yapılaşma hesabına girmez.</li>
                 <li>Konut adasında binanın daire sayısı bağımsız bölüm sütunundan okunur (<code>BAGIMSIZBOLUMSAYI</code> gibi; net inşaat alanının 50 m²'ye bölümünü aşamaz). Sütun yoksa adanın tanımı seyrek ya da düşük yoğunluklu konutsa her bina tek daire, bir-iki katlı binada kat sayısı kadar, daha yüksek binada net inşaat alanının ortalama daire alanına bölümü kadar daire sayılır. Nüfus daire sayısı ile hanehalkı büyüklüğünün çarpımıdır.</li>
+                <li>Konut sayılan adalar, ortak sınıflamanın konut yoğunluk kademesi verdiği kullanımlar ile köy ve kırsal yerleşik alan, mesken, meskun alan ve lojmandır. "Konut dışı kentsel çalışma" konut değildir. Statüler (sınır, koruma alanı gibi) arazi kullanımı olmadığından nüfus almaz.</li>
                 <li>Karma (ticaret + konut) adada zemin kat istihdama, üst katlar konuta sayılır. Sanayi, ticaret, donatı ve öbür kullanımlarda nüfus 0'dır; istihdam kullanıma göre hesaplanır. İstihdam ada başına toplanan alandan bir kez hesaplanır.</li>
+                <li>İstihdam tablosunda karşılığı olmayan iş alanları en yakın kullanımın katsayısını alır: merkezi iş alanı, iş merkezi, ofis, büro ve teknoloji geliştirme bölgesi merkezi iş alanının; toplu işyerleri ve kentsel servis alanı küçük sanayinin; işyeri ve mahalle merkezi ticaretin; endüstri ve serbest bölge organize sanayinin; lojistik depolamanın; yükseköğretim ve üniversite eğitimin; hal pazar yerinin katsayısını kullanır. Katsayısı hiç bulunmayan ve inşaat alanı olan konut dışı adada istihdam 0 sayılır; kaç ada olduğu ve kullanım adları uyarıda yazılır. Park, mezarlık ya da tarım gibi istihdamı bilerek 0 olan kullanımlar uyarılmaz.</li>
                 <li>Kullanımı tanınmayan adada nüfus 0 sayılır ve kaç adanın tanınmadığı uyarılır.</li>
                 <li>Yapı nizamı bir adada en çok 500 binaya göre belirlenir; sınıra takılan ada olursa uyarılır.</li>
             </ul>
@@ -3030,31 +3079,32 @@
             <h4>Sonuçlar ve tematik stiller</h4>
             <p>
                 Projeye <code>&lt;ada katmanı&gt;_FIILI_NUFUS</code> adlı bir ada katmanı eklenir; katmana 17 sütun yazılır (bkz. <a href="#t-sozluk">Bölüm 0.11</a>).
-                Sayfada iki tablo görünür: nüfus ve yapılaşma kapasitesi (ada, eşleşen bina, konut, fiili nüfus, istihdam) ile ortalama TAKS, KAKS, kat
-                ve açık alan; uyarılar tabloların altında listelenir. Önceki çıktı üzerinde yeniden çalıştırırsanız katmanın eski sonuç sütunları düşürülür
-                ve yeniden hesaplanır; yeni çıktı aynı adlı önceki katmanın yerine geçer.
+                Sonuç alanı ilk hesaptan sonra açılır. İki tablo görünür: nüfus ve yapılaşma kapasitesi (ada, eşleşen bina, konut, fiili nüfus,
+                istihdam) ile ortalama TAKS, KAKS, kat ve açık alan; uyarılar tabloların altında listelenir. Önceki çıktı üzerinde yeniden
+                çalıştırırsanız katmanın eski sonuç sütunları düşürülür ve yeniden hesaplanır; yeni çıktı aynı adlı önceki katmanın yerine geçer.
             </p>
-            <p>Hesaptan sonra <em>🎨 Tematik Stiller</em> kutusu açılır. Her düğme ada katmanını bir ölçüye göre renklendirir:</p>
+            <p>Sonuç alanının üstündeki <em>Tematik stiller</em> kutusunda yedi düğme vardır. Her düğme hesaplanan ada katmanını bir ölçüye göre renklendirir:</p>
             <table class="ref-table">
                 <thead><tr><th>Düğme</th><th>Sınıflar</th></tr></thead>
                 <tbody>
-                    <tr><td><kbd>👥 Nüfus (k/ha)</kbd></td><td>Fiili brüt nüfus yoğunluğu: 0 (konut dışı ya da boş), 1-50, 51-150, 151-300, 301-600 ve 600 kişi/ha üstü.</td></tr>
-                    <tr><td><kbd>🏗️ TAKS (GSI)</kbd></td><td>0 (taban yok), 0,01-0,20, 0,21-0,40, 0,41-0,60, 0,61-1,00.</td></tr>
-                    <tr><td><kbd>🏢 KAKS (Emsal)</kbd></td><td>0 (inşaat yok), 0,01-0,60, 0,61-1,20, 1,21-2,00, 2,01-3,50, 3,50 üstü.</td></tr>
-                    <tr><td><kbd>📏 Kat Sayısı (L)</kbd></td><td>Yapısız ada, 1 kat, 2 kat, 3-4 kat, 5-6 kat, 7 kat ve üstü.</td></tr>
-                    <tr><td><kbd>🌳 Açık Alan (%)</kbd></td><td>%0-25, %25-50, %50-70, %70-85, %85-100.</td></tr>
-                    <tr><td><kbd>🏘️ Yapı Nizamı (A4)</kbd></td><td>Ayrık, bitişik / blok, karma (ayrık + bitişik), boş ada.</td></tr>
-                    <tr><td><kbd>📐 Spacematrix</kbd></td><td>Seyrek / az katlı bahçeli, orta yoğunluklu doku, yüksek yoğunluklu / kompakt blok, nokta / kule bloklar, geleneksel / karma kentsel doku (kurallar <a href="#t-bolum6">Bölüm 6.7</a>'de).</td></tr>
+                    <tr><td><kbd>Nüfus yoğunluğu</kbd></td><td>Fiili brüt nüfus yoğunluğu: 0 (konut dışı ya da boş), 1-50, 51-150, 151-300, 301-600 ve 600 kişi/ha üstü.</td></tr>
+                    <tr><td><kbd>TAKS</kbd></td><td>0 (taban yok), 0,01-0,20, 0,21-0,40, 0,41-0,60, 0,61-1,00.</td></tr>
+                    <tr><td><kbd>KAKS (emsal)</kbd></td><td>0 (inşaat yok), 0,01-0,60, 0,61-1,20, 1,21-2,00, 2,01-3,50, 3,50 üstü.</td></tr>
+                    <tr><td><kbd>Ortalama kat</kbd></td><td>Yapısız ada, 1 kat, 2 kat, 3-4 kat, 5-6 kat, 7 kat ve üstü.</td></tr>
+                    <tr><td><kbd>Açık alan</kbd></td><td>Ada zemininde yapısız kalan alanın payı: %0-25, %25-50, %50-70, %70-85, %85-100.</td></tr>
+                    <tr><td><kbd>Yapı nizamı</kbd></td><td>Ayrık, bitişik / blok, karma (ayrık + bitişik), boş ada.</td></tr>
+                    <tr><td><kbd>Doku tipi</kbd></td><td>Spacematrix doku tipi: seyrek / az katlı bahçeli, orta yoğunluklu doku, yüksek yoğunluklu / kompakt blok, nokta / kule bloklar, geleneksel / karma kentsel doku (kurallar <a href="#t-bolum6">Bölüm 6.7</a>'de).</td></tr>
                 </tbody>
             </table>
             <p>Processing'de aynı hesap <em>3. Saha ve Bina Bazlı Fiili Nüfus/İstihdam Tahmini</em> aracıdır; araç ada katmanının yanında bir özet tablosu da üretir.</p>
 
             <hr style="border: 0; border-top: 1px dashed var(--border); margin: 24px 0;">
 
-            <h3 id="t-ag">0.10. Network sayfası: ağ ve erişim analizleri</h3>
+            <h3 id="t-ag">0.10. Ağ sayfası: ulaşım ağı ve erişim analizleri</h3>
             <p>
-                Network sayfası yol ağı üzerinde yedi analiz yapar; her biri sayfada ayrı bir sekmededir: Space Syntax, merkezilik, OD matrisi ve rota,
-                yürüme izokronları, 2SFCA donatı yeterliliği, A/B karşılaştırması ve ön cephe. Yöntemlerin kuramsal arka planı
+                Ağ sayfası yol ağı üzerinde yedi analiz yapar; her biri sayfada ayrı bir sekmededir: <em>1. Space Syntax</em>, <em>2. Merkezilik</em>,
+                <em>3. OD ve rota</em>, <em>4. İzokron</em>, <em>5. 2SFCA</em>, <em>6. A/B</em> ve <em>7. Ön cephe</em>. Sekme adları kısaltılmaz; dar
+                panelde sığmayan sekmelere sekme çubuğunun ucundaki oklarla geçilir. Her sekme kendi aracını çalıştırır. Yöntemlerin kuramsal arka planı
                 <a href="#t-bolum8b">Bölüm 8B</a>'dedir.
             </p>
 
@@ -3062,45 +3112,48 @@
             <ul class="bullet-list">
                 <li>Yol ağı katmanı metre birimli izdüşümlü bir koordinat sisteminde olmalıdır. Mesafeler yer metresidir; EPSG:3857 gibi ölçekli sistemlerde de doğru ölçülür. Coğrafi (derece) ya da feet birimli katman reddedilir.</li>
                 <li>Yönlendirme yol uzunluğuyla yapılır. Yol katmanında başka bir araçla hazırlanmış maliyet sütunları (<code>cost_fwd</code>, <code>cost_rev</code>) varsa kendiliğinden kullanılmaz; geometriyle uyuşmuyorlarsa (yollar sonradan bölünmüş ya da düzenlenmiş) bu uyarılır. Maliyet sütunu yalnız Processing araçlarında açıkça seçilince kullanılır.</li>
+                <li>Tek yön sütunu (<code>dir_code</code>: 1 çizim yönünde, -1 ters yönde tek yön) OD ve merkezilikte taşıt ağı olarak uygulanır; yaya analizi için <code>dir_code</code>'suz bir yol katmanı verin. Yürüme analizleri (izokron, 2SFCA ve A/B'deki 800 m yürüme kapsaması) tek yön sütununu kullanmaz, her yol iki yönlü yürünür.</li>
                 <li>Ortak köşesi olmayan kesişmeler düğümlenir. Noktalar en yakın yol kenarına bağlanır ve bağlanma mesafesi yürüme mesafesine eklenir; poligon donatıya sınırından (köşeleri ve 40 m aralıklı sınır noktaları) erişilir. Yol ağına 150 m'den uzak nokta ağ dışı sayılır ve uyarılır. Yol ağı birden çok parçaysa ana ağ dışında kalan noktalar sayılır ve uyarılır.</li>
                 <li>Her araç İptal düğmeli bir ilerleme penceresiyle çalışır; iptal edilen koşu katman eklemez. Çıktılar katman ağacında <em>Ulaşım ve ağ analizleri</em> grubunun araç adlı alt grubuna konur. Aynı girdiyle yeniden çalıştırınca aynı adlı önceki katmanın yerine yenisi gelir.</li>
-                <li>Space Syntax ve merkezilikte yol ağı 5.000 parçadan büyükse hesap başlamadan bu bilgisayardaki tahmini süre söylenir ve onay istenir.</li>
+                <li>Bir aracı kendi çıktısı üzerinde yeniden çalıştırırsanız (ör. Space Syntax sonucunu girdi yaparsanız) önceki koşunun sonuç sütunları düşer ve yeni değerler aynı adla yazılır; sütunlar çoğalmaz.</li>
+                <li>Space Syntax ve merkezilikte yol ağı 5.000 parçadan büyükse hesap başlamadan yaklaşık süre söylenir ve onay istenir. Tahmin katmanın nesne sayısından ve kapsamından bir saniyenin altında yapılır.</li>
             </ul>
 
             <h4>1. Space Syntax</h4>
             <ol class="step-list">
                 <li><em>Yol ağı katmanı</em>'nı seçin ve <em>Yarıçaplar (m)</em> kutusuna virgülle yarıçapları yazın (varsayılan <code>400, 800, 1200, n</code>; 400 ve 800 yaya, 1200 mahalle ölçeği, <code>n</code> bütün ağ). Bütün ağ yarıçapı büyük ağda en uzun süren kısımdır.</li>
-                <li><kbd>🚀 Space Syntax Çalıştır</kbd> düğmesine basın.</li>
+                <li><kbd>Space Syntax çalıştır</kbd> düğmesine basın.</li>
                 <li>Sonuç <code>Space Syntax - NAIN ve NACH (&lt;katman&gt;)</code> katmanıdır. Her yarıçap için altı sütun yazılır: <code>NC_800</code>, <code>TD_800</code>, <code>MD_800</code>, <code>NAIN_800</code>, <code>CH_800</code>, <code>NACH_800</code> (bütün ağda <code>NACH_n</code> gibi). Katman, yarıçaplar arasında 800 varsa <code>NACH_800</code>'e, yoksa ilk yarıçapın NACH değerine göre eşit sayıda segment içeren beş dilimle renklendirilir.</li>
             </ol>
 
             <h4>2. Merkezilik</h4>
             <ol class="step-list">
-                <li><em>Yol Ağı Katmanı</em>'nı seçin. <em>Yarıçap (m)</em> varsayılan 800'dür (yaya ve ticaret koridorları; taşıt koridorları için 5000, bütün ağ için <code>n</code>). Virgülle birkaç yarıçap yazılırsa her biri ayrı katman üretir. Yarıçap hem yakınlığı hem aradalığı sınırlar.</li>
-                <li><em>Betweenness örneklemi</em> varsayılan olarak <em>Otomatik</em>'tir: 5.000 düğüme kadar tam hesap, üstünde eşit aralıklı 1.000 kaynak düğüm. Düğüm sayısından büyük bir sayı tam hesap demektir.</li>
-                <li><em>Aks merkezilikleri (Edges)</em> ve <em>Kavşak merkezilikleri (Nodes)</em> kutularından en az birini işaretli bırakın ve <kbd>📊 Merkezilikleri Hesapla</kbd> düğmesine basın.</li>
+                <li><em>Yol ağı katmanı</em>'nı seçin. <em>Yarıçap (m)</em> varsayılan 800'dür (yaya ve ticaret koridorları; taşıt koridorları için 5000, bütün ağ için <code>n</code>). Virgülle birkaç yarıçap yazılırsa her biri ayrı katman üretir. Yarıçap hem yakınlığı hem aradalığı sınırlar.</li>
+                <li><em>Aradalık örneklemi</em> varsayılan olarak <em>Otomatik</em>'tir: 5.000 düğüme kadar tam hesap, üstünde eşit aralıklı 1.000 kaynak düğüm. Düğüm sayısından büyük bir sayı tam hesap demektir.</li>
+                <li><em>Aks merkezilikleri</em> ve <em>Kavşak merkezilikleri</em> işaretlerinden en az birini açık bırakın ve <kbd>Merkezilikleri hesapla</kbd> düğmesine basın.</li>
                 <li>Sonuçlar <code>Ağ merkeziliği R800 - akslar</code> ve <code>Ağ merkeziliği R800 - kavşaklar</code> katmanlarıdır. Akslarda <code>betweenness</code>, <code>betw_norm</code>, <code>clo_mean</code>, <code>str_mean</code>; kavşaklarda <code>degree</code>, <code>reach</code>, <code>closeness</code>, <code>harm_clo</code>, <code>straightness</code>, <code>betweenness</code>, <code>betw_norm</code> ve <code>eigenvector</code> sütunları bulunur. İki katman <code>betw_norm</code>'a göre eşit sayıda nesne içeren beş dilimle renklendirilir.</li>
             </ol>
 
-            <h4>3. OD matrisi ve rota</h4>
+            <h4>3. OD ve rota</h4>
             <ol class="step-list">
-                <li><em>Menşe noktaları</em>, <em>Hedef noktaları</em> ve <em>Yol Ağı Katmanı</em>'nı seçin. Ön Cephe sekmesini çalıştırdıysanız servis noktaları menşe olarak seçili gelir.</li>
-                <li><em>En kısa yol rotalarını üret</em> ve <em>Arzu hatları ve bariyer analizi</em> kutularını isteğe göre işaretleyin; <kbd>📍 OD Rotalarını Üret</kbd> düğmesine basın.</li>
-                <li><code>OD mesafe matrisi</code> tablosunda her çift için <code>net_cost</code> (ağ mesafesi), <code>straight_cost</code> (kuş uçuşu), <code>detour_ratio</code> (sapma oranı), <code>is_barrier</code> ve <code>ulasilamaz</code> yazılır. Ağ üzerinden ulaşılamayan çift de yazılır: <code>net_cost</code> boş, <code>ulasilamaz</code> 1'dir. Sapma oranı 1,35 ve üstü olan çift engel sayılır ve arzu hatları katmanında kırmızı kesik çizgiyle gösterilir. Rota en çok 50.000 çift için üretilir.</li>
+                <li><em>Başlangıç noktaları</em>, <em>Hedef noktaları</em> ve <em>Yol ağı katmanı</em>'nı seçin. Ön cephe sekmesini çalıştırdıysanız servis noktaları başlangıç olarak seçili gelir. Başlangıçla aynı katman hedef seçilirse bir noktanın kendisiyle çifti atlanır.</li>
+                <li><em>En kısa yol rotalarını üret</em> ve <em>Arzu hatları ve engeller</em> işaretlerini isteğe göre açık bırakın; <kbd>OD rotalarını üret</kbd> düğmesine basın.</li>
+                <li><code>OD mesafe matrisi</code> tablosunda her çift için <code>net_cost</code> (ağ mesafesi), <code>straight_cost</code> (kuş uçuşu), <code>detour_ratio</code> (sapma oranı), <code>is_barrier</code>, <code>ulasilamaz</code> ve <code>durum</code> yazılır. Ağ üzerinden ulaşılamayan çift de yazılır: <code>net_cost</code> boş, <code>ulasilamaz</code> 1'dir. Sapma oranı 1,35 ve üstü olan çift engel sayılır. Rota en çok 50.000 çift için üretilir.</li>
+                <li>Arzu hatları <code>durum</code> sütununa göre çizilir: "Doğrudan erişim" yeşil düz, "Engel" kırmızı kesik, "Ulaşılamaz" koyu kırmızı noktalı çizgidir. Processing'deki araçta kesme sınırı verilirse sınırın ötesindeki çiftler "Eşik ötesi" yazılır, gri kesik çizilir ve engel sayılmaz.</li>
             </ol>
 
-            <h4>4. Yürüme izokronları</h4>
+            <h4>4. İzokron</h4>
             <ol class="step-list">
-                <li><em>Donatı katmanı</em> (nokta ya da poligon) ve <em>Yol Ağı Katmanı</em>'nı seçin. <em>Yürüme eşikleri (m)</em> virgülle girilir (varsayılan <code>400, 800, 1200</code>); 4,8 km/sa yürüyüşle 400 m yaklaşık 5 dakikadır.</li>
-                <li><em>İzokron yöntemi</em>'ni seçin: yol tamponu (erişilen yol parçalarının tamponu), içbükey gövde ya da dışbükey gövde. <kbd>🚶 İzokronları Üret</kbd> düğmesine basın.</li>
+                <li><em>Donatı katmanı</em> (nokta ya da poligon) ve <em>Yol ağı katmanı</em>'nı seçin. <em>Yürüme eşikleri (m)</em> virgülle girilir (varsayılan <code>400, 800, 1200</code>); 4,8 km/sa yürüyüşle 400 m yaklaşık 5 dakikadır.</li>
+                <li><em>İzokron yöntemi</em>'ni seçin: <em>Yol tamponu (en hassas)</em> erişilen yol parçalarını tamponlar, <em>İçbükey zarf</em> ve <em>Dışbükey zarf</em> erişilen noktaların zarfını çizer; dışbükey zarf alanı en geniş gösterir. <kbd>İzokronları üret</kbd> düğmesine basın.</li>
                 <li>Dört katman eklenir: yürüme izokronları, erişilen yol parçaları, mevzuat etki daireleri (aynı mesafeyle çizilen daireler) ve pedshed erişilebilirlik karnesi (tablo). Karnede her donatı ve eşik için mesafe, süre, pedshed oranı, durum ve erişilen yol uzunluğu bulunur. Pedshed oranı 0,40'ın altındaki donatı "İzole" sayılır.</li>
             </ol>
 
             <h4>5. 2SFCA donatı yeterliliği</h4>
             <ol class="step-list">
-                <li><em>Donatı katmanı</em>'nı (nokta ya da poligon) seçin. <em>Ad / kimlik sütunu</em> ve <em>Kapasite sütunu</em> kendiliğinden seçilir (KAPASİTE, Kapasite, ogrenci, yatak gibi). Alan bildiren sütunlar (<code>alan_m2</code> gibi) kapasite olarak seçilmez. Kapasite sütunu yoksa ya da bir donatının kapasitesi boşsa <em>Varsayılan kapasite</em> (100) kullanılır ve "kapasite değeri boş" diye uyarılır.</li>
-                <li><em>Talep (nüfus) katmanı</em>'nı seçin; konut adaları ya da Saha/Yapı çıktısı olabilir. <em>Nüfus sütunu</em> kendiliğinden seçilir (NÜFUS, <code>FIILI_TAHMINI_NUFUS</code> gibi); yoğunluk, oran ve alan sütunları nüfus olarak seçilmez. Nüfus sütunu zorunludur: boşsa araç durur ve sütunu seçmenizi ister. Nüfusu boş olan talep noktası 0 kişi sayılır ve uyarılır.</li>
-                <li><em>Yol Ağı Katmanı</em>'nı seçin, <em>Azami servis mesafesi</em>'ni girin (varsayılan 800 m) ve <kbd>⚖️ 2SFCA Çalıştır</kbd> düğmesine basın.</li>
+                <li><em>Donatı katmanı</em>'nı (nokta ya da poligon) seçin. <em>Ad sütunu</em> ve <em>Kapasite sütunu</em> kendiliğinden seçilir (KAPASİTE, Kapasite, ogrenci, yatak gibi). Alan bildiren sütunlar (<code>alan_m2</code> gibi) kapasite olarak seçilmez. Kapasite sütunu yoksa ya da bir donatının kapasitesi boşsa <em>Varsayılan kapasite</em> (100) kullanılır ve "kapasite değeri boş" diye uyarılır.</li>
+                <li><em>Talep katmanı</em>'nı seçin; konut adaları, nüfus noktaları ya da Saha/Yapı çıktısı olabilir. <em>Nüfus sütunu</em> kendiliğinden seçilir (NÜFUS, <code>FIILI_TAHMINI_NUFUS</code> gibi); yoğunluk, oran ve alan sütunları nüfus olarak seçilmez. Nüfus sütunu zorunludur: boşsa araç durur ve sütunu seçmenizi ister. Nüfusu boş olan talep noktası 0 kişi sayılır ve uyarılır.</li>
+                <li><em>Yol ağı katmanı</em>'nı seçin, <em>Azami mesafe</em>'yi girin (varsayılan 800 m) ve <kbd>2SFCA çalıştır</kbd> düğmesine basın.</li>
                 <li>İki katman eklenir: donatı yeterliliği ve talep kapsaması; poligon girdilerde donatı giriş noktaları ve talep merkez noktaları da eklenir. Sonuç penceresi kapsanan ada ve nüfus payını, aşırı yüklü ve kullanılmayan donatı sayısını yazar.</li>
             </ol>
             <p>
@@ -3120,22 +3173,24 @@
             </table>
             <p>
                 <code>arz_orani_R</code> ve <code>fca_erisim_skoru</code> 2SFCA değerleridir (formülleri <a href="#t-bolum8b">Bölüm 8B.4</a>'te). Mesafe azalımı
-                Gauss işlevidir; panel azalım gücünü <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>β</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\beta = 1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.05278em;">β</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span> alır. Processing'deki <em>5. 2SFCA Donatı Yeterliliği ve Kapasite-Erişim Analizi</em>
-                aracında <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>β</mi></mrow><annotation encoding="application/x-tex">\beta</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.05278em;">β</span></span></span></span> 0 ile 10 arasında seçilir; <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>β</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\beta = 0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.05278em;">β</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span> mesafe ağırlığı olmayan klasik 2SFCA'dır.
+                Gauss işlevidir; panel azalım gücünü <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>β</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\beta = 1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.05278em;">β</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span> alır. Azami mesafede donatıya ulaşamayan talep kırmızıyla gösterilir. Processing'deki
+                <em>5. 2SFCA Donatı Yeterliliği ve Kapasite-Erişim Analizi</em> aracında <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>β</mi></mrow><annotation encoding="application/x-tex">\beta</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.05278em;">β</span></span></span></span> 0 ile 10 arasında seçilir; <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>β</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\beta = 0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.05278em;">β</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span> mesafe ağırlığı
+                olmayan klasik 2SFCA'dır.
             </p>
 
             <h4>6. A/B karşılaştırması</h4>
             <ol class="step-list">
-                <li><em>A: Mevcut yol ağı</em> ve <em>B: Öneri yol ağı</em>'nı seçin, <em>Kıyas yarıçapı</em>'nı girin (varsayılan 800 m) ve <kbd>🔄 A/B Fark Haritası</kbd> düğmesine basın.</li>
-                <li>İki ağda Space Syntax aynı yarıçapla hesaplanır. A ve B aksları bire bir eşlenir: gerçek orta noktaları 20 m içinde olan ve boylu boyunca örtüşen (Hausdorff uzaklığı en çok 20 m) çiftler. Aynı ağ iki kez verilirse bütün akslar değişmez çıkar.</li>
+                <li><em>A: mevcut yol ağı</em> ve <em>B: öneri yol ağı</em>'nı seçin, <em>Kıyas yarıçapı</em>'nı girin (varsayılan 800 m) ve <kbd>A/B fark haritası</kbd> düğmesine basın.</li>
+                <li>İki ağda Space Syntax aynı yarıçapla hesaplanır. A ve B aksları önce bire bir eşlenir: gerçek orta noktaları 20 m içinde olan ve boylu boyunca örtüşen (Hausdorff uzaklığı en çok 20 m) çiftler. Aynı ağ iki kez verilirse bütün akslar değişmez çıkar.</li>
+                <li>Bölünen ve birleşen sokaklar da eşlenir. B'de birkaç parçaya bölünmüş bir A sokağının parçaları o sokak boyunca uzanıyor (doğrultu farkı en çok 20°) ve sokağın en az %90'ını örtüyorsa birlikte eşlenir; sokak değişmemiş okunur: A sokağı kaldırılmış ("Yayalaştırma / Yol Kapatma"), B parçaları da "Stratejik Yeni Bağlantı Aksı" sayılmaz. A'daki birkaç parça B'de tek aksa birleşmişse aynı kuralla eşlenir ve A değerleri uzunlukla ağırlıklanır.</li>
                 <li>Sonuç fark haritası ve karşılaştırma karnesidir. Fark haritasında her aksın <code>delta_nach</code>, <code>delta_nain</code>, iki senaryodaki NACH ve NAIN değerleri ve plan karar grubu bulunur: ulaşım kademelenmesi revizyonu (yükü artan aks), yayalaştırma ve trafik sakinleştirme (sakinleşen aks), mevcut karakter korunacak (değişmeyen), B'de yeni bağlantı aksı ya da işlemeyen öneri yol ve A'dan kaldırılan aks.</li>
             </ol>
 
             <h4>7. Ön cephe</h4>
             <ol class="step-list">
-                <li><em>Ada / parsel / bina</em> poligon katmanını ve <em>Yol Ağı Katmanı</em>'nı seçin, <em>Azami arama mesafesi</em>'ni girin (varsayılan 100 m) ve <kbd>🏢 Ön Cepheleri Üret</kbd> düğmesine basın.</li>
+                <li><em>Ada, parsel ya da bina</em> poligon katmanını ve <em>Yol ağı katmanı</em>'nı seçin, <em>Azami arama mesafesi</em>'ni girin (varsayılan 100 m) ve <kbd>Ön cepheleri üret</kbd> düğmesine basın.</li>
                 <li>Her poligon için tek bir sonuç üretilir: yola en yakın dış kenarın orta noktası (servis noktası) ve oradan yola bağlantı çizgisi (<code>servis_mesafe_m</code>). <code>poly_fid</code> poligonun nesne kimliğidir.</li>
-                <li>Azami mesafeden uzak poligonun ön cephesi bulunmaz ve sayısı uyarılır. Servis noktaları OD sekmesinde menşe katmanı olarak seçilir.</li>
+                <li>Azami mesafeden uzak poligonun ön cephesi bulunmaz ve sayısı uyarılır. Servis noktaları OD sekmesinde başlangıç katmanı olarak seçilir.</li>
             </ol>
 
             <hr style="border: 0; border-top: 1px dashed var(--border); margin: 24px 0;">
@@ -3164,7 +3219,7 @@
                     <tr>
                         <td><code>ALT_SNR</code> / <code>UST_SNR</code></td>
                         <td>NİP &amp; DOP</td>
-                        <td>Konut adasının yoğunluk kademesinin alt ve üst sınırı (kişi/ha); <code>YogunlukDeger</code> girilmişse ikisi de o değerdir. Konut dışında 0.</td>
+                        <td>Konut adasının yoğunluk kademesinin alt ve üst sınırı (kişi/ha); <code>YogunlukDeger</code> girilmişse ikisi de o değerdir. <code>YogunlukDeger</code> girilmiş karma alanda da o değer yazılır; öbür kullanımlarda 0.</td>
                         <td>Adanın hangi yoğunluk aralığında planlandığı.</td>
                     </tr>
                     <tr>
@@ -3188,7 +3243,7 @@
                     <tr>
                         <td><code>T_ISTIHDAM</code>, <code>GUNLUK_ARAC</code>, <code>GUNLUK_YAYA</code></td>
                         <td>NİP &amp; DOP</td>
-                        <td>Tahmini çalışan sayısı ile günlük araç (otomobil eşdeğeri) ve yaya yolculuğu (kurallar tablosu).</td>
+                        <td>Tahmini çalışan sayısı ile günlük araç (otomobil eşdeğeri) ve yaya yolculuğu (hesap kuralları tablosunun katsayıları).</td>
                         <td>Gündüz nüfusu ve trafik yükünün nerede toplandığı.</td>
                     </tr>
                     <tr>
@@ -3265,49 +3320,49 @@
                     </tr>
                     <tr>
                         <td><code>NACH_800</code>, <code>NACH_1200</code>, <code>NACH_n</code></td>
-                        <td>Network (Space Syntax)</td>
+                        <td>Ağ (Space Syntax)</td>
                         <td>Normalleştirilmiş açısal seçim (yarıçap 800 m, 1200 m ya da bütün ağ).</td>
                         <td>En yüksek dilimdeki akslar geçiş hareketinin yoğunlaştığı ana koridorlardır; ticaret ve yaya yoğunluğu bu akslarda toplanır.</td>
                     </tr>
                     <tr>
                         <td><code>NAIN_800</code>, <code>NAIN_n</code></td>
-                        <td>Network (Space Syntax)</td>
+                        <td>Ağ (Space Syntax)</td>
                         <td>Normalleştirilmiş açısal entegrasyon.</td>
                         <td>En yüksek dilimdeki sokaklar kolay ulaşılan ve merkez olma potansiyeli yüksek sokaklardır.</td>
                     </tr>
                     <tr>
                         <td><code>betw_norm</code></td>
-                        <td>Network (Merkezilik)</td>
+                        <td>Ağ (Merkezilik)</td>
                         <td>0 ile 1 arasına ölçeklenmiş aradalık merkeziliği.</td>
                         <td>En kısa yolların sık geçtiği darboğaz aks ve kavşaklar.</td>
                     </tr>
                     <tr>
-                        <td><code>detour_ratio</code>, <code>is_barrier</code>, <code>ulasilamaz</code></td>
-                        <td>Network (OD)</td>
-                        <td><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>net_cost</mtext><mi mathvariant="normal">/</mi><mtext>straight_cost</mtext></mrow><annotation encoding="application/x-tex">\text{net\_cost} / \text{straight\_cost}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.06em;vertical-align:-0.31em;"></span><span class="mord text"><span class="mord">net_cost</span></span><span class="mord">/</span><span class="mord text"><span class="mord">straight_cost</span></span></span></span></span>: ağ mesafesinin kuş uçuşu mesafeye oranı; 1,35 ve üstünde <code>is_barrier</code> 1, ağ üzerinden ulaşılamayan çiftte <code>ulasilamaz</code> 1.</td>
+                        <td><code>detour_ratio</code>, <code>is_barrier</code>, <code>ulasilamaz</code>, <code>durum</code></td>
+                        <td>Ağ (OD)</td>
+                        <td><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>net_cost</mtext><mi mathvariant="normal">/</mi><mtext>straight_cost</mtext></mrow><annotation encoding="application/x-tex">\text{net\_cost} / \text{straight\_cost}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.06em;vertical-align:-0.31em;"></span><span class="mord text"><span class="mord">net_cost</span></span><span class="mord">/</span><span class="mord text"><span class="mord">straight_cost</span></span></span></span></span>: ağ mesafesinin kuş uçuşu mesafeye oranı; 1,35 ve üstünde <code>is_barrier</code> 1, ağ üzerinden ulaşılamayan çiftte <code>ulasilamaz</code> 1. <code>durum</code> çifti tek sözcükle yazar: Doğrudan erişim, Engel, Ulaşılamaz ya da (Processing'de kesme sınırı verilince) Eşik ötesi.</td>
                         <td>1 doğrudan yoldur. 1,35 üstü çıkmaz sokak, demiryolu, dere ya da topoğrafya engelinin işaretidir.</td>
                     </tr>
                     <tr>
                         <td><code>pedshed</code></td>
-                        <td>Network (İzokron)</td>
+                        <td>Ağ (İzokron)</td>
                         <td><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mrow><mtext>a</mtext><mover accent="true"><mtext>g</mtext><mo>˘</mo></mover></mrow></msub><mi mathvariant="normal">/</mi><msub><mi>A</mi><mtext>daire</mtext></msub></mrow><annotation encoding="application/x-tex">A_{\text{ağ}} / A_{\text{daire}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0361em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">A</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">a</span><span class="mord accent mtight"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.6944em;"><span style="top:-2.7em;"><span class="pstrut" style="height:2.7em;"></span><span class="mord mtight">g</span></span><span style="top:-2.7em;"><span class="pstrut" style="height:2.7em;"></span><span class="accent-body" style="left:-0.25em;"><span class="mord mtight">˘</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1944em;"><span></span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mord">/</span><span class="mord"><span class="mord mathnormal">A</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">daire</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>: yürüme havzasının aynı mesafeyle çizilen daireye oranı.</td>
                         <td>0,40 altı izole donatı: sokak ağı bağlantısı yetersizdir, yeni yaya bağlantısı düşünülmelidir.</td>
                     </tr>
                     <tr>
                         <td><code>doluluk_orani</code>, <code>durum</code></td>
-                        <td>Network (2SFCA)</td>
+                        <td>Ağ (2SFCA)</td>
                         <td>Donatıya atanan nüfusun kapasitesine oranı ve buna göre durum: Yeterli, Aşırı yüklü, Kullanılmıyor, Ağ dışı.</td>
                         <td>Aşırı yüklü donatının çevresinde yeni donatı ya da kapasite artışı gerekir; kullanılmayan donatı yanlış yerdedir ya da ağa bağlı değildir.</td>
                     </tr>
                     <tr>
                         <td><code>arz_orani_R</code>, <code>fca_erisim_skoru</code></td>
-                        <td>Network (2SFCA)</td>
+                        <td>Ağ (2SFCA)</td>
                         <td>Donatının mesafeyle ağırlıklı arz-talep oranı <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>R</mi><mi>j</mi></msub></mrow><annotation encoding="application/x-tex">R_j</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.00773em;">R</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0077em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span> ve talep noktasının erişim skoru <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">A_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">A</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> (<a href="#t-bolum8b">Bölüm 8B.4</a>).</td>
                         <td>Erişim skoru düşük talep noktaları donatı açığının mekânsal karşılığıdır.</td>
                     </tr>
                     <tr>
                         <td><code>delta_nach</code>, <code>delta_nain</code></td>
-                        <td>Network (A/B)</td>
+                        <td>Ağ (A/B)</td>
                         <td>Öneri ağ (B) ile mevcut ağ (A) arasındaki NACH ve NAIN farkı: <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi><mo>=</mo><mi>B</mi><mo>−</mo><mi>A</mi></mrow><annotation encoding="application/x-tex">\Delta = B - A</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Δ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.05017em;">B</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">A</span></span></span></span>.</td>
                         <td>Pozitif fark aksın yükünün ya da erişilebilirliğinin arttığını gösterir.</td>
                     </tr>
@@ -3478,14 +3533,19 @@
                 <div class="callout-title">Açık uçlu kademeler ve YogunlukDeger</div>
                 Seyrek kademede alt nüfus 0 sayılır; çok yüksek kademede üst nüfus alt sınırla (401 ya da 601 kişi/ha) hesaplanır. İki durumda da
                 NİP &amp; DOP ve plan bilançosu uyarı verir. Adaya planın öngördüğü yoğunluğu <code>YogunlukDeger</code> alanıyla girerseniz alt ve
-                üst sınırın ikisi de bu değer olur ve uyarı kalkar.
+                üst sınırın ikisi de bu değer olur ve uyarı kalkar. Girilen değer kademenin Ek-1e aralığının dışındaysa yine o kullanılır; uyarı
+                girilen değeri ve kademenin aralığını yazar. Kod alanı olmayan katmanlarda adında yoğunluk düzeyi yazmayan konut alanı
+                <code>YogunlukDeger</code>'le, o da yoksa orta kademeyle hesaplanır ve uyarılır. Uyarılar adaları adlarıyla verir: <code>AdaNo</code>
+                doluysa "ada 12", boşsa nesne kimliğiyle "nesne 7"; bir uyarıda en çok altı ada yazılır, fazlası "ve N ada daha" diye sayılır.
             </div>
 
             <h3>2.4. Karma Kullanımlar (Ticaret-Konut)</h3>
             <p>
                 Ticaret-konut gibi karma kullanımlarda zemin katlar dükkân ve işyeri, üst katlar konut ya da bürodur. MPYY Ek-1e bu alanlara yoğunluk
-                kademesi vermez. Bu yüzden NİP &amp; DOP ve plan bilançosu karma kullanım alanlarını nüfusa katmaz ve kaç alanın dışarıda kaldığını
-                uyarıda yazar. Plan raporunda karma alanların konut payını ayrıca gerekçelendirin. Mevcut durumu ölçen Saha/Yapı sayfasında ise karma
+                kademesi vermez. Planda karma alana bir konut yoğunluğu öngörüyorsanız bunu adanın <code>YogunlukDeger</code> alanına girin: NİP &amp; DOP
+                ve plan bilançosu karma alanın nüfusunu alanı ile <code>YogunlukDeger</code>'in çarpımı olarak hesaplar. Karma alan donatı ve iç yol payı
+                almaz; nüfusu yalnız kendi alanından gelir. <code>YogunlukDeger</code> girilmemiş karma alanın nüfusu 0 sayılır ve uyarıda ada adlarıyla
+                listelenir. Plan raporunda karma alanların konut payını ayrıca gerekçelendirin. Mevcut durumu ölçen Saha/Yapı sayfasında ise karma
                 adada zemin kat istihdama, üst katlar konuta sayılır (bkz. <a href="#t-saha">Bölüm 0.9</a>).
             </p>
 
@@ -3508,6 +3568,7 @@
                 <li>İç yollar ikinci derece yollar ve kavşak adalarıdır. Birinci derece yollar ve erişme kontrollü karayolları kenti bağlar, konut alanının iç yolu sayılmaz.</li>
                 <li>Pay konut adalarına alanlarıyla orantılı dağıtılır. Plan bilançosunda planlama birimi katmanı verilirse her birimin payı yalnız o birimdeki konut adalarına gider; bir mahallenin parkı öbür mahallenin nüfusunu büyütmez. İçinde konut olmayan bir birimin payı dağıtılamaz ve uyarılır. NİP &amp; DOP sayfası payı plan geneline dağıtır.</li>
                 <li>Alt ve üst yoğunluk adanın yoğunluk kademesinden alınır; adaya <code>YogunlukDeger</code> girilmişse ikisi de o değerdir. Seyrek kademenin (50 kişi/ha altı) alt sınırı yoktur, alt nüfus 0 sayılır; çok yüksek kademenin (401 ya da 601 kişi/ha üstü) üst sınırı yoktur, üst nüfus alt sınırla hesaplanır. İki durumda da eklenti uyarır ve <code>YogunlukDeger</code> girilmesini önerir.</li>
+                <li>Karma alan (ticaret-konut) pay almaz ve pay dağıtımına girmez: nüfusu alanı ile <code>YogunlukDeger</code>'in çarpımıdır (bkz. Bölüm 2.4).</li>
             </ul>
             <p>
                 Karşılaştırma için aynı yoğunluklar yalnız konut adasının alanıyla da çarpılır ("yalnız konut alanı" nüfusu). İki sonuç arasındaki fark, donatı ve
@@ -3622,8 +3683,10 @@
             </p>
             <p>
                 Kamu kesintisi yalnız bu umumi hizmet alanlarıdır. Listede olmayan merkezi iş alanı, lojistik, toplu işyerleri, yükseköğretim ve
-                terminal alanları ile günübirlik tesis, endüstriyel gelişme bölgesi, tuzla, rafineri-petrokimya, türbin, doğalgaz ve regülatör alanları
-                eklentide kesinti değil tahsis sayılır (bkz. <a href="#dop">Bölüm 8</a>).
+                terminal alanları; gar, raylı sistem, havaray ve havai hat istasyonu, toplu taşıma aktarma alanı, şarj istasyonu, fuar, tehlikeli
+                atık tesisi, sokak hayvanları barınağı ve kamu hizmet alanı (resmî kurum); günübirlik tesis, endüstriyel gelişme bölgesi, tuzla,
+                rafineri-petrokimya, türbin, doğalgaz ve regülatör alanları eklentide kesinti değil tahsis sayılır (bkz. <a href="#dop">Bölüm 8</a>).
+                Türü kentsel çalışma olan "tarım ve hayvancılık tesis alanı" bir işletme alanıdır, tarım arazisi gibi harice ayrılmaz.
             </p>
 
             <h3>4.2. Plan Onama Sınırı ile Yol ve DOP Geometrisi</h3>
@@ -3635,11 +3698,11 @@
 
             <div class="callout callout-warning">
                 <div class="callout-title">Harice ayrılan (DOP dışı) alanlar</div>
-                Orman, mera, tarım ve zeytinlik, su yüzeyi, askeri alan, demiryolu, kumsal-plaj, makilik-fundalık ve arazi kullanımı devam
+                Orman, mera, tarım ve zeytinlik, su yüzeyi, askeri alan, demiryolu, mezarlık, kumsal-plaj, makilik-fundalık ve arazi kullanımı devam
                 ettirilerek korunacak alanlar (doğal ve ekolojik yapısı korunacak alan, ekolojik öneme sahip alan) imar parselasyonuna ve DOP
                 kesintisine konu olmaz. Bu alanlar plan alanından düşülerek <strong>DOP esas alanı</strong> bulunur. Sit alanları ve öbür statüler
-                arazi kullanımı olmadığından hesaba hiç girmez. Bir fonksiyonu elle harice ayırmak için NİP &amp; DOP sayfasında kurallar tablosu
-                kutusunu işaretleyin ve o satırdaki <em>DOP İçi (Dahil)?</em> işaretini kaldırın (bkz. <a href="#t-kurallar">kurallar tablosu</a>).
+                arazi kullanımı olmadığından hesaba hiç girmez. Bir fonksiyonu elle harice ayırmak için NİP &amp; DOP sayfasında <em>Hesap kuralları</em>
+                kutusunu işaretleyin ve o satırdaki <em>DOP içi</em> işaretini kaldırın (bkz. <a href="#t-kurallar">hesap kuralları</a>).
             </div>
 
             <h3>4.3. Ortalama Yol Genişliği</h3>
@@ -3674,7 +3737,7 @@
 
             <p>
                 Planlama yalnız gece yaşayan konut nüfusunu değil, gündüz kentin ekonomik canlılığını sağlayan <strong>çalışan nüfusu</strong>
-                ve bunun ürettiği trafiği de hesaba katar. NİP &amp; DOP sayfası her kullanımın istihdamını ve günlük yolculuğunu kurallar
+                ve bunun ürettiği trafiği de hesaba katar. NİP &amp; DOP sayfası her kullanımın istihdamını ve günlük yolculuğunu hesap kuralları
                 tablosundaki katsayılarla hesaplar (formüller <a href="#t-kurallar">Bölüm 0.7</a>'de).
             </p>
 
@@ -3935,7 +3998,7 @@
 
             <div class="callout callout-info">
                 <div class="callout-title">Ağ motoru</div>
-                Network sayfasındaki araçlar eklentiyle gelen PlanX ağ motorunu kullanır; ayrı bir eklenti ya da depthmapX gerekmez. Sayfanın
+                Ağ sayfasındaki araçlar eklentiyle gelen PlanX ağ motorunu kullanır; ayrı bir eklenti ya da depthmapX gerekmez. Sayfanın
                 adım adım kullanımı <a href="#t-ag">Bölüm 0.10</a>'dadır.
             </div>
 
