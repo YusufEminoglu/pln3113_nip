@@ -17,7 +17,16 @@ from qgis.core import (
 
 from .kullanim_sinifi import dop_turu as kullanim_dop_turu
 from .kullanim_sinifi import ek2_kategorisi, karma_mi, konut_kademesi, taninir_mi, tur_bul
-from .plan_bilancosu import IC_YOL_SINIFLARI, KONUT_TURLERI, KonutAdasi, dagit, yerel_donati_mi
+from .plan_bilancosu import (
+    IC_YOL_SINIFLARI,
+    KONUT_TURLERI,
+    KonutAdasi,
+    ada_etiketi,
+    ada_uyarilari,
+    dagit,
+    karma_uyarisi,
+    yerel_donati_mi,
+)
 from .statu import statu_mu
 from .tire_constants import (
     resolve_nip_density,
@@ -238,7 +247,7 @@ def yol_alani_aciklamasi(dop: dict) -> str:
     if kaynak == "sinir_boslugu" or (kaynak is None and not dop.get("tahmini")):
         return "Plan Sınırı - İmar Adaları Boşluğu"
     pay = (dop.get("tahmini_yol_payi") or 0.0) * 100.0
-    return f"Tahmini: adalar toplamının %{pay:.0f}'i (sınır ya da yol poligonu gerekli)"
+    return f"Tahmini: harice ayrılanlar dışındaki adaların %{pay:.0f}'i (sınır ya da yol poligonu gerekli)"
 
 
 def _aks_istegi(yol_layer):
@@ -248,6 +257,31 @@ def _aks_istegi(yol_layer):
         return None
     from qgis.core import QgsFeatureRequest
     return QgsFeatureRequest().setFilterExpression("\"mpyy_tur\" = 'Yolorta'")
+
+
+def plan_yolortasi(katman, project=None):
+    """Ada katmanı projedeki MPYY planının ada katmanıysa (birleşik şemanın alan katmanı ya da resmî şemanın
+    ada katmanları) planın yol aksı katmanı: birleşik şemada çizgi katmanı (Yolorta nesneleri _aks_istegi ile
+    süzülür), resmî şemada Yolorta. Yol aksı kutusu boş bırakılınca iç yol payı buradan alınır: NİP & DOP
+    nüfusu plan bilançosuyla aynı çıkar. Plan katmanı değilse ya da yol katmanı yoksa None."""
+    if katman is None:
+        return None
+    from qgis.core import QgsProject
+
+    from ..maptools.mpyy_road_tool import MpyyYolCizimAraci
+    from . import plan_araclari as pa
+    from .mpyy_road import _alt
+    project = project or QgsProject.instance()
+    try:
+        plan = {_alt(k).id() for k in pa.ada_katmanlari(project)}
+    except (AttributeError, RuntimeError, ValueError):
+        return None
+    if katman.id() not in plan:
+        return None
+    yollar, eksik = MpyyYolCizimAraci.katmanlari_bul()
+    if eksik or yollar.get("Yolorta") is None:
+        return None
+    return _alt(yollar["Yolorta"])
 
 
 def ic_yol_orani(yol_layer, ic_yol_siniflari=IC_YOL_SINIFLARI):
@@ -325,6 +359,14 @@ def _bos(v) -> bool:
     return v is None or (hasattr(v, "isNull") and v.isNull()) or str(v).strip() in ("", "NULL")
 
 
+def _pozitif(v) -> bool:
+    """YogunlukDeger girilmiş mi (sıfırdan büyük sayı)?"""
+    try:
+        return not _bos(v) and float(v) > 0
+    except (TypeError, ValueError):
+        return False
+
+
 def _poligon_parcalari(g):
     """Kesişimin poligon parçaları; sınır çizgisine değen çizgi ve nokta parçaları atılır.
 
@@ -386,7 +428,8 @@ class NipCalculatorEngine:
         kirsal_nufus: NİP nüfusuna eklenen kırsal nüfus (varsayılan 0, Türkiye geneli).
         kiyas_referanslari: tarihsel nüfus kıyas satırları (varsayılan yok; Tire örneği
             için tire_constants.NUFUS_KIYAS_ONAYARLARI["tire"]).
-        tahmini_yol_payi: plan onama sınırı yokken yol alanı tahmini (adalar toplamına oran).
+        tahmini_yol_payi: plan onama sınırı yokken yol alanı tahmini (harice ayrılanlar dışındaki adaların
+            toplamına oran).
         yol_alani_m2: ayrı bir katmandan ölçülmüş yol platformu alanı (measure_road_polygons).
             Ada katmanındaki TAŞIT YOLU / KALDIRIM / REFÜJ poligonları da ada sayılmaz, buna
             eklenir. Ölçülen yol alanı varsa yol alanı sınır boşluğundan ya da tahminden değil
@@ -541,8 +584,11 @@ class NipCalculatorEngine:
             kod_alani = KONUT_TURLERI.get(tur)
             if kod_alani in idx_kod:
                 kod_val = feat[idx_kod[kod_alani]]
-            else:
+            elif tur is None:
                 kod_val = next((feat[i] for i in idx_kod.values() if not _bos(feat[i])), None)
+            else:
+                # Türü bilinen konut dışı kullanım: fonksiyon değişince formun koruduğu eski kod okunmaz
+                kod_val = None
             kod_val = None if _bos(kod_val) else str(kod_val)
             kademe = konut_kademesi(fonk_val, tur_val, kod_val, kod_alani_var=kod_alani in idx_kod) \
                 if (fonk_val or kod_val) else None
@@ -594,7 +640,8 @@ class NipCalculatorEngine:
                 "is_mixed": kademe is None and bool(fonk_val) and karma_mi(fonk_val, tur_val),
                 "kavsak": kavsak,
                 "yerel_donati": (kademe is None and not kavsak and bool(fonk_val)
-                                 and yerel_donati_mi(fonk_val)),
+                                 and yerel_donati_mi(fonk_val, tur_val)),
+                "ada": ada_etiketi(feat),
                 "taninan": taninir_mi(fonk_val, tur_val),
                 "brut_m2": 0.0,
             }
@@ -630,12 +677,21 @@ class NipCalculatorEngine:
 
         # 3. Nüfus: brüt yapı alanı x Ek-1e kademesi (plan bilançosuyla aynı: kademe() ve dagit())
         konutlar = []
+        karma_eksik = []  # YogunlukDeger'i boş karma alanlar (karar K6)
         yerel_donati_m2 = kavsak_m2 = 0.0
         for item in parsed_items:
             if item["is_konut"]:
                 item["konut"] = KonutAdasi(item["fid"], item["fonk_raw"], item["kademe"].kod, item["deger"],
-                                           item["alan_m2"])
+                                           item["alan_m2"], duzeysiz=item["kademe"].duzeysiz, ada=item["ada"])
                 konutlar.append(item["konut"])
+            elif item["is_mixed"]:
+                # K6: karma alanın nüfusu alanı x YogunlukDeger (donatı ve iç yol payı almaz); boşsa 0
+                if _pozitif(item["deger"]):
+                    item["konut"] = KonutAdasi(item["fid"], item["fonk_raw"], None, item["deger"], item["alan_m2"],
+                                               karma=True, ada=item["ada"])
+                    konutlar.append(item["konut"])
+                else:
+                    karma_eksik.append((item["fonk_raw"], item["ada"]))
             elif item["kavsak"]:
                 kavsak_m2 += item["alan_m2"]
             elif item["yerel_donati"]:
@@ -643,7 +699,6 @@ class NipCalculatorEngine:
         ic_yol_platform_m2 = olculen_yol_m2 * float(ic_yol_orani) if (yol_olculdu and ic_yol_orani) else 0.0
         pay_m2 = yerel_donati_m2 + kavsak_m2 + ic_yol_platform_m2
         dagit(konutlar, {None: pay_m2} if pay_m2 > 0 else {})
-        kademe_uyarilari = []
         for item in parsed_items:
             k = item.get("konut")
             if k is None:
@@ -653,21 +708,14 @@ class NipCalculatorEngine:
             item["alt_nufus"] = round(k.alt_nufus, 1)
             item["ust_nufus"] = round(k.ust_nufus, 1)
             item["brut_m2"] = k.brut_m2
-            if k.uyari:
-                metin = f"{k.fonksiyon or 'Konut alanı'}: {k.uyari}"
-                if metin not in kademe_uyarilari:
-                    kademe_uyarilari.append(metin)
         toplam_alt_nufus = int(round(sum(k.alt_nufus for k in konutlar)))
         toplam_ust_nufus = int(round(sum(k.ust_nufus for k in konutlar)))
         toplam_konut_alani_ha = sum(k.alan_m2 for k in konutlar) / 10000.0
         toplam_brut_m2 = sum(k.brut_m2 for k in konutlar)
-        uyarilar.extend(kademe_uyarilari)
-        karma = [it for it in parsed_items if it["is_mixed"]]
-        if karma:
-            from .arayuz import sayi
-            uyarilar.append(
-                f"{len(karma)} karma kullanım alanı (ticaret-konut vb., {sayi(sum(i['alan_ha'] for i in karma), 2)} "
-                "ha) nüfusa katılmadı: MPYY bu alanlara yoğunluk kademesi vermez (plan bilançosuyla aynı).")
+        # Plan bilançosuyla aynı metinler: aynı fonksiyon ve aynı uyarı bir satırda, adalar adlarıyla
+        uyarilar.extend(ada_uyarilari(konutlar))
+        if karma_eksik:
+            uyarilar.append(karma_uyarisi(karma_eksik))
         if yol_olculdu and ic_yol_orani is None and konutlar:
             uyarilar.append(
                 "Yol aksları (YolTip ve YolGenisligi) verilmediği için çizilmiş yolların iç yol payı brüt "
@@ -751,6 +799,8 @@ class NipCalculatorEngine:
             stats_fonksiyonlar[fonk]["alan_ha"] += item["alan_ha"]
 
         # 6. PLAN ONAMA SINIRI, GERÇEK YOL ALANI, KAMU-ÖZEL DENGESİ VE DOP HESABI
+        # DOP Dışı Alanlar (Harice Ayrılanlar: Orman, Tarım, Su vb.)
+        toplam_dop_disi_m2 = sum(it["alan_m2"] for it in parsed_items if it["dop_durumu"] == "DOP DIŞI")
         tanimsiz_alan_m2 = None
         sinir_kullanildi = False
         sinir_asimi = False
@@ -791,8 +841,9 @@ class NipCalculatorEngine:
         else:
             toplam_plan_alani_m2 = adalar_toplam_m2
             toplam_plan_alani_ha = adalar_toplam_ha
-            # Sınır verilmediğinde varsayılan tahmini yol payı (%18 standart planlama payı)
-            hesaplanan_yol_m2 = max(0.0, adalar_toplam_m2 * float(tahmini_yol_payi))
+            # Sınır verilmediğinde varsayılan tahmini yol payı (%18), harice ayrılanlar (orman, tarım, su ...)
+            # dışındaki adalardan: düzenlemeye girmeyen alana yol açılmaz.
+            hesaplanan_yol_m2 = max(0.0, (adalar_toplam_m2 - toplam_dop_disi_m2) * float(tahmini_yol_payi))
             sinir_kullanildi = False
 
         hesaplanan_yol_ha = round(hesaplanan_yol_m2 / 10000.0, 2)
@@ -807,8 +858,6 @@ class NipCalculatorEngine:
             ortalama_yol_genisligi_m = None
             yol_agi_uzunlugu_km = round(yol_uzunlugu_m / 1000.0, 2) if yol_uzunlugu_m > 0 else None
 
-        # DOP Dışı Alanlar (Harice Ayrılanlar: Orman, Tarım, Su vb.)
-        toplam_dop_disi_m2 = sum(it["alan_m2"] for it in parsed_items if it["dop_durumu"] == "DOP DIŞI")
         dop_esas_alan_m2 = max(0.0, (toplam_plan_alani_m2 if sinir_kullanildi else (adalar_toplam_m2 + hesaplanan_yol_m2)) - toplam_dop_disi_m2)
 
         toplam_ozel_tahsis_m2 = sum(it["alan_m2"] for it in parsed_items if "ÖZEL" in it["dop_turu"])
@@ -865,7 +914,7 @@ class NipCalculatorEngine:
                 "belli değil: DigerYolNesneTip ya da fonksiyon alanı boş.")
         if not (sinir_kullanildi or yol_olculdu):
             uyarilar.append(
-                "Plan onama sınırı verilmedi: yol alanı adalar toplamının "
+                "Plan onama sınırı verilmedi: yol alanı harice ayrılanlar dışındaki adaların "
                 f"%{float(tahmini_yol_payi) * 100:.0f}'i olarak TAHMİN edildi; DOP oranı tahminidir "
                 f"ve yasal sınır (%{DOP_YASAL_SINIR:.0f}) değerlendirmesi yapılmadı."
             )

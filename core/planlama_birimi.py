@@ -374,10 +374,11 @@ def _birimler(birim_katmani, krs, project) -> list:
     return sorted(out, key=lambda t: (_no_sayi(t[1]) is None, _no_sayi(t[1]) or 0, t[1] or "", t[0]))
 
 
-def _ek2_acigi(kullanim: dict, konutlar: list, nufus: float) -> tuple:
-    """(Ek-2 satırları, açık olanlar) birimin üst nüfusuyla."""
+def _ek2_acigi(kullanim: dict, konutlar: list, nufus: float, turler: dict | None = None) -> tuple:
+    """(Ek-2 satırları, açık olanlar) birimin üst nüfusuyla. ``turler``: kullanım -> MPYY türü (plan
+    bilançosundaki gibi Ek-2 eşleşmesi türle yapılır)."""
     from .plan_bilancosu import Bilanco, ek2_ozeti
-    b = Bilanco(konut=list(konutlar), kullanim={k: [v, 0] for k, v in kullanim.items()})
+    b = Bilanco(konut=list(konutlar), kullanim={k: [v, 0] for k, v in kullanim.items()}, turler=dict(turler or {}))
     satirlar = ek2_ozeti(b, nufus=nufus)
     acik = [{"kategori": ad, "alan_m2": alan, "ihtiyac_m2": ihtiyac, "acik_m2": -fark}
             for ad, alan, ihtiyac, fark in satirlar if fark < -0.5]
@@ -499,7 +500,8 @@ def birim_bilancosu(project=None, birim_katmani=None) -> list:
             disari["kullanim"][YOL] = disari["kullanim"].get(YOL, 0.0) + max(0.0, toplam - dagitilan)
     for satir in satirlar + [disari]:
         satir["toplam_m2"] = sum(satir["kullanim"].values())
-        satir["ek2"], satir["ek2_acik"] = _ek2_acigi(satir["kullanim"], satir.pop("_konut"), satir["ust_nufus"])
+        satir["ek2"], satir["ek2_acik"] = _ek2_acigi(satir["kullanim"], satir.pop("_konut"), satir["ust_nufus"],
+                                                    bilanco.turler)
     return satirlar + [disari]
 
 

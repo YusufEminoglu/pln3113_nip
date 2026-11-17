@@ -421,6 +421,7 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
     from . import plan_araclari as pa
     from .ek2_kiyas import esle, ilce_projeksiyon_nufusu
     from .mpyy_road import _alt
+    from .nip_workspace import MPYY_TYPE_PROPERTY
     from .plan_bilancosu import _olcer, plan_bilancosu, yerel_donati_mi
     from .tire_constants import MPYY_DONATI_STANDARTLARI, ek2_nufus_grubu, ek2_nufus_grubu_etiketi
 
@@ -489,6 +490,8 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
         olcer = _olcer(_alt(katman), project)
         alanlar = katman.fields()
         kavsak = alanlar.indexOf(pa.KAVSAK_ALANI)
+        i_tur = alanlar.indexOf("mpyy_tur")
+        katman_turu = katman.customProperty(MPYY_TYPE_PROPERTY)
         for f in katman.getFeatures(_istek(katman)):
             if not f.hasGeometry() or not pa._ada_mi(katman, f):
                 continue
@@ -497,8 +500,11 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
             fonksiyon = pa.ada_fonksiyonu(katman, f)
             if not fonksiyon:
                 continue
-            hedef = eslesmeler[fonksiyon] if fonksiyon in eslesmeler else esle(fonksiyon)
-            if not hedef or hedef[0] not in ek2_anahtar or not yerel_donati_mi(fonksiyon):
+            # Ek-2 eşleşmesi NİP & DOP'taki gibi MPYY türüyle (birleşik şemada mpyy_tur, resmîde katman türü)
+            tur = f.attribute(i_tur) if i_tur >= 0 else katman_turu
+            tur = None if pa._bos(tur) else str(tur)
+            hedef = eslesmeler[fonksiyon] if fonksiyon in eslesmeler else esle(fonksiyon, tur)
+            if not hedef or hedef[0] not in ek2_anahtar or not yerel_donati_mi(fonksiyon, tur):
                 continue
             tesisler[ek2_anahtar[hedef[0]]].append({
                 "anahtar": (_alt(katman).id(), f.id()), "fonksiyon": fonksiyon, "ada_no": ada_no(katman, f),

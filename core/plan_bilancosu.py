@@ -45,25 +45,48 @@ KONUT_TURLERI = {"GelismeKonut": "GelismeKonutAlaniYogunluk", "MevcutKonut": "Me
 YEREL_DONATI_DISI = ("REKREASYON", "MESİRE", "MİLLET BAHÇESİ", "ATIKSU", "İÇME SUYU", "YÜKSEK ÖĞRETİM", "FUAR")
 
 
-def yerel_donati_mi(fonksiyon: str) -> bool:
+def yerel_donati_mi(fonksiyon: str, tur=None) -> bool:
+    """Brüt yapı alanına giren yerel donatı mı? ``tur``: biliniyorsa MPYY türü (Ek-2 eşleşmesi türle
+    yapılır; NİP & DOP, Ek-2 Kıyas, plan bilançosu ve erişim aynı sonucu alır)."""
     from .ek2_kiyas import esle
     from .tire_constants import norm_tr
-    if esle(fonksiyon) is None:
+    if esle(fonksiyon, tur) is None:
         return False
     ad = norm_tr(fonksiyon)
     return not any(norm_tr(k) in ad for k in YEREL_DONATI_DISI)
 IC_YOL_SINIFLARI = ("2DereceYol",)
 
 
+def _kisi_ha(v) -> str:
+    from .arayuz import sayi
+    return sayi(v, 0 if float(v).is_integer() else 1)
+
+
+def kademe_araligi(kod) -> str:
+    """Kademenin Ek-1e aralığı metni: "121-250 kişi/ha", "50 kişi/ha altı", "401 kişi/ha üstü"."""
+    alt, ust = YOGUNLUK_KADEMELERI.get(str(kod) if kod else "", (None, None))
+    if alt is None and ust is None:
+        return ""
+    if alt is None:
+        return f"{_kisi_ha(ust)} kişi/ha altı"
+    if ust is None:
+        return f"{_kisi_ha(alt)} kişi/ha üstü"
+    return f"{_kisi_ha(alt)}-{_kisi_ha(ust)} kişi/ha"
+
+
 def kademe(kod, deger=None):
-    """(alt, üst, uyarı) kişi/ha. YogunlukDeger (> 0) varsa ikisi de odur."""
+    """(alt, üst, uyarı) kişi/ha. YogunlukDeger (> 0) varsa ikisi de odur; kademenin Ek-1e aralığının
+    dışındaysa yine o kullanılır (planlamacının değeri) ama uyarılır (karar K8)."""
     try:
         d = float(deger) if deger not in (None, "") else None
     except (TypeError, ValueError):
         d = None
-    if d is not None and d > 0:
-        return d, d, None
     alt, ust = YOGUNLUK_KADEMELERI.get(str(kod) if kod else "", (None, None))
+    if d is not None and d > 0:
+        disinda = (alt is not None and d < alt) or (ust is not None and d > ust)
+        uyari = (f"YogunlukDeger ({_kisi_ha(d)} kişi/ha) kademenin Ek-1e aralığının ({kademe_araligi(kod)}) "
+                 "dışında; girilen değer kullanıldı") if disinda else None
+        return d, d, uyari
     if alt is None and ust is None:
         return 0.0, 0.0, "yoğunluk kademesi seçilmemiş; nüfus sayılmadı"
     uyari = None
@@ -76,6 +99,10 @@ def kademe(kod, deger=None):
 
 @dataclass
 class KonutAdasi:
+    """Nüfus taşıyan ada. ``karma``: YogunlukDeger girilmiş karma alan (ticaret-konut ...; karar K6):
+    nüfus = alan x YogunlukDeger, donatı ve iç yol payı almaz. ``duzeysiz``: adında yoğunluk kademesi
+    olmayan konut (karar K8): YogunlukDeger varsa o, yoksa orta kademe, uyarıyla. ``ada``: uyarılarda adanın
+    adı ("ada 12", "nesne 7")."""
     anahtar: object
     fonksiyon: str
     kod: str | None
@@ -90,6 +117,9 @@ class KonutAdasi:
     ust_nufus: float = 0.0
     alt_nufus_konut: float = 0.0
     ust_nufus_konut: float = 0.0
+    karma: bool = False
+    duzeysiz: bool = False
+    ada: str | None = None
 
 
 @dataclass
@@ -101,6 +131,7 @@ class Bilanco:
     donati_m2: float = 0.0
     plan_m2: float = 0.0
     uyarilar: list = field(default_factory=list)
+    turler: dict = field(default_factory=dict)  # fonksiyon -> MPYY türü (Ek-2 eşleşmesi türle yapılır)
 
     @property
     def konut_m2(self):
@@ -130,14 +161,25 @@ class Bilanco:
 def dagit(konutlar: list, pay_m2: dict) -> dict:
     """Brüt yapı alanı: her bölgedeki pay (donatı + iç yol, m²) o bölgedeki konut adalarına alanlarıyla
     orantılı dağıtılır; nüfus = brüt alan (ha) x yoğunluk. ``pay_m2``: bölge -> m² (None: plan geneli).
+    Karma alan pay almaz: nüfusu alanı x YogunlukDeger (karar K6). Adında kademe olmayan konut
+    YogunlukDeger'le, o da yoksa orta kademeyle hesaplanır ve uyarılır (karar K8).
     Dönüş: konut adası olmayan bölgelerin dağıtılamayan payı (bölge -> m²)."""
     konut_bolge = {}
     for k in konutlar:
-        konut_bolge[k.bolge] = konut_bolge.get(k.bolge, 0.0) + k.alan_m2
+        if not k.karma:
+            konut_bolge[k.bolge] = konut_bolge.get(k.bolge, 0.0) + k.alan_m2
     sahipsiz = {b: m2 for b, m2 in pay_m2.items() if m2 > 0 and konut_bolge.get(b, 0.0) <= 0}
     for k in konutlar:
-        k.alt, k.ust, k.uyari = kademe(k.kod, k.deger)
-        toplam = konut_bolge.get(k.bolge, 0.0)
+        if k.duzeysiz and k.deger not in (None, "") and kademe(None, k.deger)[0] > 0:
+            k.alt, k.ust, _u = kademe(None, k.deger)
+            k.uyari = f"adında yoğunluk kademesi yok; YogunlukDeger ({_kisi_ha(k.alt)} kişi/ha) kullanıldı"
+        elif k.duzeysiz:
+            k.alt, k.ust, _u = kademe(k.kod)
+            k.uyari = (f"adında yoğunluk kademesi yok; orta kademe ({kademe_araligi(k.kod)}) varsayıldı. "
+                       "Kademeyi seçin ya da YogunlukDeger girin")
+        else:
+            k.alt, k.ust, k.uyari = kademe(k.kod, k.deger)
+        toplam = 0.0 if k.karma else konut_bolge.get(k.bolge, 0.0)
         pay = pay_m2.get(k.bolge, 0.0)
         k.brut_m2 = k.alan_m2 * (1.0 + pay / toplam) if toplam > 0 else k.alan_m2
         k.alt_nufus = k.brut_m2 / 10000.0 * k.alt
@@ -145,6 +187,58 @@ def dagit(konutlar: list, pay_m2: dict) -> dict:
         k.alt_nufus_konut = k.alan_m2 / 10000.0 * k.alt
         k.ust_nufus_konut = k.alan_m2 / 10000.0 * k.ust
     return sahipsiz
+
+
+# ---------------------------------------------------------------------------
+# Ada adlarıyla uyarılar (NİP & DOP ve plan bilançosu aynı metin)
+# ---------------------------------------------------------------------------
+KARMA_UYARISI = "Karma alanda YogunlukDeger girilmedi; nüfus 0 sayıldı"
+EN_COK_ADA = 6  # bir uyarıda adı yazılan en çok ada
+
+
+def ada_etiketi(f) -> str:
+    """Uyarıda adanın adı: AdaNo doluysa "ada 12", değilse nesne kimliği ("nesne 7")."""
+    i = f.fields().indexOf("AdaNo")
+    v = f.attribute(i) if i >= 0 else None
+    bos = v is None or (hasattr(v, "isNull") and v.isNull()) or str(v).strip() in ("", "NULL")
+    return f"nesne {f.id()}" if bos else f"ada {str(v).strip()}"
+
+
+def ada_listesi(adlar) -> str:
+    adlar = [a for a in adlar if a]
+    if not adlar:
+        return ""
+    metin = ", ".join(adlar[:EN_COK_ADA])
+    if len(adlar) > EN_COK_ADA:
+        metin += f" ve {len(adlar) - EN_COK_ADA} ada daha"
+    return metin
+
+
+def ada_uyarilari(konutlar) -> list:
+    """Nüfus taşıyan adaların uyarıları: aynı fonksiyon ve aynı uyarı bir satırda, adalar adlarıyla."""
+    gruplar = {}
+    for k in konutlar:
+        if k.uyari:
+            gruplar.setdefault((k.fonksiyon or "Konut alanı", k.uyari), []).append(k.ada)
+    out = []
+    for (fonksiyon, uyari), adalar in gruplar.items():
+        liste = ada_listesi(adalar)
+        out.append(f"{fonksiyon}: {uyari}" + (f" ({liste})" if liste else ""))
+    return out
+
+
+def karma_uyarisi(eksikler) -> str | None:
+    """YogunlukDeger'i boş karma alanlar [(fonksiyon, ada adı)] -> tek uyarı (karar K6) ya da None."""
+    if not eksikler:
+        return None
+    gruplar = {}
+    for fonksiyon, ada in eksikler:
+        gruplar.setdefault(fonksiyon, []).append(ada)
+    parcalar = []
+    for fonksiyon, adalar in gruplar.items():
+        liste = ada_listesi(adalar)
+        parcalar.append(f"{fonksiyon}" + (f" ({liste})" if liste else ""))
+    return f"{KARMA_UYARISI}: " + "; ".join(parcalar) + "."
 
 
 # ---------------------------------------------------------------------------
@@ -352,6 +446,7 @@ def plan_bilancosu(project=None, bolge_katmani=None, ic_yol_siniflari=IC_YOL_SIN
 
     from ..maptools.mpyy_road_tool import MpyyYolCizimAraci
     from . import plan_araclari as pa
+    from .kullanim_sinifi import karma_mi
     from .mpyy_road import _alt
     from .nip_checks import _is_expression_origin
     from .nip_workspace import MPYY_TYPE_PROPERTY
@@ -361,7 +456,9 @@ def plan_bilancosu(project=None, bolge_katmani=None, ic_yol_siniflari=IC_YOL_SIN
     if not katmanlar:
         raise ValueError("Projede MPYY ada katmanı yok: birleşik ya da resmî NİP veritabanını yükleyin.")
     pay = {}
-    donati = {}  # fonksiyon -> yerel donatı mı (aynı fonksiyon bu hesapta bir kez sınıflanır)
+    donati = {}  # (fonksiyon, tür) -> yerel donatı mı (aynı kullanım bu hesapta bir kez sınıflanır)
+    karma = {}  # (fonksiyon, tür) -> karma alan mı
+    karma_eksik = []  # YogunlukDeger'i boş karma alanlar [(fonksiyon, ada adı)]
     for katman in katmanlar:
         da = _olcer(katman, project)
         bolgeler = _birimler(bolge_katmani, katman.crs(), project)
@@ -387,22 +484,36 @@ def plan_bilancosu(project=None, bolge_katmani=None, ic_yol_siniflari=IC_YOL_SIN
             kayit[0] += alan
             kayit[1] += 1
             tur = f.attribute(alanlar.indexOf("mpyy_tur")) if alanlar.indexOf("mpyy_tur") >= 0 else katman_turu
+            tur = None if pa._bos(tur) else str(tur)
+            if tur and fonksiyon not in b.turler:
+                b.turler[fonksiyon] = tur
             bolge = birim.get(f.id()) if bolgeler else None
             kavsak = alanlar.indexOf(pa.KAVSAK_ALANI) >= 0 and not pa._bos(f.attribute(alanlar.indexOf(pa.KAVSAK_ALANI)))
+            i_deger = alanlar.indexOf("YogunlukDeger")
+            deger = f.attribute(i_deger) if i_deger >= 0 else None
+            deger = None if pa._bos(deger) else deger
+            if (fonksiyon, tur) not in karma:
+                karma[(fonksiyon, tur)] = tur not in KONUT_TURLERI and karma_mi(fonksiyon, tur)
             if tur in KONUT_TURLERI:
                 kod_alani = KONUT_TURLERI[tur]
                 kod = f.attribute(alanlar.indexOf(kod_alani)) if alanlar.indexOf(kod_alani) >= 0 else None
-                deger = f.attribute(alanlar.indexOf("YogunlukDeger")) if alanlar.indexOf("YogunlukDeger") >= 0 else None
                 b.konut.append(KonutAdasi((_alt(katman).id(), f.id()), fonksiyon, None if pa._bos(kod) else str(kod),
-                                          None if pa._bos(deger) else deger, alan, bolge))
+                                          deger, alan, bolge, ada=ada_etiketi(f)))
+            elif karma[(fonksiyon, tur)]:
+                # K6: karma alanın nüfusu alanı x YogunlukDeger (pay almaz); boşsa 0, adlarıyla uyarılır.
+                if deger is not None and kademe(None, deger)[0] > 0:
+                    b.konut.append(KonutAdasi((_alt(katman).id(), f.id()), fonksiyon, None, deger, alan, bolge,
+                                              karma=True, ada=ada_etiketi(f)))
+                else:
+                    karma_eksik.append((fonksiyon, ada_etiketi(f)))
             elif kavsak:
                 b.ic_yol_m2 += alan
                 if yol_dahil:
                     pay[bolge] = pay.get(bolge, 0.0) + alan
             elif donati_dahil:
-                if fonksiyon not in donati:
-                    donati[fonksiyon] = yerel_donati_mi(fonksiyon)
-                if donati[fonksiyon]:
+                if (fonksiyon, tur) not in donati:
+                    donati[(fonksiyon, tur)] = yerel_donati_mi(fonksiyon, tur)
+                if donati[(fonksiyon, tur)]:
                     b.donati_m2 += alan
                     pay[bolge] = pay.get(bolge, 0.0) + alan
     # Yollar: platform alanı, yol sınıflarına aksların uzunluk x genişlik payıyla bölünür.
@@ -463,9 +574,9 @@ def plan_bilancosu(project=None, bolge_katmani=None, ic_yol_siniflari=IC_YOL_SIN
         yer = "planlama birimlerinin dışında" if bolge is None else f"{bolge} numaralı planlama biriminde"
         b.uyarilar.append(f"{yer} konut adası yok: {m2 / 10000:.2f} ha donatı ve yol payı hiçbir konuta dağıtılmadı")
     b.plan_m2 = sum(v[0] for v in b.kullanim.values())
-    for k in b.konut:
-        if k.uyari:
-            b.uyarilar.append(f"{k.fonksiyon}: {k.uyari}")
+    b.uyarilar.extend(ada_uyarilari(b.konut))
+    if karma_eksik:
+        b.uyarilar.append(karma_uyarisi(karma_eksik))
     b.uyarilar = sorted(set(b.uyarilar))
     return b
 
@@ -483,7 +594,7 @@ def ek2_ozeti(b: Bilanco, nufus: int | None = None, eslesmeler=None, grup_nufusu
     alanlar = []
     for fonksiyon, (alan, _adet) in b.kullanim.items():
         alanlar.append((fonksiyon, alan))
-    s = Senaryo("plan", "Plan", nufus, alanlar, grup_nufusu=grup_nufusu)
+    s = Senaryo("plan", "Plan", nufus, alanlar, grup_nufusu=grup_nufusu, turler=dict(b.turler))
     out = []
     for r in nip_tablosu([s], eslesmeler):
         if r["tur"] == "toplam" or "hucreler" not in r:
