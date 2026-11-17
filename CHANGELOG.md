@@ -5,6 +5,45 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.15.0] - 2026-11-17
+
+Plan Çiz dışındaki dokuz sayfa Plan Çiz'in düzeyine getirildi. Dört bağımsız denetimin (ağ ve erişim; nüfus, NİP &
+DOP ve Ek-2; veri hazırlama; öğrenci deneyimi) bulguları değer testleriyle düzeltildi; mevzuat yorumu gerektiren
+kararlar `docs/DEVELOPMENT_SET_v1.15.md` içinde K1-K8 olarak kayıtlıdır.
+
+### Eklendi
+- Analiz araçları İptal düğmeli bir ilerleme penceresinde çalışır; algoritmanın uyarıları sonuç penceresinde görünür, iptal edilen koşu katman eklemez, aynı adlı eski çıktının yerine geçer.
+- Ek-2 standart grubu için tek bir "İlçe projeksiyon nüfusu" girdisi (varsayılanı hedef + kırsal nüfus); NİP & DOP, Ek-2 Kıyas, plan bilançosu ve donatı erişimi aynı grubu kullanır. Proje açılınca projeden okunur; Nüfus sayfasındaki aktarma bu değeri yazar.
+- Her sayfanın üstünde kısa bir tanım ve rehberin o sayfaya ait bölümünü açan Rehber düğmesi; rehbere Yollar ve Nüfus sayfalarının adım adım anlatımı eklendi, bütün formüller KaTeX ile yazıldı.
+
+### Değişti
+- Bütün sayfalar Plan Çiz düzeninde: numaralı adımlar, ana düğme girdilerin hemen altında ve 1366×728 ekranda kaydırmadan görünür, sonuçlar ilk çalıştırmada açılır. Panel Plan Çiz sayfasında açılır; her girdinin ipucu var, birimler m, sayılar Türkçe biçimde, etiketler Türkçe ve cümle düzeninde.
+- Sütun tahmini ortaklaştı: ad önce tam, sonra büyük-küçük harf ve Türkçe harf duyarsız aranır ("KAPASİTE", "NÜFUS"); sütun türüne bakılır, alan, m2, area gibi ölçü sütunları kapasite ya da nüfus için kendiliğinden seçilmez; uygun sütun yoksa kutu boş kalır ve sayfa seçilmesini ister.
+- NİP & DOP nüfusu plan bilançosuyla aynı hesaplanır: brüt yapı alanı (konut + yerel donatı + iç yol payı) × Ek-1e kademesi; YogunlukDeger okunur. Yol aksı seçilmezse iç yol payı planın Yolorta'sından alınır.
+- Ek-1e'nin açık uçlu kademelerinde uydurma sınırlar kalktı: seyrek 0-50, çok yüksek 401 (mevcut konutta 601); "Çok Yüksek" artık 251-400 sayılmaz. Kademe dışı YogunlukDeger ve kademesiz konut adı uyarılır (K3, K8).
+- Kullanım sınıfı bütün sayfalarda tek işlevden gelir. MİA, lojistik, toplu işyerleri, yükseköğretim, terminal, günübirlik tesis, endüstriyel gelişme bölgesi, tuzla, rafineri, türbin, doğalgaz ve regülatör, gar ve raylı sistem, havaray ve havai hat istasyonları, toplu taşıma aktarma alanı, şarj istasyonu, fuar, tehlikeli atık tesisi, hayvan barınağı ve kamu hizmet alanı DOP'ta kamu kesintisi sayılmaz, tahsis edilir; kumsal-plaj, makilik-fundalık ve kullanımı devam ettirilerek korunacak alanlar harice ayrılır (K1, K5, K7).
+- Karma alanlarda (ticaret-konut) nüfus alan × YogunlukDeger'dir; boşsa 0 sayılır ve adalar adlarıyla uyarılır (K6). Fonksiyonu konut dışına çevrilen adadaki eski yoğunluk kodu nüfus vermez.
+- Açık-yeşil göstergesi Ek-2 açık-yeşil yeterliliğini gösterir; uydurma %75 eşiği ve "zorunludur" metni kalktı (K2). Etkileşimli raporda brüt yoğunluk Ek-1e tanımıyla hesaplanır.
+- Ağ araçları (2SFCA, izokron, OD, merkezilik) maliyet sütunu açıkça seçilmedikçe yol uzunluğuyla çalışır; eskimiş hazır sütunlar geometriyle denetlenip uyarılır. Noktalar en yakın yol kenarına bağlanır ve bağlanma mesafesi eklenir; kesişen sokaklar düğümlenir; poligon donatıya sınırından erişilir; yola 150 m'den uzak nokta ve kopuk ağ uyarılır. 2SFCA ve izokron yürüme analizidir, tek yön kuralı uygulanmaz. 2SFCA'da nüfus sütunu zorunludur.
+- Yollar: 1. aşamanın kesiti Plan Çiz ile aynıdır (taşıt yolu aksa ortalı, kaldırımlar kendi yanında); Kavşak Kırpma ve Yolorta'dan Platform Plan Çiz kurucusuyla ve onun hızında çalışır (312 parçada 92 s yerine ~10 s), tek geri alma adımı ekler, iptal hiçbir şeyi değiştirmez.
+- Saha/Yapı: KAKS ve ortalama kat brüt inşaat alanından; istihdam ada başına bir kez; MİA, ofis, toplu işyerleri, lojistik ve yükseköğretim gibi iş alanları istihdam alır; kullanım ve kat sütunu seçilir, "2,5" kat okunur; panel algoritmanın KRS denetimini ve uyarılarını kullanır.
+- Processing grupları tutarlı, her aracın yardım metni var; veritabanı aracı birleşik şemayı da üretir; NİP aracında hedef nüfus zorunludur.
+- Kullanımdan kalkmış QGIS yöntemleri temizlendi (138 QgsField(QVariant) çağrısı, 32 katman süzgeci); QGIS 3.44'te DeprecationWarning kalmadı.
+
+### Düzeltildi
+- 2SFCA, izokron, OD ve merkezilik yol katmanındaki eski hazır maliyet sütunlarını (ör. birleştirilip bölünmüş yolda her parçaya kopyalanmış cost_fwd) gerçek maliyet sanıyordu; öğrenci verisinde 2SFCA 1.447 adanın yalnız 7'sini kapsıyordu, şimdi 863'ünü.
+- Merkezilikte yarıçap aradalığı (betweenness) sınırlamıyordu; panel yarıçap kutusunu yok sayıyordu.
+- OD ulaşılamayan çiftleri sessizce atıyordu ve aynı katmanda eşleri siliyordu; köken başına tek ağaçla 1.447 × 7 rotalı OD 317 s yerine ~11 s.
+- Ön cephe bellek katmanında poligon başına birden çok nokta üretiyordu; A/B karşılaştırmasında aynı ağ değişiklik gösteriyordu; merkezilik ve Space Syntax stilleri nesnelerin çoğunu çizmiyordu; EPSG:3857'de mesafeler yer metresi değildi.
+- 2SFCA'da aynı yerdeki iki donatıdan biri aşırı yüklü, öbürü kullanılmıyor görünüyordu; iptal yarım katman bırakıyordu. Araç kendi çıktısında yeniden koşunca özet eski değeri gösteriyordu.
+- Kohortta 75-79 yaş grubunun hayatta kalma oranı yanlıştı (2045'te 80+ %20 düşük); kırılganlık EPSG:3857'de mesafe ve yoğunluğu yanlış ölçüyordu; eksik gösterge nötr puan alır.
+- Nüfus girişinde "87571.0" 875.710 okunuyordu; yüksek göç hızı uyarılmıyordu; kural kutusu açılınca yaya yolculukları değişiyordu; sınır kutusu analiz katmanını kendiliğinden seçebiliyordu; adalar sınırdan büyükken uyarı yoktu.
+- Saha/Yapı'da 3 katlı blok 2,5 katlı, 40 m²'lik 30 dükkân 0 işli görünüyordu; "KULLANIM" sütunu bulunamayınca bütün plan 0 nüfus alıyordu; önceki çıktının üzerinde yeniden koşu eski değerleri bırakıyordu; "Yapı Adaları" bina katmanı sanılabiliyordu.
+- Geometri onarımı onarılan poligonu düşürüyordu; kopya ayıklama öznitelikleri farklı kopyayı ve benzemeyen poligonu siliyordu.
+- Yolların 1. aşamasında sol ve sağ kaldırım yer değiştiriyordu; "12,5" genişlik 12 okunuyordu.
+- Özel KRS sessizce EPSG:5253 oluyordu; e-Plan aktarımı aynı dosyayı farklı yazımda tanımayıp kendi girdisini silebiliyordu.
+- Rehber ve panel metinleri kodla uyuşmuyordu (çıktı adları, yöntemler, olmayan araçlar); ünlem ve abartılı ifadeler kalktı.
+
 ## [1.14.2] - 2026-11-16
 
 ### Düzeltildi
