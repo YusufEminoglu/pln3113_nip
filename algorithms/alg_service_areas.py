@@ -84,13 +84,13 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
 
     def shortHelpString(self):
         return self.tr(
-            "Kentsel Hizmet Alanları ve Yaya İzokron Analizi:\n\n"
-            "5 dk (400 m), 10 dk (800 m) ve 15 dk (1200 m) yürüme izokronları "
-            "(4.8 km/s ortalama yaya hızı). Odak: ilkokullar, sağlık ocakları, açık yeşil alanlar.\n\n"
-            "PlanX gömülü Dijkstra motoru ile caddeler mid-street (tam bütçenin bittiği metrede) "
-            "hassas olarak kırpılır. Her eşik için ayrıca mevzuattaki dairesel etki tamponu (circle) "
-            "çizilir ve PEDSHED ORANI (Ağ Havzası Alanı / Daire Alanı) hesaplanır.\n\n"
-            "0.40 altındaki pedshed değerleri kopuk/izole donatı olarak sınıflandırılır.\n\n"
+            "Kentsel hizmet alanları ve yaya izokronları.\n\n"
+            "5 dk (400 m), 10 dk (800 m) ve 15 dk (1.200 m) yürüme izokronları (4,8 km/sa ortalama yaya "
+            "hızı). Odak: ilkokullar, sağlık ocakları, açık ve yeşil alanlar.\n\n"
+            "PlanX'in Dijkstra motoru yolları yürüme mesafesinin bittiği noktada kırpar. Her eşik için "
+            "mevzuattaki dairesel etki tamponu da çizilir ve pedshed oranı (ağ havzası alanı / daire alanı) "
+            "hesaplanır.\n\n"
+            "Pedshed oranı 0,40 altındaki donatı kopuk ya da izole sayılır.\n\n"
             "Eşikler ve tampon genişliği yer metresidir ve uzunlukla yönlendirmede katmanın birimine "
             "çevrilir (EPSG:3857 gibi ölçekli sistemlerde de doğru; feet birimli KRS reddedilir); alanlar m², uzunluklar m olarak yazılır. "
             "Yürüme analizidir: tek yön sütunu (dir_code) uygulanmaz, her yol iki yönlü yürünür. "
@@ -100,48 +100,49 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
 
     def initAlgorithm(self, config=None):
         self.addParameter(QgsProcessingParameterFeatureSource(
-            self.NETWORK, self.tr("Yol Ağı (Aks Çizgileri)"), [QgsProcessing.SourceType.TypeVectorLine]))
+            self.NETWORK, self.tr("Yol ağı (aks çizgileri)"), [QgsProcessing.SourceType.TypeVectorLine]))
         self.addParameter(QgsProcessingParameterFeatureSource(
-            self.FACILITIES, self.tr("Donatı / Hizmet Noktaları"), [QgsProcessing.SourceType.TypeVectorAnyGeometry]))
+            self.FACILITIES, self.tr("Donatı noktaları ya da poligonları"),
+            [QgsProcessing.SourceType.TypeVectorAnyGeometry]))
         self.addParameter(QgsProcessingParameterField(
-            self.FACILITY_ID, self.tr("Donatı Ad / Kimlik Alanı (Opsiyonel)"),
+            self.FACILITY_ID, self.tr("Donatı ad ya da kimlik sütunu"),
             parentLayerParameterName=self.FACILITIES, optional=True))
         self.addParameter(QgsProcessingParameterString(
             self.BREAKS,
-            self.tr("Yürüme Mesafesi Eşikleri (metre, örn: 400, 800, 1200)"),
+            self.tr("Yürüme eşikleri (m, virgülle; ör. 400, 800, 1200)"),
             "400, 800, 1200"))
         self.addParameter(QgsProcessingParameterEnum(
-            self.COMBINE, self.tr("Analiz Kapsamı"),
-            options=[self.tr("Birleşik Genel Havza (En yakın donatı kazanır)"),
-                     self.tr("Her Donatı İçin Ayrı + Birleşik")],
+            self.COMBINE, self.tr("Analiz kapsamı"),
+            options=[self.tr("Birleşik havza (en yakın donatı)"),
+                     self.tr("Her donatı için ayrı ve birleşik")],
             defaultValue=0))
         self.addParameter(QgsProcessingParameterEnum(
-            self.METHOD, self.tr("İzokron Poligon Üretim Yöntemi"),
-            options=[self.tr("Yol Ağı Tamponu (Street Buffer - Önerilen)"),
-                     self.tr("İçbükey Örtü (Concave Hull - İzokron Blobu)"),
-                     self.tr("Dışbükey Örtü (Convex Hull - Zarf)")],
+            self.METHOD, self.tr("İzokron yöntemi"),
+            options=[self.tr("Yol tamponu (önerilen)"),
+                     self.tr("İçbükey zarf"),
+                     self.tr("Dışbükey zarf")],
             defaultValue=0))
         self.addParameter(QgsProcessingParameterNumber(
-            self.BUFFER, self.tr("Yol Tampon Genişliği (metre)"),
+            self.BUFFER, self.tr("Yol tamponu genişliği (m)"),
             QgsProcessingParameterNumber.Type.Double, 35.0, minValue=1.0))
         self.addParameter(QgsProcessingParameterNumber(
             self.HULL_DETAIL,
-            self.tr("Concave Hull Detayı (0 = sıkı, 1 = konveks)"),
+            self.tr("İçbükey zarf ayrıntısı (0 = sıkı, 1 = dışbükey)"),
             QgsProcessingParameterNumber.Type.Double, 0.3,
             minValue=0.01, maxValue=1.0))
         self.addParameter(QgsProcessingParameterBoolean(
             self.RINGS, self.tr("Bantları halka (fark) olarak üret"), False))
         self.addParameter(QgsProcessingParameterFeatureSink(
-            self.AREAS, self.tr("Hizmet Alanı İzokron Poligonları"),
+            self.AREAS, self.tr("Yürüme izokronları"),
             type=QgsProcessing.SourceType.TypeVectorPolygon))
         self.addParameter(QgsProcessingParameterFeatureSink(
-            self.CIRCLES, self.tr("Mevzuat Dairesel Tamponları (Kuş Uçuşu)"),
+            self.CIRCLES, self.tr("Mevzuat etki daireleri (kuş uçuşu)"),
             type=QgsProcessing.SourceType.TypeVectorPolygon))
         self.addParameter(QgsProcessingParameterFeatureSink(
-            self.EDGES, self.tr("Erişilen Yol Parçaları (Kırpılmış Çizgiler)"),
+            self.EDGES, self.tr("Erişilen yol parçaları"),
             type=QgsProcessing.SourceType.TypeVectorLine))
         self.addParameter(QgsProcessingParameterFeatureSink(
-            self.SUMMARY, self.tr("Pedshed Erişilebilirlik Karnesi"),
+            self.SUMMARY, self.tr("Pedshed erişilebilirlik karnesi"),
             type=QgsProcessing.SourceType.TypeVector))
 
     @staticmethod

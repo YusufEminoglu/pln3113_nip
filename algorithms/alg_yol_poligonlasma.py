@@ -40,38 +40,37 @@ class YolPoligonlasmaAlgorithm(QgsProcessingAlgorithm):
 
     def shortHelpString(self):
         return (
-            "Dış yol sınır çizgileri (left_outer, right_outer) ve köşe yuvarlatma (fillet) yaylarını "
-            "alarak kapalı yol/ada poligonlarına dönüştürür (polygonize). Ardından oluşan poligonları "
-            "referans NİP plan kullanım alanlarıyla en büyük mekânsal çakışma (largest overlap) "
-            "esasına göre birleştirir ve öznitelikleri aktarır."
+            "Dış yol sınır çizgilerini (side: left_outer, right_outer) ve köşe yuvarlatma yaylarını kapalı "
+            "yol ve ada poligonlarına dönüştürür. Sonra her poligonu en çok örtüştüğü NİP plan kullanım "
+            "alanıyla eşler ve onun özniteliklerini aktarır."
         )
 
     def initAlgorithm(self, config=None):
         self.addParameter(
             QgsProcessingParameterFeatureSource(
                 self.INPUT_LINES,
-                'Yol Dış Çizgileri Katmanı (Left/Right Outer ve Yaylar)',
+                'Yol dış sınır çizgileri (sol ve sağ dış çizgi, köşe yayları)',
                 [QgsProcessing.SourceType.TypeVectorLine]
             )
         )
         self.addParameter(
             QgsProcessingParameterFeatureSource(
                 self.INPUT_ZONES,
-                'Referans NİP Plan Kullanım Poligonları Katmanı',
+                'NİP plan kullanım katmanı',
                 [QgsProcessing.SourceType.TypeVectorPolygon]
             )
         )
         self.addParameter(
             QgsProcessingParameterBoolean(
                 self.INCLUDE_MANUAL,
-                'Manuel Çizilmiş veya Niteliksiz Yay Çizgilerini de Dahil Et (Side=NULL / Fillet)',
+                'Elle çizilmiş ya da side değeri boş yay çizgilerini de kat',
                 defaultValue=True
             )
         )
         self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.OUTPUT,
-                'Öznitelikli Yol / Ada Poligonları (Polygon)',
+                'Öznitelikli yol ve ada poligonları',
                 QgsProcessing.SourceType.TypeVectorPolygon
             )
         )
@@ -82,7 +81,7 @@ class YolPoligonlasmaAlgorithm(QgsProcessingAlgorithm):
         include_manual = self.parameterAsBool(parameters, self.INCLUDE_MANUAL, context)
 
         if not source_lines or not source_zones:
-            raise QgsProcessingException("Gerekli girdi katmanları bulunamadı!")
+            raise QgsProcessingException("Girdi katmanları okunamadı.")
 
         # 1. Filtreleme
         feedback.pushInfo("1. Aşama: Yol dış hatları ve köşe yayları filtreleniyor...")
@@ -109,7 +108,7 @@ class YolPoligonlasmaAlgorithm(QgsProcessingAlgorithm):
 
         ext_obj = QgsProcessingUtils.mapLayerFromString(str(lines_to_polygonize), context)
         if ext_obj and ext_obj.featureCount() == 0:
-            raise QgsProcessingException("Filtre sonucunda hiçbir dış çizgi bulunamadı. Lütfen 'side' sütununu kontrol edin!")
+            raise QgsProcessingException("Dış çizgi bulunamadı; 'side' sütununu denetleyin.")
 
         # 2. Poligonlaştırma
         feedback.pushInfo("2. Aşama: Kapalı çizgiler poligon geometrilere dönüştürülüyor...")

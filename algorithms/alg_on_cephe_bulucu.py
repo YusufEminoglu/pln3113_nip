@@ -76,8 +76,7 @@ class OnCepheBulucuAlgorithm(PlanXBaseAlgorithm):
             "Çıktılar:\n"
             "1. En yakın servis yoluna bağlantı çizgisi (ön cephe kenarının orta noktasından yola, "
             "servis_mesafe_m özniteliğiyle)\n"
-            "2. Servis aldığı cephe noktası (ağ analizlerinde 'Nereden / Origin' başlangıç noktası olarak "
-            "kullanılır)\n\n"
+            "2. Servis aldığı cephe noktası (ağ analizlerinde başlangıç noktası olarak kullanılır)\n\n"
             "Azami arama mesafesinden (m) uzak poligonun ön cephesi bulunmaz ve uyarılır. Mesafeler yer "
             "metresidir; coğrafi (derece) ya da feet birimli koordinat sistemi reddedilir (EPSG:3857 gibi "
             "ölçekli sistemlerde mesafe metreye çevrilir). poly_fid poligonun nesne kimliğidir."
@@ -87,21 +86,21 @@ class OnCepheBulucuAlgorithm(PlanXBaseAlgorithm):
         self.addParameter(
             QgsProcessingParameterFeatureSource(
                 self.INPUT_POLYGONS,
-                'Poligon Katmanı (Ada, Parsel veya Bina)',
+                'Ada, parsel ya da bina poligonları',
                 [QgsProcessing.SourceType.TypeVectorPolygon]
             )
         )
         self.addParameter(
             QgsProcessingParameterFeatureSource(
                 self.INPUT_ROADS,
-                'Ulaşım / Yol Aksları Katmanı (Line)',
+                'Yol aksları',
                 [QgsProcessing.SourceType.TypeVectorLine]
             )
         )
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.MAX_DISTANCE,
-                'Azami Arama Mesafesi (m)',
+                'Azami arama mesafesi (m)',
                 QgsProcessingParameterNumber.Type.Double,
                 100.0,
                 minValue=1.0,
@@ -111,14 +110,14 @@ class OnCepheBulucuAlgorithm(PlanXBaseAlgorithm):
         self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.OUTPUT_LINES,
-                'En Yakın Servis Yoluna Bağlantı Çizgileri (Line)',
+                'Servis yoluna bağlantı çizgileri',
                 QgsProcessing.SourceType.TypeVectorLine
             )
         )
         self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.OUTPUT_POINTS,
-                'Servis Aldığı Cephe Noktaları - Origin (Point)',
+                'Ön cephe servis noktaları',
                 QgsProcessing.SourceType.TypeVectorPoint
             )
         )

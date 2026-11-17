@@ -24,6 +24,7 @@ from qgis.core import (
     QgsWkbTypes,
 )
 
+from ..core.arayuz import sayi, yuzde
 from ..core.erisim import ERISIM_ADIMI
 from ..core.planx_engine import Cancelled, baglanti
 from ..core.planx_engine.planx_base import (
@@ -121,13 +122,13 @@ class FacilityAdequacyAlgorithm(PlanXBaseAlgorithm):
 
     def shortHelpString(self):
         return self.tr(
-            "2SFCA Donatı Yeterliliği ve Kapasite-Erişim Analizi:\n\n"
-            "2SFCA (Geliştirilmiş İki Adımlı Yüzen Havza / E2SFCA) Yöntemi:\n"
-            "1. Adım: Donatı kapasitesi (öğrenci, yatak, m²) ile yol ağı havzasındaki ağırlıklı "
-            "nüfus talebi oranlanır (Arz-Talep Oranı R_j).\n"
-            "2. Adım: Her talep noktası (ada nüfus merkezi / konut) için erişilebilir donatıların "
-            "R_j oranları Gauss mesafe azalım fonksiyonuyla toplanır (fca_erisim_skoru).\n\n"
-            "Ağa bağlanma: talep iç noktasından (poligonsa pointOnSurface), donatı sınırından (poligonsa "
+            "Donatı yeterliliği ve kapasite-erişim analizi, geliştirilmiş iki adımlı yüzen havza "
+            "yöntemiyle (2SFCA, E2SFCA).\n"
+            "1. adım: donatı kapasitesi (öğrenci, yatak, m²) yol ağı havzasındaki ağırlıklı nüfus "
+            "talebine oranlanır (arz-talep oranı R_j).\n"
+            "2. adım: her talep noktası (ada nüfus merkezi ya da konut) için erişilebilir donatıların "
+            "R_j oranları Gauss mesafe azalım işleviyle toplanır (fca_erisim_skoru).\n\n"
+            "Ağa bağlanma: talep iç noktasından (poligonda içteki bir noktadan), donatı sınırından (poligonsa "
             "köşeler ve 40 m aralıklı sınır noktaları) en yakın yol kenarına bağlanır; bağlanma mesafesi "
             "ağ mesafesine eklenir. Yol ağına 150 m'den uzak nokta ağ dışı sayılır ve uyarılır. Ortak "
             "köşesi olmayan kesişmeler düğümlenir; ağ birden çok parçaysa ana ağ dışındaki noktalar "
@@ -141,51 +142,53 @@ class FacilityAdequacyAlgorithm(PlanXBaseAlgorithm):
             "exp(-β (d/d0)²) Gauss işlevidir (β = azalım gücü, d0 = azami mesafe). İptal edilen koşu çıktı "
             "yazmaz.\n\n"
             "Çıktılar:\n"
-            "- Donatılar: Orijinal geometri (poligon/nokta), atanan nüfus, doluluk oranı ve durum.\n"
-            "- Talep Alanları: Orijinal ada/bina poligonları veya noktaları (Kapsandı 1/0, ağ mesafesi, 2SFCA skoru).\n"
-            "- Talep Noktaları: Ada/bina merkez noktaları (Nokta katmanı)."
+            "- donatılar: özgün geometri (poligon ya da nokta), atanan nüfus, doluluk oranı ve durum;\n"
+            "- talep: özgün ada ya da bina poligonları ya da noktaları (kapsandi 1/0, ağ mesafesi, 2SFCA "
+            "skoru);\n"
+            "- talep noktaları: ada ya da bina merkez noktaları."
         )
 
     def initAlgorithm(self, config=None):
         self.addParameter(QgsProcessingParameterFeatureSource(
-            self.NETWORK, self.tr("Yol Ağı (Aks Çizgileri)"), [QgsProcessing.SourceType.TypeVectorLine]))
+            self.NETWORK, self.tr("Yol ağı (aks çizgileri)"), [QgsProcessing.SourceType.TypeVectorLine]))
         self.addParameter(QgsProcessingParameterFeatureSource(
-            self.DEMAND, self.tr("Talep / Nüfus Noktaları (Ada Merkezleri veya Binalar)"),
+            self.DEMAND, self.tr("Talep: nüfus noktaları ya da poligonları (adalar ya da binalar)"),
             [QgsProcessing.SourceType.TypeVectorAnyGeometry]))
         self.addParameter(QgsProcessingParameterField(
-            self.POP_FIELD, self.tr("Nüfus Alanı (seçilmezse her nokta 1 kişi; NULL değerler 0 sayılır ve uyarılır)"),
+            self.POP_FIELD, self.tr("Nüfus sütunu (seçilmezse her nokta 1 kişi; boş değer 0 sayılır ve uyarılır)"),
             parentLayerParameterName=self.DEMAND, optional=True,
             type=QgsProcessingParameterField.DataType.Any))
         self.addParameter(QgsProcessingParameterFeatureSource(
-            self.FACILITIES, self.tr("Donatı / Tesis Noktaları"), [QgsProcessing.SourceType.TypeVectorAnyGeometry]))
+            self.FACILITIES, self.tr("Donatı noktaları ya da poligonları"),
+            [QgsProcessing.SourceType.TypeVectorAnyGeometry]))
         self.addParameter(QgsProcessingParameterField(
-            self.FACILITY_ID, self.tr("Donatı Ad / Kimlik Alanı"),
+            self.FACILITY_ID, self.tr("Donatı ad ya da kimlik sütunu"),
             parentLayerParameterName=self.FACILITIES, optional=True,
             type=QgsProcessingParameterField.DataType.Any))
         self.addParameter(QgsProcessingParameterField(
-            self.CAPACITY_FIELD, self.tr("Donatı Kapasite Alanı (Kişi, Yatak, m² vb.)"),
+            self.CAPACITY_FIELD, self.tr("Donatı kapasitesi sütunu (kişi, yatak, m² vb.)"),
             parentLayerParameterName=self.FACILITIES, optional=True,
             type=QgsProcessingParameterField.DataType.Any))
         self.addParameter(QgsProcessingParameterNumber(
-            self.DEFAULT_CAPACITY, self.tr("Varsayılan Donatı Kapasitesi (Kapasite alanı seçilmediğinde)"),
+            self.DEFAULT_CAPACITY, self.tr("Varsayılan kapasite (kapasite sütunu yoksa ya da değeri boşsa)"),
             QgsProcessingParameterNumber.Type.Double, 100.0, minValue=1.0, optional=True))
         self.addParameter(QgsProcessingParameterNumber(
-            self.MAX_COST, self.tr("Maksimum Yürüme / Servis Havzası Mesafesi (metre)"),
+            self.MAX_COST, self.tr("Azami yürüme mesafesi (m)"),
             QgsProcessingParameterNumber.Type.Double, 800.0, minValue=10.0))
         self.addParameter(QgsProcessingParameterNumber(
-            self.FCA_DECAY, self.tr("Gauss Mesafe Azalım Gücü (Decay Strength, 0 = Ağırlıksız)"),
+            self.FCA_DECAY, self.tr("Mesafe azalım gücü β (Gauss; 0 = ağırlıksız)"),
             QgsProcessingParameterNumber.Type.Double, 1.0, minValue=0.0, maxValue=10.0))
         self.addParameter(QgsProcessingParameterFeatureSink(
-            self.OUT_FACILITIES, self.tr("Donatı Yeterlilik ve Yük Durumu (Orijinal Geometri)"),
+            self.OUT_FACILITIES, self.tr("Donatı yeterliliği ve yük durumu"),
             type=QgsProcessing.SourceType.TypeVectorAnyGeometry))
         self.addParameter(QgsProcessingParameterFeatureSink(
-            self.OUT_DEMAND, self.tr("Talep Kapsama ve 2SFCA Erişim Skoru (Orijinal Geometri)"),
+            self.OUT_DEMAND, self.tr("Talep kapsaması ve 2SFCA erişim skoru"),
             type=QgsProcessing.SourceType.TypeVectorAnyGeometry))
         self.addParameter(QgsProcessingParameterFeatureSink(
-            self.OUT_DEMAND_POINTS, self.tr("Talep Merkez / Servis Noktaları (Nokta Çıktısı)"),
+            self.OUT_DEMAND_POINTS, self.tr("Talep merkez noktaları"),
             type=QgsProcessing.SourceType.TypeVectorPoint, optional=True))
         self.addParameter(QgsProcessingParameterFeatureSink(
-            self.OUT_FACILITY_POINTS, self.tr("Donatı Servis Giriş Noktaları (Nokta Çıktısı)"),
+            self.OUT_FACILITY_POINTS, self.tr("Donatı giriş noktaları"),
             type=QgsProcessing.SourceType.TypeVectorPoint, optional=True))
 
     def processAlgorithm(self, parameters, context, feedback):
@@ -467,8 +470,8 @@ class FacilityAdequacyAlgorithm(PlanXBaseAlgorithm):
 
         share_pct = covered_pop / total_pop if total_pop > 0 else 0.0
         feedback.pushInfo(self.tr(
-            f"Kapsanan Nüfus: {covered_pop:.0f} / {total_pop:.0f} (%{share_pct * 100:.1f}); "
-            f"{overloaded} donatıda aşırı yük (kapasite yetersizliği) tespit edildi."))
+            f"Kapsanan nüfus: {sayi(covered_pop)} / {sayi(total_pop)} ({yuzde(share_pct, 1, oran=True)}); "
+            f"{sayi(overloaded)} donatıda aşırı yük (kapasite yetersiz)."))
         feedback.setProgress(100.0)
 
         results = {self.OUT_FACILITIES: f_dest, self.OUT_DEMAND: d_dest}

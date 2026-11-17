@@ -71,16 +71,16 @@ class ErismeHavzasiAlgorithm(QgsProcessingAlgorithm):
 
     def shortHelpString(self):
         return (
-            "Sosyal ve teknik altyapı donatıları (Eğitim, Sağlık, Park, İbadet vb.) için "
-            "iki farklı yaklaşımla etki ve erişim havzası üretir:\n\n"
-            "1. Ağ Tabanlı Gerçek Servis Yolları ve Erişim Havzası: Yol ağı üzerinden yürüyüş mesafesi "
-            "boyunca ulaşılan sokakları (Service Area from Layer) ve gerçek yürüme havzası sınır poligonunu "
-            "(Convex Hull / Isochrone) üretir.\n"
-            "2. MPYY Mevzuat Geometrik Etki Çapı: Mekânsal Planlar Yapım Yönetmeliği standart yarıçaplarına "
-            "göre (örn: 500m yürüme mesafesi) dairesel ve çözülmüş (dissolved) servis etki poligonları üretir.\n\n"
-            "Çıktı poligonlarında Pedshed Kapsama Oranı (Ağ Alanı / MPYY Dairesel Alanı %), "
-            "erişilen yol uzunluğu ve donatı bilgileri yer alır.\n\n"
-            "Mesafeler yol katmanının biriminde (metre) girilir; "
+            "Sosyal ve teknik altyapı donatıları (eğitim, sağlık, park, ibadet vb.) için iki yaklaşımla "
+            "etki ve erişim havzası üretir.\n\n"
+            "1. Ağ tabanlı servis yolları ve erişim havzası: yol ağı üzerinde yürüme mesafesi boyunca "
+            "ulaşılan sokaklar ve yürüme havzasının sınır poligonu (dışbükey ya da içbükey zarf, yol "
+            "koridoru tamponu).\n"
+            "2. MPYY etki çapı: Mekânsal Planlar Yapım Yönetmeliği'nin standart yarıçaplarıyla (ör. 500 m "
+            "yürüme mesafesi) dairesel ve birleştirilmiş etki poligonları.\n\n"
+            "Çıktı poligonlarında pedshed kapsama oranı (ağ alanı / MPYY dairesel alanı, %), erişilen yol "
+            "uzunluğu ve donatı bilgileri yer alır.\n\n"
+            "Mesafeler yol katmanının biriminde (m) girilir; "
             "mesafe_m, alanlar (ha) ve yol uzunluğu yer metresine çevrilerek yazılır (EPSG:3857 gibi ölçekli sistemlerde de doğru). "
             "Coğrafi (derece) ya da feet birimli koordinat sistemli yol katmanı reddedilir. İptal edilen koşu çıktı yazmaz."
         )
@@ -89,21 +89,21 @@ class ErismeHavzasiAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterFeatureSource(
                 self.INPUT_FACILITIES,
-                'Donatı / Hizmet Noktaları veya Poligonları (Okul, Sağlık, Park vb.)',
+                'Donatı noktaları ya da poligonları (okul, sağlık, park vb.)',
                 [QgsProcessing.SourceType.TypeVectorPoint, QgsProcessing.SourceType.TypeVectorPolygon]
             )
         )
         self.addParameter(
             QgsProcessingParameterFeatureSource(
                 self.INPUT_ROADS,
-                'Ulaşım / Yol Aksları Katmanı (Line)',
+                'Yol aksları',
                 [QgsProcessing.SourceType.TypeVectorLine]
             )
         )
         self.addParameter(
             QgsProcessingParameterDistance(
                 self.DISTANCE,
-                'Erişim / Hizmet Etki Mesafesi (Metre)',
+                'Erişim (hizmet etki) mesafesi',
                 parentParameterName=self.INPUT_ROADS,
                 defaultValue=500.0,
                 minValue=50.0,
@@ -113,11 +113,11 @@ class ErismeHavzasiAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterEnum(
                 self.HULL_METHOD,
-                'Erişim Havza Poligonu Tipi',
+                'Erişim havzası poligonu',
                 options=[
-                    'Dışbükey Gövde (Convex Hull - Model ve Standart Havza)',
-                    'İçbükey Gövde (Concave Hull / Alfa Şekli)',
-                    'Yol Koridoru Tamponu (Ribbon Buffer)'
+                    'Dışbükey zarf (standart havza)',
+                    'İçbükey zarf (alfa şekli)',
+                    'Yol koridoru tamponu'
                 ],
                 defaultValue=0
             )
@@ -125,14 +125,14 @@ class ErismeHavzasiAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterBoolean(
                 self.DISSOLVE_POLYGONS,
-                'Tüm Donatıların Erişim Havzalarını Birleştir (Dissolve)',
+                'Bütün donatıların erişim havzalarını birleştir',
                 defaultValue=True
             )
         )
         self.addParameter(
             QgsProcessingParameterDistance(
                 self.SPLIT_SEGMENT_LENGTH,
-                'Ağ Hassasiyeti / Yol Bölme Uzunluğu (Metre, 0=Bölme)',
+                'Yol bölme uzunluğu (ağ hassasiyeti; 0 = bölme)',
                 parentParameterName=self.INPUT_ROADS,
                 defaultValue=25.0,
                 minValue=0.0,
@@ -142,7 +142,7 @@ class ErismeHavzasiAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterDistance(
                 self.TOLERANCE,
-                'Donatı Yola Kenetlenme Toleransı (Metre)',
+                'Donatının yola bağlanma toleransı',
                 parentParameterName=self.INPUT_ROADS,
                 defaultValue=50.0,
                 minValue=1.0,
@@ -152,21 +152,21 @@ class ErismeHavzasiAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterBoolean(
                 self.CALCULATE_NETWORK,
-                'Yol Ağı Üzerinden Gerçek Servis Yollarını ve Havzayı Hesapla',
+                'Yol ağı üzerinden servis yollarını ve havzayı hesapla',
                 defaultValue=True
             )
         )
         self.addParameter(
             QgsProcessingParameterBoolean(
                 self.CALCULATE_BUFFER,
-                'MPYY Mevzuat Dairesel Etki Çapını (Buffer) Hesapla',
+                'MPYY dairesel etki çapını hesapla',
                 defaultValue=True
             )
         )
         self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.OUTPUT_SERVICE_ROADS,
-                'Ağ Servis Yolları (Line)',
+                'Ağ servis yolları',
                 QgsProcessing.SourceType.TypeVectorLine,
                 optional=True
             )
@@ -174,7 +174,7 @@ class ErismeHavzasiAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.OUTPUT_SERVICE_POLYGONS,
-                'Ağ Tabanlı Erişim Havza Poligonu (Polygon)',
+                'Ağ tabanlı erişim havzası',
                 QgsProcessing.SourceType.TypeVectorPolygon,
                 optional=True
             )
@@ -182,7 +182,7 @@ class ErismeHavzasiAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.OUTPUT_DISSOLVED_POLYGONS,
-                'Ağ Tabanlı Çözülmüş / Birleşik Havza (Polygon)',
+                'Ağ tabanlı birleşik havza',
                 QgsProcessing.SourceType.TypeVectorPolygon,
                 optional=True
             )
@@ -190,7 +190,7 @@ class ErismeHavzasiAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.OUTPUT_MPYY_BUFFER,
-                'MPYY Mevzuat Etki Çapı Çözülmüş Tamponu (Polygon)',
+                'MPYY etki çapı (birleşik)',
                 QgsProcessing.SourceType.TypeVectorPolygon,
                 optional=True
             )
@@ -198,7 +198,7 @@ class ErismeHavzasiAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.OUTPUT_MPYY_INDIVIDUAL,
-                'MPYY Mevzuat Bireysel Tamponları (Polygon)',
+                'MPYY etki çapı (donatı başına)',
                 QgsProcessing.SourceType.TypeVectorPolygon,
                 optional=True
             )
@@ -216,7 +216,7 @@ class ErismeHavzasiAlgorithm(QgsProcessingAlgorithm):
         do_buffer = self.parameterAsBool(parameters, self.CALCULATE_BUFFER, context)
 
         if not source_fac or not source_roads:
-            raise QgsProcessingException("Gerekli girdi katmanları bulunamadı!")
+            raise QgsProcessingException("Girdi katmanları okunamadı.")
 
         roads_crs = source_roads.sourceCrs()
         # Coğrafi CRS'te mesafe derecedir (500 "metre" = 500 derece): reddedilir.

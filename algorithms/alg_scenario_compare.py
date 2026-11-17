@@ -27,6 +27,7 @@ from qgis.core import (
     QgsWkbTypes,
 )
 
+from ..core.arayuz import sayi
 from ..core.erisim import ERISIM_ADIMI
 from ..core.planx_engine import baglanti, graphs, isochrone, syntax
 from ..core.planx_engine.planx_base import (
@@ -266,27 +267,27 @@ class ScenarioCompareAlgorithm(PlanXBaseAlgorithm):
         return "nip_scenario_compare"
 
     def displayName(self):
-        return self.tr("6. A/B Senaryo Karşılaştırması (Mevcut vs Meri Plan Fark Haritası)")
+        return self.tr("6. A/B Senaryo Karşılaştırması (Mevcut ve Meri Plan Fark Haritası)")
 
     def shortHelpString(self):
         return self.tr(
-            "Mevcut ve Meri Plan Senaryo Karşılaştırması (A/B Analizi):\n\n"
-            "Mevcut yol ağı (A) ile Meri / Öneri plan yol ağı (B) üzerinde Space Syntax ve "
-            "erişim analizlerini eşzamanlı çalıştırır.\n\n"
-            "Fark Haritası ve Metrikler:\n"
-            "- Delta NACH = Meri NACH - Mevcut NACH (Geçiş ve arter yük değişimi)\n"
-            "- Delta NAIN = Meri NAIN - Mevcut NAIN (Varış/erişilebilirlik potansiyeli değişimi)\n"
-            "- Dört Plan Karar Başlığı:\n"
+            "Mevcut ve meri plan senaryolarının karşılaştırması (A/B).\n\n"
+            "Mevcut yol ağı (A) ile meri ya da öneri plan yol ağı (B) üzerinde Space Syntax ve erişim "
+            "analizlerini birlikte çalıştırır.\n\n"
+            "Fark haritası ve ölçüler:\n"
+            "- NACH farkı = meri NACH − mevcut NACH (geçiş ve arter yükü değişimi)\n"
+            "- NAIN farkı = meri NAIN − mevcut NAIN (varış ve erişilebilirlik potansiyeli değişimi)\n"
+            "- Dört plan kararı başlığı:\n"
             "  1. Ulaşım kademelenmesi revizyonu: İşlemeyen öneri yollar ile aşırı yük altındaki arterler\n"
             "  2. Yayalaştırma ve trafik sakinleştirme: Arasta/MİA çevresindeki sakinleşen veya yayalaştırılacak akslar\n"
-            "  3. Yeni donatı yeri seçimi: Yüksek Delta NAIN odaklarına donatı önceliklendirmesi\n"
+            "  3. Yeni donatı yeri seçimi: NAIN farkı yüksek odaklara donatı önceliği\n"
             "  4. Topolojik ve fiziksel bağlantılar: Kritik darboğazlar ve köprü/altgeçit önerileri\n\n"
             "Eşikler (PlanX 4.23.0 ölçeği; R = 800 m referans ağlarında aynı yüzdelikle türetildi): "
-            f"|dNACH| > {DELTA_NACH_THRESHOLD}, |dNAIN| > {DELTA_NAIN_THRESHOLD}; yeni yol işlemiyor: "
-            f"NACH < {NEW_ROAD_NACH_THRESHOLD} ve NAIN < {NEW_ROAD_NAIN_THRESHOLD}. "
+            f"|dNACH| > {sayi(DELTA_NACH_THRESHOLD, 3)}, |dNAIN| > {sayi(DELTA_NAIN_THRESHOLD, 3)}; yeni yol "
+            f"işlemiyor: NACH < {sayi(NEW_ROAD_NACH_THRESHOLD, 3)} ve NAIN < {sayi(NEW_ROAD_NAIN_THRESHOLD, 3)}. "
             "1.1.6 sonuçlarıyla karşılaştırılamaz. Yarıçap yer metresidir. A ve B aksları bire bir eşlenir: "
             "gerçek orta noktaları (uzunluğun yarısı) 20 m içinde ve boylu boyunca örtüşen (Hausdorff "
-            "<= 20 m) çiftler; aynı ağ iki kez verilirse bütün akslar değişmez çıkar. B bir A sokağını "
+            "uzaklığı en çok 20 m) çiftler; aynı ağ iki kez verilirse bütün akslar değişmez çıkar. B bir A sokağını "
             "yalnız bölüyorsa (parçalar sokak boyunca ve onun en az %90'ını örtüyor) parçalar o sokakla "
             "eşlenir, sokak kapatılmış ya da yeni okunmaz; birleşen parçalar da aynı biçimde eşlenir. "
             "Kapsama satırı 800 m yürüme mesafesidir, tek yön sütunu uygulanmaz. İptal edilen koşu "
@@ -295,28 +296,29 @@ class ScenarioCompareAlgorithm(PlanXBaseAlgorithm):
 
     def initAlgorithm(self, config=None):
         self.addParameter(QgsProcessingParameterFeatureSource(
-            self.NETWORK_A, self.tr("Senaryo A: Mevcut Yol Ağı (Lines)"), [QgsProcessing.SourceType.TypeVectorLine]))
+            self.NETWORK_A, self.tr("Senaryo A: mevcut yol ağı"), [QgsProcessing.SourceType.TypeVectorLine]))
         self.addParameter(QgsProcessingParameterFeatureSource(
-            self.NETWORK_B, self.tr("Senaryo B: Meri / Öneri Plan Yol Ağı (Lines)"), [QgsProcessing.SourceType.TypeVectorLine]))
+            self.NETWORK_B, self.tr("Senaryo B: meri ya da öneri plan yol ağı"),
+            [QgsProcessing.SourceType.TypeVectorLine]))
         self.addParameter(QgsProcessingParameterNumber(
-            self.RADIUS, self.tr("Space Syntax Metrik Yarıçapı (metre)"),
+            self.RADIUS, self.tr("Space Syntax yarıçapı (m)"),
             QgsProcessingParameterNumber.Type.Double, 800.0, minValue=100.0))
         self.addParameter(QgsProcessingParameterFeatureSource(
-            self.FACILITIES, self.tr("Donatı Noktaları (Opsiyonel - Pedshed/Erişim Kıyası İçin)"),
+            self.FACILITIES, self.tr("Donatı noktaları (erişim kıyası için)"),
             [QgsProcessing.SourceType.TypeVectorAnyGeometry], optional=True))
         self.addParameter(QgsProcessingParameterFeatureSource(
-            self.DEMAND, self.tr("Talep / Ada Nüfus Merkezleri (Opsiyonel)"),
+            self.DEMAND, self.tr("Talep: ada nüfus merkezleri"),
             [QgsProcessing.SourceType.TypeVectorAnyGeometry], optional=True))
         self.addParameter(QgsProcessingParameterField(
-            self.POP_FIELD, self.tr("Talep Nüfus Alanı"),
+            self.POP_FIELD, self.tr("Talep nüfus sütunu"),
             parentLayerParameterName=self.DEMAND, optional=True,
             type=QgsProcessingParameterField.DataType.Numeric))
 
         self.addParameter(QgsProcessingParameterFeatureSink(
-            self.DIFF_NETWORK, self.tr("Ağ Fark Haritası (Delta NACH & NAIN Aksları)"),
+            self.DIFF_NETWORK, self.tr("Ağ fark haritası (NACH ve NAIN farkı)"),
             type=QgsProcessing.SourceType.TypeVectorLine))
         self.addParameter(QgsProcessingParameterFeatureSink(
-            self.SUMMARY_TABLE, self.tr("A/B Senaryo Karşılaştırma Karnesi"),
+            self.SUMMARY_TABLE, self.tr("A/B karşılaştırma karnesi"),
             type=QgsProcessing.SourceType.TypeVector))
 
     def _run_syntax(self, network_source, radius, feedback, step_label, context=None, progress=None):

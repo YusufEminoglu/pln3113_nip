@@ -126,7 +126,7 @@ class NipWorkspaceAlgorithm(QgsProcessingAlgorithm):
         load_layers = self.parameterAsBool(parameters, self.LOAD_LAYERS, context)
 
         if not output_file:
-            raise QgsProcessingException("Lütfen geçerli bir çıktı GeoPackage dosya yolu belirleyin!")
+            raise QgsProcessingException("Çıktı GeoPackage dosyasının yolunu verin.")
 
         try:
             crs = plan_krs(crs if crs and crs.isValid() else None)  # boşsa EPSG:5253; coğrafi KRS reddedilir
