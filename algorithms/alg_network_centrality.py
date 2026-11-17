@@ -89,12 +89,15 @@ class NetworkCentralityAlgorithm(PlanXBaseAlgorithm):
 
     def shortHelpString(self):
         return (
-            "Ulaşım ağı üzerinde Multiple Centrality Assessment (Porta et al. 2006) metriklerini hesaplar:\n"
-            "- Degree (Derece): Kavşağa bağlanan yol sayısı.\n"
-            "- Closeness (Yakınlık): Ağdaki tüm noktalara olan ortalama erişim kolaylığı (Wasserman-Faust ve Harmonik).\n"
-            "- Straightness (Doğrusallık): Ağ rotalarının kuş uçuşu düz çizgilere ne kadar yakın olduğu (Şebeke dolaysızlığı).\n"
-            "- Betweenness (Aradalık): En kısa yolların kavşak ve sokaklardan geçme sıklığı (Brandes 2001).\n\n"
-            "Yarıçap (Radius): Analizi yerel bir yürüme (örn: 800 m) veya taşıt (örn: 5000 m) havzası ile sınırlar. 0 = Global ağ ölçeği. "
+            "Ulaşım ağında çoklu merkezilik ölçülerini hesaplar (Multiple Centrality Assessment; Porta ve ark. "
+            "2006):\n"
+            "- derece (degree): kavşağa bağlanan yol sayısı;\n"
+            "- yakınlık (closeness): ağdaki bütün noktalara ortalama erişim kolaylığı (Wasserman-Faust ve "
+            "harmonik);\n"
+            "- doğrusallık (straightness): ağ rotalarının kuş uçuşu doğrulara yakınlığı;\n"
+            "- aradalık (betweenness): en kısa yolların kavşak ve sokaklardan geçme sıklığı (Brandes 2001).\n\n"
+            "Yarıçap analizi yerel bir yürüme (ör. 800 m) ya da taşıt (ör. 5.000 m) havzasıyla sınırlar; 0 = "
+            "bütün ağ. "
             "Yarıçap closeness'ı da betweenness'ı da sınırlar: yalnız yarıçap içindeki en kısa yollar sayılır. "
             "Yarıçap yer metresidir (EPSG:3857 gibi ölçekli sistemlerde de doğru); mesafeler metre olarak hesaplanır. "
             "Maliyet alanı seçilirse yarıçap o alanın biriminde okunur. Maliyet alanı boşsa yol uzunluğu "
@@ -103,21 +106,21 @@ class NetworkCentralityAlgorithm(PlanXBaseAlgorithm):
             "merkeziliği için dir_code'suz yol katmanı verin.\n"
             "Maliyet alanında NULL, sıfır ya da negatif değer varsa işlem durur (uzunluk yerine konmaz). "
             "Örneklem kaynakları deterministiktir (eşit aralıklı); iptal edilen koşu çıktı yazmaz.\n"
-            "Sokak aksları (Line) ve kavşak noktaları (Point) üretilir; ikisi de isteğe bağlıdır, en az biri seçilmelidir."
+            "Aks ve kavşak merkezilikleri ayrı katmanlardır; ikisi de isteğe bağlıdır, en az biri seçilmelidir."
         )
 
     def initAlgorithm(self, config=None):
         self.addParameter(
             QgsProcessingParameterFeatureSource(
                 self.NETWORK,
-                "Ulaşım / Yol Ağı Katmanı (Line)",
+                "Yol ağı katmanı",
                 [QgsProcessing.SourceType.TypeVectorLine]
             )
         )
         self.addParameter(
             QgsProcessingParameterField(
                 self.COST_FIELD,
-                "Maliyet Alanı (Boş = Metrik Uzunluk)",
+                "Maliyet sütunu (boş: yol uzunluğu)",
                 parentLayerParameterName=self.NETWORK,
                 optional=True,
                 type=QgsProcessingParameterField.DataType.Numeric
@@ -126,7 +129,7 @@ class NetworkCentralityAlgorithm(PlanXBaseAlgorithm):
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.RADIUS,
-                "Analiz Yarıçapı Metre (Örn: 800, 5000; 0 = Global)",
+                "Analiz yarıçapı (m; ör. 800, 5000; 0 = bütün ağ)",
                 QgsProcessingParameterNumber.Type.Double,
                 800.0,
                 minValue=0.0
@@ -135,7 +138,7 @@ class NetworkCentralityAlgorithm(PlanXBaseAlgorithm):
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.SAMPLES,
-                "Betweenness Örneklem Kaynak Sayısı (0 = Tam / Kesin Hesap)",
+                "Aradalık örneklemi: kaynak düğüm sayısı (0 = tam hesap)",
                 QgsProcessingParameterNumber.Type.Integer,
                 0,
                 minValue=0
@@ -144,7 +147,7 @@ class NetworkCentralityAlgorithm(PlanXBaseAlgorithm):
         self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.EDGES,
-                "Sokak Aksları Merkezilik Katmanı (Lines)",
+                "Aks merkezilikleri",
                 QgsProcessing.SourceType.TypeVectorLine,
                 optional=True
             )
@@ -152,7 +155,7 @@ class NetworkCentralityAlgorithm(PlanXBaseAlgorithm):
         self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.NODES,
-                "Kavşak Düğümleri Merkezilik Katmanı (Points)",
+                "Kavşak merkezilikleri",
                 QgsProcessing.SourceType.TypeVectorPoint,
                 optional=True
             )

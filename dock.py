@@ -78,6 +78,9 @@ from .core.compat import FIELD_DOUBLE, FIELD_INT, FIELD_STRING, katman_suzgeci
 from .core.cleaner import GeometryCleanerEngine
 from .core.field_estimator import FieldEstimatorEngine
 from .core.nip_calculator import (
+    ONERILEN_SINIR_KIPI,
+    SINIR_KIPI_ACIKLAMALARI,
+    SINIR_KIPLERI,
     NipCalculatorEngine,
     build_distance_area,
     measure_road_polygons,
@@ -3061,7 +3064,7 @@ class TireNipDockWidget(QDockWidget):
             'OUTPUT': 'TEMPORARY_OUTPUT'
         }
         out_layer, uyarilar = self._yol_asamasi(self.btn_run_kavsak, "pln3113:nip_yol_kavsak_trim", params,
-                                                "Kavşak kırpma", f"Kavşak Trim ({layer.name()})",
+                                                "Kavşak kırpma", f"Kavşak kırpma ({layer.name()})",
                                                 style_road_junctions)
         if out_layer is None:
             return
@@ -3183,8 +3186,9 @@ class TireNipDockWidget(QDockWidget):
         self.lbl_proj_result.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.lbl_proj_result.setStyleSheet(note_css("info"))
         self.btn_proj_apply = QPushButton("Hedef nüfusa aktar")
-        self.btn_proj_apply.setToolTip("Hesaplanan nüfusu NİP & DOP sayfasındaki hedef nüfus kutusuna yazar ve o "
-                                       "sayfayı açar.")
+        self.btn_proj_apply.setToolTip("Hesaplanan nüfusu NİP & DOP sayfasında hedef nüfusa ve ilçe projeksiyon "
+                                       "nüfusuna (Ek-2 nüfus grubunu seçen değer) yazar ve o sayfayı açar. "
+                                       "Projeksiyon ilçe toplamı sayılır; kırsal nüfus eklenmez.")
         self.btn_proj_apply.setEnabled(False)
         self.btn_proj_apply.clicked.connect(self._apply_projection_to_target)
         self.wdg_proj_sonuc = self._sonuc_alani(self.lbl_proj_result, self.btn_proj_apply)
@@ -3571,14 +3575,10 @@ class TireNipDockWidget(QDockWidget):
         f_ayrinti.addRow("İkincil sütun:", self.cmb_secondary_fonk_field)
 
         self.cmb_sinir_modu = QComboBox()
-        for metin, veri, ipucu in (
-                ("Sınırla kırp (önerilen)", "clip", "Sınırı aşan adanın yalnız içteki parçası hesaba girer."),
-                ("Sınıra değenlerin tamamı", "intersect", "Sınıra değen adanın tamamı hesaba girer, kesilmez."),
-                ("Yalnız tamamı içeride olanlar", "within", "Sınırı aşan ada hesaba girmez."),
-                ("Ağırlık merkezi içeride olanlar", "centroid",
-                 "Ağırlık merkezi sınır içinde olan adanın tamamı hesaba girer, öteki girmez.")):
-            self.cmb_sinir_modu.addItem(metin, veri)
-            self.cmb_sinir_modu.setItemData(self.cmb_sinir_modu.count() - 1, ipucu, Qt.ItemDataRole.ToolTipRole)
+        for veri, metin in SINIR_KIPLERI.items():  # adlar ve açıklamalar core.nip_calculator'dan (tek yer)
+            self.cmb_sinir_modu.addItem(metin + (" (önerilen)" if veri == ONERILEN_SINIR_KIPI else ""), veri)
+            self.cmb_sinir_modu.setItemData(self.cmb_sinir_modu.count() - 1, SINIR_KIPI_ACIKLAMALARI[veri],
+                                            Qt.ItemDataRole.ToolTipRole)
         self.cmb_sinir_modu.setToolTip("Plan onama sınırını kesen adaların nasıl sayılacağı. Sınırın tamamen "
                                        "dışındaki adalar her kipte analize girmez.")
         f_ayrinti.addRow("Sınır kesişimi:", self.cmb_sinir_modu)
@@ -4686,7 +4686,8 @@ class TireNipDockWidget(QDockWidget):
                 self.bar_dop.setStyleSheet(chunk_css("subtle"))
                 self.lbl_dop_badge.setText(f"{yuzde(dop_val)} GÜVENİLMEZ")
                 self.lbl_dop_badge.setToolTip("Adaların toplamı plan onama sınırından büyük: yol alanı ve DOP "
-                                              "oranı güvenilir değil. 'Sınırla kırp' kipini kullanın.")
+                                              f"oranı güvenilir değil. '{SINIR_KIPLERI[ONERILEN_SINIR_KIPI]}' "
+                                              "kipini kullanın.")
                 self.lbl_dop_badge.setStyleSheet(chip_css())
             elif tone is None:
                 self.bar_dop.setStyleSheet(chunk_css("subtle"))
@@ -4763,12 +4764,7 @@ class TireNipDockWidget(QDockWidget):
 
         s_stats = summary.get("sinir_filtre_ozet")
         if s_stats and s_stats.get("aktif"):
-            mod_names = {
-                "clip": "Sınırla kırp (sınır dışındaki parça atılır)",
-                "intersect": "Sınıra değenlerin tamamı (kesilmez)",
-                "within": "Yalnız tamamı içeride olanlar",
-                "centroid": "Ağırlık merkezi içeride olanlar"
-            }
+            mod_names = SINIR_KIPLERI
             elenen_tone = c["bad"] if s_stats.get('sinir_disi_elenen', 0) > 0 else c["ok"]
             out.append(
                 f"<h4>Plan onama sınırı</h4><p>"
@@ -5966,7 +5962,7 @@ class TireNipDockWidget(QDockWidget):
         f_iso.addRow("Yürüme eşikleri (m):", self.txt_iso_breaks)
         self.cmb_iso_method = QComboBox()
         for metin, ipucu in (
-                ("Yol tamponu (en hassas)", "Erişilen yol parçaları tamponlanır; alan yol ağını izler."),
+                ("Yol tamponu (önerilen)", "Erişilen yol parçaları tamponlanır; alan yol ağını izler."),
                 ("İçbükey zarf", "Erişilen noktaların içbükey zarfı."),
                 ("Dışbükey zarf", "Erişilen noktaların dışbükey zarfı; alanı en geniş gösterir.")):
             self.cmb_iso_method.addItem(metin)

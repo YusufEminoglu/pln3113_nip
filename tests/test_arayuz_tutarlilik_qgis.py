@@ -15,7 +15,8 @@ Denetimler (docs/DEVELOPMENT_SET_v1.15.md, C1-C3):
 - sonuç alanları ilk koşuya kadar kapalı, koşunca açılır;
 - her girdinin (metin, sayı, açılır kutu, katman, sütun, onay kutusu, KRS) ipucu var;
 - arayüz metinlerinde ve dock.py dizgelerinde ünlem, kalın etiketli satır başı (<b>…:</b>), "metre" birimi
-  ve abartılı sözcük yok;
+  ve abartılı sözcük yok; Processing araçlarının etiket, seçenek, çıktı adı ve yardım metinlerinde de yok,
+  İngilizce kalıntı da yok;
 - her sayfanın Rehber düğmesi kullanım rehberini kendi çapasında açar.
 """
 from __future__ import annotations
@@ -453,6 +454,62 @@ def check_metinler_sade_turkce(rig_factory):
 
 
 # ---------------------------------------------------------------------------
+# Processing araçlarının metinleri
+# ---------------------------------------------------------------------------
+#: Processing metinlerinde kalmaması gereken İngilizce ve eski yazımlar. Algoritma kimlikleri ve parametre adları
+#: (kayıtlı modeller onlara bağlı) aranmaz; yalnız kullanıcıya görünen metin. QGIS isteğe bağlı parametreye
+#: "[isteğe bağlı]" ekini kendisi koyar, "Opsiyonel" yazılmaz.
+PROCESSING_YASAK = ("Opsiyonel", "(Line)", "(Lines)", "(Point)", "(Points)", "(Polygon)", "No Geometry",
+                    "MultiLineString", "Street Buffer", "Concave Hull", "Convex Hull", "Decay", "Detour",
+                    "Barrier", "Orijin", "Destinasyon", "Origin", "Dissolve", "Ribbon", "Fillet", "mid-street",
+                    "largest overlap", "polygonize", "(Clip", "(Intersect", "(Within", "(Centroid", " vs ")
+
+
+def _yasak_gecer(yasak, metin) -> bool:
+    """Yasak parça metinde ayrı sözcük olarak geçiyor mu ("Orijin" geçer, Türkçe "Orijinal" geçmez)."""
+    harf = r"[^\W\d_]"
+    once = rf"(?<!{harf})" if yasak[:1].isalpha() else ""
+    sonra = rf"(?!{harf})" if yasak[-1:].isalpha() else ""
+    return re.search(once + re.escape(yasak) + sonra, metin) is not None
+
+
+def _processing_metinleri():
+    """(nerede, metin): eklenti sağlayıcısındaki her aracın parametre etiketleri, seçenekleri, çıktı adları ve
+    yardım metni."""
+    saglayici = QgsApplication.processingRegistry().providerById("pln3113")
+    out = []
+    for alg in sorted(saglayici.algorithms() if saglayici else [], key=lambda a: a.id()):
+        ad = alg.id().split(":")[-1]
+        out.append((f"{ad} adı", alg.displayName()))
+        out.append((f"{ad} yardımı", alg.shortHelpString() or ""))
+        for p in alg.parameterDefinitions():
+            out.append((f"{ad}.{p.name()}", p.description()))
+            if hasattr(p, "options") and callable(p.options):
+                out += [(f"{ad}.{p.name()} seçeneği", o) for o in p.options()]
+        out += [(f"{ad} çıktısı {o.name()}", o.description()) for o in alg.outputDefinitions()]
+    return out
+
+
+def check_processing_metinleri_sade_turkce(rig_factory):
+    """Processing araçlarının parametre etiketleri, seçenekleri, çıktı adları ve yardım metinlerinde ünlem, kalın
+    etiketli satır başı, "metre" birimi, abartı ve İngilizce kalıntı yok ("(Line)", "Street Buffer", "Decay
+    Strength", "Opsiyonel" ...); C aşamasından önce Ağ, yol ve NİP araçlarının etiketlerinde vardı."""
+    rig = rig_factory()  # eklenti yüklenince sağlayıcı kaydolur
+    try:
+        metinler = _processing_metinleri()
+    finally:
+        rig.close()
+    check(len(metinler) > 200, f"yalnız {len(metinler)} Processing metni okundu (sağlayıcı kayıtlı mı?)")
+    problems = []
+    for nerede, metin in metinler:
+        sorunlar = _metin_sorunlari(metin) + [f"İngilizce ya da eski yazım ({y.strip()})"
+                                             for y in PROCESSING_YASAK if _yasak_gecer(y, metin)]
+        problems += [f"{nerede}: {s}: {_sade(metin).strip()[:60]!r}" for s in sorunlar]
+    fail_if(problems)
+    return f"{len(metinler)} Processing metni temiz"
+
+
+# ---------------------------------------------------------------------------
 # Rehber düğmeleri
 # ---------------------------------------------------------------------------
 def check_rehber_dugmeleri_sayfanin_bolumunu_acar(rig_factory):
@@ -500,6 +557,7 @@ CHECKS = (
     check_sonuc_alanlari_ilk_kosuya_kadar_kapali,
     check_her_girdinin_ipucu_var,
     check_metinler_sade_turkce,
+    check_processing_metinleri_sade_turkce,
     check_rehber_dugmeleri_sayfanin_bolumunu_acar,
 )
 

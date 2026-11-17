@@ -1204,12 +1204,12 @@ def test_yollar_paneli():
             len(bir) == 1 and bilgi and "1 aksta genişlik okunamadı ('20 m'); varsayılan 15 m kullanıldı."
             in bilgi[-1], kutular.metin()[-300:])
         d._on_run_kavsak_trim()
-        iki = proje.mapLayersByName("Kavşak Trim (Yol Platformu (yol_akslari))")
+        iki = proje.mapLayersByName("Kavşak kırpma (Yol Platformu (yol_akslari))")
         _ok("2. aşama panelden: kavşak çizgileri katmanı eklenir", len(iki) == 1 and iki[0].featureCount() > 0,
             kutular.metin()[-200:])
         d.cmb_poly_plan_layer.setLayer(plan)
         d._on_run_road_polygonize()
-        uc = proje.mapLayersByName("Poligonlaşan Yollar/Adalar (Kavşak Trim (Yol Platformu (yol_akslari)))")
+        uc = proje.mapLayersByName("Poligonlaşan Yollar/Adalar (Kavşak kırpma (Yol Platformu (yol_akslari)))")
         alanlar = [f.geometry().area() for f in uc[0].getFeatures()] if uc else []
         beklenen = 85 * 85 - 4 * 64 * (1 - 3.141592653589793 / 4)
         _ok(f"3. aşama panelden: çevrili ada {beklenen:.0f} m²", len(alanlar) == 1 and abs(alanlar[0] - beklenen) < 10,

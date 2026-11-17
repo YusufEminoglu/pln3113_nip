@@ -114,7 +114,7 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
 
     def shortHelpString(self):
         return (
-            "1/5000 NİP yol orta aksı çizgilerinden, yol genişliği, refüj ve tretuvar/kaldırım "
+            "1/5000 NİP yol orta aksı çizgilerinden, yol genişliği, refüj ve kaldırım "
             "ölçülerine göre otomatik olarak paralel yol sınırlarını, refüj kenarlarını ve "
             "kaldırım bordür çizgilerini üretir.\n\n"
             "Sol ve sağ aksın çizim yönüne göredir (doğuya giden aksta sol kuzeydir). Kesit Plan Çiz "
@@ -122,21 +122,22 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
             "kaldırımlar farklıysa yol aksa göre simetrik değildir. Genişlik sütunlarında ondalık virgül "
             "okunur (12,5); okunamayan değerde (ör. '20 m') varsayılan genişlik kullanılır ve uyarı "
             "verilir; genişliği 0 olan ya da kaldırım ve refüjün sığmadığı yol atlanır. Sütun seçilmezse "
-            "varsayılan genişlik uygulanır."
+            "varsayılan genişlik uygulanır; kaldırım ve refüj sütunu seçilmezse ya da değeri boşsa yandaki "
+            "varsayılan değer kullanılır."
         )
 
     def initAlgorithm(self, config=None):
         self.addParameter(
             QgsProcessingParameterFeatureSource(
                 self.INPUT,
-                'Yol Orta Çizgi Katmanı (Line)',
+                'Aks katmanı (yol orta çizgisi)',
                 [QgsProcessing.SourceType.TypeVectorLine]
             )
         )
         self.addParameter(
             QgsProcessingParameterField(
                 self.FIELD_YOL_TIPI,
-                'Yol Tipi / Hiyerarşi Sütunu (Opsiyonel)',
+                'Yol tipi sütunu',
                 parentLayerParameterName=self.INPUT,
                 type=QgsProcessingParameterField.DataType.String,
                 optional=True
@@ -145,7 +146,7 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterField(
                 self.FIELD_GENISLIK,
-                'Yol Toplam Genişliği Sütunu (örn: yolGenislik2 veya genislik)',
+                'Genişlik sütunu (yolun toplam genişliği; ör. yolGenislik2)',
                 parentLayerParameterName=self.INPUT,
                 optional=True
             )
@@ -153,7 +154,7 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.DEFAULT_GENISLIK,
-                'Sütun Yoksa Varsayılan Yol Genişliği (m)',
+                'Varsayılan genişlik (m)',
                 QgsProcessingParameterNumber.Type.Double,
                 defaultValue=15.0,
                 minValue=3.0,
@@ -163,7 +164,7 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterField(
                 self.FIELD_REFUJ,
-                'Refüj Genişliği Sütunu (Opsiyonel - örn: refujGenislik)',
+                'Refüj genişliği sütunu (ör. refujGenislik)',
                 parentLayerParameterName=self.INPUT,
                 optional=True
             )
@@ -171,7 +172,7 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterField(
                 self.FIELD_SOL_KALDIRIM,
-                'Sol Kaldırım Genişliği Sütunu (Opsiyonel - örn: solKaldirimGenislik)',
+                'Sol kaldırım genişliği sütunu (ör. solKaldirimGenislik)',
                 parentLayerParameterName=self.INPUT,
                 optional=True
             )
@@ -179,7 +180,7 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterField(
                 self.FIELD_SAG_KALDIRIM,
-                'Sağ Kaldırım Genişliği Sütunu (Opsiyonel - örn: sagKaldirimGenislik)',
+                'Sağ kaldırım genişliği sütunu (ör. sagKaldirimGenislik)',
                 parentLayerParameterName=self.INPUT,
                 optional=True
             )
@@ -187,7 +188,7 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.DEFAULT_KALDIRIM,
-                'Sütun Yoksa Kaldırım Genişliği (m, her iki yan)',
+                'Kaldırım genişliği, her iki yan (m)',
                 QgsProcessingParameterNumber.Type.Double,
                 defaultValue=0.0,
                 minValue=0.0,
@@ -197,7 +198,7 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.DEFAULT_REFUJ,
-                'Sütun Yoksa Refüj Genişliği (m)',
+                'Orta refüj (m)',
                 QgsProcessingParameterNumber.Type.Double,
                 defaultValue=0.0,
                 minValue=0.0,
@@ -207,7 +208,7 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.OUTPUT,
-                'Üretilen Yol Platform Katmanı (MultiLineString)',
+                'Yol platformu çizgileri',
                 QgsProcessing.SourceType.TypeVectorLine
             )
         )
@@ -215,7 +216,7 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
     def processAlgorithm(self, parameters, context, feedback):
         source = self.parameterAsSource(parameters, self.INPUT, context)
         if not source:
-            raise QgsProcessingException("Girdi katmanı bulunamadı!")
+            raise QgsProcessingException("Girdi katmanı okunamadı.")
 
         col_yol_tipi = self.parameterAsString(parameters, self.FIELD_YOL_TIPI, context)
         def_genislik = self.parameterAsDouble(parameters, self.DEFAULT_GENISLIK, context)

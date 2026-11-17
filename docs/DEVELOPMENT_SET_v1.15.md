@@ -121,7 +121,7 @@ Kabul: [diken, sıfır alan, geçerli] → 2 nesne; yalnız öznitelikleri aynı
 
 B3.3 Yollar: aşama 1'de sol ve sağ kaldırım yer değiştiriyor (işaret); aşama 2 ve toplu platform Plan Çiz
 motoruna (`_yollari_kur`) bağlanır (312 parça 92 s → 10 s altı), tek geri alma adımı, iptal geri alır;
-genişlikte "12,5" ve "20 m" okunur, okunamayan uyarılır.
+genişlikte "12,5" okunur; okunamayan değer (ör. "20 m") okunmaz, varsayılan genişlikle alınır ve uyarılır.
 
 B3.4 Veritabanı ve dışa aktarım: özel KRS korunur, coğrafi KRS reddedilir, e-Plan aktarımı büyük-küçük
 harf farklı yolda kendi girdisini silmez, kaydedilmemiş düzenleme uyarılır.

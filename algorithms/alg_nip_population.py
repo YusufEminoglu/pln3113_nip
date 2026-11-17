@@ -26,6 +26,9 @@ from qgis.core import (
 from ..core.compat import FIELD_DOUBLE, FIELD_INT, FIELD_STRING
 from ..core.nip_calculator import (
     ASGARI_TANINAN_PAY,
+    ONERILEN_SINIR_KIPI,
+    SINIR_KIPI_ACIKLAMALARI,
+    SINIR_KIPLERI,
     FonksiyonSutunuHatasi,
     NipCalculatorEngine,
     HesapIptalEdildi,
@@ -47,8 +50,8 @@ def _kayitli_ilce_nufusu(project=None) -> int:
 
 
 KIYAS_SECENEKLERI = [
-    ("yok", "Yok (yalnız hesaplanan nüfus - Türkiye geneli varsayılan)"),
-    ("tire", "Tire örneği (1997 planı, TÜİK 2015 ve 2025 referansları)"),
+    ("yok", "Kıyas verisi yok"),
+    ("tire", "Örnek: Tire (İzmir) tarihsel nüfusu"),
 ]
 
 
@@ -84,15 +87,15 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterEnum(
                 self.ANALYSIS_MODE,
-                'Analiz Modu / Kapsam',
-                options=['Nazım İmar Planı (NİP - Öneri / Revizyon)', 'Fiziki Mevcut Durum (TUCBS / Arazi Kullanımı)'],
+                'Analiz türü',
+                options=['Nazım imar planı (öneri ya da revizyon)', 'Fiziki mevcut durum (TUCBS arazi kullanımı)'],
                 defaultValue=0
             )
         )
         self.addParameter(
             QgsProcessingParameterField(
                 self.FONKSIYON_FIELD,
-                'Birincil Fonksiyon / TUCBS Sütunu (Örn: Ort__Detay, Ort_Detay veya tucbs_sinifi)',
+                'Fonksiyon sütunu (ör. Ort__Detay, Ort_Detay ya da tucbs_sinifi)',
                 parentLayerParameterName=self.INPUT,
                 type=QgsProcessingParameterField.DataType.String
             )
@@ -100,7 +103,7 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterField(
                 self.SECONDARY_FONKSIYON_FIELD,
-                'Tamamlayıcı / İkincil Fonksiyon Sütunu (Opsiyonel - örn: arazi_kullanim_tanimi)',
+                'İkincil sütun (fonksiyonu boş nesnelerde okunur; ör. arazi_kullanim_tanimi)',
                 parentLayerParameterName=self.INPUT,
                 type=QgsProcessingParameterField.DataType.String,
                 optional=True
@@ -109,7 +112,7 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterVectorLayer(
                 self.SINIR_LAYER,
-                'Plan Onama Sınırı Katmanı (Opsiyonel - Geometrik Yol ve Kesin DOP Hesabı)',
+                'Plan onama sınırı (verilirse yol alanı sınırdan ölçülür, DOP yasal sınırla karşılaştırılır)',
                 [QgsProcessing.SourceType.TypeVectorPolygon],
                 optional=True
             )
@@ -117,20 +120,18 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterEnum(
                 self.SINIR_MODU,
-                'Plan Sınırıyla Kesişen Poligonların İşleme Alınma Yöntemi (Sınır Dışındakiler Otomatik Elenir)',
-                options=[
-                    'Sınırla Kırp / Kes (Clip - Sınır dışında kalan parça atılır, net iç alan hesaplanır)',
-                    'Sınıra Değenleri Dahil Et (Intersect - Sınırı kesen poligonun tamamı korunur)',
-                    'Sınırı Aşanları Hariç Tut (Within - Sınırı taşan ada tamamen elenir)',
-                    'Ağırlık Merkezine Göre (Centroid - Merkez noktası sınır içindeyse dahil edilir)'
-                ],
+                'Sınır kesişimi (sınırın tamamen dışındaki adalar her kipte elenir)',
+                # Sıra sinir_modu_map ile aynı; adlar ve açıklamalar core.nip_calculator'dan (panel de aynı)
+                options=[f"{SINIR_KIPLERI[k]}{' (önerilen)' if k == ONERILEN_SINIR_KIPI else ''}: "
+                         f"{SINIR_KIPI_ACIKLAMALARI[k][0].lower()}{SINIR_KIPI_ACIKLAMALARI[k][1:].rstrip('.')}"
+                         for k in ("clip", "intersect", "within", "centroid")],
                 defaultValue=0
             )
         )
         self.addParameter(
             QgsProcessingParameterVectorLayer(
                 self.YOL_LAYER,
-                'Ulaşım / Yol Aksları Katmanı (Opsiyonel - Ortalama Yol Genişliği Analizi)',
+                'Yol aksları (ortalama yol genişliği ve iç yol payı için)',
                 [QgsProcessing.SourceType.TypeVectorLine],
                 optional=True
             )
@@ -138,7 +139,7 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterVectorLayer(
                 self.YOL_POLIGON_LAYER,
-                'Yol Platformu Poligonları (Opsiyonel - yol alanı tahmin yerine bu poligonlardan ölçülür)',
+                'Yol platformu poligonları (yol alanı tahmin yerine bunlardan ölçülür)',
                 [QgsProcessing.SourceType.TypeVectorPolygon],
                 optional=True
             )
@@ -147,7 +148,7 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.PROJ_NUFUS,
-                'Hedef Yılı Projeksiyon Nüfusu (Kişi, zorunlu)',
+                'Hedef nüfus (kişi)',
                 QgsProcessingParameterNumber.Type.Integer,
                 minValue=1
             )
@@ -155,7 +156,7 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.KIRSAL_NUFUS,
-                'Kırsal / Plan Dışı Nüfus Eki (Kişi; ilçe toplamı için, 0 = eklenmez; Tire örneği 26000)',
+                'Kırsal nüfus (kişi; ilçe toplamına eklenir, 0 = yok; Tire örneği 26.000)',
                 QgsProcessingParameterNumber.Type.Integer,
                 defaultValue=0,
                 minValue=0
@@ -165,8 +166,8 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.ILCE_NUFUS,
-                'İlçe Projeksiyon Nüfusu (Ek-2 nüfus grubunu seçer; 0 = projede kayıtlı değer, o da yoksa '
-                'hedef + kırsal nüfus)',
+                'İlçe projeksiyon nüfusu (Ek-2 nüfus grubunu seçer; 0 = projede kayıtlı değer, o da yoksa '
+                'hedef + kırsal)',
                 QgsProcessingParameterNumber.Type.Integer,
                 defaultValue=_kayitli_ilce_nufusu(),
                 minValue=0,
@@ -176,7 +177,7 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterEnum(
                 self.KIYAS_REFERANSI,
-                'Tarihsel Nüfus Kıyas Referansları',
+                'Nüfus kıyaslaması',
                 options=[label for _, label in KIYAS_SECENEKLERI],
                 defaultValue=0
             )
@@ -184,7 +185,7 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.TAHMINI_YOL_PAYI,
-                'Sınır Yokken Tahmini Yol Payı (harice ayrılanlar dışındaki adalara oran; sonuç TAHMİNİ '
+                'Sınır yokken tahmini yol payı (harice ayrılanlar dışındaki adalara oran; sonuç TAHMİNİ '
                 'etiketlenir)',
                 QgsProcessingParameterNumber.Type.Double,
                 defaultValue=0.18,
@@ -195,14 +196,14 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.OUTPUT_LAYER,
-                'NİP Nüfus, Donatı ve Ulaşım Analiz Katmanı (Vektör)',
+                'NİP nüfus, donatı ve ulaşım analizi',
                 QgsProcessing.SourceType.TypeVectorPolygon
             )
         )
         self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.OUTPUT_DOP,
-                'KÖ - DOP ve Kamu-Özel Dengesi Hesap Özeti',
+                'DOP ve kamu-özel dengesi',
                 QgsProcessing.SourceType.TypeVector,
                 optional=True
             )
@@ -210,7 +211,7 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.OUTPUT_KENT_KARAKTER,
-                'Kent Karakter Tablosu (Kişi Başı m² Metrikleri)',
+                'Kent karakteri (kişi başı m²)',
                 QgsProcessing.SourceType.TypeVector,
                 optional=True
             )
@@ -218,7 +219,7 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.OUTPUT_FONKSIYON_DAGILIM,
-                'KÖ - Detaylı Fonksiyon ve Alan Dağılım Tablosu',
+                'Fonksiyon ve alan dağılımı',
                 QgsProcessing.SourceType.TypeVector,
                 optional=True
             )
@@ -226,7 +227,7 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.OUTPUT_EK2,
-                'MPYY Ek-2 Donatı Yeterlilik Tablosu',
+                'Ek-2 donatı yeterliliği',
                 QgsProcessing.SourceType.TypeVector,
                 optional=True
             )
@@ -234,7 +235,7 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.OUTPUT_KIYAS,
-                'Tarihsel Nüfus Kıyaslama Tablosu',
+                'Nüfus kıyaslaması tablosu',
                 QgsProcessing.SourceType.TypeVector,
                 optional=True
             )
@@ -254,7 +255,7 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
         yol_poligon_layer = self.parameterAsVectorLayer(parameters, self.YOL_POLIGON_LAYER, context)
 
         if not layer:
-            raise QgsProcessingException("Girdi katmanı bulunamadı!")
+            raise QgsProcessingException("Girdi katmanı okunamadı.")
         if sinir_layer is not None and sinir_layer.id() == layer.id():
             raise QgsProcessingException("Plan onama sınırı olarak analiz katmanı seçili. Sınır için plan "
                                          "onama sınırı poligonunu seçin ya da boş bırakın.")

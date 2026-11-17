@@ -53,6 +53,22 @@ VARSAYILAN_ELIPSOIT = "EPSG:7030"  # WGS 84 elipsoidi
 VARSAYILAN_TAHMINI_YOL_PAYI = 0.18
 DOP_YASAL_SINIR = DOP_YASAL_SINIR_YUZDE
 
+#: Plan onama sınırını kesen adaların sayılma kipleri (sinir_modu -> ad), Processing aracındaki sırayla. Panel,
+#: Processing aracı, uyarılar ve raporlar adı buradan alır.
+SINIR_KIPLERI = {
+    "clip": "Sınırla kırp",
+    "intersect": "Sınıra değenlerin tamamı",
+    "within": "Yalnız tamamı içeride olanlar",
+    "centroid": "Ağırlık merkezi içeride olanlar",
+}
+SINIR_KIPI_ACIKLAMALARI = {
+    "clip": "Sınırı aşan adanın yalnız içteki parçası hesaba girer.",
+    "intersect": "Sınıra değen adanın tamamı hesaba girer, kesilmez.",
+    "within": "Sınırı aşan ada hesaba girmez.",
+    "centroid": "Ağırlık merkezi sınır içinde olan adanın tamamı hesaba girer, öteki girmez.",
+}
+ONERILEN_SINIR_KIPI = "clip"
+
 
 class HesapIptalEdildi(Exception):
     """Kullanıcı işlemi iptal etti; hiçbir çıktı yazılmamalıdır."""
@@ -815,8 +831,8 @@ class NipCalculatorEngine:
                 uyarilar.append(
                     f"Adaların toplamı plan onama sınırından büyük ({sayi(adalar_toplam_m2)} m² > "
                     f"{sayi(toplam_plan_alani_m2)} m²): sınırı aşan adaların tamamı sayıldı ya da adalar "
-                    "çakışıyor. Yol alanı ve DOP oranı bu durumda güvenilir değil; 'Sınırla Kırp' kipini "
-                    "kullanın ve çakışan adaları düzeltin.")
+                    f"çakışıyor. Yol alanı ve DOP oranı bu durumda güvenilir değil; "
+                    f"'{SINIR_KIPLERI[ONERILEN_SINIR_KIPI]}' kipini kullanın ve çakışan adaları düzeltin.")
             if yol_olculdu:
                 # Çizilmiş yol platformu: yol alanı poligonlardan; sınırda kalan boşluk ayrıca raporlanır
                 hesaplanan_yol_m2 = olculen_yol_m2

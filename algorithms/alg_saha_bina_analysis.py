@@ -118,7 +118,7 @@ class SahaBinaAnalysisAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.HANEHALKI,
-                'TÜİK Ortalama Hanehalkı Büyüklüğü (il/ilçe değerinizi girin; Tire örneği 2.85)',
+                'Ortalama hanehalkı büyüklüğü (TÜİK il ya da ilçe değeri; Tire örneği 2,85)',
                 QgsProcessingParameterNumber.Type.Double,
                 defaultValue=2.85,
                 minValue=1.0,
@@ -172,7 +172,7 @@ class SahaBinaAnalysisAlgorithm(QgsProcessingAlgorithm):
         kat_alani = self.parameterAsString(parameters, self.KAT_ALANI, context) or None
 
         if not ada_layer or not bina_layer:
-            raise QgsProcessingException("Ada veya bina katmanı yüklenemedi!")
+            raise QgsProcessingException("Ada ya da bina katmanı okunamadı.")
         if ada_layer.id() == bina_layer.id() or ada_layer.source() == bina_layer.source():
             raise QgsProcessingException(AYNI_KATMAN)
 

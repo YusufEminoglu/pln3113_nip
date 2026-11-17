@@ -75,15 +75,13 @@ class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
 
     def shortHelpString(self):
         return (
-            "Ulaşım ağı üzerinden Menşe (Orijin) ve Hedef (Destinasyon) çiftleri arasında tam "
-            "ağ maliyet matrisi, kuş uçuşu arzu hatları ve en kısa ağ rotalarını üretir.\n\n"
-            "Ulaşım ve Ağ Analizi Standartları:\n"
-            "- Orijin: Konut mahalleleri, ada ağırlık merkezleri veya nüfus yoğunluk odakları.\n"
-            "- Destinasyon: MİA (Merkezi İş Alanı), Sanayi, Hastane, Terminal/Otogar odakları.\n"
-            "- Detour Ratio (Sapma Oranı) = Ağ Mesafesi / Kuş Uçuşu Mesafe.\n"
-            "- 1.35 üzeri detour oranına sahip akslar 'Kritik Engel / Barrier' olarak bayraklanır "
-            "(Demiryolu, dere veya topoğrafik kopuklukların tespiti için kullanılır).\n\n"
-            "Maliyet alanı boşsa yol uzunluğu (metre) kullanılır; hazır cost_fwd/cost_rev sütunları "
+            "Yol ağı üzerinde başlangıç (menşe) ve hedef noktası çiftleri arasında ağ maliyet matrisi, kuş "
+            "uçuşu arzu hatları ve en kısa ağ rotaları üretir.\n\n"
+            "- Başlangıç noktaları: konut mahalleleri, ada ağırlık merkezleri ya da nüfus yoğunluk odakları.\n"
+            "- Hedef noktaları: MİA (merkezi iş alanı), sanayi, hastane, terminal ve otogar.\n"
+            "- Sapma oranı = ağ mesafesi / kuş uçuşu mesafe; 1,35 ve üstü çiftler kritik engel sayılır "
+            "(demiryolu, dere ya da topoğrafik kopuklukları gösterir).\n\n"
+            "Maliyet alanı boşsa yol uzunluğu (m) kullanılır; hazır cost_fwd/cost_rev sütunları "
             "kendiliğinden kullanılmaz, geometriyle uyuşmuyorlarsa uyarılır. Tek yön sütunu (dir_code: 1 "
             "çizim yönünde, -1 ters yönde tek yön) taşıt ağı olarak uygulanır; yaya OD'si için dir_code'suz "
             "yol katmanı verin.\n\n"
@@ -100,21 +98,21 @@ class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
         self.addParameter(
             QgsProcessingParameterFeatureSource(
                 self.NETWORK,
-                "Ulaşım / Yol Ağı Katmanı (Line)",
+                "Yol ağı katmanı",
                 [QgsProcessing.SourceType.TypeVectorLine]
             )
         )
         self.addParameter(
             QgsProcessingParameterFeatureSource(
                 self.ORIGINS,
-                "Orijin Noktaları (Konut Mahalleleri / Ada Merkezleri)",
+                "Başlangıç noktaları (konut mahalleleri, ada merkezleri)",
                 [QgsProcessing.SourceType.TypeVectorAnyGeometry]
             )
         )
         self.addParameter(
             QgsProcessingParameterField(
                 self.ORIGIN_ID,
-                "Orijin Kimlik / Ad Alanı",
+                "Başlangıç ad ya da kimlik sütunu",
                 parentLayerParameterName=self.ORIGINS,
                 optional=True
             )
@@ -122,7 +120,7 @@ class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
         self.addParameter(
             QgsProcessingParameterFeatureSource(
                 self.DESTINATIONS,
-                "Destinasyon Noktaları (MİA, Sanayi, Hastane, Otogar)",
+                "Hedef noktaları (MİA, sanayi, hastane, otogar)",
                 [QgsProcessing.SourceType.TypeVectorAnyGeometry],
                 optional=True
             )
@@ -130,7 +128,7 @@ class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
         self.addParameter(
             QgsProcessingParameterField(
                 self.DEST_ID,
-                "Destinasyon Kimlik / Ad Alanı (Boş = Orijin Adı)",
+                "Hedef ad ya da kimlik sütunu (boş: başlangıç adı)",
                 parentLayerParameterName=self.DESTINATIONS,
                 optional=True
             )
@@ -138,7 +136,7 @@ class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
         self.addParameter(
             QgsProcessingParameterField(
                 self.COST_FIELD,
-                "Yol Ağı Maliyet Alanı (Boş = Metrik Uzunluk)",
+                "Maliyet sütunu (boş: yol uzunluğu)",
                 parentLayerParameterName=self.NETWORK,
                 optional=True,
                 type=QgsProcessingParameterField.DataType.Numeric
@@ -147,7 +145,7 @@ class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.CUTOFF,
-                "Maksimum Ağ Mesafesi / Maliyet Kesme Limiti (0 = Sınırsız)",
+                "Kesme sınırı: azami ağ mesafesi ya da maliyet (0 = sınırsız)",
                 QgsProcessingParameterNumber.Type.Double,
                 0.0,
                 minValue=0.0
@@ -156,7 +154,7 @@ class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.BARRIER_RATIO,
-                "Engel (Barrier) Eşiği Detour Oranı (Eşik = 1.35)",
+                "Engel eşiği: sapma oranı (varsayılan 1,35)",
                 QgsProcessingParameterNumber.Type.Double,
                 1.35,
                 minValue=1.0,
@@ -166,7 +164,7 @@ class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
         self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.MATRIX,
-                "OD Maliyet Matrisi Tablosu (No Geometry)",
+                "OD maliyet matrisi (tablo)",
                 QgsProcessing.SourceType.TypeVector,
                 optional=True
             )
@@ -174,7 +172,7 @@ class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
         self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.DESIRE_LINES,
-                "Kuş Uçuşu Arzu Hatları ve Engel Analizi (Lines)",
+                "Arzu hatları ve engeller",
                 QgsProcessing.SourceType.TypeVectorLine,
                 optional=True
             )
@@ -182,7 +180,7 @@ class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
         self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.ROUTES,
-                "Gerçek Yol Ağı En Kısa Rotaları (Lines)",
+                "En kısa ağ rotaları",
                 QgsProcessing.SourceType.TypeVectorLine,
                 optional=True
             )
@@ -403,8 +401,8 @@ class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
                 f"{sayi(beyond)} OD çifti kesme sınırının ({sayi(cutoff, 2 if cutoff % 1 else 0)} {birim}) "
                 "ötesinde: net_cost boş, durum 'Eşik ötesi'; engel sayılmadı.")
         feedback.pushInfo(
-            f"OD Matrisi tamamlandı: {done} çift hesaplandı. "
-            f"Detour >= {barrier_threshold} olan ya da ulaşılamayan {barrier_count} kritik engel çifti tespit edildi."
+            f"OD matrisi tamamlandı: {sayi(done)} çift. Sapma oranı {sayi(barrier_threshold, 2)} ve üstü olan "
+            f"ya da ulaşılamayan {sayi(barrier_count)} çift kritik engel sayıldı."
         )
         return results
 

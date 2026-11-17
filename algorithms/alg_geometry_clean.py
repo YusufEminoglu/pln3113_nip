@@ -42,7 +42,7 @@ class GeometryCleanAlgorithm(QgsProcessingAlgorithm):
     def processAlgorithm(self, parameters, context, feedback):
         layer = self.parameterAsVectorLayer(parameters, self.INPUT, context)
         if not layer:
-            raise QgsProcessingException("Girdi katmanı yüklenemedi!")
+            raise QgsProcessingException("Girdi katmanı okunamadı.")
 
         feedback.pushInfo(f"Katman taranıyor: {layer.name()} ({sayi(layer.featureCount())} nesne)...")
 

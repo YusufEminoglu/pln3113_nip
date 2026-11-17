@@ -178,7 +178,7 @@ class YolKavsakTrimAlgorithm(QgsProcessingAlgorithm):
 
         source = self.parameterAsSource(parameters, self.INPUT, context)
         if not source:
-            raise QgsProcessingException("Girdi katmanı bulunamadı!")
+            raise QgsProcessingException("Girdi katmanı okunamadı.")
         crs = source.sourceCrs()
         if crs.isGeographic():
             raise QgsProcessingException("Katman coğrafi KRS'de; yol ölçüleri metre olduğu için izdüşümlü KRS gerekir.")

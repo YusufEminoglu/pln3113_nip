@@ -104,12 +104,15 @@ class SpaceSyntaxAlgorithm(PlanXBaseAlgorithm):
             "Yol ağı üzerinde modern açısal segment analizi (Hillier & Iida 2005; Turner 2001). "
             "Gömülü PlanX motoru ile harici eklenti veya depthmapX gerekmeden doğrudan çalışır.\n\n"
             "Her dönüş açısı maliyetlendirilir (düz=0, dik açı=1); polilin eğrilikleri dahil edilir.\n"
-            "Her yarıçap için hesaplanan temel metrikler:\n"
-            "- NAIN: Normalleştirilmiş Entegrasyon (Varış / Hedef Potansiyeli). Yüksek NAIN merkezleri ve yaya canlılığını gösterir.\n"
-            "- NACH: Normalleştirilmiş Seçim (Geçiş / Akış Potansiyeli). Yüksek NACH ana omurga/koridorları gösterir.\n"
-            "- CH: Ham Seçim (Choice), TD: Toplam Derinlik, MD: Ortalama Derinlik, NC: Erişilen Segment Sayısı (kendisi dahil).\n\n"
+            "Her yarıçap için hesaplanan ölçüler:\n"
+            "- NAIN: normalleştirilmiş entegrasyon (varış potansiyeli); yüksek değer merkezleri ve yaya "
+            "canlılığını gösterir;\n"
+            "- NACH: normalleştirilmiş seçim (geçiş potansiyeli); yüksek değer ana omurga ve koridorları "
+            "gösterir;\n"
+            "- CH: ham seçim, TD: toplam derinlik, MD: ortalama derinlik, NC: erişilen segment sayısı "
+            "(kendisi dahil).\n\n"
             "PlanX 4.23.0 motoru: seçim yönlü segment uçları üzerinde hesaplanır (bir rota segmente bir uçtan "
-            "girer, öbür uçtan çıkar; çıkmaz sokağın seçimi 0'dır). NAIN = NC^1.2 / (TD + 2), "
+            "girer, öbür uçtan çıkar; çıkmaz sokağın seçimi 0'dır). NAIN = NC^1,2 / (TD + 2), "
             "NACH = log10(CH + 1) / log10(TD + 3) (Hillier, Yang & Turner 2012). "
             "1.1.6 ve öncesindeki NAIN/NACH değerleriyle karşılaştırılamaz.\n\n"
             "Yarıçaplar yer metresidir ve katmanın birimine çevrilir (EPSG:3857 gibi ölçekli sistemlerde de doğru; "
@@ -121,21 +124,21 @@ class SpaceSyntaxAlgorithm(PlanXBaseAlgorithm):
         self.addParameter(
             QgsProcessingParameterFeatureSource(
                 self.NETWORK,
-                "Ulaşım / Yol Ağı Katmanı (Line)",
+                "Yol ağı katmanı",
                 [QgsProcessing.SourceType.TypeVectorLine]
             )
         )
         self.addParameter(
             QgsProcessingParameterString(
                 self.RADII,
-                "Analiz Yarıçapları (Metre, virgülle, 'n' = Global)",
+                "Analiz yarıçapları (m, virgülle; n = bütün ağ)",
                 "400, 800, 1200, n"
             )
         )
         self.addParameter(
             QgsProcessingParameterFeatureSink(
                 self.OUTPUT,
-                "Space Syntax Segment Analiz Çıktısı (Lines)",
+                "Space Syntax segment analizi",
                 QgsProcessing.SourceType.TypeVectorLine
             )
         )

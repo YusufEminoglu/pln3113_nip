@@ -31,6 +31,7 @@ from qgis.PyQt.QtGui import QDesktopServices
 
 from .arayuz import sayi as _sayi
 from .arayuz import yuzde as _yuzde
+from .nip_calculator import ONERILEN_SINIR_KIPI, SINIR_KIPLERI
 from .tire_constants import norm_tr
 
 PLOTLY_URL = "https://cdn.plot.ly/plotly-2.27.0.min.js"
@@ -185,7 +186,7 @@ def build_nip_dashboard_html(summary: dict, parsed_items: list[dict],
         oneri_metinleri.append(
             f"<b>DOP oranı güvenilir değil:</b> adaların toplamı plan onama sınırından büyük (sınırı aşan adalar "
             f"tamamıyla sayıldı ya da adalar çakışıyor). Hesaplanan oran ({_yuzde(dop_pct)}) için yasal "
-            f"değerlendirme yapılmadı; analizi 'Sınırla Kırp' kipiyle yeniden çalıştırın."
+            f"değerlendirme yapılmadı; analizi '{SINIR_KIPLERI[ONERILEN_SINIR_KIPI]}' kipiyle yeniden çalıştırın."
         )
     elif tahmini:
         # Plan onama sınırı yok: yol alanı tahmin edildi, yasal değerlendirme yapılmaz.
