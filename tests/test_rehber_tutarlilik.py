@@ -270,11 +270,8 @@ def _kod_metinleri() -> set:
 
 
 def test_kbd_etiketleri_kodda_var(rehber):
-    kod = _kod_metinleri()
-
-    def var(etiket: str) -> bool:
-        adaylar = {etiket, re.sub(r"^[^\wÇĞİÖŞÜçğıöşü]+", "", etiket).strip()}
-        return any(a and any(a in m for m in kod) for a in adaylar)
-
-    eksik = sorted({e for e in rehber.kbd if e and e not in KLAVYE_VE_QGIS and not var(e)})
+    # Tam eşleşme: rehberdeki düğme adı koddaki bir dizenin kendisidir (simgesi ve büyük-küçük harfiyle);
+    # başka bir metnin parçası ya da simgesi atılmış hali sayılmaz.
+    kod = {m.strip() for m in _kod_metinleri()}
+    eksik = sorted({e for e in rehber.kbd if e and e not in KLAVYE_VE_QGIS and e not in kod})
     assert not eksik, f"kodda bulunmayan düğme adları: {eksik}"
