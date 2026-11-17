@@ -38,7 +38,7 @@ PLUGIN_DIR = os.path.dirname(__file__)
 # verilir; sınıf kendi GROUP_ID'sini tanımlıyorsa ona dokunulmaz (B1 dosyalarına taşınabilir).
 GRUP_KIMLIKLERI = {
     "04. NİP Nüfus, Donatı ve DOP Analizi": "04_nip_nufus_donati_dop",
-    "05. Ulaşım ve Network Analizleri": "05_ulasim_network_analizleri",
+    "05. Ulaşım ve Ağ Analizleri": "05_ulasim_network_analizleri",
     "06. Plan Raporlama ve Senaryo Analizleri": "06_plan_raporlama_senaryo",
 }
 
@@ -88,7 +88,7 @@ class NipEklentiProvider(QgsProcessingProvider):
         self.addAlgorithm(NipPopulationAlgorithm())
         self.addAlgorithm(SahaBinaAnalysisAlgorithm())
 
-        # 05. Ulaşım ve Network Analizleri
+        # 05. Ulaşım ve Ağ Analizleri
         self.addAlgorithm(OnCepheBulucuAlgorithm())
         self.addAlgorithm(ErismeHavzasiAlgorithm())
 

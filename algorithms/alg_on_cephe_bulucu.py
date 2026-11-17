@@ -60,7 +60,7 @@ class OnCepheBulucuAlgorithm(PlanXBaseAlgorithm):
     OUTPUT_LINES = 'OUTPUT_LINES'
     OUTPUT_POINTS = 'OUTPUT_POINTS'
 
-    GROUP = '05. Ulaşım ve Network Analizleri'
+    GROUP = '05. Ulaşım ve Ağ Analizleri'
     GROUP_ID = '05_ulasim_network_analizleri'
 
     def name(self):

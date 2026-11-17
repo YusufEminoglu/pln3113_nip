@@ -37,7 +37,7 @@ INT = FIELD_INT
 LONG = FIELD_LONG
 STRING = FIELD_STRING
 
-GROUP_NETWORK = "05. Ulaşım ve Network Analizleri"
+GROUP_NETWORK = "05. Ulaşım ve Ağ Analizleri"
 GROUP_STANDARDS = "04. NİP Nüfus, Donatı ve DOP Analizi"
 GROUP_REPORT = "06. Plan Raporlama ve Senaryo Analizleri"
 
@@ -301,7 +301,7 @@ def layer_units_per_metre(crs, extent, transform_context=None):
 class PlanXBaseAlgorithm(QgsProcessingAlgorithm):
     """PlanX temelli algoritmalar için ortak temel sınıf."""
 
-    GROUP = "05. Ulaşım ve Network Analizleri"
+    GROUP = "05. Ulaşım ve Ağ Analizleri"
     GROUP_ID = "05_ulasim_network_analizleri"
     ICON = "icon.png"
 

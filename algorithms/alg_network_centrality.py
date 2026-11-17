@@ -85,7 +85,7 @@ class NetworkCentralityAlgorithm(PlanXBaseAlgorithm):
         return "nip_network_centrality"
 
     def displayName(self):
-        return "2. Primal Ağ Merkeziliği (Betweenness, Closeness, Straightness)"
+        return "2. Primal Ağ Merkeziliği (aradalık, yakınlık, doğrusallık)"
 
     def shortHelpString(self):
         return (

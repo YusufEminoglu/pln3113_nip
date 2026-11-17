@@ -64,7 +64,7 @@ class ErismeHavzasiAlgorithm(QgsProcessingAlgorithm):
         return '2. Donatı Erişilebilirlik ve MPYY Etki Çapı Havzaları'
 
     def group(self):
-        return '05. Ulaşım ve Network Analizleri'
+        return '05. Ulaşım ve Ağ Analizleri'
 
     def groupId(self):
         return '05_ulasim_network_analizleri'
