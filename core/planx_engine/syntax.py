@@ -114,39 +114,14 @@ def segment_angular_analysis(seg_graph, radius=None, cancel=None, progress=None)
             "choice": choice, "nach": nach, "cancelled": cancelled}
 
 
-def time_per_origin(seg_graph, radius=None, origins=None):
-    """Seconds per origin for ``radius`` measured on ``origins`` (a sample of segment ids).
-
-    PLN3113 NİP 1.15 addition for the duration estimate shown before a long run: the
-    same kernels as :func:`segment_angular_analysis`, restricted to the sample; the
-    partial arrays are discarded.
-    """
-    import time
-    g = seg_graph
-    sample = (np.arange(g.n, dtype=np.int64) if origins is None
-              else np.unique(np.asarray(origins, dtype=np.int64)))
-    if len(sample) == 0:
-        return 0.0
-    t0 = time.perf_counter()
-    if getattr(g, "dir_indptr", None) is None:
-        centrality.brandes_betweenness(g.indptr, g.adj_seg, g.adj_ang, g.n, w_prune=g.adj_metric,
-                                       radius=radius, sources=sample, collect_depth=True)
-    elif radius is None and HAS_SCIPY and g.n > 1:
-        _directed_global_scipy(g, None, None, origins=sample)
-    else:
-        _directed_heap(g, radius, None, None, origins=sample)
-    return (time.perf_counter() - t0) / len(sample)
-
-
-def _directed_heap(g, radius, cancel, progress, origins=None):
+def _directed_heap(g, radius, cancel, progress):
     """Exact Brandes pass over the directed segment-end states.
 
     Each origin segment starts in both of its states at depth 0. A
     destination segment's depth is the smaller of its two state depths, and
     the routes that reach it are the least-angle routes into whichever of
     its states attains that depth. Dict state, so a metric radius touches
-    only the segments inside it. ``origins`` (timing only) restricts the pass
-    to those origin segments.
+    only the segments inside it.
     """
     n = g.n
     indptr = g.dir_indptr.tolist()
@@ -163,7 +138,7 @@ def _directed_heap(g, radius, cancel, progress, origins=None):
     zr = _zero_rank(g)
     zr = [0] * (2 * n) if zr is None else zr.tolist()
     heappush, heappop = heapq.heappush, heapq.heappop
-    for s in (range(n) if origins is None else (int(o) for o in origins)):
+    for s in range(n):
         if cancel is not None and cancel():
             raise Cancelled((nc, td, bc))
         if progress is not None:  # every origin; the callback throttles (progress_callback)
@@ -312,7 +287,7 @@ def _triangular_solver():
     return make
 
 
-def _directed_global_scipy(g, cancel, progress, origins=None):
+def _directed_global_scipy(g, cancel, progress):
     """Global radius with SciPy: the numbers of :func:`_directed_heap`.
 
     Per batch of origins, ``csgraph.dijkstra`` gives every state's least
@@ -327,7 +302,7 @@ def _directed_global_scipy(g, cancel, progress, origins=None):
 
     rank = _zero_rank(g)
     if rank is None:  # a zero-angle cycle: leave it to the exact heap pass
-        return _directed_heap(g, None, cancel, progress, origins=origins)
+        return _directed_heap(g, None, cancel, progress)
     make_solver = _triangular_solver()
     n = g.n
     m = 2 * n
@@ -345,14 +320,12 @@ def _directed_global_scipy(g, cancel, progress, origins=None):
     nc = np.zeros(n, dtype=np.float64)
     td = np.zeros(n, dtype=np.float64)
     bc = np.zeros(n, dtype=np.float64)
-    all_origins = (np.arange(n, dtype=np.int64) if origins is None
-                   else np.asarray(origins, dtype=np.int64))
-    for start in range(0, len(all_origins), batch_size):
+    for start in range(0, n, batch_size):
         if cancel is not None and cancel():
             raise Cancelled((nc, td, bc))
         if progress is not None:
-            progress(start / float(len(all_origins)))
-        src = all_origins[start:start + batch_size]
+            progress(start / float(n))
+        src = np.arange(start, min(n, start + batch_size), dtype=np.int64)
         b = len(src)
         rows = np.arange(b, dtype=np.int64)
         idx = np.empty(2 * b, dtype=np.int64)

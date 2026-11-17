@@ -32,42 +32,32 @@ from ..core.planx_engine.planx_base import (
     layer_units_per_metre,
     progress_callback,
 )
-from ..core.planx_engine import centrality, graphs, paths
+from ..core.planx_engine import centrality
 
 #: Bu düğüm sayısının üstünde panel betweenness'ı örneklemle hesaplar (BUYUK_AG_ORNEK kaynak).
 BUYUK_AG_DUGUM = 5000
 BUYUK_AG_ORNEK = 1000
 
 
-def sure_tahmini(katman, yaricap_m=None, ornek=0, transform_context=None, olcum=24):
-    """Merkeziliğin bu bilgisayardaki süresi: (saniye, düğüm sayısı).
+#: Süre tahmininin katsayıları (s): öğrencinin 29.258 düğümlü ağında kaynak başına ölçüldü
+#: (betweenness 800 m: 14 ms, global: 138 ms; closeness global: 2,1 ms).
+_SURE_BC_DUGUM = 5.0e-6
+_SURE_CL_SABIT = 2.5e-4
+_SURE_CL_DUGUM = 7.0e-8
 
-    Düğüm grafı kurulur; eşit aralıklı ``olcum`` kaynakta betweenness (yarıçapla budanmış) ve
-    closeness Dijkstra'sı ölçülür, kaynak başına süre kaynak sayısıyla (örneklem ya da bütün
-    düğümler) çarpılır. Panel büyük ağda koşudan önce bunu gösterir.
+
+def sure_tahmini(katman, yaricap_m=None, ornek=0, transform_context=None):
+    """Merkeziliğin yaklaşık süresi: (saniye, tahmini düğüm sayısı), geometri okunmadan (1 s altında).
+
+    Düğüm sayısı nesne sayısıyla tahmin edilir; kaynak başına betweenness süresi yarıçap içindeki
+    düğüm sayısıyla (global: bütün düğümler), closeness Dijkstra'sı da aynı biçimde orantılıdır
+    (katsayılar öğrenci verisinde ölçüldü). ``ornek``: betweenness kaynak sayısı (0 = bütün düğümler).
     """
-    polylines, _ = PlanXBaseAlgorithm.source_polylines(katman)
-    graph = graphs.build_node_graph(polylines)
-    n = graph.num_nodes
-    weights = graph.adj_cost
-    radius = None
-    if yaricap_m:
-        unit = layer_units_per_metre(katman.sourceCrs(), katman.sourceExtent(), transform_context)
-        weights = graph.adj_cost / unit
-        radius = float(yaricap_m)
-    src = sample_sources(n, olcum)
-    src = np.arange(n, dtype=np.int64) if src is None else src
-    import time
-    t0 = time.perf_counter()
-    centrality.brandes_betweenness(graph.indptr, graph.adj_node, weights, n,
-                                   adj_edge=graph.adj_edge, num_edges=graph.num_edges,
-                                   w_prune=weights if radius else None, radius=radius, sources=src)
-    t_bc = (time.perf_counter() - t0) / len(src)
-    t0 = time.perf_counter()
-    paths.many_to_many(graph.indptr, graph.adj_node, weights, n, src, cutoff=radius)
-    t_cl = (time.perf_counter() - t0) / len(src)
+    from .alg_space_syntax import katman_alani_m2, yaricap_ici
+    n = max(0, int(katman.featureCount()))
+    k = float(n) if not yaricap_m else yaricap_ici(n, katman_alani_m2(katman, transform_context), float(yaricap_m))
     kaynak = n if not ornek or ornek >= n else int(ornek)
-    return t_bc * kaynak + t_cl * n, n
+    return _SURE_BC_DUGUM * k * kaynak + (_SURE_CL_SABIT + _SURE_CL_DUGUM * k) * n, n
 
 
 def sample_sources(n, samples):
@@ -109,7 +99,8 @@ class NetworkCentralityAlgorithm(PlanXBaseAlgorithm):
             "Yarıçap yer metresidir (EPSG:3857 gibi ölçekli sistemlerde de doğru); mesafeler metre olarak hesaplanır. "
             "Maliyet alanı seçilirse yarıçap o alanın biriminde okunur. Maliyet alanı boşsa yol uzunluğu "
             "kullanılır; hazır cost_fwd/cost_rev sütunları kendiliğinden kullanılmaz, geometriyle "
-            "uyuşmuyorlarsa uyarılır.\n"
+            "uyuşmuyorlarsa uyarılır. Tek yön sütunu (dir_code) varsa yönlü ağ olarak uygulanır; yaya "
+            "merkeziliği için dir_code'suz yol katmanı verin.\n"
             "Maliyet alanında NULL, sıfır ya da negatif değer varsa işlem durur (uzunluk yerine konmaz). "
             "Örneklem kaynakları deterministiktir (eşit aralıklı); iptal edilen koşu çıktı yazmaz.\n"
             "Sokak aksları (Line) ve kavşak noktaları (Point) üretilir; ikisi de isteğe bağlıdır, en az biri seçilmelidir."
@@ -230,18 +221,18 @@ class NetworkCentralityAlgorithm(PlanXBaseAlgorithm):
         # 1. Sokak Aksları (Lines)
         if self.EDGES in parameters and parameters[self.EDGES]:
             edge_max = float(edge_bc.max()) if edge_bc is not None and len(edge_bc) > 0 and edge_bc.max() > 0 else 1.0
-            edge_fields = self.make_fields(
+            # Kendi çıktısında yeniden koşuda eski merkezilik sütunları düşer, yeni değerler aynı adla.
+            edge_fields, e_kept = self.make_output_fields(
                 ("betweenness", DOUBLE),
                 ("betw_norm", DOUBLE),
                 ("clo_mean", DOUBLE),
                 ("str_mean", DOUBLE),
-                base=network.fields()
+                base=network.fields(), feedback=feedback
             )
             e_sink, e_dest = self.parameterAsSink(
                 parameters, self.EDGES, context, edge_fields,
                 QgsWkbTypes.Type.LineString, crs
             )
-            n_src = len(network.fields())
             for e_idx in range(graph.num_edges):
                 u, v = int(graph.edge_from[e_idx]), int(graph.edge_to[e_idx])
                 ebc = float(edge_bc[e_idx]) if edge_bc is not None else 0.0
@@ -251,7 +242,8 @@ class NetworkCentralityAlgorithm(PlanXBaseAlgorithm):
                 feat.setGeometry(QgsGeometry.fromPolylineXY(
                     [QgsPointXY(float(x), float(y)) for x, y in polylines[e_idx]]
                 ))
-                attrs = list(line_feats[e_idx].attributes())[:n_src] + [
+                girdi = line_feats[e_idx].attributes()
+                attrs = [girdi[k] for k in e_kept] + [
                     round(ebc, 4),
                     round(ebc / edge_max, 4),
                     round(c_mean, 6),

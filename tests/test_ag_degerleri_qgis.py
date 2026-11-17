@@ -667,7 +667,7 @@ class Madde8AB(unittest.TestCase):
         # B'de ikinci aks ters çizilmiş: yine bire bir eşleşir; dik kesişen aks eşleşmez.
         b = [np.array([[100.0, 100.0], [100.0, 0.0]]), np.array([[0.0, 0.0], [100.0, 0.0]]),
              np.array([[50.0, -50.0], [50.0, 50.0]])]
-        self.assertEqual(match_segments(a, b, 20.0), {0: 1, 1: 0})
+        self.assertEqual(match_segments(a, b, 20.0), {0: [1], 1: [0]})
 
 
 # ---------------------------------------------------------------------------
@@ -821,6 +821,235 @@ class Madde11Olcek(unittest.TestCase):
             olcum.append(yaya.dijkstra({v0: 0.0}, 5000.0)[v1])
         self.assertAlmostEqual(olcum[0], 700.0, delta=1.0)
         self.assertAlmostEqual(olcum[1], olcum[0], delta=0.01 * olcum[0])
+
+
+# ---------------------------------------------------------------------------
+# Bağımsız inceleme düzeltmeleri (v1.15, ikinci tur)
+# ---------------------------------------------------------------------------
+TEK_YON_ALANLAR = HAZIR_ALANLAR
+
+
+def tek_yon_agi():
+    """Gözden geçirenin düzeneği: PlanX'te hazırlanmış taze ağ, sokağın dakikası parçalarına kopyalı,
+    doğu yönünde tek yönlü sokak (dir_code = 1); length_m ve düğüm numaraları geometriyle tutarlı."""
+    return katman("LineString", [
+        (cizgi((0, 0), (300, 0)), [0, 300.0, 1, 12.5, 12.5, 0, 1]),
+        (cizgi((300, 0), (1000, 0)), [1, 700.0, 1, 12.5, 12.5, 1, 2]),
+        (cizgi((300, 0), (300, 400)), [2, 400.0, 0, 5.0, 5.0, 1, 3])], TEK_YON_ALANLAR)
+
+
+class Duzeltme1YenidenKosu(unittest.TestCase):
+    """Araç kendi çıktısında yeniden koşunca yeni değerler aynı adlı sütunda (kapsandi_2 değil)."""
+
+    def test_2sfca_merkezilik_space_syntax(self):
+        from pln3113_nip.algorithms.alg_network_centrality import NetworkCentralityAlgorithm
+        from pln3113_nip.algorithms.alg_space_syntax import SpaceSyntaxAlgorithm
+        ag = izgara(6)
+        donati = katman("Polygon", [(kare(210, 210, 80), ["S", 500.0])], ["ad:string", "kap:double"])
+        talep = katman("Polygon", [(kare(x + 10, y + 10, 80), [100.0]) for x in range(0, 600, 100)
+                                   for y in range(0, 600, 100)], ["nufus:double"])
+        bir = fca(ag, donati, talep, esik=800.0)
+        talep1 = bir["OUT_DEMAND"]
+        self.assertEqual(sum(f["kapsandi"] for f in talep1.getFeatures()), 36)
+        iki = fca(ag, donati, talep1, esik=150.0)
+        adlar = iki["OUT_DEMAND"].fields().names()
+        self.assertFalse([a for a in adlar if a.endswith("_2")], adlar)
+        self.assertEqual(adlar.count("kapsandi"), 1)
+        self.assertEqual(sum(f["kapsandi"] for f in iki["OUT_DEMAND"].getFeatures()), 4)
+        self.assertTrue(any("eski çıktı sütunu yeniden hesaplandı" in b for b in iki.feedback.bilgiler))
+        m1 = kos(NetworkCentralityAlgorithm(), {"NETWORK": ag, "RADIUS": 0.0, "EDGES": "TEMPORARY_OUTPUT"})
+        m2 = kos(NetworkCentralityAlgorithm(), {"NETWORK": m1["EDGES"], "RADIUS": 150.0, "EDGES": "TEMPORARY_OUTPUT"})
+        self.assertNotIn("betweenness_2", m2["EDGES"].fields().names())
+        self.assertEqual({round(f["betweenness"], 9) for f in m2["EDGES"].getFeatures()}, {2.0})
+        s1 = kos(SpaceSyntaxAlgorithm(), {"NETWORK": ag, "RADII": "800", "OUTPUT": "TEMPORARY_OUTPUT"})
+        s2 = kos(SpaceSyntaxAlgorithm(), {"NETWORK": s1["OUTPUT"], "RADII": "800", "OUTPUT": "TEMPORARY_OUTPUT"})
+        self.assertEqual(s2["OUTPUT"].fields().names(), s1["OUTPUT"].fields().names())
+
+    def test_panel_ozeti_yeni_degeri_okur(self):
+        from pln3113_nip.tests.test_dock_qgis import Rig
+        rig = Rig()
+        try:
+            ag = izgara(6)
+            donati = katman("Polygon", [(kare(210, 210, 80), ["S", 500.0])], ["ad:string", "KAPASİTE:double"],
+                            ad="donati")
+            talep = katman("Polygon", [(kare(x + 10, y + 10, 80), [100.0]) for x in range(0, 600, 100)
+                                       for y in range(0, 600, 100)], ["NÜFUS:double"], ad="talep")
+            QgsProject.instance().addMapLayers([ag, donati, talep])
+            d = rig.dock
+            d.cmb_fca_facilities.setLayer(donati)
+            d._on_fca_fac_layer_changed(donati)
+            d.cmb_fca_roads.setLayer(ag)
+            d.cmb_fca_demand.setLayer(talep)
+            d._on_fca_dem_layer_changed(talep)
+            d.spn_fca_cost.setValue(800.0)
+            d._on_run_2sfca()
+            cikti = QgsProject.instance().mapLayersByName("2SFCA talep kapsaması (talep)")[0]
+            cikti.setName("talep_800")
+            d.cmb_fca_demand.setLayer(cikti)
+            d._on_fca_dem_layer_changed(cikti)
+            d.spn_fca_cost.setValue(150.0)
+            d._on_run_2sfca()
+            bilgi = [t for k, t in rig.boxes.shown if k == "information"]
+            self.assertIn("Kapsanan ada: 36 / 36", bilgi[0])
+            self.assertIn("Kapsanan ada: 4 / 36", bilgi[-1])
+        finally:
+            rig.close()
+            QgsProject.instance().clear()
+
+
+class Duzeltme2TekYon(unittest.TestCase):
+    """Taze süre maliyeti tek yön sütununu geçersiz kılmaz; eskime yalnız geometriyle anlaşılır."""
+
+    def test_taze_sure_maliyetli_tek_yon_korunur(self):
+        from pln3113_nip.algorithms.alg_od_matrix import ODCostMatrixAlgorithm
+        org = katman("Point", [(nokta(900, 5), ["E"]), (nokta(100, 5), ["W"])], ["ad:string"])
+        res = kos(ODCostMatrixAlgorithm(), {"NETWORK": tek_yon_agi(), "ORIGINS": org, "ORIGIN_ID": "ad",
+                                            "OUTPUT_MATRIX": "TEMPORARY_OUTPUT"})
+        satir = {(f["origin_id"], f["dest_id"]): (f["net_cost"], f["ulasilamaz"])
+                 for f in res["OUTPUT_MATRIX"].getFeatures()}
+        self.assertEqual(satir[("E", "W")][1], 1)  # tek yönün tersine gidilmez
+        self.assertAlmostEqual(satir[("W", "E")][0], 800.0 + 10.0, delta=1.0)
+        self.assertNotIn("Hazır ağ", res.feedback.metin())
+
+    def test_eskimis_geometri_tek_yonu_dusurur_ve_soyler(self):
+        from pln3113_nip.algorithms.alg_od_matrix import ODCostMatrixAlgorithm
+        # Aynı ağ sonradan bölünmüş: length_m ve düğüm numaraları artık uç noktalarıyla uyuşmuyor.
+        eski = katman("LineString", [
+            (cizgi((0, 0), (150, 0)), [0, 300.0, 1, 12.5, 12.5, 0, 1]),
+            (cizgi((150, 0), (300, 0)), [0, 300.0, 1, 12.5, 12.5, 0, 1]),
+            (cizgi((300, 0), (1000, 0)), [1, 700.0, 1, 12.5, 12.5, 1, 2])], TEK_YON_ALANLAR)
+        org = katman("Point", [(nokta(900, 5), ["E"]), (nokta(100, 5), ["W"])], ["ad:string"])
+        res = kos(ODCostMatrixAlgorithm(), {"NETWORK": eski, "ORIGINS": org, "ORIGIN_ID": "ad",
+                                            "OUTPUT_MATRIX": "TEMPORARY_OUTPUT"})
+        metin = res.feedback.metin()
+        self.assertIn("Hazır ağ sütunları geometriyle uyuşmuyor", metin)
+        self.assertIn("tek yön sütunu (dir_code) da kullanılmadı", metin)
+        satir = {(f["origin_id"], f["dest_id"]): f["ulasilamaz"] for f in res["OUTPUT_MATRIX"].getFeatures()}
+        self.assertEqual(satir[("E", "W")], 0)
+
+
+class Duzeltme3EsikOtesi(unittest.TestCase):
+
+    def test_kesme_siniri_otesi_engel_sayilmaz(self):
+        from pln3113_nip.algorithms.alg_od_matrix import ODCostMatrixAlgorithm
+        ag = katman("LineString", [(cizgi((0, 0), (1000, 0)), []), (cizgi((2000, 0), (2100, 0)), [])])
+        o = katman("Point", [(nokta(0, 0), ["a"])], ["ad:string"])
+        d = katman("Point", [(nokta(300, 0), ["yakin"]), (nokta(900, 0), ["uzak"]), (nokta(2050, 0), ["kopuk"])],
+                   ["ad:string"])
+        res = kos(ODCostMatrixAlgorithm(), {"NETWORK": ag, "ORIGINS": o, "ORIGIN_ID": "ad", "DESTINATIONS": d,
+                                            "DEST_ID": "ad", "CUTOFF": 500.0, "OUTPUT_MATRIX": "TEMPORARY_OUTPUT",
+                                            "OUTPUT_DESIRE": "TEMPORARY_OUTPUT"})
+        satir = {f["dest_id"]: (f["durum"], f["is_barrier"], f["ulasilamaz"]) for f in res["OUTPUT_MATRIX"].getFeatures()}
+        self.assertEqual(satir["yakin"], ("Doğrudan erişim", 0, 0))
+        self.assertEqual(satir["uzak"], ("Eşik ötesi", 0, 0))
+        self.assertEqual(satir["kopuk"], ("Ulaşılamaz", 1, 1))
+        metin = res.feedback.metin()
+        self.assertIn("1 OD çifti kesme sınırının (500 m) ötesinde", metin)
+        self.assertIn("1 OD çifti yol ağı üzerinden ulaşılamaz", metin)
+        from pln3113_nip.core.symbology_manager import style_detour_barrier
+        style_detour_barrier(res["OUTPUT_DESIRE"])
+        self.assertEqual(res["OUTPUT_DESIRE"].renderer().classAttribute(), "durum")
+
+
+class Duzeltme4BolunenSokak(unittest.TestCase):
+
+    @staticmethod
+    def _izgara_cizgileri(n, blok):
+        out = []
+        for k in range(n + 1):
+            for j in range(n):
+                out.append(((j * blok, k * blok), ((j + 1) * blok, k * blok)))
+                out.append(((k * blok, j * blok), (k * blok, (j + 1) * blok)))
+        return out
+
+    def _kos(self, a_lines, b_lines, yaricap=800.0):
+        from pln3113_nip.algorithms.alg_scenario_compare import ScenarioCompareAlgorithm
+        a = katman("LineString", [(cizgi(*c), []) for c in a_lines])
+        b = katman("LineString", [(cizgi(*c), []) for c in b_lines])
+        res = kos(ScenarioCompareAlgorithm(), {"NETWORK_A": a, "NETWORK_B": b, "RADIUS": yaricap,
+                                               "DIFF_NETWORK": "TEMPORARY_OUTPUT", "SUMMARY_TABLE": "TEMPORARY_OUTPUT"})
+        say = {}
+        for f in res["DIFF_NETWORK"].getFeatures():
+            say[f["plan_karar_grubu"]] = say.get(f["plan_karar_grubu"], 0) + 1
+        return say
+
+    def test_bolunen_sokak_kapatilmis_ya_da_yeni_okunmaz(self):
+        # Gözden geçirenin düzeneği: 3x3 (120 m) ızgarada orta sokak x = 180'de bölünüp kuzeye yeni yol.
+        blok = 120.0
+        a_lines = self._izgara_cizgileri(3, blok)
+        b_lines = [c for c in a_lines if c != ((blok, 2 * blok), (2 * blok, 2 * blok))]
+        b_lines += [((blok, 2 * blok), (1.5 * blok, 2 * blok)), ((1.5 * blok, 2 * blok), (2 * blok, 2 * blok)),
+                    ((1.5 * blok, 2 * blok), (1.5 * blok, 3 * blok))]
+        say = self._kos(a_lines, b_lines)
+        self.assertNotIn("Yayalaştırma / Yol Kapatma", say)
+        yeni = say.get("Stratejik Yeni Bağlantı Aksı", 0) + say.get("İşlemeyen Öneri Yol (Kademelenme Revizyonu)", 0)
+        self.assertEqual(yeni, 1)  # yalnız kuzeye giden yeni yol
+
+    def test_salt_bolunme_degismez_birlesme_de_eslenir(self):
+        blok = 100.0
+        a_lines = self._izgara_cizgileri(10, blok)
+        hedef = ((500.0, 500.0), (600.0, 500.0))
+        b_lines = [c for c in a_lines if c != hedef] + [((500.0, 500.0), (550.0, 500.0)), ((550.0, 500.0), (600.0, 500.0))]
+        self.assertEqual(self._kos(a_lines, b_lines), {"Mevcut Karakter Korunacak": 221})
+        # Ters yön: A'da bölünmüş sokak B'de tek aks.
+        say = self._kos(b_lines, a_lines)
+        self.assertNotIn("Yayalaştırma / Yol Kapatma", say)
+        self.assertEqual(say, {"Mevcut Karakter Korunacak": 220})
+
+
+class Duzeltme5YuruyusIkiYonlu(unittest.TestCase):
+    """Yürüme araçları (2SFCA, izokron) tek yönü uygulamaz; taşıt/genel OD uygular."""
+
+    def test_yurume_iki_yonlu_od_tek_yonlu(self):
+        from pln3113_nip.algorithms.alg_od_matrix import ODCostMatrixAlgorithm
+        from pln3113_nip.algorithms.alg_service_areas import ServiceAreasAlgorithm
+        ag = tek_yon_agi()
+        donati = katman("Point", [(nokta(900, 5), [100.0])], ["kap:double"])
+        talep = katman("Point", [(nokta(100, 5), [10.0])], ["nufus:double"])
+        res = fca(ag, donati, talep, esik=1000.0)
+        self.assertAlmostEqual(mesafeler(res)[0], 810.0, delta=1.0)  # tek yönün tersine yürünür
+        iso = kos(ServiceAreasAlgorithm(), {"NETWORK": ag, "FACILITIES": donati, "BREAKS": "400",
+                                            "AREAS": "TEMPORARY_OUTPUT", "CIRCLES": "TEMPORARY_OUTPUT",
+                                            "EDGES": "TEMPORARY_OUTPUT", "SUMMARY": "TEMPORARY_OUTPUT"})
+        yol = [f["yol_uzunlugu_m"] for f in iso["SUMMARY"].getFeatures() if f["donati"] == "TUM_DONATILAR"]
+        self.assertGreater(yol[0], 400.0)  # batıya da yürünür (tek yönde yalnız doğuya 100 m)
+        o = katman("Point", [(nokta(900, 5), ["E"])], ["ad:string"])
+        d = katman("Point", [(nokta(100, 5), ["W"])], ["ad:string"])
+        od = kos(ODCostMatrixAlgorithm(), {"NETWORK": ag, "ORIGINS": o, "DESTINATIONS": d,
+                                           "OUTPUT_MATRIX": "TEMPORARY_OUTPUT"})
+        self.assertEqual([f["ulasilamaz"] for f in od["OUTPUT_MATRIX"].getFeatures()], [1])
+
+
+class Duzeltme6SureTahmini(unittest.TestCase):
+
+    def test_tahmin_bir_saniyenin_altinda(self):
+        from pln3113_nip.algorithms.alg_network_centrality import sure_tahmini as merkezilik_suresi
+        from pln3113_nip.algorithms.alg_space_syntax import sure_tahmini as syntax_suresi
+        ag = izgara(38, parca=3)
+        t0 = time.perf_counter()
+        sn, n = syntax_suresi(ag, [400.0, 800.0, 1200.0, None])
+        sm, dugum = merkezilik_suresi(ag, 800.0, 1000)
+        sm2, _ = merkezilik_suresi(ag, None, 1000)
+        self.assertLess(time.perf_counter() - t0, 1.0)
+        self.assertEqual((n, dugum), (8892, 8892))
+        self.assertGreater(sn, 60.0)  # global yarıçap dakikalar sürer
+        self.assertGreater(sm2, sm)
+        kaynak = os.environ.get("PLN3113_OGRENCI_GPKG", OGRENCI_VARSAYILAN)
+        if os.path.exists(kaynak):
+            tmp = tempfile.mkdtemp(prefix="nip-tahmin-")
+            try:
+                kopya = os.path.join(tmp, "girdi.gpkg")
+                shutil.copyfile(kaynak, kopya)
+                yollar = QgsVectorLayer(f"{kopya}|layername=YOLLAR", "YOLLAR", "ogr")
+                t0 = time.perf_counter()
+                sn, n = syntax_suresi(yollar, [400.0, 800.0, 1200.0, None])
+                sm, _ = merkezilik_suresi(yollar, 800.0, 1000)
+                self.assertLess(time.perf_counter() - t0, 1.0)
+                self.assertEqual(n, 30433)
+                self.assertGreater(sn, 30 * 60.0)  # ölçülen ~85 dakika
+                del yollar
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------

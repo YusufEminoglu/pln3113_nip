@@ -44,6 +44,12 @@ from ..core.planx_engine import Cancelled, baglanti
 #: Rota istenen koşuda en çok bu kadar OD çifti (her çift bir rota katmanı nesnesi).
 ROUTE_PAIR_LIMIT = 50000
 
+#: Çiftin "durum" değeri (arzu hattı stili bu sütunla çizilir).
+DURUM_DOGRUDAN = "Doğrudan erişim"
+DURUM_ENGEL = "Engel"
+DURUM_ULASILAMAZ = "Ulaşılamaz"
+DURUM_ESIK_OTESI = "Eşik ötesi"
+
 
 class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
     NETWORK = "NETWORK"
@@ -78,10 +84,13 @@ class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
             "- 1.35 üzeri detour oranına sahip akslar 'Kritik Engel / Barrier' olarak bayraklanır "
             "(Demiryolu, dere veya topoğrafik kopuklukların tespiti için kullanılır).\n\n"
             "Maliyet alanı boşsa yol uzunluğu (metre) kullanılır; hazır cost_fwd/cost_rev sütunları "
-            "kendiliğinden kullanılmaz, geometriyle uyuşmuyorlarsa uyarılır.\n\n"
+            "kendiliğinden kullanılmaz, geometriyle uyuşmuyorlarsa uyarılır. Tek yön sütunu (dir_code: 1 "
+            "çizim yönünde, -1 ters yönde tek yön) taşıt ağı olarak uygulanır; yaya OD'si için dir_code'suz "
+            "yol katmanı verin.\n\n"
             "Noktalar en yakın yol kenarına bağlanır ve bağlanma mesafesi ağ mesafesine eklenir; yola "
             "150 m'den uzak nokta ağ dışı sayılır. Ortak köşesi olmayan kesişmeler düğümlenir. Ulaşılamayan "
-            "çiftler de yazılır (net_cost boş, ulasilamaz = 1) ve uyarılır. Hedef katmanı verilmezse "
+            "çiftler de yazılır (net_cost boş, ulasilamaz = 1, durum 'Ulaşılamaz') ve uyarılır; kesme "
+            "sınırının ötesindeki çiftler 'Eşik ötesi' yazılır ve engel sayılmaz. Hedef katmanı verilmezse "
             "başlangıçlar kendi aralarında eşlenir ve yalnız o zaman bir nokta kendisiyle eşlenmez. Mesafeler "
             "yer metresidir (EPSG:3857 gibi ölçekli sistemlerde de doğru). Rota istenirse en çok "
             "50.000 çift hesaplanır. İptal edilen koşu çıktı yazmaz."
@@ -267,7 +276,7 @@ class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
         edge_of = _edge_lookup(graph) if want_routes else None
         try:
             for idx, dist, pred in baglanti.source_node_costs(
-                    graph, graph.adj_cost, src_entries, cutoff_u, feedback.isCanceled,
+                    graph, graph.adj_cost, src_entries, None, feedback.isCanceled,
                     progress_callback(feedback, 5.0, 75.0), predecessors=want_routes):
                 via = np.stack([dist[:, t_nodes[:, 0]] + t_costs[:, 0],
                                 dist[:, t_nodes[:, 1]] + t_costs[:, 1]], axis=2)
@@ -282,13 +291,12 @@ class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
                             if direct < best[j]:
                                 best[j] = direct
                                 pick[j] = 2
-                    if cutoff_u is not None:
-                        best[best > cutoff_u * (1.0 + 1e-12)] = np.inf
                     best[t_edge < 0] = np.inf
                     cost[i] = best
                     how[i] = np.where(np.isfinite(best), pick, -1)
                     if want_routes:
-                        for j in np.nonzero(np.isfinite(best))[0]:
+                        icinde = np.isfinite(best) if cutoff_u is None else best <= cutoff_u * (1.0 + 1e-12)
+                        for j in np.nonzero(icinde)[0]:
                             if same_layer and i == j:
                                 continue
                             routes[(i, int(j))] = self._route(
@@ -306,6 +314,7 @@ class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
             ("detour_ratio", DOUBLE),
             ("is_barrier", INT),
             ("ulasilamaz", INT),
+            ("durum", STRING),
         )
         line_fields = matrix_fields
 
@@ -333,6 +342,7 @@ class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
         done = 0
         barrier_count = 0
         unreachable = 0
+        beyond = 0
         net_scale = 1.0 / unit if length_mode else 1.0
         for i in range(n_o):
             s_xy, s_id = o_xy[i], o_ids[i]
@@ -343,16 +353,22 @@ class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
                 t_xy, t_id = d_xy[j], d_ids[j]
                 eu_c = float(math.hypot(float(t_xy[0] - s_xy[0]), float(t_xy[1] - s_xy[1]))) / unit
                 net = float(cost[i, j])
-                if np.isfinite(net):
+                if np.isfinite(net) and cutoff_u is not None and net > cutoff_u * (1.0 + 1e-12):
+                    # Ağ üzerinden ulaşılır ama kesme sınırının ötesinde: engel değil, ayrı durum.
+                    is_barrier = 0
+                    beyond += 1
+                    attrs = [s_id, t_id, None, round(eu_c, 2), None, 0, 0, DURUM_ESIK_OTESI]
+                elif np.isfinite(net):
                     net_c = net * net_scale
                     detour = float(net_c / max(eu_c, 1e-3))
                     is_barrier = 1 if detour >= barrier_threshold else 0
-                    attrs = [s_id, t_id, round(net_c, 2), round(eu_c, 2), round(detour, 3), is_barrier, 0]
+                    attrs = [s_id, t_id, round(net_c, 2), round(eu_c, 2), round(detour, 3), is_barrier, 0,
+                             DURUM_ENGEL if is_barrier else DURUM_DOGRUDAN]
                 else:
                     # Ulaşılamayan çift sessizce atılmaz: maliyet boş, ulasilamaz = 1 (engel sayılır).
                     is_barrier = 1
                     unreachable += 1
-                    attrs = [s_id, t_id, None, round(eu_c, 2), None, 1, 1]
+                    attrs = [s_id, t_id, None, round(eu_c, 2), None, 1, 1, DURUM_ULASILAMAZ]
                 barrier_count += is_barrier
 
                 if matrix_sink:
@@ -379,8 +395,13 @@ class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
 
         if unreachable:
             feedback.pushWarning(
-                f"{sayi(unreachable)} OD çifti yol ağı üzerinden ulaşılamaz (kopuk ağ, ağ dışı nokta ya da "
-                "kesme sınırı): net_cost boş, ulasilamaz = 1 ve engel sayıldı.")
+                f"{sayi(unreachable)} OD çifti yol ağı üzerinden ulaşılamaz (kopuk ağ ya da ağ dışı nokta): "
+                "net_cost boş, ulasilamaz = 1 ve engel sayıldı.")
+        if beyond:
+            birim = "m" if length_mode else f"'{cost_field}' birimi"
+            feedback.pushWarning(
+                f"{sayi(beyond)} OD çifti kesme sınırının ({sayi(cutoff, 2 if cutoff % 1 else 0)} {birim}) "
+                "ötesinde: net_cost boş, durum 'Eşik ötesi'; engel sayılmadı.")
         feedback.pushInfo(
             f"OD Matrisi tamamlandı: {done} çift hesaplandı. "
             f"Detour >= {barrier_threshold} olan ya da ulaşılamayan {barrier_count} kritik engel çifti tespit edildi."

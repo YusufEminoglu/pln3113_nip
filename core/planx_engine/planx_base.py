@@ -78,52 +78,37 @@ def hazir_sutunlari_denetle(lengths, costs=None, length_m=None, node_from=None, 
     """Hazır ağ sütunlarının geometriyle tutarlılığı (v1.15, öğrenci vakası).
 
     PlanX "Ağı hazırla" sütunları yazdığı andaki geometriye aittir: ``length_m`` parçanın
-    uzunluğu, ``cost_fwd`` uzunluk ya da uzunlukla orantılı süre, ``node_from``/``node_to`` uç
-    noktalarının düğüm numaraları. Yollar sonradan bölünür ya da düzenlenirse sütunlar eskir:
-    öğrencinin verisinde 30.433 parçanın hepsi aynı maliyeti (175,36) ve aynı düğüm çiftini
-    (0, 1) taşıyordu, maliyet uzunluğun ~18 katıydı.
+    uzunluğu, ``node_from``/``node_to`` uç noktalarının düğüm numaraları, ``cost_fwd`` uzunluk ya da
+    seçilen maliyet sütunu (dakika gibi; bölünen sokağın parçalarına aynı değer kopyalanır). Yollar
+    sonradan bölünür ya da düzenlenirse sütunlar eskir: öğrencinin verisinde 30.433 parçanın hepsi
+    aynı maliyeti (175,36) ve aynı düğüm çiftini (0, 1) taşıyordu, maliyet uzunluğun ~18 katıydı.
 
-    Birimden bağımsız üç denetim (süre birimli taze maliyet tutarsız sayılmaz):
+    Eskime geometriye bağlı iki denetimle anlaşılır (maliyet biriminden bağımsız, taze süre
+    maliyeti eskimiş sayılmaz):
     - ``length_m`` geometri uzunluğundan %1'den çok farklı;
-    - aynı maliyeti taşıyan parçaların uzunlukları %5'ten çok farklı (tek tekrar eden değer:
-      uzunlukla orantılı maliyette eşit maliyet eşit uzunluk demektir);
-    - aynı düğüm numarası ``tolerance`` katman biriminden uzak iki uç noktasında (ortak
-      node_from/node_to).
+    - aynı düğüm numarası ``tolerance`` katman biriminden uzak iki uç noktasında.
+    Maliyet yalnız metre gibiyse (parçaların en az %90'ında ``length_m``ye ya da geometri uzunluğuna
+    eşit) denetlenir: geometri uzunluğundan farklı maliyet eskimiştir ve uyarı oranı söyler.
 
-    Döndürür: {"eskimis": bool, "parca": tutarsız parça sayısı, "oran": tutarsız parçalarda
-    maliyet/uzunluk ortancası (maliyet yoksa None), "neden": "maliyet" | "uzunluk" | "dugum"}.
+    Döndürür: {"eskimis": bool, "geometri": bool (length_m ya da düğüm denetimi tuttu; aynı
+    hazırlığın dir_code'u da eskimiştir), "parca": tutarsız parça sayısı, "oran": metre gibi
+    maliyette tutarsız parçaların maliyet/uzunluk ortancası (yoksa None), "neden": "maliyet" |
+    "uzunluk" | "dugum"}.
     """
     lengths = np.asarray(lengths, dtype=np.float64)
     n = len(lengths)
-    bad = np.zeros(n, dtype=bool)
+    bad_geo = np.zeros(n, dtype=bool)
     neden = None
+    lm = None
     if length_m is not None:
         lm = np.asarray(length_m, dtype=np.float64)
         with np.errstate(invalid="ignore"):
             fark = np.isfinite(lm) & (np.abs(lm - lengths) > np.maximum(0.01 * lengths, 0.01))
         if fark.any():
-            bad |= fark
-            neden = neden or "uzunluk"
-    if costs is not None and n > 1:
-        c = np.asarray(costs, dtype=np.float64)
-        ok = np.isfinite(c)
-        idx = np.nonzero(ok)[0]
-        if len(idx) > 1:
-            order = idx[np.argsort(c[idx], kind="stable")]
-            cs = c[order]
-            yeni = np.ones(len(cs), dtype=bool)
-            yeni[1:] = np.abs(np.diff(cs)) > 1e-9 * np.maximum(1.0, np.abs(cs[1:]))
-            baslar = np.nonzero(yeni)[0]
-            boy = np.diff(np.append(baslar, len(cs)))
-            ls = lengths[order]
-            en_kisa = np.minimum.reduceat(ls, baslar)
-            en_uzun = np.maximum.reduceat(ls, baslar)
-            grup_bad = (boy >= 2) & (en_uzun > 1.05 * np.maximum(en_kisa, 1e-9))
-            if grup_bad.any():
-                bad[order[np.repeat(grup_bad, boy)]] = True
-                neden = neden or "maliyet"
+            bad_geo |= fark
+            neden = "uzunluk"
     if node_from is not None and node_to is not None and starts is not None and ends is not None:
-        ids = np.concatenate([np.asarray(node_from), np.asarray(node_to)])
+        ids = np.concatenate([np.asarray(node_from, dtype=object), np.asarray(node_to, dtype=object)])
         xy = np.concatenate([np.asarray(starts, dtype=np.float64), np.asarray(ends, dtype=np.float64)])
         gecerli = np.array([v is not None for v in ids])
         if gecerli.any():
@@ -135,25 +120,37 @@ def hazir_sutunlari_denetle(lengths, costs=None, length_m=None, node_from=None, 
             if uzak.any():
                 parca = np.zeros(2 * n, dtype=bool)
                 parca[secili[uzak]] = True
-                bad |= parca[:n] | parca[n:]
+                bad_geo |= parca[:n] | parca[n:]
                 neden = neden or "dugum"
-    sayi_bad = int(bad.sum())
+    bad = bad_geo.copy()
     oran = None
-    if sayi_bad and costs is not None:
-        c = np.asarray(costs, dtype=np.float64)[bad]
-        l_ = lengths[bad]
-        gec = np.isfinite(c) & (l_ > 0)
-        if gec.any():
-            oran = float(np.median(c[gec] / l_[gec]))
-    return {"eskimis": sayi_bad > 0, "parca": sayi_bad, "oran": oran, "neden": neden}
+    if costs is not None and n:
+        c = np.asarray(costs, dtype=np.float64)
+        with np.errstate(invalid="ignore"):
+            tol = np.maximum(0.01 * lengths, 0.01)
+            uzunluk_gibi = np.isfinite(c) & (np.abs(c - lengths) <= tol)
+            if lm is not None:
+                uzunluk_gibi |= np.isfinite(c) & np.isfinite(lm) & (np.abs(c - lm) <= np.maximum(0.01 * np.abs(lm), 0.01))
+        if uzunluk_gibi.mean() >= 0.9:  # metre birimli maliyet: geometriden farklı olan eskimiş
+            with np.errstate(invalid="ignore"):
+                fark = np.isfinite(c) & (np.abs(c - lengths) > tol)
+            if fark.any():
+                bad |= fark
+                neden = neden or "maliyet"
+                gec = fark & (lengths > 0)
+                oran = float(np.median(c[gec] / lengths[gec])) if gec.any() else None
+    sayi_bad = int(bad.sum())
+    return {"eskimis": sayi_bad > 0, "geometri": bool(bad_geo.any()), "parca": sayi_bad, "oran": oran,
+            "neden": neden}
 
 
-def hazir_sutun_uyarisi(rapor, secilen=None) -> str:
+def hazir_sutun_uyarisi(rapor, secilen=None, yon_dusuruldu=False) -> str:
     """Eskimiş hazır sütunların Türkçe uyarısı (``hazir_sutunlari_denetle`` raporundan).
 
     "Hazır ağ sütunları geometriyle uyuşmuyor: 30.433 parçada maliyet uzunluğun ~18 katı.
     Sütunlar eskimiş; analiz uzunlukla yapıldı." ``secilen``: öğrencinin açıkça seçtiği maliyet
-    sütunu (o zaman sütun kullanılır, uyarı bunu söyler).
+    sütunu (o zaman sütun kullanılır, uyarı bunu söyler). ``yon_dusuruldu``: aynı eski hazırlığın
+    tek yön sütunu (dir_code) da kullanılmadı.
     """
     from ..arayuz import sayi
     n = sayi(rapor["parca"])
@@ -163,7 +160,7 @@ def hazir_sutun_uyarisi(rapor, secilen=None) -> str:
     elif rapor.get("neden") == "uzunluk":
         ayrinti = f"{n} parçada length_m geometri uzunluğundan farklı"
     elif rapor.get("neden") == "maliyet":
-        ayrinti = f"{n} parça uzunlukları farklıyken aynı maliyeti taşıyor"
+        ayrinti = f"{n} parçada metre birimli maliyet geometri uzunluğundan farklı"
     else:
         ayrinti = f"{n} parçada düğüm numaraları (node_from/node_to) uç noktalarıyla uyuşmuyor"
     if secilen:
@@ -171,6 +168,9 @@ def hazir_sutun_uyarisi(rapor, secilen=None) -> str:
                  "Uzunlukla çalışmak için maliyet alanını boş bırakın.")
     else:
         sonuc = "Sütunlar eskimiş; analiz uzunlukla yapıldı."
+    if yon_dusuruldu:
+        sonuc += (" Aynı eski hazırlığın tek yön sütunu (dir_code) da kullanılmadı; yollar iki yönlü "
+                  "sayıldı.")
     return f"Hazır ağ sütunları geometriyle uyuşmuyor: {ayrinti}. {sonuc}"
 
 
@@ -374,7 +374,8 @@ class PlanXBaseAlgorithm(QgsProcessingAlgorithm):
 
     @classmethod
     def network_graph(cls, source, cost_field="", feedback=None,
-                      min_length: float = 1e-6, use_prepared_costs=True, node_crossings=True):
+                      min_length: float = 1e-6, use_prepared_costs=True, node_crossings=True,
+                      use_directions=True):
         """Yol katmanından Primal NodeGraph oluşturur.
 
         ``cost_field``: açıkça seçilen maliyet sütunu. ``use_prepared_costs=False`` (metreyle
@@ -384,6 +385,12 @@ class PlanXBaseAlgorithm(QgsProcessingAlgorithm):
         eskimişlerse ``feedback``e Türkçe uyarı yazılır ve aynı hazırlığın ``dir_code`` sütunu da
         kullanılmaz.
 
+        ``use_directions=False`` (yürüme araçları: 2SFCA, izokron, A/B kapsama) tek yön sütununu
+        (dir_code) kullanmaz, her yol iki yönlü yürünür; taşıt ya da genel araçlar (OD, merkezilik) kullanır.
+        Eskime yalnız geometriye bağlı denetimlerden (length_m, düğüm numaraları) anlaşılırsa dir_code
+        düşürülür ve uyarı bunu söyler; taze süre maliyeti (bölünen sokağın parçalarına kopyalanmış
+        dakika) dir_code'u geçersiz kılmaz.
+
         ``node_crossings`` (v1.15): ortak köşesi olmayan kesişmeler düğümlenir
         (baglanti.node_crossings); bölünen çizginin parçaları maliyetini uzunlukla orantılı, yönünü
         ve özniteliklerini olduğu gibi alır. Döndürülen çizgiler ve nesneler grafın kenarlarıyla
@@ -391,14 +398,15 @@ class PlanXBaseAlgorithm(QgsProcessingAlgorithm):
         """
         polylines, features = cls.source_polylines(source, feedback, min_length)
         graph, _rapor, pieces, owner = cls._network_graph_from(
-            source, polylines, features, cost_field, feedback, use_prepared_costs, node_crossings)
+            source, polylines, features, cost_field, feedback, use_prepared_costs, node_crossings,
+            use_directions)
         if owner is not None:
             features = [features[int(o)] for o in owner]
         return graph, pieces, features
 
     @classmethod
     def _network_graph_from(cls, source, polylines, features, cost_field, feedback,
-                            use_prepared_costs, node_crossings=False):
+                            use_prepared_costs, node_crossings=False, use_directions=True):
         """``network_graph`` gövdesi: (graf, hazır sütun raporu, kenar çizgileri, kaynak dizini).
 
         Kaynak dizini (her kenarın girdi çizgisi) yalnız düğümleme çizgi böldüyse verilir, yoksa
@@ -452,6 +460,10 @@ class PlanXBaseAlgorithm(QgsProcessingAlgorithm):
             return out
 
         rapor = None
+        directions = values("dir_code", standardized=True) if use_directions else None
+        if directions is not None:
+            directions = [int(value) if value in (-1.0, 0.0, 1.0) else 0
+                          for value in directions]
         hazir = {name: standard_name(name) for name in HAZIR_SUTUNLAR}
         if any(hazir.values()):
             lengths = baglanti.polyline_lengths(polylines)
@@ -463,8 +475,11 @@ class PlanXBaseAlgorithm(QgsProcessingAlgorithm):
                 starts=np.asarray([p[0] for p in polylines]),
                 ends=np.asarray([p[-1] for p in polylines]))
             if rapor["eskimis"]:
+                # Aynı eski hazırlığın tek yön sütunu yalnız geometri denetimi tutarsa düşürülür.
+                yon_dusuruldu = bool(rapor["geometri"] and directions is not None and any(directions))
                 if feedback is not None:
-                    feedback.pushWarning(hazir_sutun_uyarisi(rapor, secilen=cost_field or None))
+                    feedback.pushWarning(hazir_sutun_uyarisi(rapor, secilen=cost_field or None,
+                                                             yon_dusuruldu=yon_dusuruldu))
             elif (feedback is not None and not cost_field and not use_prepared_costs
                   and prepared is not None):
                 prepared = np.asarray(prepared, dtype=np.float64)
@@ -475,13 +490,8 @@ class PlanXBaseAlgorithm(QgsProcessingAlgorithm):
                         "Hazır maliyet sütunları (cost_fwd/cost_rev) kullanılmadı; analiz yol "
                         "uzunluğuyla (metre) yapıldı.")
         eskimis = rapor is not None and rapor["eskimis"]
-
-        directions = values("dir_code", standardized=True)
-        if directions is not None and eskimis:
+        if directions is not None and rapor is not None and rapor["geometri"]:
             directions = None  # aynı eski hazırlığın tek yön sütunu da geçersiz
-        if directions is not None:
-            directions = [int(value) if value in (-1.0, 0.0, 1.0) else 0
-                          for value in directions]
         if cost_field:
             costs = values(cost_field, missing=math.nan)
             reverse = costs
@@ -685,6 +695,32 @@ class PlanXBaseAlgorithm(QgsProcessingAlgorithm):
         if not pts:
             raise QgsProcessingException(f"'{source.sourceName()}' katmanında kullanılabilir geometri bulunamadı.")
         return np.asarray(pts, dtype=np.float64), feats
+
+    @staticmethod
+    def make_output_fields(*specs, base=None, feedback=None):
+        """Girdi alanları + yeni çıktı sütunları; girdide aynı adlı (büyük-küçük harf duyarsız) eski
+        çıktı sütunları düşürülür.
+
+        Araç kendi çıktısı üzerinde yeniden koşunca yeni değerler aynı adlı sütuna yazılır
+        (``make_fields`` yeni sütunu kapsandi_2 yapıyordu; panel özeti ve stil eski kapsandi'yi
+        okuyordu). Döndürür (QgsFields, korunan girdi alanı dizinleri).
+        """
+        yeni = {str(name).casefold() for name, _vtype in specs}
+        fields = QgsFields()
+        kept = []
+        if base is not None:
+            for i in range(base.count()):
+                fld = base.at(i)
+                if fld.name().casefold() in yeni:
+                    continue
+                fields.append(QgsField(fld))
+                kept.append(i)
+            dusen = base.count() - len(kept)
+            if dusen and feedback is not None:
+                feedback.pushInfo(f"Girdideki {dusen} eski çıktı sütunu yeniden hesaplandı (aynı adla yazıldı).")
+        for name, vtype in specs:
+            fields.append(QgsField(name, vtype))
+        return fields, kept
 
     @staticmethod
     def make_fields(*specs, base=None) -> QgsFields:
