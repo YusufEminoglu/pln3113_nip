@@ -5,6 +5,8 @@ PLN3113 Şehir Planlama Projesi III - Tire Stüdyosu
 """
 from __future__ import annotations
 
+import re
+
 # =====================================================================
 # 1. TİRE NÜFUS VE PROJEKSİYON REFERANS VERİLERİ (GÖSTERGE PANELİ)
 # =====================================================================
@@ -226,30 +228,32 @@ def get_tucbs_info(fonk_str: str) -> dict | None:
     ck = clean_key(fonk_str)
     item = TUCBS_ARAZI_KULLANIM_LOOKUP.get(ck)
     if not item:
-        # Patern tabanlı esnek yedek eşleşme
+        # Patern tabanlı esnek yedek eşleşme. Kademe sınırı sayısı bütün olarak aranır ("Konut 2025"
+        # seyrek değildir; uydurma 25 sınırı yok, K3).
+        sayilar = set(re.findall(r"\d+", str(fonk_str)))
         if "gelisme" in ck and "konut" in ck:
-            if "cokyuksek" in ck or "401" in ck:
+            if "cokyuksek" in ck or "401" in sayilar:
                 item = ("Gelişme Konut Alanı (Çok Yüksek)", 401.0, 401.0, "GELİŞME KONUT ALANI (ÇOK YÜKSEK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.5, 5.0)
-            elif "yuksek" in ck or "251" in ck:
+            elif "yuksek" in ck or "251" in sayilar:
                 item = ("Gelişme Konut Alanı (Yüksek)", 251.0, 400.0, "GELİŞME KONUT ALANI (YÜKSEK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.5, 4.5)
-            elif "orta" in ck or "121" in ck:
+            elif "orta" in ck or "121" in sayilar:
                 item = ("Gelişme Konut Alanı (Orta)", 121.0, 250.0, "GELİŞME KONUT ALANI (ORTA)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.5, 4.0)
-            elif "dusuk" in ck or "51" in ck:
+            elif "dusuk" in ck or "51" in sayilar:
                 item = ("Gelişme Konut Alanı (Düşük)", 51.0, 120.0, "GELİŞME KONUT ALANI (DÜŞÜK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.5, 3.5)
-            elif "seyrek" in ck or "25" in ck:
+            elif "seyrek" in ck or "50" in sayilar:
                 item = ("Gelişme Konut Alanı (Seyrek)", 0.0, 50.0, "GELİŞME KONUT ALANI (SEYREK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 3.5, 2.0)
             else:
                 item = ("Gelişme Konut Alanı (Orta)", 121.0, 250.0, "GELİŞME KONUT ALANI (ORTA)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.5, 4.0)
         elif "konut" in ck:
-            if "cokyuksek" in ck or "601" in ck:
+            if "cokyuksek" in ck or "601" in sayilar:
                 item = ("Mevcut Konut Alanı (Çok Yüksek)", 601.0, 601.0, "MEVCUT KONUT ALANI (ÇOK YÜKSEK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.2, 6.0)
-            elif "yuksek" in ck or "301" in ck:
+            elif "yuksek" in ck or "301" in sayilar:
                 item = ("Mevcut Konut Alanı (Yüksek)", 301.0, 600.0, "MEVCUT KONUT ALANI (YÜKSEK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.0, 5.5)
-            elif "orta" in ck or "151" in ck:
+            elif "orta" in ck or "151" in sayilar:
                 item = ("Mevcut Konut Alanı (Orta)", 151.0, 300.0, "MEVCUT KONUT ALANI (ORTA)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.5, 4.5)
-            elif "dusuk" in ck or "51" in ck:
+            elif "dusuk" in ck or "51" in sayilar:
                 item = ("Mevcut Konut Alanı (Düşük)", 51.0, 150.0, "MEVCUT KONUT ALANI (DÜŞÜK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.5, 4.0)
-            elif "seyrek" in ck or "kirsal" in ck or "25" in ck:
+            elif "seyrek" in ck or "kirsal" in ck or "50" in sayilar:
                 item = ("Mevcut Konut Alanı (Seyrek)", 0.0, 50.0, "MEVCUT KONUT ALANI (SEYREK)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 3.5, 2.0)
             else:
                 item = ("Mevcut Konut Alanı (Orta)", 151.0, 300.0, "MEVCUT KONUT ALANI (ORTA)", "DOP İÇİ", "DOP İÇİ - ÖZEL (TAHSİS)", None, False, 0.0, 0.0, 2.5, 4.5)
@@ -413,7 +417,8 @@ MPYY_DONATI_STANDARTLARI = {
         "adi": "Teknik Altyapı Alanları (Yol ve Otopark Hariç)",
         "kademeler": (1.0, 1.25, 1.5, 2.0),
         "ek2_satiri": "Teknik altyapı (yol ve otopark hariç)",
-        "anahtarlar": ["TEKNİK ALTYAPI", "TEKNIK ALTYAPI", "TRAFO", "ARITMA", "TERFİ", "İÇME SUYU TESİSİ", "ICME SUYU"]
+        "anahtarlar": ["TEKNİK ALTYAPI", "TEKNIK ALTYAPI", "TRAFO", "ARITMA", "TERFİ", "İÇME SUYU TESİSİ", "ICME SUYU",
+                       "HABERLEŞME", "HABERLESME"]  # elektronik haberleşme altyapı alanı teknik altyapıdır
     },
     "IBADET": {
         "adi": "İbadet Alanları",
