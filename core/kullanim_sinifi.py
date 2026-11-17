@@ -82,7 +82,7 @@ _DOP_ONCELIKLI = (
       "YENILENEBILIR ENERJI"), OZEL, ()),
     # K7: md. 18'deki umumi hizmetlerden olmayan ulaşım, fuar, atık ve kurum alanları tahsistir
     ((" GAR ", " GARI ", " RAYLI TOPLU TASIMA ISTASYON", " RAYLI SISTEM ISTASYON", " HAVARAY ISTASYON",
-      " SARJ ", " FUAR", " TEHLIKELI ATIK", " SOKAK HAYVAN", " HAYVAN BARINAG", " KAMU HIZMET ALANI",
+      " HAVAI HAT ISTASYON", " AKTARMA ALANI", " SARJ ", " FUAR", " TEHLIKELI ATIK", " SOKAK HAYVAN", " HAYVAN BARINAG", " KAMU HIZMET ALANI",
       " RESMI KURUM"), OZEL, ()),
     # İçme suyu, atıksu ve atık tesisleri teknik altyapıdır; addaki DEPOLAMA özel depolama değildir
     ((" ICME SUYU", " ICMESUYU", " ATIKSU", " ATIK SU ", " KATI ATIK", " COP ", " ATIK GERI KAZANIM"), KAMU,

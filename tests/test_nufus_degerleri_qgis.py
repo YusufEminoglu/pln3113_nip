@@ -967,7 +967,8 @@ def test_k7_dop():
     from pln3113_nip.core.tire_constants import get_default_dop_rule, norm_tr
     k7 = ("ANA İSTASYON (GAR)", "RAYLI TOPLU TAŞIMA İSTASYONU", "HAVARAY İSTASYONU", "ELEKTRİKLİ ARAÇ ŞARJ İSTASYONU",
           "FUAR, PANAYIR VE FESTİVAL/GÖSTERİ ALANI", "TEHLİKELİ ATIK TESİSLERİ ALANI (BERTARAF VE DEPOLAMA)",
-          "SOKAK HAYVANLARI BARINAĞI ALANI", "KAMU HİZMET ALANI")
+          "SOKAK HAYVANLARI BARINAĞI ALANI", "KAMU HİZMET ALANI", "HAVAİ HAT İSTASYONU",
+          "TOPLUTAŞIM TÜRLERİ ARASI DEĞİŞİM VE AKTARMA ALANI")
     beklenen = {**{ad: OZEL for ad in k7}, "MEZARLIK ALANI": DISI, "BELEDİYE HİZMET ALANI": KAMU,
                 "GENEL OTOPARK ALANI": KAMU}
     lyr = _katman([(_kare(i * 30, 0, 20, 20), [ad]) for i, ad in enumerate(beklenen)], "k7")
@@ -975,9 +976,9 @@ def test_k7_dop():
     nip = {it["fonk_raw"]: it["dop_turu"] for it in items}
     yanlis = {ad: nip.get(ad) for ad, sinif in beklenen.items()
               if nip.get(ad) != sinif or dop_turu(ad) != sinif or get_default_dop_rule(ad)[2] != sinif}
-    _ok("sekiz ad tahsis, mezarlık harice; belediye hizmet alanı ve genel otopark kamu kalır (NİP & DOP ve kurallar "
+    _ok("on ad tahsis, mezarlık harice; belediye hizmet alanı ve genel otopark kamu kalır (NİP & DOP ve kurallar "
         "tablosu aynı)", not yanlis, str(yanlis))
-    gar, kurum = k7[0], k7[-1]
+    gar, kurum = k7[0], k7[7]
     lyr = _katman([(_kare(0, 0, 30, 100), [ORTA]), (_kare(30, 0, 20, 100), [PARK]),
                    (_kare(50, 0, 20, 100), [gar]), (_kare(70, 0, 20, 100), [kurum])])
     sinir = _kare(0, 0, 100, 100)  # 10.000 m²; adalar 9.000 -> yol 1.000

@@ -178,10 +178,11 @@ girilmedi; nüfus 0 sayıldı"). NİP & DOP ve plan bilançosu aynı hesabı yap
 Kabul: YogunlukDeger 300 girilmiş 1 ha karma ada 300 kişi; boş karma ada 0 kişi ve uyarıda adıyla geçer.
 
 K7 (17 Kasım 2026; master kararı, kullanıcı onayına sunuldu). K1 ve K5 ile aynı ilke: yalnız 3194 md. 18'deki
-umumi hizmetler kamu kesintisidir. Ayrıca gar, raylı sistem ve havaray istasyonları, şarj istasyonu, fuar,
+umumi hizmetler kamu kesintisidir. Ayrıca gar, raylı sistem, havaray ve havai hat istasyonları, toplu taşıma
+aktarma alanı, şarj istasyonu, fuar,
 tehlikeli atık tesisi, sokak hayvanları barınağı ve kamu hizmet alanı (resmî kurum) DOP sayılmaz, tahsis
 edilir. Mezarlık harice kalır. Bütün sayfalarda aynı (B2.2).
-Kabul: kataloğun 199 adında yalnız bu sekiz ad değişir; düzenek fikstürü DOP değişimini gösterir.
+Kabul: kataloğun 199 adında yalnız bu on ad değişir; düzenek fikstürü DOP değişimini gösterir.
 
 K8 (17 Kasım 2026; master kararı, kullanıcı onayına sunuldu). YogunlukDeger kademesinin Ek-1e aralığının
 dışındaysa planlamacının değeri olarak kullanılır, ada adıyla uyarılır. Adında yoğunluk kademesi olmayan konut
