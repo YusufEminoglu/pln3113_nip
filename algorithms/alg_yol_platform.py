@@ -4,7 +4,9 @@
 PLN3113 - Tire NİP Analiz Stüdyosu
 
 Taraflar aksın yönüne göredir: QGIS'te (ve Plan Çiz yol motorunda) pozitif ofset aksın soludur.
-Doğuya giden aksta sol taraf kuzeydir.
+Doğuya giden aksta sol taraf kuzeydir. Kesit Plan Çiz'inkiyle aynıdır (mpyy_road.platform_uret): refüj
+ortada, taşıt yolu aksa ortalanmış, kaldırımlar kendi yanında; 2. aşama bu çizgilerin ölçüleriyle aynı
+yolu kurar.
 """
 from __future__ import annotations
 
@@ -30,6 +32,7 @@ from ..core.compat import FIELD_DOUBLE, FIELD_LONG, FIELD_STRING
 
 JOIN_ROUND = Qgis.JoinStyle.Round if hasattr(Qgis, "JoinStyle") else QgsGeometry.JoinStyle.JoinStyleRound
 VARSAYILAN_YOL_TIPI = "Taşıt Yolu"
+TASIT_EN_AZ = 0.5  # m; taşıt yolu bundan dar kalan yol atlanır (2. aşama ile aynı)
 
 
 def _metre(x) -> str:
@@ -114,9 +117,11 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
             "1/5000 NİP yol orta aksı çizgilerinden, yol genişliği, refüj ve tretuvar/kaldırım "
             "ölçülerine göre otomatik olarak paralel yol sınırlarını, refüj kenarlarını ve "
             "kaldırım bordür çizgilerini üretir.\n\n"
-            "Sol ve sağ aksın çizim yönüne göredir (doğuya giden aksta sol kuzeydir). Genişlik "
-            "sütunlarında ondalık virgül okunur (12,5); okunamayan değerde (ör. '20 m') varsayılan "
-            "genişlik kullanılır ve uyarı verilir; genişliği 0 olan yol atlanır. Sütun seçilmezse "
+            "Sol ve sağ aksın çizim yönüne göredir (doğuya giden aksta sol kuzeydir). Kesit Plan Çiz "
+            "ile aynıdır: refüj aksın ortasında, taşıt yolu aksa ortalanmış, kaldırımlar kendi yanında; "
+            "kaldırımlar farklıysa yol aksa göre simetrik değildir. Genişlik sütunlarında ondalık virgül "
+            "okunur (12,5); okunamayan değerde (ör. '20 m') varsayılan genişlik kullanılır ve uyarı "
+            "verilir; genişliği 0 olan ya da kaldırım ve refüjün sığmadığı yol atlanır. Sütun seçilmezse "
             "varsayılan genişlik uygulanır."
         )
 
@@ -278,36 +283,39 @@ class YolPlatformAlgorithm(QgsProcessingAlgorithm):
             if genislik <= 0:
                 feedback.pushWarning(f"Yol {fid}: genişlik {_metre(genislik)}, atlandı.")
                 continue
-            refuj = refuj_oku.oku(feat)
-            sol_kald = sol_oku.oku(feat)
-            sag_kald = sag_oku.oku(feat)
+            refuj = max(0.0, refuj_oku.oku(feat))
+            sol_kald = max(0.0, sol_oku.oku(feat))
+            sag_kald = max(0.0, sag_oku.oku(feat))
+            # Plan Çiz düzeni (2. aşama ve yol motoru da böyle kurar): refüj aksın ortasında, taşıt yolu
+            # aksa ortalanmış, kaldırımlar kendi yanında. Kaldırımlar farklıysa sınırlar aksa göre simetrik
+            # değildir (sol 1 m, sağ 4 m, 20 m'lik yolda sol sınır +8,5, sağ sınır -11,5 m).
+            tasit = genislik - refuj - sol_kald - sag_kald
+            if tasit <= TASIT_EN_AZ:
+                feedback.pushWarning(f"Yol {fid}: kaldırım ve refüj genişliğe sığmıyor; atlandı.")
+                continue
+            ic = refuj / 2.0
+            bordur = ic + tasit / 2.0  # akstan taşıt yolunun kenarına (bordür) uzaklık
 
             # 1. Merkez Hattı
             yaz(geom, fid, yol_tipi, "center", "none", genislik)
 
             # 2. Refüj Hatları (sol +, sağ -)
             if refuj > 0:
-                half_refuj = refuj / 2.0
                 for side, direction in (("left", 1), ("right", -1)):
-                    yaz(offset_geom(geom, direction * half_refuj), fid, yol_tipi, "refuj", side, refuj)
+                    yaz(offset_geom(geom, direction * ic), fid, yol_tipi, "refuj", side, refuj)
 
-            # 3. Yol Dış Sınırları ve Kaldırımlar
-            half_width = genislik / 2.0
-            # Sol taraf: dış sınır +yarım genişlik, bordür ondan kaldırım kadar içeride
-            l_outer_geom = offset_geom(geom, half_width)
+            # 3. Yol Dış Sınırları ve Kaldırımlar (sol +, sağ -)
+            l_outer_geom = offset_geom(geom, bordur + sol_kald)
             if l_outer_geom and not l_outer_geom.isEmpty():
                 yaz(l_outer_geom, fid, yol_tipi, "yol_siniri", "left_outer", genislik)
                 if sol_kald > 0:
-                    yaz(offset_geom(geom, half_width - sol_kald), fid, yol_tipi, "kaldirim_bordur", "left_inner",
-                        sol_kald)
+                    yaz(offset_geom(geom, bordur), fid, yol_tipi, "kaldirim_bordur", "left_inner", sol_kald)
 
-            # Sağ taraf: dış sınır -yarım genişlik
-            r_outer_geom = offset_geom(geom, -half_width)
+            r_outer_geom = offset_geom(geom, -(bordur + sag_kald))
             if r_outer_geom and not r_outer_geom.isEmpty():
                 yaz(r_outer_geom, fid, yol_tipi, "yol_siniri", "right_outer", genislik)
                 if sag_kald > 0:
-                    yaz(offset_geom(geom, -half_width + sag_kald), fid, yol_tipi, "kaldirim_bordur", "right_inner",
-                        sag_kald)
+                    yaz(offset_geom(geom, -bordur), fid, yol_tipi, "kaldirim_bordur", "right_inner", sag_kald)
 
             if total > 0 and idx % 20 == 0:
                 feedback.setProgress(int((idx / total) * 100))

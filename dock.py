@@ -5466,14 +5466,12 @@ class TireNipDockWidget(QDockWidget):
         return tab
 
     def _saha_bina_tahmini(self, haric=None):
-        """Projede adı bina katmanı gibi olan ilk poligon katmanı (bina, yapı, building); yoksa None."""
-        from .core.arayuz import katla
-        for katman in QgsProject.instance().mapLayers().values():
-            if (isinstance(katman, QgsVectorLayer) and katman is not haric
-                    and katman.geometryType() == QgsWkbTypes.GeometryType.PolygonGeometry
-                    and any(k in katla(katman.name()) for k in ("bina", "yapi", "building"))):
-                return katman
-        return None
+        """Projede adı bina katmanına en çok benzeyen poligon katmanı (bina/building, sonra yapı; adında ada
+        geçen değil: "Yapı Adaları"); yoksa None."""
+        from .core.field_estimator import bina_katmani_sec
+        return bina_katmani_sec([k for k in QgsProject.instance().mapLayers().values()
+                                 if isinstance(k, QgsVectorLayer)
+                                 and k.geometryType() == QgsWkbTypes.GeometryType.PolygonGeometry], haric)
 
     def _saha_katmani_degisti(self, _layer=None) -> None:
         self._deferred(self._saha_sutunlarini_yenile)

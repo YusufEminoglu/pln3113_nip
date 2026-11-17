@@ -8,8 +8,10 @@ PLN3113 - tire_nip
   çizgiye çevirir; topluluk poligon katmanına yazılamazdı ve nesne sessizce düşerdi. Poligon
   parçası kalmayan nesne onarılamaz: çıktıya alınmaz, fid'i listelenir.
 - Kopya: sınır kutusu, ağırlık merkezi, alan ve çevre (10 cm) aynı olan adaylar GEOS ile
-  doğrulanır (isGeosEqual; milimetre altı fark da aynı sayılır). Yalnız öznitelikleri de aynı
-  kopya silinir; öznitelikleri farklı kopya korunur ve "Çakışan kopya" olarak bildirilir.
+  doğrulanır: isGeosEqual ya da simetrik farkın alanı poligon alanının milyonda birini aşmıyor
+  (100 m'lik karede ~0,025 mm kayma). GEOS farkı hesaplayamazsa (ör. iki farklı kendini kesen
+  poligon) kopya sayılmaz. Yalnız öznitelikleri de aynı kopya silinir; öznitelikleri farklı kopya
+  korunur ve "Çakışan kopya" olarak bildirilir.
 """
 from __future__ import annotations
 
@@ -21,9 +23,9 @@ from qgis.core import (
     QgsWkbTypes,
 )
 
-#: Kopya doğrulamasında aynı sayılan en büyük simetrik fark alanı (m²): ayrı ayrı sayısallaştırılmış
-#: ya da dönüştürülmüş kopyalardaki kayan nokta farkı. Gerçek farklı poligonlar bunun çok üstündedir.
-KOPYA_FARK_TOLERANSI = 0.01
+#: Kopya doğrulamasında aynı sayılan en büyük simetrik fark, poligon alanına oran olarak: dönüştürülmüş
+#: ya da yeniden yazılmış kopyalardaki kayan nokta farkı. 100 m'lik karede 0,01 m² (~0,025 mm kayma).
+KOPYA_FARK_ORANI = 1e-6
 
 _POLIGON = QgsWkbTypes.GeometryType.PolygonGeometry
 
@@ -68,14 +70,24 @@ def _imza(geom: QgsGeometry) -> str:
 
 
 def ayni_geometri(a: QgsGeometry, b: QgsGeometry) -> bool:
-    """İki poligon aynı mı: GEOS eşitliği (köşe sırası ve başlangıcı önemsiz) ya da milimetre altı fark."""
+    """İki poligon aynı mı: GEOS eşitliği (köşe sırası ve başlangıcı önemsiz) ya da simetrik farkın alanı
+    poligon alanının milyonda birini aşmıyor. GEOS farkı hesaplayamazsa boş (null) geometri döner, alanı
+    -1'dir: o zaman aynı sayılmaz."""
     if a.isGeosEqual(b):
         return True
+    olcek = max(a.area(), b.area())
+    if olcek <= 0:  # alanı olmayan (bozuk) poligonlar yalnız GEOS eşitliğiyle aynıdır
+        return False
     fark = a.symDifference(b)
-    return fark is not None and fark.area() <= KOPYA_FARK_TOLERANSI
+    if fark is None or fark.isNull():
+        return False
+    alan = fark.area()
+    return 0.0 <= alan <= KOPYA_FARK_ORANI * olcek
 
 
 def _bos(v) -> bool:
+    if isinstance(v, float):
+        return v != v  # NaN: iki kopyada da NaN olan öznitelik aynı sayılır
     return v is None or (hasattr(v, "isNull") and not isinstance(v, (str, int, float)) and v.isNull())
 
 

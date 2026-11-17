@@ -23,6 +23,9 @@ Kapsam (madde numaraları geliştirme seti B3 denetim bulgularıdır):
 18. Ölü kod üretim kodunda kalmaz.
 Ayrıca denetimin test boşlukları: yerel şemanın yüklenmesi, aktarımın aynı çıktının üzerine yazması
 ve dört panel sayfası (Geometri, Veritabanı, Yollar, Saha/Yapı) panel işleyicileriyle.
+İnceleme düzeltmeleri (v1.15 R): istihdam tablosunda olmayan iş alanları ve sözcük eşleşmesi, istihdamı 0
+kalan konut dışı ada uyarısı, papyon poligonlar ve NaN öznitelikli kopya, "Yapı Adaları" bina sayılmaz,
+"2,5" kat, 1. aşamanın Plan Çiz kesitiyle aynı kenarları.
 
 Çalıştırma (monorepo kökünden, offscreen; iki sürümde):
     python-qgis-ltr.bat -m pln3113_nip.tests.test_veri_degerleri_qgis
@@ -286,6 +289,20 @@ SINIF_TABLOSU = (
     ("Eğitim Alanı", False, True),
     ("Park", False, False),
     ("Mezarlık Alanı", False, False),
+    # İstihdam tablosunda olmayan iş alanları (serbest metin ve Ek-1e kataloğu): iş > 0
+    ("Merkezi İş Alanı", False, True),
+    ("Kentsel Çalışma Alanı", False, True),
+    ("Ofis", False, True),
+    ("İşyeri", False, True),
+    ("LOJİSTİK TESİS ALANI", False, True),
+    ("YÜKSEK ÖĞRETİM ALANI", False, True),
+    ("TOPLU İŞYERLERİ", False, True),
+    ("ENDÜSTRİ BÖLGESİ", False, True),
+    ("SERBEST BÖLGE", False, True),
+    ("TEKNOLOJİ GELİŞTİRME BÖLGESİ", False, True),
+    ("Mahalle Merkezi", False, True),
+    ("Turizm + Konut", True, True),
+    ("Yükseköğretim Lojmanları", True, False),
 )
 
 
@@ -306,6 +323,13 @@ def test_sinif_tablosu():
         saha_kullanim_sinifi("Konut Dışı Kentsel Çalışma Alanı") == NUFUSSUZ
         and saha_kullanim_sinifi("KÖY YERLEŞİK ALANI") == KONUT and saha_kullanim_sinifi("TİCK") == KARMA
         and saha_kullanim_sinifi("xyz") is None and saha_kullanim_sinifi(NULL) is None)
+    from pln3113_nip.core.field_estimator import is_orani
+    from pln3113_nip.core.tire_constants import CANONICAL_EMPLOYMENT_RATES as ORAN
+    _ok("sözcük eşleşmesi: 'Mahalle'deki 'hal' pazar değil, tek başına 'Hal' pazar; statü sınırı konut değil",
+        is_orani("Mahalle Merkezi") == ORAN["TICARET"] and is_orani("Hal") == ORAN["PAZAR"]
+        and is_orani("Mahalle") is None and saha_kullanim_sinifi("KIRSAL YERLEŞİK ALAN SINIRI") == NUFUSSUZ
+        and saha_kullanim_sinifi("TOPLU KONUT ALANI SINIRI") == NUFUSSUZ,
+        f"{is_orani('Mahalle Merkezi')} {is_orani('Hal')}")
 
 
 def test_istihdam_ada_basina():
@@ -316,6 +340,37 @@ def test_istihdam_ada_basina():
     f = next(out.getFeatures()) if out else None
     _ok("40 m²'lik 30 dükkân: 30 x 34 m² net x 0,75 / 30 = 25,5 -> 25 iş (önce 0)",
         ok and f is not None and f["FIILI_ISTIHDAM"] == 25, str(f["FIILI_ISTIHDAM"] if f else fb.hatalar))
+    ada_m, bina_m = _saha_katmanlari([(_kare(0, 0, 100), "Mahalle Merkezi")], binalar)
+    _sonuc, ok, fb, _ctx, out = _saha_kos(ada_m, bina_m)
+    f = next(out.getFeatures()) if out else None
+    _ok("'Mahalle Merkezi'nde aynı 30 dükkân 25 iş (önce 'hal' alt dizesiyle 0)",
+        ok and f is not None and f["FIILI_ISTIHDAM"] == 25 and f["FIILI_TAHMINI_NUFUS"] == 0,
+        str(f["FIILI_ISTIHDAM"] if f else fb.hatalar))
+
+
+def test_sifir_istihdam_uyarisi():
+    print("1. Konut dışı adada katsayısı olmayan kullanım: istihdam 0 uyarılır")
+    from pln3113_nip.core.field_estimator import SIFIR_ISTIHDAM
+    adalar = [(_kare(0, 0, 100), "Xyz Tesisi"), (_kare(200, 0, 100), "Park"), (_kare(400, 0, 100), "Ofis")]
+    binalar = [(_kare(40, 40, 20), 2), (_kare(240, 40, 10), 1), (_kare(440, 40, 20), 2)]
+    ada, bina = _saha_katmanlari(adalar, binalar)
+    _sonuc, ok, fb, _ctx, out = _saha_kos(ada, bina)
+    beklenen = SIFIR_ISTIHDAM.format(n=1, adlar="Xyz Tesisi")
+    _ok("katsayısı olmayan konut dışı ada uyarılır; park (bilerek 0) ve ofis (iş var) uyarılmaz",
+        ok and beklenen in fb.uyarilar and not any("Park" in u or "Ofis" in u for u in fb.uyarilar
+                                                    if u.startswith(beklenen[:20])), str(fb.uyarilar))
+
+
+def test_ondalik_kat():
+    print("4. Kat sayısı ondalık virgülle okunur")
+    from pln3113_nip.core.compat import FIELD_STRING
+    ada, bina = _saha_katmanlari([(_kare(0, 0, 100), "Konut Alanı")], [(_kare(40, 40, 10), "2,5")],
+                                 bina_alanlari=[("kat", FIELD_STRING)])
+    _sonuc, ok, fb, _ctx, out = _saha_kos(ada, bina)
+    f = next(out.getFeatures()) if out else None
+    _ok("'2,5' kat: ortalama kat 2,5, KAKS 0,025 (önce 2 kata kesiliyordu)",
+        ok and f is not None and f["ORT_KAT"] == 2.5 and abs(f["FIILI_KAKS"] - 0.025) < 1e-9
+        and isinstance(f["FIILI_KONUT_SAYISI"], int), f"{f['ORT_KAT'] if f else fb.hatalar}")
 
 
 def test_yeniden_kosu():
@@ -392,6 +447,29 @@ def test_saha_dogrulama():
         ok and NIZAM_SINIRI_UYARISI in fb.uyarilar, f"{time.monotonic() - t0:.1f} s {fb.uyarilar}")
     _ok("tanınmayan iki fonksiyon: '2 adanın fonksiyonu tanınmadı; nüfus 0 sayıldı.'",
         ok and "2 adanın fonksiyonu tanınmadı; nüfus 0 sayıldı." in fb.uyarilar, str(fb.uyarilar))
+
+
+def test_bina_katmani_tahmini():
+    print("3. Bina katmanı tahmini: adında ada geçen katman bina sayılmaz")
+    from pln3113_nip.core.field_estimator import bina_katmani_sec
+
+    def katman(ad):
+        return _katman(WKB.Polygon, [], ad=ad)
+    yapi_adalari, tire_bina, yapilar = katman("Yapı Adaları"), katman("tire_bina"), katman("Yapılar")
+    camel, binalar = katman("YapiAdalari"), katman("Binalar")
+    _ok("'Yapı Adaları' bina sayılmaz; bina/building yapıdan önce gelir",
+        bina_katmani_sec([yapi_adalari, tire_bina]) is tire_bina and bina_katmani_sec([yapi_adalari]) is None
+        and bina_katmani_sec([yapi_adalari, yapilar]) is yapilar and bina_katmani_sec([yapilar, binalar]) is binalar
+        and bina_katmani_sec([camel]) is None and bina_katmani_sec([katman("Kadastro Yapıları")]) is not None)
+    proje = QgsProject.instance()
+    proje.addMapLayers([yapi_adalari])
+    d = _dock()
+    _ok("panel: projede yalnız 'Yapı Adaları' varken bina katmanı tahmin edilmez",
+        d._saha_bina_tahmini() is None)
+    proje.addMapLayers([tire_bina])
+    _ok("panel: 'tire_bina' eklenince o tahmin edilir", d._saha_bina_tahmini() is tire_bina)
+    for k in list(proje.mapLayers().values()):
+        proje.removeMapLayer(k.id())
 
 
 def test_saha_paneli():
@@ -584,6 +662,31 @@ def test_kopya_ayiklama():
         stats_d["duplike_adet"] == 1 and stats_d["cakisan_kopya_adet"] == 1,
         f"{stats_d['duplike_adet']} {stats_d['cakisan_kopya_adet']}")
 
+    # İki farklı kendini kesen (papyon) poligon: imza aynı, GEOS farkı hesaplayamaz (null, alan -1)
+    from pln3113_nip.core.cleaner import ayni_geometri
+    papyon1 = _wkt("POLYGON((0 0,10 10,10 0,0 10,0 0))")
+    papyon2 = _wkt("POLYGON((0 0,10 0,0 10,10 10,0 0))")
+    k2 = _poligon_katmani()
+    for g in (papyon1, papyon2):
+        _ekle(k2, g, "x")
+    stats_p = GeometryCleanerEngine.check_validity(k2)
+    _ok("iki farklı papyon poligon kopya sayılmaz (önce null farkın alanı -1 kopya diyordu)",
+        not ayni_geometri(papyon1, papyon2) and stats_p["duplike_adet"] == 0 and stats_p["gecersiz_adet"] == 2,
+        f"{stats_p['duplike_adet']} {stats_p['gecersiz_adet']}")
+    # Göreli tolerans: 100 m'lik karede 0,3 mm kayma kopya değil, 0,01 mm kayma kopya
+    kare = _kare(0, 0, 100)
+    _ok("göreli tolerans: 100 m karede 0,01 mm kayma aynı, 0,3 mm kayma farklı",
+        ayni_geometri(kare, QgsGeometry.fromRect(QgsRectangle(X0 + 0.00001, Y0, X0 + 100.00001, Y0 + 100)))
+        and not ayni_geometri(kare, QgsGeometry.fromRect(QgsRectangle(X0 + 0.0003, Y0, X0 + 100.0003, Y0 + 100))))
+    # NaN öznitelikli birebir kopya kopyadır
+    from pln3113_nip.core.compat import FIELD_DOUBLE
+    k3 = _katman(WKB.Polygon, [("deger", FIELD_DOUBLE)], ad="nan")
+    for _ in range(2):
+        _ekle(k3, _kare(0, 0, 50), float("nan"))
+    feats3, stats3 = GeometryCleanerEngine.clean_layer(k3)
+    _ok("NaN öznitelikli birebir kopya silinir (önce NaN != NaN 'çakışan kopya' diyordu)",
+        len(feats3) == 1 and stats3["duplike_elenen"] == 1 and not stats3["cakisan_kopyalar"], str(stats3))
+
 
 def test_zorlanmis_hata():
     print("17. Zorlanmış hata günlüğe iz yazar")
@@ -628,19 +731,55 @@ def _ortalama_y(geom):
     return sum(p.y() for p in noktalar) / len(noktalar) - Y0
 
 
-def test_yol_taraflari():
-    print("7. Yol 1. aşama: sol ve sağ")
+def _asama1_y(genislik, sol, sag, refuj=0.0):
+    """1. aşamanın doğuya giden 100 m'lik aksta ürettiği çizgilerin y'si: {(tür, yan): y}."""
     from pln3113_nip.core.compat import FIELD_DOUBLE
-    k = _katman(WKB.LineString, [("genislik", FIELD_DOUBLE), ("sol", FIELD_DOUBLE), ("sag", FIELD_DOUBLE)])
-    _ekle(k, _cizgi((0, 0), (100, 0)), 20.0, 1.0, 4.0)
+    k = _katman(WKB.LineString, [("genislik", FIELD_DOUBLE), ("sol", FIELD_DOUBLE), ("sag", FIELD_DOUBLE),
+                                 ("refuj", FIELD_DOUBLE)])
+    _ekle(k, _cizgi((0, 0), (100, 0)), genislik, sol, sag, refuj)
     sonuc, ok, fb, ctx = _kos("nip_yol_platform_uretici", {
         "INPUT": k, "FIELD_GENISLIK": "genislik", "FIELD_SOL_KALDIRIM": "sol", "FIELD_SAG_KALDIRIM": "sag",
-        "OUTPUT": "TEMPORARY_OUTPUT"})
+        "FIELD_REFUJ": "refuj", "OUTPUT": "TEMPORARY_OUTPUT"})
     out = _katman_al(sonuc.get("OUTPUT"), ctx) if ok else None
-    y = {f["side"]: round(_ortalama_y(f.geometry()), 3) for f in out.getFeatures()} if out else {}
-    _ok("doğuya giden aksta sol bordür y = +9, sağ bordür y = -6 (önce -9 ve +6)",
-        y.get("left_inner") == 9.0 and y.get("right_inner") == -6.0, str(y))
-    _ok("dış sınırlar: sol +10, sağ -10", y.get("left_outer") == 10.0 and y.get("right_outer") == -10.0, str(y))
+    return {(f["type"], f["side"]): round(_ortalama_y(f.geometry()), 3) for f in out.getFeatures()} if out else {}
+
+
+def _plan_ciz_y(genislik, sol, sag, refuj=0.0):
+    """Plan Çiz yol motorunun (platform_uret) aynı kesitteki kenarları: sol/sağ sınır, bordür, refüj."""
+    from pln3113_nip.core import mpyy_road as mr
+    tasit = genislik - refuj - sol - sag
+    profil = mr.YolProfili(serit_sayisi=1, serit_genisligi=tasit / 2.0, refuj=refuj, sol_kaldirim=sol,
+                           sag_kaldirim=sag)
+    p = mr.platform_uret(_cizgi((0, 0), (100, 0)), profil)
+    sol_kenar, sag_kenar = (round(_ortalama_y(g), 3) for g in p["kenarlar"])
+    kutu = p[mr.TASIT_YOLU].boundingBox()
+    y = {"left_outer": sol_kenar, "right_outer": sag_kenar, "left_inner": round(kutu.yMaximum() - Y0, 3),
+         "right_inner": round(kutu.yMinimum() - Y0, 3)}
+    if p[mr.REFUJ] is not None:
+        r = p[mr.REFUJ].boundingBox()
+        y.update({"refuj_left": round(r.yMaximum() - Y0, 3), "refuj_right": round(r.yMinimum() - Y0, 3)})
+    return y
+
+
+def test_yol_taraflari():
+    print("7. Yol 1. aşama: sol ve sağ, Plan Çiz kesitiyle")
+    y = _asama1_y(20.0, 1.0, 4.0)
+    _ok("doğuya giden aksta sol taraf pozitif: sol bordür +7,5, sağ bordür -7,5 (önce -9 ve +6)",
+        y.get(("kaldirim_bordur", "left_inner")) == 7.5 and y.get(("kaldirim_bordur", "right_inner")) == -7.5, str(y))
+    _ok("taşıt yolu aksa ortalanır, kaldırımlar kendi yanında: sol sınır +8,5, sağ sınır -11,5 (önce ±10)",
+        y.get(("yol_siniri", "left_outer")) == 8.5 and y.get(("yol_siniri", "right_outer")) == -11.5, str(y))
+    for genislik, sol, sag, refuj in ((20.0, 1.0, 4.0, 0.0), (24.0, 3.0, 1.5, 2.0)):
+        a1 = _asama1_y(genislik, sol, sag, refuj)
+        pc = _plan_ciz_y(genislik, sol, sag, refuj)
+        bir = {"left_outer": a1.get(("yol_siniri", "left_outer")), "right_outer": a1.get(("yol_siniri", "right_outer")),
+               "left_inner": a1.get(("kaldirim_bordur", "left_inner")),
+               "right_inner": a1.get(("kaldirim_bordur", "right_inner"))}
+        if refuj:
+            bir.update({"refuj_left": a1.get(("refuj", "left")), "refuj_right": a1.get(("refuj", "right"))})
+        _ok(f"1. aşama ve Plan Çiz aynı kenarları verir ({genislik:g} m, sol {sol:g}, sağ {sag:g}, refüj {refuj:g})",
+            bir == pc, f"aşama 1 {bir} / Plan Çiz {pc}")
+    y = _asama1_y(6.0, 3.0, 3.0, 1.0)
+    _ok("kaldırım ve refüj genişliğe sığmazsa yol atlanır (2. aşama ile aynı)", not y, str(y))
 
 
 def test_yol_genisligi():
@@ -1086,8 +1225,9 @@ def run_all():
     print("pln3113_nip veri hazırlama değer testleri (QGIS)")
     print("=" * 60)
     baslangic = time.monotonic()
-    for islev in (test_kaks_ve_kat, test_sinif_tablosu, test_istihdam_ada_basina, test_yeniden_kosu,
-                  test_saha_dogrulama, test_saha_paneli, test_geometri_onarimi, test_kopya_ayiklama,
+    for islev in (test_kaks_ve_kat, test_sinif_tablosu, test_istihdam_ada_basina, test_sifir_istihdam_uyarisi,
+                  test_ondalik_kat, test_yeniden_kosu, test_saha_dogrulama, test_bina_katmani_tahmini,
+                  test_saha_paneli, test_geometri_onarimi, test_kopya_ayiklama,
                   test_zorlanmis_hata, test_yol_taraflari, test_yol_genisligi, test_kavsak_kirpma_hizi,
                   test_toplu_platform, test_yollar_paneli, test_ozel_krs, test_cografi_krs,
                   test_veritabani_algoritmasi, test_yerel_sema, test_eplan_aktarimi, test_aktarim_uzerine_yazma,
