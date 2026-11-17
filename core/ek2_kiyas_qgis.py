@@ -15,9 +15,11 @@ def _bos(deger) -> bool:
     return deger is None or (hasattr(deger, "isNull") and deger.isNull()) or str(deger).strip() in ("", "NULL")
 
 
-def senaryo_alanlari(layer, sutun: str, sinir_layer=None, project=None):
+def senaryo_alanlari(layer, sutun: str, sinir_layer=None, project=None, turler: dict | None = None):
     """Katmandaki her alanın (kullanım adı, alan m²) listesi; sınır verilirse sınır içinde kalan
-    kısmı. Alan elipsoit üzerinde ölçülür. Dönüş: (alanlar, sınır alanı m² ya da None, uyarılar)."""
+    kısmı. Alan elipsoit üzerinde ölçülür. Dönüş: (alanlar, sınır alanı m² ya da None, uyarılar).
+    ``turler`` verilirse kullanım adı -> MPYY türü (mpyy_tur ya da resmî şemada katmanın türü) yazılır:
+    Ek-2 eşleşmesi NİP & DOP'taki gibi türle yapılır."""
     project = project or QgsProject.instance()
     uyarilar = []
     da = QgsDistanceArea()
@@ -43,7 +45,10 @@ def senaryo_alanlari(layer, sutun: str, sinir_layer=None, project=None):
     idx = layer.fields().indexOf(sutun)
     if idx < 0:
         raise ValueError(f"{layer.name()} katmanında '{sutun}' sütunu yok.")
+    from .nip_workspace import MPYY_TYPE_PROPERTY
     from .statu import statu_mu
+    katman_turu = layer.customProperty(MPYY_TYPE_PROPERTY)
+    katman_turu = None if _bos(katman_turu) else str(katman_turu)
     tur_idx = layer.fields().indexOf("mpyy_tur")
     istek = QgsFeatureRequest().setSubsetOfAttributes([idx] + ([tur_idx] if tur_idx >= 0 else []))
     if sinir is not None:
@@ -57,8 +62,9 @@ def senaryo_alanlari(layer, sutun: str, sinir_layer=None, project=None):
         if _bos(ad):
             bos += 1
             continue
-        tur = f.attribute(tur_idx) if tur_idx >= 0 else None
-        if statu_mu(ad, None if _bos(tur) else tur):  # statü arazi kullanımı değil: Ek-2'ye girmez
+        tur = f.attribute(tur_idx) if tur_idx >= 0 else katman_turu
+        tur = None if _bos(tur) else str(tur)
+        if statu_mu(ad, tur):  # statü arazi kullanımı değil: Ek-2'ye girmez
             statu += 1
             continue
         g = f.geometry()
@@ -71,6 +77,8 @@ def senaryo_alanlari(layer, sutun: str, sinir_layer=None, project=None):
         alan = da.measureArea(g)
         if alan > 0.5:
             alanlar.append((str(ad).strip(), alan))
+            if turler is not None and tur and str(ad).strip() not in turler:
+                turler[str(ad).strip()] = tur
     if bos:
         uyarilar.append(f"{layer.name()}: kullanımı boş {bos} alan sayılmadı.")
     if statu:
@@ -229,7 +237,8 @@ def senaryo_olustur(kimlik, ad, layer, sutun, sinir_layer, nufus, project=None, 
 
     ``grup_nufusu``: Ek-2 nüfus grubunu seçen ilçe projeksiyon nüfusu (karar K4; üç senaryo aynı grubu
     kullanır). Verilmezse grup senaryonun nüfusundan seçilir."""
-    alanlar, sinir_alani, uyarilar = senaryo_alanlari(layer, sutun, sinir_layer, project)
+    turler = {}
+    alanlar, sinir_alani, uyarilar = senaryo_alanlari(layer, sutun, sinir_layer, project, turler=turler)
     sinir_adi = sinir_layer.name() if sinir_layer is not None else f"{layer.name()} (bütün katman)"
     return Senaryo(kimlik, ad, int(nufus), alanlar, sinir_adi, sinir_alani,
-                   grup_nufusu=int(grup_nufusu) if grup_nufusu else None), uyarilar
+                   grup_nufusu=int(grup_nufusu) if grup_nufusu else None, turler=turler), uyarilar

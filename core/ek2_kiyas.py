@@ -144,8 +144,11 @@ def esle(ad: str, tur=None):
 # Ek-2 nüfus grubu: ilçe projeksiyon nüfusu (karar K4)
 # ---------------------------------------------------------------------------
 # EK-2 Açıklama 1: nüfus grubu ilçe projeksiyon nüfusuna göre seçilir. Tek girdi NİP & DOP ve Ek-2 Kıyas
-# sayfalarında; varsayılanı hedef + kırsal nüfus. Değer projeyle saklanır, plan bilançosu da okur.
+# sayfalarında; varsayılanı hedef + kırsal nüfus (yalnız değer hiç girilmemişse). Değer projeyle saklanır,
+# plan bilançosu, erişim ve NİP algoritması da okur. İkinci kayıt değerin elle (ya da projeksiyondan
+# aktarılarak) girildiğini söyler: elle girilen değer hedef değişince değişmez.
 ILCE_NUFUSU_OZELLIGI = ("pln3113", "ilce_projeksiyon_nufusu")
+ILCE_ELLE_OZELLIGI = ("pln3113", "ilce_projeksiyon_nufusu_elle")
 
 
 def ilce_projeksiyon_nufusu(project=None):
@@ -159,15 +162,31 @@ def ilce_projeksiyon_nufusu(project=None):
     return int(deger) if ok and deger and int(deger) > 0 else None
 
 
-def ilce_projeksiyon_nufusu_yaz(nufus, project=None) -> None:
-    """İlçe projeksiyon nüfusunu projeye yazar (0 ya da boş: girilmedi)."""
+def ilce_nufusu_elle_mi(project=None):
+    """Projedeki ilçe projeksiyon nüfusu elle (ya da projeksiyondan aktarılarak) mı girildi? Kayıt yoksa None
+    (bu kayıttan önce saklanmış değer elle girilmiş sayılır)."""
+    try:
+        from qgis.core import QgsProject
+    except ImportError:
+        return None
+    project = project or QgsProject.instance()
+    deger, ok = project.readBoolEntry(*ILCE_ELLE_OZELLIGI, False)
+    return bool(deger) if ok else None
+
+
+def ilce_projeksiyon_nufusu_yaz(nufus, project=None, elle=None) -> None:
+    """İlçe projeksiyon nüfusunu projeye yazar (0 ya da boş: girilmedi, iki kayıt da silinir). ``elle``
+    verilirse değerin elle girilip girilmediği de yazılır."""
     from qgis.core import QgsProject
     project = project or QgsProject.instance()
     deger = int(nufus or 0)
     if deger > 0:
         project.writeEntry(ILCE_NUFUSU_OZELLIGI[0], ILCE_NUFUSU_OZELLIGI[1], deger)
+        if elle is not None:
+            project.writeEntry(ILCE_ELLE_OZELLIGI[0], ILCE_ELLE_OZELLIGI[1], bool(elle))
     else:
         project.removeEntry(*ILCE_NUFUSU_OZELLIGI)
+        project.removeEntry(*ILCE_ELLE_OZELLIGI)
 
 
 @dataclass
@@ -176,7 +195,8 @@ class Senaryo:
 
     ``nufus`` ihtiyacı (nüfus x standart) ve kişi başı alanı verir. ``grup_nufusu`` Ek-2 nüfus grubunu
     seçen ilçe projeksiyon nüfusudur (EK-2 Açıklama 1; karar K4: üç senaryo ve NİP & DOP aynı grubu
-    kullanır); verilmezse grup senaryonun kendi nüfusundan seçilir.
+    kullanır); verilmezse grup senaryonun kendi nüfusundan seçilir. ``turler``: kullanım adı -> MPYY türü
+    (mpyy_tur); Ek-2 eşleşmesi NİP & DOP'taki gibi türle yapılır.
     """
     kimlik: str
     ad: str
@@ -185,6 +205,7 @@ class Senaryo:
     sinir_adi: str = ""
     sinir_alani_m2: float | None = None
     grup_nufusu: int | None = None
+    turler: dict = field(default_factory=dict)  # kullanım adı -> MPYY türü
 
     @property
     def grup(self) -> int:
@@ -197,7 +218,7 @@ def senaryo_dagilimi(senaryo: Senaryo, eslesmeler: dict | None = None) -> dict:
     eslesmeler = eslesmeler or {}
     out = {}
     for ad, alan in senaryo.alanlar:
-        hedef = eslesmeler[ad] if ad in eslesmeler else esle(ad)
+        hedef = eslesmeler[ad] if ad in eslesmeler else esle(ad, senaryo.turler.get(ad))
         if hedef is None or alan <= 0:
             continue
         out.setdefault(tuple(hedef), []).append(float(alan))

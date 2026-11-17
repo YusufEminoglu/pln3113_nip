@@ -353,7 +353,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helve
     <div class="tab" data-tab="ek2">🏫 2. MPYY Ek-2 Donatı Yeterliliği</div>
     <div class="tab" data-tab="harita">🗺️ 3. Mekânsal Plan Haritası</div>
     <div class="tab" data-tab="fonk">🏷️ 4. Fonksiyon Dağılımı</div>
-    <div class="tab" data-tab="oneri">💡 5. Akıllı Öneriler & Mevzuat</div>
+    <div class="tab" data-tab="oneri">5. Değerlendirme</div>
     <div class="tab" data-tab="kilavuz">📖 6. Yasal Metodoloji & Formüller</div>
   </div>
 
@@ -447,10 +447,10 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helve
     </div>
   </div>
 
-  <!-- SEKME 5: AKILLI ÖNERİLER & MEVZUAT -->
+  <!-- SEKME 5: DEĞERLENDİRME -->
   <div class="tab-content" data-tab="oneri">
     <div class="card">
-      <h3>💡 Otomatik NİP & DOP Mevzuat ve Planlama Tavsiyeleri</h3>
+      <h3>NİP & DOP değerlendirmesi (hesaplanan değerler, DOP tavanı ve Ek-2 standartları)</h3>
       <div class="oneri-box" id="box_oneri"></div>
     </div>
   </div>
@@ -460,7 +460,10 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helve
     <div class="card">
       <h3>3194 Sayılı İmar Kanunu Madde 18 — Düzenleme Ortaklık Payı (DOP) Formülü</h3>
       <div class="legal-box">
-        <b>DOP Esas Alan (Etkin Alan)</b> = Toplam Plan Alanı − Hariç Alanlar (Tarım, Orman, Sit, Koruma vb.)<br/>
+        <b>DOP Esas Alan (Etkin Alan)</b> = Toplam Plan Alanı − Harice ayrılan kullanımlar (orman, mera, tarım,
+        su yüzeyi, askeri alan, mezarlık, kumsal-plaj, makilik ve arazi kullanımı devam ettirilerek korunacak
+        alanlar). Sit, koruma ve müdahale sınırları gibi statüler kullanım değildir: hesaba girmez, altındaki
+        adalar kendi kullanımlarıyla sayılır.<br/>
         <b>Toplam Kesinti (Kamu Payı)</b> = Kamu Donatı Alanları + Yol Terk Alanları<br/>
         <b>DOP Oranı (%)</b> = (Toplam Kesinti / DOP Esas Alan) × 100<br/>
         <br/>
@@ -496,8 +499,10 @@ document.getElementById('lbl_tarih').innerText = DATA.rapor_zamani;
 document.getElementById('kpi_plan_alan').innerText = fmt(DATA.dop.toplam_plan_alani_ha) + ' ha';
 document.getElementById('kpi_ada_sayisi').innerText = fmt(DATA.dop.toplam_plan_alani_m2) + ' m² (' + (DATA.summary.sinir_filtre_ozet.islenen_ada_sayisi || DATA.ada_geojson.features.length) + ' ada)';
 document.getElementById('kpi_nufus').innerText = fmt(DATA.summary.toplam_alt_nufus) + ' - ' + fmt(DATA.summary.toplam_ust_nufus);
-const brutYog = DATA.dop.toplam_plan_alani_ha > 0 ? (DATA.summary.toplam_ust_nufus / DATA.dop.toplam_plan_alani_ha).toFixed(1) : 0;
-document.getElementById('kpi_yogunluk').innerText = 'Brüt Yoğunluk: ' + brutYog + ' kişi/ha';
+// Ek-1e açıklama 1: brüt yoğunluk = nüfus / brüt yapı alanı (konut + yerel donatı + iç yol payı)
+const brutHa = DATA.summary.toplam_brut_alani_ha || 0;
+const brutYog = brutHa > 0 ? fmt(DATA.summary.toplam_ust_nufus / brutHa) : '-';
+document.getElementById('kpi_yogunluk').innerText = 'Brüt yoğunluk (üst nüfus / brüt yapı alanı): ' + brutYog + ' kişi/ha';
 document.getElementById('kpi_etkin_alan').innerText = fmt(DATA.dop.dop_esas_alan_m2) + ' m²';
 document.getElementById('kpi_haric_alan').innerText = 'Hariç: ' + fmt(DATA.dop.dop_disi_alan_m2) + ' m²';
 document.getElementById('kpi_dop_orani').innerText = '%' + fmt2(DATA.dop.dop_orani);

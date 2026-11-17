@@ -32,11 +32,19 @@ from ..core.nip_calculator import (
     build_distance_area,
     ic_yol_orani,
     measure_road_polygons,
+    plan_yolortasi,
     yol_kirilim_satirlari,
     prepare_boundary_and_roads,
     yol_alani_aciklamasi,
 )
 from ..core.tire_constants import NUFUS_KIYAS_ONAYARLARI
+
+
+def _kayitli_ilce_nufusu(project=None) -> int:
+    """Projede kayıtlı ilçe projeksiyon nüfusu (K4; panelin kutusu) ya da 0."""
+    from ..core.ek2_kiyas import ilce_projeksiyon_nufusu
+    return int(ilce_projeksiyon_nufusu(project) or 0)
+
 
 KIYAS_SECENEKLERI = [
     ("yok", "Yok (yalnız hesaplanan nüfus - Türkiye geneli varsayılan)"),
@@ -135,13 +143,13 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
                 optional=True
             )
         )
+        # Hedef nüfus zorunludur, varsayılanı yoktur (öğrencinin projeksiyonu; uydurma 65.000 kalktı).
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.PROJ_NUFUS,
-                'Hedef Yılı Projeksiyon Nüfusu (Kişi)',
+                'Hedef Yılı Projeksiyon Nüfusu (Kişi, zorunlu)',
                 QgsProcessingParameterNumber.Type.Integer,
-                defaultValue=65000,
-                minValue=1000
+                minValue=1
             )
         )
         self.addParameter(
@@ -153,12 +161,14 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
                 minValue=0
             )
         )
+        # Varsayılanı projede kayıtlı ilçe projeksiyon nüfusu (NİP & DOP ve Ek-2 Kıyas sayfalarındaki kutu, K4)
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.ILCE_NUFUS,
-                'İlçe Projeksiyon Nüfusu (Ek-2 nüfus grubunu seçer; 0 = hedef + kırsal nüfus)',
+                'İlçe Projeksiyon Nüfusu (Ek-2 nüfus grubunu seçer; 0 = projede kayıtlı değer, o da yoksa '
+                'hedef + kırsal nüfus)',
                 QgsProcessingParameterNumber.Type.Integer,
-                defaultValue=0,
+                defaultValue=_kayitli_ilce_nufusu(),
                 minValue=0,
                 optional=True
             )
@@ -174,7 +184,8 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.TAHMINI_YOL_PAYI,
-                'Sınır Yokken Tahmini Yol Payı (adalar toplamına oran; sonuç TAHMİNİ etiketlenir)',
+                'Sınır Yokken Tahmini Yol Payı (harice ayrılanlar dışındaki adalara oran; sonuç TAHMİNİ '
+                'etiketlenir)',
                 QgsProcessingParameterNumber.Type.Double,
                 defaultValue=0.18,
                 minValue=0.0,
@@ -254,6 +265,11 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
         kirsal_nufus = self.parameterAsInt(parameters, self.KIRSAL_NUFUS, context) if self.KIRSAL_NUFUS in parameters else 0
         ilce_nufus = (self.parameterAsInt(parameters, self.ILCE_NUFUS, context)
                       if parameters.get(self.ILCE_NUFUS) not in (None, "") else 0)
+        if ilce_nufus <= 0:
+            # Panelle aynı kaynak (K4): projede kayıtlı ilçe projeksiyon nüfusu, o da yoksa hedef + kırsal
+            ilce_nufus = _kayitli_ilce_nufusu(context.project())
+        if proj_nufus <= 0:
+            raise QgsProcessingException("Hedef yılı projeksiyon nüfusunu girin (0'dan büyük).")
         kiyas_idx = self.parameterAsEnum(parameters, self.KIYAS_REFERANSI, context) if self.KIYAS_REFERANSI in parameters else 0
         kiyas_key = KIYAS_SECENEKLERI[kiyas_idx][0] if 0 <= kiyas_idx < len(KIYAS_SECENEKLERI) else "yok"
         yol_payi = (self.parameterAsDouble(parameters, self.TAHMINI_YOL_PAYI, context)
@@ -281,8 +297,9 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
                 feedback.pushInfo(u)
             feedback.pushInfo(f"Yol platformu: {adet} poligon, {yol_alani_m2:,.0f} m².")
 
-        # Brüt yapı alanı: çizilmiş yolların iç yol (ikinci derece) payı aksların tip ve genişliğinden
-        oran, tipsiz = ic_yol_orani(yol_layer)
+        # Brüt yapı alanı: çizilmiş yolların iç yol (ikinci derece) payı aksların tip ve genişliğinden.
+        # Yol aksı verilmezse ve girdi planın ada katmanıysa planın Yolorta'sı (plan bilançosuyla aynı nüfus).
+        oran, tipsiz = ic_yol_orani(yol_layer or plan_yolortasi(layer, context.project()))
         if tipsiz:
             feedback.pushInfo(f"{tipsiz} yol aksının tipi boş; ikinci derece (iç yol) sayıldı.")
         from ..core.nip_workspace import MPYY_TYPE_PROPERTY
@@ -334,6 +351,9 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
             )
         feedback.pushInfo(f"Hesaplanan Toplam Alt Nüfus: {summary['toplam_alt_nufus']:,} Kişi")
         feedback.pushInfo(f"Hesaplanan Toplam Üst Nüfus: {summary['toplam_ust_nufus']:,} Kişi")
+        from ..core.arayuz import sayi
+        feedback.pushInfo(f"Ek-2 nüfus grubu: {summary['ek2_nufus_grubu']} (ilçe projeksiyon nüfusu "
+                          f"{sayi(summary['ek2_grup_nufusu'])})")
         feedback.pushInfo(f"Düzenleme Sahası (DOP Esas Alan): {dop['dop_esas_alan_m2']:,.2f} m²")
         dop_etiket = "Tahmini DOP Oranı" if dop.get("tahmini") else "Hesaplanan DOP Oranı"
         feedback.pushInfo(f"{dop_etiket}: %{dop['dop_orani']} ({dop['dop_uygunluk']})")
@@ -407,9 +427,10 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
                 tahmini = bool(dop.get("tahmini"))
                 if tahmini:
                     pay = (dop.get("tahmini_yol_payi") or 0.0) * 100.0
-                    sinir_aciklama = f"Tahmini: plan onama sınırı yok (adalar + %{pay:.0f} varsayılan yol payı)"
+                    sinir_aciklama = (f"Tahmini: plan onama sınırı yok (adalar + harice ayrılanlar dışındaki "
+                                      f"adaların %{pay:.0f}'i varsayılan yol payı)")
                     yol_satir = ("Net Yol ve Ulaşım Ağı Alanı (Tahmini)",
-                                 f"Tahmini: adalar toplamının %{pay:.0f}'i (sınır gerekli)")
+                                 f"Tahmini: harice ayrılanlar dışındaki adaların %{pay:.0f}'i (sınır gerekli)")
                     dop_satir = "TAHMİNİ DOP ORANI (%)"
                 else:
                     sinir_aciklama = "Plan Onama Sınırına Göre Kesin"

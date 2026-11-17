@@ -171,6 +171,24 @@ kullanımı devam ettirilerek korunacak alanlar (doğal ve ekolojik yapısı kor
 sahip alan) kumsal-plaj gibi harice ayrılır, DOP esas alanına girmez. Bütün sayfalarda aynı (B2.2).
 Kabul: konut, park, günübirlik tesis ve makilik düzeneğinde DOP %37,5 (bugün %70).
 
+K6 (17 Kasım 2026; master kararı, kullanıcı onayına sunuldu). Karma alanlarda (ticaret-konut,
+ticaret-turizm-konut) YogunlukDeger girilmişse nüfus = alan x YogunlukDeger; uydurma pay ve brüt yapı alanı
+payı yoktur. YogunlukDeger boşsa nüfus 0 sayılır ve adalar adlarıyla uyarılır ("karma alanda YogunlukDeger
+girilmedi; nüfus 0 sayıldı"). NİP & DOP ve plan bilançosu aynı hesabı yapar, ikisi de uyarır.
+Kabul: YogunlukDeger 300 girilmiş 1 ha karma ada 300 kişi; boş karma ada 0 kişi ve uyarıda adıyla geçer.
+
+K7 (17 Kasım 2026; master kararı, kullanıcı onayına sunuldu). K1 ve K5 ile aynı ilke: yalnız 3194 md. 18'deki
+umumi hizmetler kamu kesintisidir. Ayrıca gar, raylı sistem ve havaray istasyonları, şarj istasyonu, fuar,
+tehlikeli atık tesisi, sokak hayvanları barınağı ve kamu hizmet alanı (resmî kurum) DOP sayılmaz, tahsis
+edilir. Mezarlık harice kalır. Bütün sayfalarda aynı (B2.2).
+Kabul: kataloğun 199 adında yalnız bu sekiz ad değişir; düzenek fikstürü DOP değişimini gösterir.
+
+K8 (17 Kasım 2026; master kararı, kullanıcı onayına sunuldu). YogunlukDeger kademesinin Ek-1e aralığının
+dışındaysa planlamacının değeri olarak kullanılır, ada adıyla uyarılır. Adında yoğunluk kademesi olmayan konut
+sessizce orta sayılmaz: YogunlukDeger varsa o kullanılır, yoksa orta kademe; iki durumda da uyarılır.
+Kabul: orta kademede YogunlukDeger 300 ada adıyla uyarılır; "Konut Alanı" orta kademeyle ve uyarıyla
+hesaplanır, "Konut 2025" seyrek sayılmaz.
+
 ## Bu sette olmayanlar
 - dock.py'nin sayfa modüllerine bölünmesi (v1.16; gerekçe yukarıda).
 - Plan Çiz ve yol motoru (v1.14 serisinde tamamlandı).

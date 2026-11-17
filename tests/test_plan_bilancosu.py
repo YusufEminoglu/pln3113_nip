@@ -61,3 +61,27 @@ def test_pay_yoksa_brut_konut_alanidir():
     a = KonutAdasi("a", "ORTA", "Orta121-250HA", None, 10000.0)
     dagit([a], {})
     assert a.brut_m2 == 10000.0 and a.ust_nufus == pytest.approx(250.0)
+
+
+def test_kademe_disindaki_yogunluk_degeri_uyarilir():
+    # K8: planlamacının değeri kullanılır, kademenin Ek-1e aralığı dışındaysa uyarılır
+    alt, ust, uyari = kademe("Orta121-250HA", 300)
+    assert (alt, ust) == (300.0, 300.0) and "121-250 kişi/ha" in uyari and "dışında" in uyari
+    assert kademe("Orta121-250HA", 180)[2] is None
+    assert "50 kişi/ha altı" in kademe("Seyrek50HAAltinda", 80)[2]
+    assert "401 kişi/ha üstü" in kademe("CokYuksek401HAUstunde", 300)[2]
+    assert kademe("CokYuksek401HAUstunde", 500)[2] is None
+
+
+def test_karma_ve_duzeysiz_konut_dagitimi():
+    # K6: karma alan pay almaz, nüfusu alanı x YogunlukDeger. K8: düzeysiz konut YogunlukDeger'le ya da
+    # varsayılan orta kademeyle, uyarıyla. Pay (1 ha) yalnız iki konut adasına: brüt 1,5'er ha.
+    konut = KonutAdasi("k", "KONUT", "Orta121-250HA", None, 10000.0)
+    karma = KonutAdasi("m", "TİCARET-KONUT ALANI", None, 300, 10000.0, karma=True)
+    duzeysiz = KonutAdasi("d", "Konut Alanı", "Orta151-300HA", None, 10000.0, duzeysiz=True)
+    degerli = KonutAdasi("v", "Konut Alanı", "Orta151-300HA", 80, 10000.0, duzeysiz=True, bolge=2)
+    dagit([konut, karma, duzeysiz, degerli], {None: 10000.0})
+    assert karma.brut_m2 == 10000.0 and (karma.alt_nufus, karma.ust_nufus) == pytest.approx((300.0, 300.0))
+    assert konut.brut_m2 == pytest.approx(15000.0) and duzeysiz.brut_m2 == pytest.approx(15000.0)
+    assert (duzeysiz.alt, duzeysiz.ust) == (151.0, 300.0) and "orta kademe (151-300 kişi/ha) varsayıldı" in duzeysiz.uyari
+    assert (degerli.alt, degerli.ust) == (80.0, 80.0) and "YogunlukDeger (80 kişi/ha) kullanıldı" in degerli.uyari

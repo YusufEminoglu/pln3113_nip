@@ -18,6 +18,10 @@ gerçek panelde de sınanır.
 - Kırılganlık EPSG:3857 ve 5253'te aynı puan; kohort durağan nüfusta 80+ korunur.
 - Çıktılar: tekrar koşuda katman çoğalmaz, Excel'de sayılar sayıdır, panoda kimlik ve renk, açık-yeşil
   göstergesi Ek-2 yeterliliği (K2), sütun tahmini ve yanlış sütun reddi, Ek-2 Kıyas durum satırı.
+- Düzeltme turu: fonksiyonu değişen adanın eski kademe kodu nüfus vermez; yol aksı kutusu boşken iç yol
+  payı planın Yolorta'sından; ilçe nüfusu açılan projeden okunur ve projeksiyon aktarılınca ilçe nüfusu
+  olur; karma alan (K6), md. 18 dışı kullanımlar (K7), YogunlukDeger uyarıları (K8), sınıflama boşlukları,
+  göç hızı uyarısı, tahmini yol, pano metinleri, NİP aracında zorunlu hedef nüfus.
 
 Çalıştırma (monorepo kökünden, offscreen):
     python-qgis-ltr.bat -m pln3113_nip.tests.test_nufus_degerleri_qgis
@@ -790,6 +794,329 @@ def test_krs_bagimsiz_nufus():
         and s1["toplam_ust_nufus"] == 750, f"{s1['toplam_ust_nufus']} / {s2['toplam_ust_nufus']}")
 
 
+# ---------------------------------------------------------------------------
+# Düzeltme turu (b2-r): eski kod, ilçe nüfusu, iç yol payı, kararlar K6-K8, sınıflama
+# ---------------------------------------------------------------------------
+class _Toplayan(QgsProcessingFeedback):
+    def __init__(self):
+        super().__init__()
+        self.iletiler = []
+
+    def pushInfo(self, info):  # noqa: N802
+        self.iletiler.append(str(info))
+        super().pushInfo(info)
+
+    def pushWarning(self, warning):  # noqa: N802
+        self.iletiler.append(str(warning))
+        super().pushWarning(warning)
+
+    def reportError(self, error, fatalError=False):  # noqa: N802,N803
+        self.iletiler.append(str(error))
+        super().reportError(error, fatalError)
+
+
+def _izgara_plani(tmpdir, ad, fonksiyonlar):
+    """Yol ağından üretilmiş birleşik plan (dört akslı ızgara, 3 x 3 ada, yollar ikinci derece); adalara sırayla
+    fonksiyon verilir: [(fonksiyon, ek nitelik ya da None)]. Dönüş: (alan, çizgi, adalar)."""
+    from pln3113_nip.maptools.mpyy_road_tool import adalara_fonksiyon_ver
+    from pln3113_nip.tests.test_yol_agi_qgis import _izgara
+    alan, cizgi, _ = _izgara(tmpdir, ad, 4)
+    adalar = sorted((f for f in alan.getFeatures() if not f["mpyy_tur"]), key=lambda f: f.id())
+    for f, (fonk, ek) in zip(adalar, fonksiyonlar):
+        adalara_fonksiyon_ver(fonk, hedefler=[(alan, [f.id()])], ek_nitelik=ek)
+    return alan, cizgi, adalar
+
+
+def _nip_plan(alan, cizgi=None, hedef=65000):
+    from pln3113_nip.core.nip_calculator import NipCalculatorEngine, build_distance_area, ic_yol_orani
+    project = QgsProject.instance()
+    da, _e, _s = build_distance_area(alan.crs(), project.transformContext(), project.ellipsoid())
+    oran = ic_yol_orani(cizgi)[0] if cizgi is not None else None
+    return NipCalculatorEngine.calculate(list(alan.getFeatures()), alan.fields(), "fonksiyon", hedef, da,
+                                         ic_yol_orani=oran)
+
+
+def test_eski_kod_ve_ic_yol(tmpdir):
+    print("Fonksiyonu değişen adada eski kademe kodu nüfus vermez; yol aksı kutusu boşken iç yol payı planın "
+          "Yolorta'sından")
+    from pln3113_nip.core.plan_bilancosu import plan_bilancosu
+    alan, cizgi, adalar = _izgara_plani(tmpdir, "eski_kod", [(ORTA, None)] * 9)
+    # Öğrenci öznitelik tablosunda iki adayı park ve ticarete çevirir; form eski kademe kodunu korur
+    i = alan.fields().indexOf("fonksiyon")
+    alan.startEditing()
+    alan.changeAttributeValue(adalar[-1].id(), i, PARK)
+    alan.changeAttributeValue(adalar[-2].id(), i, "TİCARET ALANI")
+    alan.commitChanges()
+    park, ticaret = alan.getFeature(adalar[-1].id()), alan.getFeature(adalar[-2].id())
+    _ok("düzenek: park ve ticaret adalarında eski 'Orta121-250HA' kodu duruyor, tür güncel",
+        park["GelismeKonutAlaniYogunluk"] == "Orta121-250HA" and ticaret["GelismeKonutAlaniYogunluk"] == "Orta121-250HA"
+        and park["mpyy_tur"] == "AcikYesilAlan" and ticaret["mpyy_tur"] == "KentselCalisma",
+        f"{park['GelismeKonutAlaniYogunluk']} {park['mpyy_tur']} / {ticaret['mpyy_tur']}")
+    b = plan_bilancosu()
+    items, s = _nip_plan(alan, cizgi)
+    nufus = {it["fid"]: it["ust_nufus"] for it in items}
+    _ok("park ve ticaret adası nüfus almaz (eskiden 624,5'er kişi); NİP & DOP toplamı plan bilançosuyla aynı",
+        nufus[park.id()] == 0.0 and nufus[ticaret.id()] == 0.0 and len(b.konut) == 7
+        and (s["toplam_alt_nufus"], s["toplam_ust_nufus"]) == (round(b.alt_nufus), round(b.ust_nufus)),
+        f"park {nufus[park.id()]}, ticaret {nufus[ticaret.id()]}; NİP {s['toplam_ust_nufus']} / "
+        f"bilanço {round(b.ust_nufus)}")
+    rig = _rig()
+    try:
+        dock = rig.dock
+        dock.spn_proj_nufus.setValue(65000)
+        ozet = _nip_kos(dock, alan, "fonksiyon")  # yol aksı kutusu boş (varsayılan)
+        _i0, s_eksik = _nip_plan(alan)  # iç yol payı olmadan (eski varsayılan panel)
+        _ok("varsayılan koşu (yol aksı kutusu boş): iç yol payı planın Yolorta'sından, toplam bilançoyla aynı "
+            "(payı olmadan 3.863 kişi), iç yol uyarısı yok",
+            ozet is not None and (ozet["toplam_alt_nufus"], ozet["toplam_ust_nufus"]) == (round(b.alt_nufus), round(b.ust_nufus))
+            and s_eksik["toplam_ust_nufus"] < ozet["toplam_ust_nufus"]
+            and not any("iç yol payı brüt yapı alanına katılmadı" in u for u in ozet["uyarilar"]),
+            f"panel {ozet and ozet['toplam_ust_nufus']} / bilanço {round(b.ust_nufus)} / payısız "
+            f"{s_eksik['toplam_ust_nufus']}")
+    finally:
+        rig.close()
+        from pln3113_nip.core.nip_checks import register_functions
+        register_functions()
+
+
+def test_ilce_nufusu_projeyle(tmpdir):
+    print("İlçe projeksiyon nüfusu açılan projeden okunur, yeni projede sıfırlanır; projeksiyon aktarılınca "
+          "ilçe nüfusu olur (kırsal iki kez eklenmez)")
+    from pln3113_nip.core.ek2_kiyas import ilce_nufusu_elle_mi, ilce_projeksiyon_nufusu, ilce_projeksiyon_nufusu_yaz
+    proje = QgsProject.instance()
+    proje.clear()
+    ilce_projeksiyon_nufusu_yaz(160000)  # önceki oturumda kaydedilmiş değer (elle kaydı yok)
+    yol = os.path.join(tmpdir, "ilce_160.qgz")
+    proje.write(yol)
+    proje.clear()
+    rig = _rig()
+    try:
+        dock = rig.dock
+        bas = dock.ilce_projeksiyon_nufusu()
+        proje.read(yol)
+        _pump(0.2)
+        _ok("panel açıkken kaydedilmiş proje açılınca 160.000 okunur (iki sayfadaki kutu ve grup etiketi)",
+            bas is None and dock.ilce_projeksiyon_nufusu() == 160000 and dock.spn_ilce_nufus.value() == 160000
+            and dock.spn_ek2_ilce_nufus.value() == 160000 and "150.001-500.000" in dock.lbl_ilce_grup.text(),
+            f"{bas} -> {dock.ilce_projeksiyon_nufusu()} {dock.lbl_ilce_grup.text()!r}")
+        dock.spn_proj_nufus.setValue(65000)
+        _pump(0.05)
+        _ok("hedef yazılınca kayıtlı değer ezilmez (projede de 160.000)",
+            dock.ilce_projeksiyon_nufusu() == 160000 and ilce_projeksiyon_nufusu() == 160000,
+            f"{dock.ilce_projeksiyon_nufusu()} / {ilce_projeksiyon_nufusu()}")
+        proje.clear()  # Yeni proje
+        _pump(0.1)
+        _ok("yeni projede eski değer kalmaz: kutular varsayılanı (hedef + kırsal) gösterir, proje temiz kalır",
+            dock.ilce_projeksiyon_nufusu() == 65000 and dock.spn_ilce_nufus.value() == 65000
+            and ilce_projeksiyon_nufusu() is None and not proje.isDirty(),
+            f"{dock.ilce_projeksiyon_nufusu()} / proje {ilce_projeksiyon_nufusu()}")
+        dock.spn_kirsal_nufus.setValue(26000)
+        dock._last_projection = {"value": 110000.0}
+        dock._apply_projection_to_target()
+        _pump(0.05)
+        _ok("Hedef Nüfusa Aktar: projeksiyon ilçe toplamıdır, ilçe nüfusu 110.000 (kırsal yeniden eklenmez: "
+            "136.000 değil), hedef de 110.000",
+            dock.ilce_projeksiyon_nufusu() == 110000 and dock.spn_proj_nufus.value() == 110000
+            and ilce_projeksiyon_nufusu() == 110000 and ilce_nufusu_elle_mi() is True,
+            f"ilçe {dock.ilce_projeksiyon_nufusu()}, hedef {dock.spn_proj_nufus.value()}")
+        dock.spn_proj_nufus.setValue(90000)
+        _pump(0.05)
+        _ok("aktarılan ilçe nüfusu hedef değişince değişmez (varsayılan yalnız hiç girilmemişken)",
+            dock.ilce_projeksiyon_nufusu() == 110000, str(dock.ilce_projeksiyon_nufusu()))
+    finally:
+        rig.close()
+        ilce_projeksiyon_nufusu_yaz(0)
+        proje.clear()
+
+
+def test_k6_karma(tmpdir):
+    print("K6: karma alanda nüfus = alan x YogunlukDeger; boşsa 0, adlarıyla uyarılır (NİP & DOP ve bilanço)")
+    from pln3113_nip.core.plan_bilancosu import KARMA_UYARISI, plan_bilancosu
+    karma = "TİCARET-KONUT ALANI"
+    lyr = _katman([(_kare(0, 0, 100, 100), [ORTA, None, "1"]), (_kare(100, 0, 100, 100), [PARK, None, "2"]),
+                   (_kare(200, 0, 100, 100), [karma, 300.0, "7"]), (_kare(300, 0, 100, 100), [karma, None, "8"])],
+                  "karma", alanlar=("fonk:string", "YogunlukDeger:double", "AdaNo:string"))
+    items, s = _hesap(lyr)
+    by = {it["ada"]: it for it in items}
+    _ok("1 ha karma ada YogunlukDeger 300 ile 300 kişi (pay almaz); boş karma ada 0; konut 1 ha + park 1 ha "
+        "brüt = 242-500; toplam 542-800",
+        abs(by["ada 7"]["ust_nufus"] - 300.0) < 0.5 and abs(by["ada 7"]["alt_nufus"] - 300.0) < 0.5
+        and by["ada 8"]["ust_nufus"] == 0.0 and (s["toplam_alt_nufus"], s["toplam_ust_nufus"]) == (542, 800),
+        f"{by['ada 7']['ust_nufus']} / {by['ada 8']['ust_nufus']} / {s['toplam_alt_nufus']}-{s['toplam_ust_nufus']}")
+    uyari = next((u for u in s["uyarilar"] if u.startswith(KARMA_UYARISI)), "")
+    _ok("uyarı adayı adıyla söyler: 'Karma alanda YogunlukDeger girilmedi; nüfus 0 sayıldı: ... (ada 8)'",
+        "ada 8" in uyari and "ada 7" not in uyari, uyari)
+    ek = [(ORTA, None), (karma, {"YogunlukDeger": 300.0}), (karma, None), (PARK, None)]
+    alan, cizgi, adalar = _izgara_plani(tmpdir, "karma", ek)
+    b = plan_bilancosu()
+    _i, s2 = _nip_plan(alan, cizgi)
+    b_uyari = next((u for u in b.uyarilar if u.startswith(KARMA_UYARISI)), "")
+    n_uyari = next((u for u in s2["uyarilar"] if u.startswith(KARMA_UYARISI)), "")
+    karma_b = [k for k in b.konut if k.karma]
+    _ok("plan bilançosu da aynı: karma ada alanı x 300 (pay yok), boş karma adası aynı uyarıda; NİP & DOP toplamı eşit",
+        len(karma_b) == 1 and abs(karma_b[0].ust_nufus - karma_b[0].alan_m2 / 10000.0 * 300.0) < 0.5
+        and abs(karma_b[0].brut_m2 - karma_b[0].alan_m2) < 0.01 and b_uyari and b_uyari == n_uyari
+        and (s2["toplam_alt_nufus"], s2["toplam_ust_nufus"]) == (round(b.alt_nufus), round(b.ust_nufus)),
+        f"{b_uyari!r} / NİP {s2['toplam_ust_nufus']} bilanço {round(b.ust_nufus)}")
+
+
+def test_k7_dop():
+    print("K7: gar, raylı sistem ve havaray istasyonu, şarj, fuar, tehlikeli atık, hayvan barınağı ve kamu "
+          "hizmet alanı tahsis; mezarlık harice")
+    from pln3113_nip.core.kullanim_sinifi import dop_turu
+    from pln3113_nip.core.tire_constants import get_default_dop_rule, norm_tr
+    k7 = ("ANA İSTASYON (GAR)", "RAYLI TOPLU TAŞIMA İSTASYONU", "HAVARAY İSTASYONU", "ELEKTRİKLİ ARAÇ ŞARJ İSTASYONU",
+          "FUAR, PANAYIR VE FESTİVAL/GÖSTERİ ALANI", "TEHLİKELİ ATIK TESİSLERİ ALANI (BERTARAF VE DEPOLAMA)",
+          "SOKAK HAYVANLARI BARINAĞI ALANI", "KAMU HİZMET ALANI")
+    beklenen = {**{ad: OZEL for ad in k7}, "MEZARLIK ALANI": DISI, "BELEDİYE HİZMET ALANI": KAMU,
+                "GENEL OTOPARK ALANI": KAMU}
+    lyr = _katman([(_kare(i * 30, 0, 20, 20), [ad]) for i, ad in enumerate(beklenen)], "k7")
+    items, _s = _hesap(lyr)
+    nip = {it["fonk_raw"]: it["dop_turu"] for it in items}
+    yanlis = {ad: nip.get(ad) for ad, sinif in beklenen.items()
+              if nip.get(ad) != sinif or dop_turu(ad) != sinif or get_default_dop_rule(ad)[2] != sinif}
+    _ok("sekiz ad tahsis, mezarlık harice; belediye hizmet alanı ve genel otopark kamu kalır (NİP & DOP ve kurallar "
+        "tablosu aynı)", not yanlis, str(yanlis))
+    gar, kurum = k7[0], k7[-1]
+    lyr = _katman([(_kare(0, 0, 30, 100), [ORTA]), (_kare(30, 0, 20, 100), [PARK]),
+                   (_kare(50, 0, 20, 100), [gar]), (_kare(70, 0, 20, 100), [kurum])])
+    sinir = _kare(0, 0, 100, 100)  # 10.000 m²; adalar 9.000 -> yol 1.000
+    _i, s = _hesap(lyr, sinir_geom=sinir)
+    eski = {"dop": {norm_tr(ad): {"include": True, "dop_turu": KAMU} for ad in (gar, kurum)}}
+    _i, s_eski = _hesap(lyr, sinir_geom=sinir, rules_config=eski)
+    _ok("düzenek: DOP = (park 2.000 + yol 1.000) / 10.000 = %30 (gar ve kurum kesinti sayılınca %70)",
+        abs(s["dop_ozet"]["dop_orani"] - 30.0) < 0.01 and abs(s_eski["dop_ozet"]["dop_orani"] - 70.0) < 0.01,
+        f"%{s['dop_ozet']['dop_orani']} / eski %{s_eski['dop_ozet']['dop_orani']}")
+
+
+def test_k8_yogunluk():
+    print("K8: kademe aralığı dışındaki YogunlukDeger ada adıyla uyarılır; adında kademe olmayan konut sessizce "
+          "orta sayılmaz")
+    lyr = _katman([(_kare(0, 0, 100, 100), [ORTA, 300.0, "12"]), (_kare(100, 0, 100, 100), ["Konut Alanı", None, "13"]),
+                   (_kare(200, 0, 100, 100), ["Konut Alanı", 80.0, "14"]), (_kare(300, 0, 100, 100), ["Konut 2025", None, "15"])],
+                  "k8", alanlar=("fonk:string", "YogunlukDeger:double", "AdaNo:string"))
+    items, s = _hesap(lyr)
+    by = {it["ada"]: it for it in items}
+    disinda = next((u for u in s["uyarilar"] if "kademenin Ek-1e aralığının" in u), "")
+    _ok("orta kademede YogunlukDeger 300: değer kullanılır (300 kişi/ha), uyarı adayı adıyla söyler",
+        by["ada 12"]["ust_snr"] == 300.0 and "121-250 kişi/ha" in disinda and "(ada 12)" in disinda, disinda)
+    duzeysiz = [u for u in s["uyarilar"] if "adında yoğunluk kademesi yok" in u]
+    _ok("'Konut Alanı': YogunlukDeger yoksa orta (151-300) varsayılır, varsa o (80) kullanılır; ikisi de uyarılır",
+        (by["ada 13"]["alt_snr"], by["ada 13"]["ust_snr"]) == (151.0, 300.0) and by["ada 14"]["ust_snr"] == 80.0
+        and any("orta kademe (151-300 kişi/ha) varsayıldı" in u and "ada 13" in u for u in duzeysiz)
+        and any("YogunlukDeger (80 kişi/ha) kullanıldı" in u and "ada 14" in u for u in duzeysiz), str(duzeysiz))
+    _ok("'Konut 2025' seyrek sayılmaz (sayı kademe sınırı değil): orta, uyarıyla",
+        (by["ada 15"]["alt_snr"], by["ada 15"]["ust_snr"]) == (151.0, 300.0)
+        and any("ada 15" in u for u in duzeysiz), f"{by['ada 15']['alt_snr']}-{by['ada 15']['ust_snr']}")
+
+
+def test_siniflama_bosluklari():
+    print("Sınıflama: tarım ve hayvancılık tesisi tahsis, haberleşme altyapısı Ek-2 teknik altyapı, Ek-2 eşleşmesi "
+          "her sayfada türle")
+    from pln3113_nip.core.ek2_kiyas import nip_tablosu
+    from pln3113_nip.core.ek2_kiyas_qgis import senaryo_olustur
+    from pln3113_nip.core.kullanim_sinifi import dop_turu, ek2_kategorisi
+    from pln3113_nip.core.plan_bilancosu import Bilanco, ek2_ozeti, yerel_donati_mi
+    haberlesme = "ELEKTRONİK HABERLEŞME ALTYAPI ALANI"
+    _ok("TARIM VE HAYVANCILIK TESİS ALANI (kentsel çalışma) tahsis, harice değil; haberleşme altyapısı Ek-2 teknik "
+        "altyapı ve yerel donatı",
+        dop_turu("TARIM VE HAYVANCILIK TESİS ALANI") == OZEL and ek2_kategorisi(haberlesme) == "TEKNIK_ALTYAPI"
+        and yerel_donati_mi(haberlesme), dop_turu("TARIM VE HAYVANCILIK TESİS ALANI"))
+    # Katalogda olmayan ad, türüyle: NİP & DOP, Ek-2 Kıyas ve plan bilançosu aynı Ek-2 grubunu verir
+    lyr = _katman([(_kare(0, 0, 50, 100), ["Gençlik merkezi", "SosyalKulturelAlan"]),
+                   (_kare(100, 0, 50, 100), [haberlesme, "TeknikAltyapi"])],
+                  "turlu", alanlar=("fonk:string", "mpyy_tur:string"))
+    items, s = _hesap(lyr)
+    nip = {r["kategori_id"]: r["toplam_m2"] for r in s["ek2_rapor"]}
+    senaryo, _u = senaryo_olustur("revizyon", "Revizyon", lyr, "fonk", None, 30000)
+    kiyas = {r["kategori"]: r["hucreler"][0]["alan_m2"] for r in nip_tablosu([senaryo]) if r["tur"] == "kategori"}
+    b = Bilanco(kullanim={"Gençlik merkezi": [5000.0, 1], haberlesme: [5000.0, 1]},
+                turler={"Gençlik merkezi": "SosyalKulturelAlan", haberlesme: "TeknikAltyapi"})
+    bilanco = {ad: alan for ad, alan, _i, _f in ek2_ozeti(b, nufus=30000)}
+    _ok("'Gençlik merkezi' (SosyalKulturelAlan) üç sayfada sosyal-kültürel: NİP & DOP, Ek-2 Kıyas ve bilanço 5.000 m²",
+        abs(nip["SOSYAL_KULTUREL"] - 5000.0) < 2.0 and abs(kiyas["SOSYAL_KULTUREL"] - 5000.0) < 2.0
+        and abs(bilanco["SOSYAL VE KÜLTÜREL TESİSLER ALANI"] - 5000.0) < 0.5
+        and senaryo.turler.get("Gençlik merkezi") == "SosyalKulturelAlan"
+        and abs(nip["TEKNIK_ALTYAPI"] - 5000.0) < 2.0 and abs(kiyas["TEKNIK_ALTYAPI"] - 5000.0) < 2.0,
+        f"NİP {round(nip['SOSYAL_KULTUREL'])} Kıyas {round(kiyas['SOSYAL_KULTUREL'])} "
+        f"bilanço {bilanco.get('SOSYAL VE KÜLTÜREL TESİSLER ALANI')}")
+
+
+def test_goc_hizi():
+    print("Göç hızı: yılda %3'ü aşan oran uyarılır, sonuçta 'yılda %X' yazılır; 0,2 ve üstü reddedilir")
+    from pln3113_nip.core import cohort as co
+    base = {"year": 2025, "male": [3000.0] * 17, "female": [3000.0] * 17}
+    r1 = co.project_cohort(base, {"migration_mode": "oran", "migration_value": 0.02}, 2045)
+    r2 = co.project_cohort(base, {"migration_mode": "oran", "migration_value": 0.035}, 2045)
+    try:
+        co.project_cohort(base, {"migration_mode": "oran", "migration_value": 0.2}, 2045)
+        red = False
+    except co.CohortError:
+        red = True
+    _ok("0,02 uyarısız, 0,035 uyarılır; sonuç 'Net göç: yılda %3,5 (oran 0,035)'; 0,2 reddedilir",
+        not any("%3'ü aşan" in w for w in r1["warnings"]) and any("%3'ü aşan" in w for w in r2["warnings"])
+        and r2["goc_metni"] == "Net göç: yılda %3,5 (oran 0,035)" and red, r2["goc_metni"])
+    alg = _alg("pln3113:kohort_projeksiyonu")
+    ctx = QgsProcessingContext()
+    ctx.setProject(QgsProject.instance())
+    fb = _Toplayan()
+    res, ok = alg.run({"BAZ_YIL": 2025, "HEDEF_YIL": 2045, "ERKEK": ",".join(["3000"] * 17),
+                       "KADIN": ",".join(["3000"] * 17), "GOC_TURU": 1, "GOC_DEGERI": 0.035,
+                       "OUTPUT": "TEMPORARY_OUTPUT", "GOSTERGELER": "TEMPORARY_OUTPUT"}, ctx, fb)
+    _ok("kohort aracı: sonuçta ve günlükte 'yılda %3,5', uyarı günlükte",
+        ok and res.get("GOC") == "Net göç: yılda %3,5 (oran 0,035)" and any("yılda %3,5" in m for m in fb.iletiler)
+        and any("%3'ü aşan" in m for m in fb.iletiler), str(res.get("GOC")))
+
+
+def test_tahmini_yol_ve_pano():
+    print("Sınırsız koşuda tahmini yol harice ayrılanlar dışındaki adalardan; pano metinleri")
+    from pln3113_nip.core.nip_dashboard_builder import build_nip_dashboard_html
+    lyr = _katman([(_kare(0, 0, 100, 100), [ORTA]), (_kare(200, 0, 100, 100), [PARK]),
+                   (_kare(400, 0, 100, 100), ["ORMAN ALANI"])])
+    items, s = _hesap(lyr)
+    d = s["dop_ozet"]
+    # yol = 0,18 x (30.000 - orman 10.000) = 3.600; esas = 33.600 - 10.000 = 23.600; (10.000 + 3.600)/23.600
+    _ok("tahmini yol 0,18 x (adalar - harice) = 3.600 m² (eskiden 5.400); DOP %57,63",
+        abs(d["hesaplanan_yol_m2"] - 3600.0) < 1.0 and abs(d["dop_esas_alan_m2"] - 23600.0) < 2.0
+        and abs(d["dop_orani"] - 57.63) < 0.01, f"{d['hesaplanan_yol_m2']} {d['dop_orani']}")
+    h = build_nip_dashboard_html(s, items)
+    _ok("pano: brüt yoğunluk Ek-1e tanımıyla (üst nüfus / brüt yapı alanı), 'Tavsiyeleri' ve 'Sit, Koruma' yok",
+        "Brüt yoğunluk (üst nüfus / brüt yapı alanı)" in h and "toplam_brut_alani_ha" in h
+        and "Tavsiyeleri" not in h and "Akıllı Öneriler" not in h and "Sit, Koruma" not in h
+        and "statüler kullanım değildir" in h, "")
+
+
+def test_alg_hedef_ve_ilce():
+    print("NİP aracı: hedef nüfus zorunlu (65.000 varsayılanı yok), ilçe nüfusunun varsayılanı projedeki değer")
+    from pln3113_nip.core.ek2_kiyas import ilce_projeksiyon_nufusu_yaz
+    proje = QgsProject.instance()
+    proje.clear()
+    lyr = _katman([(_kare(0, 0, 100, 100), [ORTA]), (_kare(200, 0, 100, 100), [PARK])], "alg")
+    proje.addMapLayer(lyr)
+    try:
+        ilce_projeksiyon_nufusu_yaz(160000)
+        alg = _alg("pln3113:tire_nip_nufus_hesapla")
+        hedef = alg.parameterDefinition("PROJ_NUFUS")
+        ilce = alg.parameterDefinition("ILCE_NUFUS")
+        ctx = QgsProcessingContext()
+        ctx.setProject(proje)
+        temel = {"INPUT": lyr, "FONKSIYON_FIELD": "fonk", "OUTPUT_LAYER": "TEMPORARY_OUTPUT",
+                 "OUTPUT_DOP": "TEMPORARY_OUTPUT", "OUTPUT_KIYAS": "TEMPORARY_OUTPUT"}
+        fb0 = _Toplayan()
+        _r0, ok0 = alg.run(dict(temel), ctx, fb0)
+        fb = _Toplayan()
+        _r, ok = alg.run(dict(temel, PROJ_NUFUS=65000), ctx, fb)
+        _ok("hedef nüfusun varsayılanı yok, girilmezse araç koşmaz; ilçe nüfusunun varsayılanı projedeki 160.000",
+            hedef.defaultValue() is None and not ok0 and ilce.defaultValue() == 160000,
+            f"hedef {hedef.defaultValue()} ilçe {ilce.defaultValue()} koşu {ok0}")
+        _ok("ilçe nüfusu girilmeden koşu: Ek-2 grubu projedeki değerden (150.001-500.000)",
+            ok and any("Ek-2 nüfus grubu: 150.001-500.000" in m for m in fb.iletiler),
+            " | ".join(m for m in fb.iletiler if "Ek-2 nüfus grubu" in m))
+    finally:
+        ilce_projeksiyon_nufusu_yaz(0)
+        proje.clear()
+
+
 def run_all(tmpdir):
     test_katalog_siniflari()
     test_k1_mia_dop()
@@ -809,6 +1136,15 @@ def run_all(tmpdir):
     test_ciktilar(tmpdir)
     test_fonksiyon_sutunu()
     test_krs_bagimsiz_nufus()
+    test_eski_kod_ve_ic_yol(tmpdir)
+    test_ilce_nufusu_projeyle(tmpdir)
+    test_k6_karma(tmpdir)
+    test_k7_dop()
+    test_k8_yogunluk()
+    test_siniflama_bosluklari()
+    test_goc_hizi()
+    test_tahmini_yol_ve_pano()
+    test_alg_hedef_ve_ilce()
     passed = sum(_RESULTS)
     print("-" * 60)
     print(f"  {passed}/{len(_RESULTS)} passed")

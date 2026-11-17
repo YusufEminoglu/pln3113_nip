@@ -15,8 +15,12 @@ kesintisi değildir, düzenleme sahasında tahsis (kesinti dışı) sayılır; k
 harice ayrılır. Karar K5 (17 Kasım 2026): günübirlik tesis, endüstriyel gelişme bölgesi, tuzla,
 rafineri-petrokimya, türbin, doğalgaz ve regülatör alanları da tahsistir; makilik-fundalık ve arazi
 kullanımı devam ettirilerek korunacak alanlar (doğal ve ekolojik yapısı korunacak alan, ekolojik öneme
-sahip alan) kumsal-plaj gibi harice ayrılır, DOP esas alanına girmez. Ad içindeki başka bir sözcüğün
-sınıf vermesi (TIR, KAMYON, MAKİNE PARKI'ndaki PARK, İÇME SUYU TESİSLERİ'ndeki DEPOLAMA) önlenir.
+sahip alan) kumsal-plaj gibi harice ayrılır, DOP esas alanına girmez. Karar K7 (17 Kasım 2026, master
+kararı): yalnız md. 18'deki umumi hizmetler kesintidir; gar, raylı sistem ve havaray istasyonu, şarj
+istasyonu, fuar, tehlikeli atık tesisi, sokak hayvanları barınağı ve kamu hizmet alanı (resmî kurum) da
+tahsistir; mezarlık harice kalır. Ad içindeki başka bir sözcüğün sınıf vermesi (TIR, KAMYON, MAKİNE
+PARKI'ndaki PARK, İÇME SUYU TESİSLERİ'ndeki DEPOLAMA) önlenir; türü kentsel çalışma olan addaki TARIM
+sözcüğü (tarım ve hayvancılık tesisi) tarım arazisi sayılmaz.
 
 Konut kademesi: MPYY Ek-1e brüt yoğunluk kademeleri (plan_bilancosu.YOGUNLUK_KADEMELERI kodları). Nüfus
 plan_bilancosu.kademe() ve dagit() ile hesaplanır; burada yalnız kademe bulunur.
@@ -76,9 +80,13 @@ _DOP_ONCELIKLI = (
     # Sözcük çakışmaları: makine parkı park, enerji üretimi teknik altyapı değildir
     ((" TIR KAMYON", " MAKINE PARKI", " KAMYON PARKI", " TIR PARKI", " ENERJI URETIM",
       "YENILENEBILIR ENERJI"), OZEL, ()),
+    # K7: md. 18'deki umumi hizmetlerden olmayan ulaşım, fuar, atık ve kurum alanları tahsistir
+    ((" GAR ", " GARI ", " RAYLI TOPLU TASIMA ISTASYON", " RAYLI SISTEM ISTASYON", " HAVARAY ISTASYON",
+      " SARJ ", " FUAR", " TEHLIKELI ATIK", " SOKAK HAYVAN", " HAYVAN BARINAG", " KAMU HIZMET ALANI",
+      " RESMI KURUM"), OZEL, ()),
     # İçme suyu, atıksu ve atık tesisleri teknik altyapıdır; addaki DEPOLAMA özel depolama değildir
-    ((" ICME SUYU", " ICMESUYU", " ATIKSU", " ATIK SU ", " KATI ATIK", " TEHLIKELI ATIK", " COP ",
-      " ATIK GERI KAZANIM"), KAMU, ()),
+    ((" ICME SUYU", " ICMESUYU", " ATIKSU", " ATIK SU ", " KATI ATIK", " COP ", " ATIK GERI KAZANIM"), KAMU,
+     ()),
     # K5: makilik-fundalık ve arazi kullanımı devam ettirilerek korunacak alanlar harice ayrılır
     ((" MAKILIK", " FUNDALIK", " EKOLOJIK ONEME SAHIP", " EKOLOJIK YAPISI KORUNACAK",
       " ARAZI KULLANIMI DEVAM ETTIRILEREK"), DISI, ()),
@@ -103,12 +111,17 @@ _TUR_DOP = {
     "AcikYesilAlan": KAMU, "AfetHizmetAlani": KAMU, "AtikGeriKazTesAlani": KAMU, "AtiksuTesis": KAMU,
     "EgitimTesisAlani": KAMU, "IbadetAlani": KAMU, "IcmesuTesis": KAMU, "KatiAtikTesis": KAMU,
     "KarayoluTesisleri": KAMU, "SaglikTesisAlani": KAMU, "SosyalKulturelAlan": KAMU, "TeknikAltyapi": KAMU,
-    "TopluTasimaAktarimAlani": KAMU, "TehlikeliTesis": KAMU, "Terminal": KAMU, "KiyiKorumaYapilari": KAMU,
+    "TopluTasimaAktarimAlani": KAMU, "TehlikeliTesis": OZEL, "Terminal": OZEL, "KiyiKorumaYapilari": KAMU,
     "AraziKullanimiDevamEttirilerekKorunacakAlanlar": DISI, "DogalKarakter": DISI,  # K5
     "GelismeKonut": OZEL, "MevcutKonut": OZEL, "KentselCalisma": OZEL, "TurizmAlani": OZEL,
     "EnerjiUretim": OZEL, "HavaalaniHavalimani": OZEL, "YapayAda": OZEL,
     "Mera": DISI, "Orman": DISI, "SuYuzeyi": DISI, "Tarim": DISI, "KumsalPlaj": DISI,
 }
+
+
+# Türü kentsel çalışma olan adda TARIM sözcüğü tarım arazisi demek değildir (TARIM VE HAYVANCILIK TESİS
+# ALANI bir işletme alanıdır): sınıfı türünden gelir.
+_CALISMA_TURLERI = ("KentselCalisma",)
 
 
 def _dop_addan(ad) -> str:
@@ -140,6 +153,8 @@ def dop_turu(ad, tur=None) -> str:
         return KAMU
     if not ad:
         return DISI
+    if t in _CALISMA_TURLERI and " TARIM" in _metin(ad) and _oncelikli(ad) is None:
+        return _TUR_DOP[t]
     if t is not None and not katalog_adi_mi(ad) and t in _TUR_DOP:
         sinif = _oncelikli(ad)  # elle yazılmış adda karar sözcükleri yine geçerli
         if sinif is not None:
@@ -271,9 +286,11 @@ _KOD_KATLAMA = {re.sub(r"[^A-Z0-9]", "", k.upper()): k for k in YOGUNLUK_KADEMEL
 
 @dataclass(frozen=True)
 class KonutKademesi:
-    """Konut alanının Ek-1e kademesi: kod (YOGUNLUK_KADEMELERI anahtarı ya da None) ve türü."""
+    """Konut alanının Ek-1e kademesi: kod (YOGUNLUK_KADEMELERI anahtarı ya da None) ve türü. ``duzeysiz``:
+    adında kademe yok, orta varsayıldı (karar K8: YogunlukDeger varsa o kullanılır; iki durumda da uyarılır)."""
     kod: str | None
     gelisme: bool
+    duzeysiz: bool = False
 
     @property
     def etiket(self) -> str:
@@ -290,15 +307,19 @@ def kademe_kodu(deger):
     return _KOD_KATLAMA.get(anahtar)
 
 
-def _duzey(metin_sik):
-    """Addaki yoğunluk düzeyi (boşluksuz büyük harf metinde)."""
+def _duzey(ad):
+    """Addaki yoğunluk düzeyi: sözcükle (ÇOK YÜKSEK, YÜKSEK, ORTA, DÜŞÜK, SEYREK, KIRSAL) ya da Ek-1e kademe
+    sınırı olan bir sayıyla (401, 251, 121, 51 ...). Sayı bütün olarak aranır: "Konut 2025" düzey vermez."""
+    metin = norm_tr(str(ad or ""))
+    metin_sik = re.sub(r"[^A-Z0-9]", "", metin)
     for sozcuk, duzey in (("COKYUKSEK", "CokYuksek"), ("YUKSEK", "Yuksek"), ("ORTA", "Orta"),
                           ("DUSUK", "Dusuk"), ("SEYREK", "Seyrek"), ("KIRSAL", "Seyrek")):
         if sozcuk in metin_sik:
             return duzey
+    sayilar = set(re.findall(r"\d+", metin))
     for sayi, duzey in (("401", "CokYuksek"), ("601", "CokYuksek"), ("251", "Yuksek"), ("301", "Yuksek"),
-                        ("121", "Orta"), ("151", "Orta"), ("51", "Dusuk"), ("25", "Seyrek")):
-        if sayi in metin_sik:
+                        ("121", "Orta"), ("151", "Orta"), ("51", "Dusuk"), ("50", "Seyrek")):
+        if sayi in sayilar:
             return duzey
     return None
 
@@ -326,12 +347,17 @@ def _gelisme_mi(kod, tur) -> bool:
 def konut_kademesi(ad, tur=None, kod=None, kod_alani_var=False):
     """Konut alanının kademesi (KonutKademesi) ya da konut değilse None.
 
-    Sıra: kod alanı (GelismeKonutAlaniYogunluk / MevcutKonutYogunluk) -> kod alanı olan şemada (birleşik,
-    resmî) kod boşsa kademe seçilmemiştir, plan bilançosundaki gibi nüfus sayılmaz (kod None) -> adın
-    kendisi bir kodsa o -> MPYY türü ve addaki düzey -> addaki sözcükler (TUCBS sınıfları ve serbest
-    metin; düzey yazılmamışsa orta). Ticaret-konut gibi karma kullanımlar konut değildir.
+    Türü bilinen konut dışı kullanım (park, ticaret ...) konut değildir: birleşik şemanın formu fonksiyon
+    değişince kod alanındaki eski kodu korur, o kod okunmaz (plan bilançosu da yalnız konut türünün kod
+    alanını okur). Sıra: kod alanı (GelismeKonutAlaniYogunluk / MevcutKonutYogunluk) -> kod alanı olan
+    şemada (birleşik, resmî) kod boşsa kademe seçilmemiştir, plan bilançosundaki gibi nüfus sayılmaz (kod
+    None) -> adın kendisi bir kodsa o -> MPYY türü ve addaki düzey -> addaki sözcükler (TUCBS sınıfları ve
+    serbest metin). Adında düzey yoksa orta, ``duzeysiz`` (karar K8). Ticaret-konut gibi karma kullanımlar
+    konut değildir (nüfusları YogunlukDeger'le hesaplanır, karar K6).
     """
     t = tur_bul(ad, tur)
+    if t is not None and t not in KONUT_TURLERI:
+        return None
     k = kademe_kodu(kod)
     if k is not None:
         return KonutKademesi(k, _gelisme_mi(k, t))
@@ -343,8 +369,9 @@ def konut_kademesi(ad, tur=None, kod=None, kod_alani_var=False):
     sik = re.sub(r"[^A-Z0-9]", "", norm_tr(str(ad or "")))
     if t in KONUT_TURLERI:
         tablo = _GELISME if t == "GelismeKonut" else _MEVCUT
-        return KonutKademesi(tablo[_duzey(sik) or "Orta"], t == "GelismeKonut")
-    if t is not None or not sik or karma_mi(ad) or "KONUTDISI" in sik:
+        duzey = _duzey(ad)
+        return KonutKademesi(tablo[duzey or "Orta"], t == "GelismeKonut", duzeysiz=duzey is None)
+    if not sik or karma_mi(ad) or "KONUTDISI" in sik:
         return None
     tucbs_konut = False
     if "KONUT" not in sik:  # TUCBS sözlüğünde konut sınıfı (ör. "kırsal gelişme alanı")
@@ -354,7 +381,8 @@ def konut_kademesi(ad, tur=None, kod=None, kod_alani_var=False):
             return None
     gelisme = "GELISME" in sik and not tucbs_konut
     tablo = _GELISME if gelisme else _MEVCUT
-    return KonutKademesi(tablo[_duzey(sik) or "Orta"], gelisme)
+    duzey = _duzey(ad)
+    return KonutKademesi(tablo[duzey or "Orta"], gelisme, duzeysiz=duzey is None)
 
 
 # ---------------------------------------------------------------------------

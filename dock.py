@@ -2592,6 +2592,9 @@ class TireNipDockWidget(QDockWidget):
                 vurgu.coz()
         with contextlib.suppress(TypeError, RuntimeError):
             QgsProject.instance().layersAdded.disconnect(self._ag_durumu_zamanla)
+        for sinyal in (QgsProject.instance().readProject, QgsProject.instance().cleared):
+            with contextlib.suppress(TypeError, RuntimeError):
+                sinyal.disconnect(self._ilce_proje_degisti)
         if self.iface:
             canvas = self.iface.mapCanvas()
             with contextlib.suppress(TypeError, RuntimeError):
@@ -3250,6 +3253,9 @@ class TireNipDockWidget(QDockWidget):
                 f"{sayi(self.spn_proj_nufus.maximum())} arasında olmalı. Nüfus girişini denetleyin.", "bad")
             self.btn_proj_apply.setEnabled(False)
             return
+        # Projeksiyon ilçe toplamıdır: Ek-2 grubunu seçen ilçe projeksiyon nüfusu da odur (kırsal eklenmez).
+        self._ilce_elle = True
+        self._ilce_nufusu_ayarla(value)
         self.spn_proj_nufus.setValue(value)
         self.set_page(self.nip_page_index)
 
@@ -3303,7 +3309,6 @@ class TireNipDockWidget(QDockWidget):
         """İlçe projeksiyon nüfusu kutusu ve grup etiketi. NİP & DOP ve Ek-2 Kıyas'taki kutular aynı değeri
         gösterir; değer projeyle saklanır (plan bilançosu da okur). Varsayılanı hedef + kırsal nüfustur:
         öğrenci kutuyu değiştirene kadar hedef ya da kırsal nüfus değişince güncellenir."""
-        from .core.ek2_kiyas import ilce_projeksiyon_nufusu
         kutu = QSpinBox()
         kutu.setRange(0, self.NUFUS_UST_SINIRI)
         kutu.setSingleStep(1000)
@@ -3317,9 +3322,10 @@ class TireNipDockWidget(QDockWidget):
         etiket.setStyleSheet(text_css("subtle", "8.5pt"))
         if not hasattr(self, "_ilce_kutulari"):
             self._ilce_kutulari = []
-            saklanan = ilce_projeksiyon_nufusu() or 0
-            self._ilce_elle = saklanan > 0
-            self._ilce_deger = saklanan
+            self._ilce_projeden_oku()
+            # Proje açılınca ve yeni projede (temizlenince) değer o projeden yeniden okunur.
+            QgsProject.instance().readProject.connect(self._ilce_proje_degisti)
+            QgsProject.instance().cleared.connect(self._ilce_proje_degisti)
         self._ilce_kutulari.append((kutu, etiket))
         kutu.setValue(self._ilce_deger)
         kutu.valueChanged.connect(self._ilce_nufusu_degisti)
@@ -3331,17 +3337,53 @@ class TireNipDockWidget(QDockWidget):
         kirsal = self.spn_kirsal_nufus.value() if hasattr(self, "spn_kirsal_nufus") else 0
         return int(hedef + kirsal)
 
-    def _ilce_nufusu_ayarla(self, deger: int) -> None:
-        """Bütün ilçe nüfusu kutularını (sinyalsiz) ve projedeki değeri günceller."""
-        from .core.ek2_kiyas import ilce_projeksiyon_nufusu_yaz
-        self._ilce_deger = int(deger)
+    def _ilce_projeden_oku(self) -> None:
+        """İlçe nüfusunu açık projeden okur (projeye yazmaz): saklanan değer varsa o (elle girildiyse hedef
+        değişince değişmez), yoksa varsayılan hedef + kırsal. Proje açılınca, temizlenince ve hesaptan önce."""
+        from .core.ek2_kiyas import ilce_nufusu_elle_mi, ilce_projeksiyon_nufusu
+        saklanan = ilce_projeksiyon_nufusu() or 0
+        if saklanan > 0:
+            elle = ilce_nufusu_elle_mi()
+            self._ilce_elle = True if elle is None else elle
+            self._ilce_deger = saklanan
+        else:
+            self._ilce_elle = False
+            self._ilce_deger = self._ilce_varsayilan()
+
+    def _ilce_kutularini_yaz(self) -> None:
         for kutu, _etiket in getattr(self, "_ilce_kutulari", []):
             if kutu.value() != self._ilce_deger:
                 kutu.blockSignals(True)
                 kutu.setValue(self._ilce_deger)
                 kutu.blockSignals(False)
-        ilce_projeksiyon_nufusu_yaz(self._ilce_deger)
         self._ilce_etiketlerini_yaz()
+
+    def _ilce_proje_degisti(self, *_):
+        from qgis.PyQt import sip
+        if sip.isdeleted(self):  # panel kapandı: proje sinyallerinden çıkılır
+            for sinyal in (QgsProject.instance().readProject, QgsProject.instance().cleared):
+                with contextlib.suppress(TypeError, RuntimeError):
+                    sinyal.disconnect(self._ilce_proje_degisti)
+            return
+        self._ilce_projeden_oku()
+        self._ilce_kutularini_yaz()
+
+    def _ilce_hesap_degeri(self) -> int | None:
+        """Hesapta kullanılacak ilçe nüfusu, açık projeden (hesap anında okunur). Projede yoksa varsayılan
+        (hedef + kırsal) projeye yazılır: plan bilançosu ve erişim aynı grubu kullanır."""
+        from .core.ek2_kiyas import ilce_projeksiyon_nufusu, ilce_projeksiyon_nufusu_yaz
+        self._ilce_projeden_oku()
+        self._ilce_kutularini_yaz()
+        if self._ilce_deger > 0 and not ilce_projeksiyon_nufusu():
+            ilce_projeksiyon_nufusu_yaz(self._ilce_deger, elle=False)
+        return self.ilce_projeksiyon_nufusu()
+
+    def _ilce_nufusu_ayarla(self, deger: int) -> None:
+        """Bütün ilçe nüfusu kutularını (sinyalsiz) ve projedeki değeri günceller."""
+        from .core.ek2_kiyas import ilce_projeksiyon_nufusu_yaz
+        self._ilce_deger = int(deger)
+        self._ilce_kutularini_yaz()
+        ilce_projeksiyon_nufusu_yaz(self._ilce_deger, elle=bool(getattr(self, "_ilce_elle", False)))
 
     def _ilce_varsayilani_guncelle(self, *_):
         if not getattr(self, "_ilce_elle", False):
@@ -4319,7 +4361,7 @@ class TireNipDockWidget(QDockWidget):
 
     def _run_nip_analysis(self):
         from .core.arayuz import hata_goster, sayi, yuzde
-        from .core.nip_calculator import ASGARI_TANINAN_PAY, FonksiyonSutunuHatasi, ic_yol_orani
+        from .core.nip_calculator import ASGARI_TANINAN_PAY, FonksiyonSutunuHatasi, ic_yol_orani, plan_yolortasi
         from .core.nip_workspace import MPYY_TYPE_PROPERTY
         layer = self.cmb_nip_layer.currentLayer()
         fonk_col = self.cmb_fonk_field.currentText()
@@ -4364,8 +4406,9 @@ class TireNipDockWidget(QDockWidget):
                 yol_layer=yol_layer,
             )
             input_warnings = list(input_warnings)
-            # Brüt yapı alanı: çizilmiş yolların iç yol (ikinci derece) payı aksların tip ve genişliğinden
-            oran, tipsiz = ic_yol_orani(yol_layer)
+            # Brüt yapı alanı: çizilmiş yolların iç yol (ikinci derece) payı aksların tip ve genişliğinden.
+            # Yol aksı kutusu boşsa planın kendi Yolorta'sı (birleşik şemada çizgi katmanı) kullanılır.
+            oran, tipsiz = ic_yol_orani(yol_layer or plan_yolortasi(layer, project))
             if tipsiz:
                 input_warnings.append(f"{tipsiz} yol aksının tipi boş; ikinci derece (iç yol) sayıldı.")
 
@@ -4406,7 +4449,7 @@ class TireNipDockWidget(QDockWidget):
                     kiyas_referanslari=self._kiyas_referanslari(),
                     yol_alani_m2=yol_alani_m2,
                     yol_kirilim_m2=yol_kirilim,
-                    ek2_nufus=self.ilce_projeksiyon_nufusu(),
+                    ek2_nufus=self._ilce_hesap_degeri(),
                     ic_yol_orani=oran,
                     katman_turu=layer.customProperty(MPYY_TYPE_PROPERTY),
                     asgari_taninan_pay=ASGARI_TANINAN_PAY,
@@ -5151,8 +5194,10 @@ class TireNipDockWidget(QDockWidget):
         toplam = sum(a for _ad, a in senaryo.alanlar)
         if toplam <= 0:
             return f"{senaryo.ad}: sınır içinde kullanımı dolu alan yok."
-        ek2 = sum(a for ad, a in senaryo.alanlar if (eslesmeler[ad] if ad in eslesmeler else esle(ad)))
-        taninan = sum(a for ad, a in senaryo.alanlar if taninir_mi(ad))
+        turler = senaryo.turler
+        ek2 = sum(a for ad, a in senaryo.alanlar
+                  if (eslesmeler[ad] if ad in eslesmeler else esle(ad, turler.get(ad))))
+        taninan = sum(a for ad, a in senaryo.alanlar if taninir_mi(ad, turler.get(ad)))
         metin = (f"{senaryo.ad}: {sayi(toplam / 10000.0, 2)} ha; Ek-2 donatısına eşleşen alan "
                  f"{yuzde(ek2 / toplam * 100.0, 1)} ({sayi(ek2 / 10000.0, 2)} ha).")
         if taninan / toplam < 0.5:
@@ -5163,7 +5208,7 @@ class TireNipDockWidget(QDockWidget):
     def _on_ek2_hesapla(self):
         from .core.ek2_kiyas_qgis import senaryo_olustur
         from .core.tire_constants import ek2_nufus_grubu_etiketi
-        grup_nufusu = self.ilce_projeksiyon_nufusu()
+        grup_nufusu = self._ilce_hesap_degeri()
         senaryolar, uyarilar = [], []
         for kimlik, ad, _sinir in self.EK2_SENARYOLAR:
             g = self._ek2_girdiler[kimlik]
@@ -5257,6 +5302,10 @@ class TireNipDockWidget(QDockWidget):
         elle = self._ek2_eslesmeleri()
         secenekler = eslesme_secenekleri()
         etiket = {h: e for e, h in secenekler}
+        turler = {}  # kullanım adı -> MPYY türü (hesaplanan senaryolardan): otomatik eşleşme türle
+        for sen in getattr(self, "_ek2_senaryolar", None) or []:
+            for ad_, tur_ in sen.turler.items():
+                turler.setdefault(ad_, tur_)
         t = self.tbl_ek2_eslesme
         t.clear()
         basliklar = ["Kullanım değeri"] + [ad.split(" ")[0] for _k, ad, _s in self.EK2_SENARYOLAR] + ["Ek-2 satırı"]
@@ -5277,7 +5326,7 @@ class TireNipDockWidget(QDockWidget):
                 hucre.setTextAlignment(int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter))
                 t.setItem(i, 1 + j, hucre)
             secim = QComboBox()
-            oto = esle(ad)
+            oto = esle(ad, turler.get(ad))
             secim.addItem(f"Otomatik: {etiket.get(oto, 'Ek-2 dışı (sayılmaz)')}", self.EK2_OTOMATIK)
             for e, h in secenekler:
                 secim.addItem(e, h)
