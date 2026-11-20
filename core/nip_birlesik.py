@@ -688,6 +688,26 @@ _SINIR_YAZILARI: dict = {}  # sınıf -> [(süzgeç, yazı, renk)], tam_renderer
 _RENDERER_CACHE = {}
 
 
+def alt_turu_bos_kurali(ust, tur: str):
+    """Türün e-Plan kurallarının hiçbirine uymayan nesneler için yedek alt kural; gerekmiyorsa None.
+
+    Bazı SLD'lerde yalnız alt türlü kurallar vardır (ör. TEKNİK ALTYAPI ALANI: AltyapiTur, içme suyu:
+    IcmesuTur). Alt türü boş ada hiçbir kurala uymaz, çizilmez; QGIS çizilmeyen nesneyi seçim ve bilgi
+    araçlarında da atlar, ada silinmiş gibi görünür. Yedek kural türün ilk sembolüyle çizer; adı
+    katalogdaki koşulsuz fonksiyon (varsa), yoksa "TÜR (ALT TÜRÜ SEÇİLMEMİŞ)"."""
+    cocuklar = ust.children()
+    if ust.symbol() is not None or not cocuklar or any(not c.filterExpression() for c in cocuklar):
+        return None
+    sembol = next((c.symbol() for c in cocuklar if c.symbol() is not None), None)
+    if sembol is None:
+        return None
+    hicbiri = " OR ".join(f"({c.filterExpression()})" for c in cocuklar)
+    genel = next((r["fonksiyon"] for r in katalog_satirlari()
+                  if r["mpyy_tur"] == tur and r["kosullar"] == "{}"), None)
+    return QgsRuleBasedRenderer.Rule(sembol.clone(), 0, 0, f"NOT coalesce({hicbiri}, false)",
+                                     genel or f"{tur_etiketi(tur)} (ALT TÜRÜ SEÇİLMEMİŞ)")
+
+
 def tam_renderer(sinif: str) -> QgsRuleBasedRenderer:
     """Sınıfın bütün türlerinin e-Plan SLD'lerini "mpyy_tur" kuralları altında birleştirir."""
     if sinif in _RENDERER_CACHE:
@@ -726,14 +746,19 @@ def tam_renderer(sinif: str) -> QgsRuleBasedRenderer:
             # Alt kural, katalogdaki Türkçe fonksiyon adıyla (SLD başlığı ya da kod eşleşmesi).
             baslik = "" if (c.label() or "").strip().isdigit() else c.label()
             c.setLabel(alt_kural_etiketi(ft["name"], baslik, c.filterExpression()))
-        if sinif == "alan":
-            kavsak_adasi_kurallari(ust)
         if ft["name"] == PLAN_BOUNDARY_TYPE and ust.children():
             # e-Plan SLD'si sınırı yalnız Nitelik'e göre çizer; Niteliği boş sınır hiç görünmüyordu.
             bos = ust.children()[0].clone()
             bos.setFilterExpression("coalesce(\"Nitelik\", '') = ''")
             bos.setLabel("PLAN ONAMA SINIRI (NİTELİK SEÇİLMEMİŞ)")
             ust.appendChild(bos)
+        # Yedek, kardeş kuralların hepsinden sonra kurulur (boş Nitelikli sınır iki kez çizilmez);
+        # kavşak adası kuralları PASİF YEŞİL'i yalnız böler, yedeğin kapsamını değiştirmez.
+        yedek = alt_turu_bos_kurali(ust, ft["name"])
+        if yedek is not None:
+            ust.appendChild(yedek)
+        if sinif == "alan":
+            kavsak_adasi_kurallari(ust)
         root.appendChild(ust)
     root.appendChild(_secilmemis_kurali(sinif))
     # Eklentinin kendi sembolleri de (yedek ve "fonksiyonu seçilmemiş") 1:5000 zemin metresinde.

@@ -1533,6 +1533,7 @@ class TireNipDockWidget(QDockWidget):
         lbl_boya.setStyleSheet(text_css("subtle", "8.5pt"))
         lay_boya.addWidget(lbl_boya, 1)
         # Hızlı fonksiyon paleti: renge tıklayınca fırça o kullanımla boyar (kaynak ada gerekmez).
+        from .core.plan_araclari import palet_coz
         from .maptools.plan_araclari_tool import PALET_GRUPLARI, palet_simgesi
         box_palet = QGroupBox("Hızlı fonksiyon paleti")
         box_palet.setToolTip("Bir simgeye tıklayın, sonra o kullanımı vermek istediğiniz adalara tıklayın; adanın "
@@ -1549,7 +1550,9 @@ class TireNipDockWidget(QDockWidget):
                 d = QToolButton()
                 d.setIcon(palet_simgesi(fonksiyon))
                 d.setIconSize(QSize(18, 18))
-                d.setToolTip(f"<b>{grup}: {kisa}</b><br>{fonksiyon}")
+                fonk_adi, kodlar = palet_coz(fonksiyon)
+                d.setToolTip(f"<b>{grup}: {kisa}</b><br>{fonk_adi}"
+                             + "".join(f"<br>{k} = {v}" for k, v in kodlar.items()))
                 d.setCheckable(True)
                 d.setAutoRaise(True)
                 d.setCursor(_POINTING_HAND)

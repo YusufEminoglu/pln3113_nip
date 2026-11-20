@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.15.1] - 2026-11-21
+
+### Düzeltildi
+- Plan Çiz: hızlı paletle ya da formda TEKNİK ALTYAPI ALANI, İÇME SUYU TESİSLERİ ALANI veya ATIKSU TESİSLERİ
+  ALANI verilip alt türü (AltyapiTur, IcmesuTur, AtiksuTur) seçilmemiş ada haritadan kayboluyordu; seçim ve
+  bilgi (i) aracı da onu bulamıyordu. Ada ve geometrisi yerindeydi: e-Plan stilinde bu türlerin yalnız alt
+  türlü kuralları vardı, QGIS hiçbir kurala uymayan nesneyi çizmiyor ve araçlarda atlıyordu. Her türe
+  "alt türü seçilmemiş" yedek kuralı eklendi (türün e-Plan sembolü); eski stille kaydedilmiş projeler açılışta
+  ya da ilk düzenlemede kendiliğinden düzelir.
+
+### Eklendi
+- Hızlı fonksiyon paletinde Teknik altyapı grubu: su deposu, içme suyu arıtma, içme suyu terfi, atıksu arıtma,
+  atıksu terfi, elektronik haberleşme. Düğme alt tür kodunu da yazar, ada doğru e-Plan sembolüyle çizilir.
+
 ## [1.15.0] - 2026-11-17
 
 Plan Çiz dışındaki dokuz sayfa Plan Çiz'in düzeyine getirildi. Dört bağımsız denetimin (ağ ve erişim; nüfus, NİP &

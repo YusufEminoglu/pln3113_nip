@@ -309,8 +309,8 @@ def test_harita_araclari(tmpdir):
     from pln3113_nip.core.ek2_kiyas import esle
     from pln3113_nip.maptools.plan_araclari_tool import PALET_GRUPLARI
     ek2 = dict(PALET_GRUPLARI)["Ek-2 donatı (NİP)"]
-    _ok("palet: 21 fonksiyon katalogda, her birinin e-Plan sembolü var, simgeler ayırt edilir; Ek-2 grubu altı "
-        "NİP kategorisinin hepsini kapsar", all(pa.fonksiyon_satiri(f) is not None and palet_sembolu(f) is not None
+    _ok("palet: 27 düğmenin fonksiyonu katalogda, her birinin e-Plan sembolü var, simgeler ayırt edilir; Ek-2 grubu altı "
+        "NİP kategorisinin hepsini kapsar", all(pa.fonksiyon_satiri(pa.palet_coz(f)[0]) is not None and palet_sembolu(f) is not None
                                                  for f in renkler) and len(set(renkler.values())) >= 12
         and {esle(f)[0] for _k, f in ek2} == {"EGITIM", "SAGLIK", "SOSYAL_KULTUREL", "IBADET", "YESIL_ALAN",
                                               "TEKNIK_ALTYAPI"}, f"{len(set(renkler.values()))} renk")
@@ -430,9 +430,9 @@ def test_panel_bilanco():
         from pln3113_nip.maptools.plan_araclari_tool import PALET
         palet = [k for k in dock._plan_dugmeleri if k.startswith("palet:")]
         kavsak = [k for k in dock._plan_dugmeleri if k.startswith("kavsak:")]
-        _ok("Plan Çiz'de 15 çizim yardımcısı (üç sıra), stil boyacısı, 21 palet düğmesi (5 gelişme, 5 yerleşik konut, "
-            "8 Ek-2 donatı, 3 çalışma) ve 5 kavşak çözümü düğmesi (4 tip ve kaldır)", len(PALET) == 21 and len(palet) == 21
-            and len(kavsak) == 5 and len(dock._plan_dugmeleri) == 16 + 21 + 5, str(len(dock._plan_dugmeleri)))
+        _ok("Plan Çiz'de 15 çizim yardımcısı (üç sıra), stil boyacısı, 27 palet düğmesi (5 gelişme, 5 yerleşik konut, "
+            "8 Ek-2 donatı, 3 çalışma, 6 teknik altyapı) ve 5 kavşak çözümü düğmesi (4 tip ve kaldır)", len(PALET) == 27 and len(palet) == 27
+            and len(kavsak) == 5 and len(dock._plan_dugmeleri) == 16 + 27 + 5, str(len(dock._plan_dugmeleri)))
         # Canlı: bir konut adasına YogunlukDeger 400 girilip kaydedilince özet kendiliğinden yenilenir
         # (Plan Çiz sayfası görünürken, son kayıttan 3 sn sonra).
         from pln3113_nip.core import plan_araclari as pa

@@ -61,6 +61,8 @@ ARACLAR = {
 # Hızlı fonksiyon paleti: gruplar ve (kısa ad, Ek-1e fonksiyonu). Simge e-Plan sembolünden çizilir.
 _GK = "GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) "
 _MK = "MEVCUT KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) "
+_IS = "İÇME SUYU TESİSLERİ ALANI (DEPOLAMA-ARITMA-TERFİ MERKEZİ)"
+_AS = "ATIKSU TESİSLERİ ALANI (ARITMA-TERFİ MERKEZİ)"
 PALET_GRUPLARI = (
     ("Gelişme konut", (
         ("Seyrek (< 50 kişi/ha)", _GK + "SEYREK (50 KİŞİ/HA ALTINDA)"),
@@ -86,6 +88,15 @@ PALET_GRUPLARI = (
         ("Semt spor (Ek-2 yeşil)", "SEMT SPOR ALANI"),
         ("Teknik altyapı", "TEKNİK ALTYAPI ALANI"),
     )),
+    # Alt türlü teknik altyapı: fonksiyon + alt tür kodu (palet anahtarı "FONKSİYON|Alan=Kod").
+    ("Teknik altyapı", (
+        ("Su deposu", _IS + "|IcmesuTur=Depolama"),
+        ("İçme suyu arıtma", _IS + "|IcmesuTur=Aritma"),
+        ("İçme suyu terfi", _IS + "|IcmesuTur=TerfiMerkezi"),
+        ("Atıksu arıtma", _AS + "|AtiksuTur=Aritma"),
+        ("Atıksu terfi", _AS + "|AtiksuTur=TerfiMerkezi"),
+        ("Haberleşme", "ELEKTRONİK HABERLEŞME ALTYAPI ALANI"),
+    )),
     ("Çalışma", (
         ("Ticaret", "TİCARET ALANI"),
         ("Ticaret-konut", "TİCARET-KONUT ALANI"),
@@ -96,16 +107,27 @@ PALET = tuple(o for _g, ogeler in PALET_GRUPLARI for o in ogeler)
 
 
 def palet_sembolu(fonksiyon: str):
-    """Fonksiyonun birleşik stildeki e-Plan sembolünün kopyası (aynı adlı kural); yoksa None."""
+    """Fonksiyonun birleşik stildeki e-Plan sembolünün kopyası (aynı adlı kural); yoksa None.
+    Palet anahtarı alt tür kodu taşıyorsa (su deposu) o koda uyan alt kuralın sembolü."""
     from ..core.nip_birlesik import tam_renderer
-    from ..core.plan_araclari import fonksiyon_satiri
+    from ..core.plan_araclari import fonksiyon_satiri, palet_coz
     renderer = tam_renderer("alan")  # kural ağacı renderer'a aittir: referans tutulur
     kok = renderer.rootRule()
+    fonksiyon, kodlar = palet_coz(fonksiyon)
+    satir = fonksiyon_satiri(fonksiyon)
+    if kodlar and satir is not None:
+        for ust in kok.children():
+            if f"'{satir['mpyy_tur']}'" not in ust.filterExpression():
+                continue
+            for kural in ust.children():
+                suzgec = kural.filterExpression()
+                if kural.symbol() is not None and all(ad in suzgec and f"'{kod}'" in suzgec
+                                                      for ad, kod in kodlar.items()):
+                    return kural.symbol().clone()
     for kural in kok.descendants():
         if kural.label() == fonksiyon and kural.symbol() is not None:
             return kural.symbol().clone()
-    # Adı kurallarda geçmeyen fonksiyon (ör. TEKNİK ALTYAPI ALANI): türünün ilk sembolü.
-    satir = fonksiyon_satiri(fonksiyon)
+    # Adı kurallarda geçmeyen fonksiyon: türünün ilk sembolü.
     if satir is not None:
         for ust in kok.children():
             if f"'{satir['mpyy_tur']}'" in ust.filterExpression():
@@ -174,7 +196,9 @@ class PlanAraci(QgsMapTool):
         if statu:
             self.ad = statu
         if palet:
-            self.ad = f"Palet: {palet}"
+            from ..core.plan_araclari import palet_coz
+            fonk, kodlar = palet_coz(palet)
+            self.ad = f"Palet: {fonk}" + "".join(f" ({k} = {v})" for k, v in kodlar.items())
             self.ipucu = "Boyanacak adalara tıklayın. Esc: kapat."
         self.rb = None
         self.rb_secim = None
@@ -567,7 +591,7 @@ class PlanAraci(QgsMapTool):
             raise ValueError("Tıklanan yerde ada yok.")
         if self.palet:
             pa.stil_uygula(pa.fonksiyon_stili(self.palet, katman), katman, f.id())
-            self._bildir(f"Ada: {self.palet}.")
+            self._bildir(f"Ada: {self.ad.removeprefix('Palet: ')}.")
             return
         if self.kaynak is None:
             self.kaynak = pa.stil_al(katman, f)

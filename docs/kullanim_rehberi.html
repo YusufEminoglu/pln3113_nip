@@ -1671,7 +1671,7 @@
                 <em>1. Yolları çiz ve düzenle</em> (simgelerle: MPYY Yol Çiz, yay ile yol çiz, köşeleri yuvarlatılmış yol, Kavşak / Aks Taşı; canlı güncelleme ve hızlı çizim kutuları; yol genişlik sembolü: Ata, Göster / Gizle, Elle ekle, Elle kaldır),
                 <em>2. Çizim yardımcıları</em> (dönel kavşak, kavşak adası, paralel yol, ada bölme ve birleştirme, yeşil şerit ve ölçme gibi on iki araç),
                 <em>3. Kavşak çözümü</em> (simge düğmeleriyle düğümün kavşak tipi ve kavşak aralığı eşikleri),
-                <em>4. Adalar: fonksiyon, stil ve statü</em> (seçili adalara fonksiyon ver ve ada numaralandırma, hızlı fonksiyon paleti: dört grupta 21
+                <em>4. Adalar: fonksiyon, stil ve statü</em> (seçili adalara fonksiyon ver ve ada numaralandırma, hızlı fonksiyon paleti: beş grupta 27
                 kullanım, stil boyacısı, statü: Y, K, S müdahale sınırları ve öbür statüler),
                 <em>5. Onarım ve denetim</em> (Yol Ağını Onar, Yolları plan sınırında kes, Planı denetle),
                 <em>6. Plan bilançosu</em> (arazi kullanımı, alt-üst nüfus, Ek-2 açığı) ve <em>7. Çıktı ve sürümler</em> (plan paftaları ve plan sürümleri).
@@ -2302,9 +2302,9 @@
 
             <h4 id="t-palet">Hızlı fonksiyon paleti</h4>
             <p>
-                "Seçili adalara fonksiyon ver" kutusunun altındaki palet, en sık kullanılan 21 plan fonksiyonunu dört grupta simge düğmesi olarak verir:
-                gelişme konut alanının beş yoğunluk kademesi, yerleşik (mevcut) konut alanının beş kademesi, NİP kademesindeki Ek-2 donatıları
-                ve çalışma alanları. Her grubun adı düğmelerin üstünde yazılıdır. Düğmenin simgesi o fonksiyonun e-Plan sembolünden çizilir;
+                "Seçili adalara fonksiyon ver" kutusunun altındaki palet, en sık kullanılan 27 plan fonksiyonunu beş grupta simge düğmesi olarak verir:
+                gelişme konut alanının beş yoğunluk kademesi, yerleşik (mevcut) konut alanının beş kademesi, NİP kademesindeki Ek-2 donatıları,
+                çalışma alanları ve alt türüyle teknik altyapı (su deposu, arıtma, terfi, haberleşme). Her grubun adı düğmelerin üstünde yazılıdır. Düğmenin simgesi o fonksiyonun e-Plan sembolünden çizilir;
                 taramalı dolgular da simgede görünür, böylece düğmenin rengi haritadaki adanın rengiyle aynıdır. Konut kademeleri seyrekten
                 çok yükseğe açıktan koyuya gider. Paletle fonksiyon vermek için kaynak ada gerekmez:
             </p>
@@ -2344,6 +2344,12 @@
                     <tr><td rowspan="3"><strong>Çalışma</strong></td><td>Ticaret</td><td>TİCARET ALANI</td></tr>
                     <tr><td>Ticaret-konut</td><td>TİCARET-KONUT ALANI</td></tr>
                     <tr><td>Belediye hizmet</td><td>BELEDİYE HİZMET ALANI</td></tr>
+                    <tr><td rowspan="6"><strong>Teknik altyapı</strong></td><td>Su deposu</td><td>İÇME SUYU TESİSLERİ ALANI (DEPOLAMA-ARITMA-TERFİ MERKEZİ), IcmesuTur = Depolama</td></tr>
+                    <tr><td>İçme suyu arıtma</td><td>İÇME SUYU TESİSLERİ ALANI (DEPOLAMA-ARITMA-TERFİ MERKEZİ), IcmesuTur = Aritma</td></tr>
+                    <tr><td>İçme suyu terfi</td><td>İÇME SUYU TESİSLERİ ALANI (DEPOLAMA-ARITMA-TERFİ MERKEZİ), IcmesuTur = TerfiMerkezi</td></tr>
+                    <tr><td>Atıksu arıtma</td><td>ATIKSU TESİSLERİ ALANI (ARITMA-TERFİ MERKEZİ), AtiksuTur = Aritma</td></tr>
+                    <tr><td>Atıksu terfi</td><td>ATIKSU TESİSLERİ ALANI (ARITMA-TERFİ MERKEZİ), AtiksuTur = TerfiMerkezi</td></tr>
+                    <tr><td>Haberleşme</td><td>ELEKTRONİK HABERLEŞME ALTYAPI ALANI</td></tr>
                 </tbody>
             </table>
             </div>
@@ -2352,7 +2358,16 @@
                 kültürel tesis); ibadet yeri; açık ve yeşil alanlar (park ve yeşil alan, semt spor); teknik altyapı. Semt spor alanı, Ek-2 açıklama 9'a göre
                 açık ve yeşil alan olarak sayılır; bu yüzden düğmenin adında "Ek-2 yeşil" yazar.
             </p>
-            <p>Listede olmayan bir fonksiyon için "Seçili adalara fonksiyon ver" kutusundaki listeyi ya da stil boyacısını kullanın.</p>
+            <p>
+                Teknik altyapı grubundaki düğmeler fonksiyonla birlikte alt tür kodunu da yazar; ada o alt türün e-Plan sembolüyle çizilir ve Ek-2
+                kıyasında teknik altyapı sayılır. Ek-2 grubundaki genel "Teknik altyapı" düğmesi alt türü boş bırakır; alt türü sonradan adanın
+                formunda (AltyapiTur, IcmesuTur ya da AtiksuTur listesinden) seçebilirsiniz.
+            </p>
+            <p>
+                Listede olmayan bir fonksiyon için "Seçili adalara fonksiyon ver" kutusundaki listeyi, stil boyacısını ya da adanın formundaki
+                fonksiyon listesini kullanın. Fonksiyonu öznitelik tablosuna elle yazmayın: yalnız Ek-1e kataloğundaki ad tür ve kodları doldurur ve
+                stille çizilir; katalogda olmayan yazım fonksiyonsuz ada sayılır.
+            </p>
 
             <h4 id="t-statu">Statü (sınır)</h4>
             <p>

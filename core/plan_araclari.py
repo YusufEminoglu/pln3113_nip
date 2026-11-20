@@ -129,9 +129,18 @@ def stil_al(katman, f) -> dict:
     return {"fonksiyon": fonksiyon, "nitelik": nitelik, "kaynak": katman.name()}
 
 
+def palet_coz(anahtar: str) -> tuple:
+    """Palet anahtarı -> (fonksiyon, {kod alanı: kod}). "FONKSİYON|IcmesuTur=Depolama" biçiminde
+    fonksiyonun kendisinin belirlemediği alt tür kodu da taşınır (su deposu, arıtma, terfi)."""
+    fonksiyon, *kodlar = str(anahtar).split("|")
+    return fonksiyon, dict(k.split("=", 1) for k in kodlar if "=" in k)
+
+
 def fonksiyon_stili(fonksiyon: str, katman) -> dict:
-    """Hızlı palet için stil: yalnız fonksiyon; hedefin önceki kullanımından kalan plan nitelikleri boşalır."""
+    """Hızlı palet için stil: fonksiyon (ve palet anahtarındaki alt tür kodu); hedefin önceki kullanımından
+    kalan plan nitelikleri boşalır."""
     from .nip_checks import _is_expression_origin
+    fonksiyon, kodlar = palet_coz(fonksiyon)
     if fonksiyon_satiri(fonksiyon) is None:
         raise ValueError(f"Adaya verilebilecek bir plan fonksiyonu değil: {fonksiyon}")
     alanlar = katman.fields()
@@ -143,6 +152,7 @@ def fonksiyon_stili(fonksiyon: str, katman) -> dict:
                     or _is_expression_origin(alanlar.fieldOrigin(i)):
                 continue
             nitelik[ad] = None
+    nitelik.update({k: v for k, v in kodlar.items() if alanlar.indexOf(k) >= 0})
     return {"fonksiyon": fonksiyon, "nitelik": nitelik, "kaynak": "palet"}
 
 

@@ -4,7 +4,7 @@ qgisMinimumVersion=3.22
 plugin_dependencies=MPYY Studio
 qgisMaximumVersion=4.99
 description=Turkish-language studio for 1/5000 master plans (Nazım İmar Planı) in Turkey: population and MPYY amenity standards, DOP land readjustment, urban morphology, space syntax and accessibility.
-version=1.15.0
+version=1.15.1
 author=Geophilo
 email=yusuf.eminoglu@deu.edu.tr
 about=PLN3113 NİP ve Kentsel Analiz Stüdyosu, 1/5000 Nazım İmar Planı çalışmasının analiz ve hesap yükünü tek bir panelde toplar. MPYY normlarına, 3194 sayılı İmar Kanunu 18. maddeye ve PlanX kentsel analitik motoruna dayanır; şehir planlama stüdyoları, öğrenciler ve araştırmacılar için hazırlanmıştır.
@@ -23,6 +23,7 @@ hasProcessingProvider=yes
 license=GPL-2.0-or-later
 icon=icons/icon.png
 changelog=
+    1.15.1 - Plan Çiz: alt türü seçilmemiş teknik altyapı, içme suyu ve atıksu adaları haritada görünmüyor, seçim ve bilgi aracında da çıkmıyordu (ada silinmemişti, stil çizmiyordu); artık türün e-Plan sembolüyle çizilir, eski projelerde de açılışta düzelir. Hızlı palete Teknik altyapı grubu: su deposu, içme suyu arıtma ve terfi, atıksu arıtma ve terfi, haberleşme (alt tür kodu yazılır).
     1.15.0 - Plan Çiz dışındaki sayfalar Plan Çiz düzeyinde: numaralı adımlar, Rehber düğmesi, ipuçları, Türkçe sayı ve sade metin; analizler İptal düğmeli ilerleme penceresinde, uyarılar sonuçta. Sütun tahmini Türkçe ve harf duyarsız, alan sütunu kapasite ya da nüfus seçilmez. NİP nüfusu plan bilançosuyla aynı (brüt yapı alanı); tek kullanım sınıflaması; DOP kapsamı 3194 md. 18'e göre; tek İlçe projeksiyon nüfusu ile Ek-2 grubu; açık-yeşil göstergesi Ek-2 yeterliliği. Ağ araçları eski hazır maliyet sütunlarını kullanmaz, noktalar en yakın kenara bağlanır, kesişmeler düğümlenir; OD, merkezilik, ön cephe, A/B ve stil düzeltmeleri. Kohort, kırılganlık, Saha/Yapı, geometri onarımı, yol aşamaları ve e-Plan aktarımı düzeltmeleri. Rehber kodla uyumlu, KaTeX formüller.
     1.14.2 -Düzeltmeler: kavşak çözümü aracı açıkken çizim yardımcısı ya da palet düğmesi hata veriyordu; köşeleri yuvarlatılmış yol önizlemesinde geri dönüşte sıfıra bölme; olmayan kavşak çözümü ve ada hafızası tabloları her işlemde aranıp günlüğe "Cannot find layer" yazılıyordu; QGIS 3.44 kullanımdan kalkma uyarıları (alan oluşturma, katman seçici süzgeci, stil kaydı).
     1.14.1 -Yol motoru: canlı izleyici yolun eski enkesitini hatırlar, enkesit değişikliği büyük planda yaklaşık iki kat hızlı; iki denetim kurması yalnız küçük parçaların türünde ayrışırsa bütün ağ yeniden kurulmaz (300 ha'da dakikayı aşan beklemeler birkaç saniyeye indi). Düzeltmeler: YolTip değişince ağ yeniden kurulur; yol olmayan fonksiyona çevrilen aksın platformu kalkar; yerel kurmada ada plan sınırına uzanan dev yüze ya da yalnız kenarından değen bloğa taşınmaz; yeni ada olan blok içindeki adaların üstüne yazılmaz.
