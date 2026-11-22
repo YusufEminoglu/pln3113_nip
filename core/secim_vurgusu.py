@@ -88,6 +88,13 @@ def _resim_dolgulu(renderer) -> bool:
     return any(k.layerType() == RESIM_DOLGUSU for k in _sembol_katmanlari(renderer.symbols(QgsRenderContext())))
 
 
+@lru_cache(maxsize=1)
+def _tam_alan_resim_dolgulu() -> bool:
+    """Birleşik alan katmanının tam stilinde opak resim dolgusu var mı (oturum boyunca sabit)."""
+    from .nip_birlesik import tam_renderer
+    return _resim_dolgulu(tam_renderer("alan"))
+
+
 @lru_cache(maxsize=None)
 def sinir_turleri() -> tuple:
     """Birleşik alan katmanında dolgusuz, yalnız sınır çizgisi ve işaretleriyle çizilen türler (tam stilden)."""
@@ -101,6 +108,25 @@ def sinir_turleri() -> tuple:
         if semboller and not _dolgulu(semboller):
             turler.append(suzgec.split("'")[1])
     return tuple(sorted(turler))
+
+
+@lru_cache(maxsize=1)
+def _sinir_turleri_kumesi() -> frozenset:
+    return frozenset(sinir_turleri())
+
+
+_SINIF_OZELLIGI = None
+_MPYY_TUR_OZELLIGI = None
+
+
+def _ozellik_adlari() -> tuple[str, str]:
+    global _SINIF_OZELLIGI, _MPYY_TUR_OZELLIGI
+    if _SINIF_OZELLIGI is None:
+        from .nip_birlesik import SINIF_PROPERTY
+        from .nip_workspace import MPYY_TYPE_PROPERTY
+        _SINIF_OZELLIGI = SINIF_PROPERTY
+        _MPYY_TUR_OZELLIGI = MPYY_TYPE_PROPERTY
+    return _SINIF_OZELLIGI, _MPYY_TUR_OZELLIGI
 
 
 def secim_sembolu(renk: QColor, sinirlar=()):
@@ -125,22 +151,36 @@ def secim_sembolu(renk: QColor, sinirlar=()):
 # Katman
 # ---------------------------------------------------------------------------
 def _birlesik_alan_mi(layer) -> bool:
-    from .nip_birlesik import SINIF_PROPERTY
-    return layer.customProperty(SINIF_PROPERTY) == "alan"
+    sinif_oz, _mpyy_oz = _ozellik_adlari()
+    return layer.customProperty(sinif_oz) == "alan"
 
 
 def _imza(renk: QColor, sinirlar) -> str:
     return f"{renk.rgba():08x}|{zlib.crc32(','.join(sinirlar).encode('utf-8')):08x}"
 
 
-def _gerekli(layer) -> bool:
+def _renderer_adresi(renderer) -> int:
+    if renderer is None:
+        return 0
+    from qgis.PyQt import sip
+    return int(sip.unwrapinstance(renderer))
+
+
+def _gerekli(layer, resim_onbellek: dict | None = None) -> bool:
     """Katmanın tam stilinde resim dolgusu var mı. Birleşik alan katmanının stili yalnız çizilmiş türleri
     taşır (lejant daraltma): bütün türlerin tam stiline bakılır, sonradan çizilen taramalı tür de sararır."""
     if _birlesik_alan_mi(layer):
-        from .nip_birlesik import tam_renderer
-        return _resim_dolgulu(tam_renderer("alan"))
+        return _tam_alan_resim_dolgulu()
     from .hizli_cizim import acik_mi
-    return not acik_mi(layer) and _resim_dolgulu(layer.renderer())  # sade görünümde tam stil bilinmez
+    if acik_mi(layer):
+        return False  # sade görünümde tam stil bilinmez
+    renderer = layer.renderer()
+    if resim_onbellek is not None:
+        anahtar = (layer.id(), _renderer_adresi(renderer))
+        if anahtar not in resim_onbellek:
+            resim_onbellek[anahtar] = _resim_dolgulu(renderer)
+        return resim_onbellek[anahtar]
+    return _resim_dolgulu(renderer)
 
 
 def _bizim_mi(secim, imza) -> bool:
@@ -153,7 +193,7 @@ def _bizim_mi(secim, imza) -> bool:
     return f"{sembol.symbolLayer(0).color().rgba():08x}" == str(imza).split("|")[0]
 
 
-def vurgu_uygula(layer, project=None) -> bool:
+def vurgu_uygula(layer, project=None, resim_onbellek: dict | None = None) -> bool:
     """Plan alan katmanına klasik seçim görünümünü kurar; kuruluysa proje seçim rengine göre yeniler.
 
     Tekrar çağrılabilir: kurulu ve güncel sembole dokunulmaz. Kullanıcının Katman Özellikleri'nde seçtiği
@@ -167,7 +207,7 @@ def vurgu_uygula(layer, project=None) -> bool:
     if imza:
         if not _bizim_mi(secim, imza):
             return False
-    elif secim.selectionRenderingMode() != Qgis.SelectionRenderingMode.Default or not _gerekli(layer):
+    elif secim.selectionRenderingMode() != Qgis.SelectionRenderingMode.Default or not _gerekli(layer, resim_onbellek):
         return False
     sinirlar = sinir_turleri() if _birlesik_alan_mi(layer) else ()
     renk = secim_rengi(project or layer.project())
@@ -182,22 +222,24 @@ def vurgu_uygula(layer, project=None) -> bool:
 
 def plan_alanlari(project=None) -> list:
     """Projedeki plan katmanları (birleşik alan katmanı, resmî şemanın MPYY türü işaretli katmanları)."""
-    from .nip_birlesik import SINIF_PROPERTY
-    from .nip_workspace import MPYY_TYPE_PROPERTY
+    sinif_oz, mpyy_oz = _ozellik_adlari()
     project = project or QgsProject.instance()
     return [k for k in project.mapLayers().values() if isinstance(k, QgsVectorLayer)
-            and (k.customProperty(SINIF_PROPERTY) == "alan" or k.customProperty(MPYY_TYPE_PROPERTY))]
+            and (k.customProperty(sinif_oz) == "alan" or k.customProperty(mpyy_oz))]
 
 
-def projeye_uygula(project=None) -> int:
+def projeye_uygula(project=None, resim_onbellek: dict | None = None) -> int:
     """Projedeki plan alanlarına kurar ya da yeniler; seçim sembollü katman sayısı. Proje bu yüzden
     kaydedilmemiş sayılmaz (yalnız görünüm)."""
     if not destekleniyor():
         return 0
     from .hizli_cizim import _kirli_kalsin
     project = project or QgsProject.instance()
+    alanlar = plan_alanlari(project)
+    if not alanlar:
+        return 0
     with _kirli_kalsin(project):
-        return sum(1 for k in plan_alanlari(project) if vurgu_uygula(k, project))
+        return sum(1 for k in alanlar if vurgu_uygula(k, project, resim_onbellek))
 
 
 # ---------------------------------------------------------------------------
@@ -219,10 +261,9 @@ def _alan_mi(katman) -> bool:
 
 
 def _plan_katmani_mi(katman) -> bool:
-    from .nip_birlesik import SINIF_PROPERTY
-    from .nip_workspace import MPYY_TYPE_PROPERTY
+    sinif_oz, mpyy_oz = _ozellik_adlari()
     return (isinstance(katman, QgsVectorLayer) and katman.isSpatial()
-            and bool(katman.customProperty(SINIF_PROPERTY) or katman.customProperty(MPYY_TYPE_PROPERTY)))
+            and bool(katman.customProperty(sinif_oz) or katman.customProperty(mpyy_oz)))
 
 
 def _ciziliyor(katman, ayar) -> bool:
@@ -230,7 +271,19 @@ def _ciziliyor(katman, ayar) -> bool:
                                               or katman.isInScaleRange(ayar.scale()))
 
 
-def _ortuculer(katmanlar, kutu, ayar, hedef):
+def _katman_dolgulu_mu(katman, dolgulu_onbellek: dict | None = None) -> bool:
+    renderer = katman.renderer()
+    if renderer is None:
+        return False
+    if dolgulu_onbellek is not None:
+        anahtar = (katman.id(), _renderer_adresi(renderer))
+        if anahtar not in dolgulu_onbellek:
+            dolgulu_onbellek[anahtar] = _dolgulu(renderer.symbols(QgsRenderContext()))
+        return dolgulu_onbellek[anahtar]
+    return _dolgulu(renderer.symbols(QgsRenderContext()))
+
+
+def _ortuculer(katmanlar, kutu, ayar, hedef, dolgulu_onbellek: dict | None = None):
     """Kutudaki örtücü geometriler (``hedef`` katmanın KRS'sinde): dolgulu stilli plan alanlarının nesneleri;
     birleşik alan katmanında yalnız sınırla çizilen türler (plan onama sınırı gibi) örtmez. [(katman, fid, geometri)]"""
     from qgis.core import QgsCoordinateTransform, QgsFeatureRequest
@@ -239,7 +292,7 @@ def _ortuculer(katmanlar, kutu, ayar, hedef):
         if not katman.featureCount():
             continue
         birlesik = _birlesik_alan_mi(katman)
-        if not birlesik and not _dolgulu(katman.renderer().symbols(QgsRenderContext())):
+        if not birlesik and not _katman_dolgulu_mu(katman, dolgulu_onbellek):
             continue
         ayni = katman.crs() == hedef.crs()
         istek = QgsFeatureRequest().setFilterRect(kutu if ayni else QgsCoordinateTransform(
@@ -247,7 +300,7 @@ def _ortuculer(katmanlar, kutu, ayar, hedef):
         donusum = None if ayni else QgsCoordinateTransform(katman.crs(), hedef.crs(), ayar.transformContext())
         if birlesik:
             istek.setSubsetOfAttributes([TUR], katman.fields())
-            sinirlar = set(sinir_turleri())
+            sinirlar = _sinir_turleri_kumesi()
         else:
             istek.setNoAttributes()
         for f in katman.getFeatures(istek):
@@ -268,7 +321,7 @@ def _hazir(geometri):
     return motor
 
 
-def _ortulenler(katman, ustler, ayar) -> list:
+def _ortulenler(katman, ustler, ayar, dolgulu_onbellek: dict | None = None) -> list:
     """Katmanın görünümdeki seçili nesnelerinden örtülenlerin kimlikleri. Çizgi ve nokta, üstteki dolgulu bir
     alanla kesişince örtülmüş sayılır. Alan, dolgulu başka bir alanla (kendi katmanında da) iç içe binince:
     birinin iç noktası ötekinin içindeyse; yalnız kenarı değen komşu örtmez. Yol ağının tek parça platformu gibi
@@ -283,7 +336,7 @@ def _ortulenler(katman, ustler, ayar) -> list:
     for f in secili[1:]:
         kutu.combineExtentWith(f.geometry().boundingBox())
     alan = _alan_mi(katman)
-    ortuculer = _ortuculer(ustler + ([katman] if alan else []), kutu, ayar, katman)
+    ortuculer = _ortuculer(ustler + ([katman] if alan else []), kutu, ayar, katman, dolgulu_onbellek)
     dizin = QgsSpatialIndex()
     for i, (_k, _fid, geometri) in enumerate(ortuculer):
         dizin.addFeature(i, geometri.boundingBox())
@@ -318,20 +371,23 @@ def _ortulenler(katman, ustler, ayar) -> list:
     return out
 
 
-def ortulen_secimler(ayar) -> list:
+def ortulen_secimler(ayar, dolgulu_onbellek: dict | None = None) -> list:
     """Bileşik çizimde üstte çizilen plan alanlarının örttüğü seçili plan nesneleri, alttan üste:
     [(katman, [kimlik])]. ``ayar`` tuvalin harita ayarları (katmanlar üstten alta)."""
     if _SECIMI_CIZ is None or not ayar.testFlag(_SECIMI_CIZ):
         return []
+    # Erken çıkış: tuvaldeki hiçbir vektör katmanında seçili nesne yoksa plan taraması yapılmaz.
     katmanlar = [k for k in ayar.layers() if isinstance(k, QgsVectorLayer)]
+    if not any(k.selectedFeatureCount() > 0 for k in katmanlar):
+        return []
     out = []
     for i, katman in enumerate(katmanlar):
-        if not _plan_katmani_mi(katman) or not katman.selectedFeatureCount() or not _ciziliyor(katman, ayar):
+        if not katman.selectedFeatureCount() or not _plan_katmani_mi(katman) or not _ciziliyor(katman, ayar):
             continue
         ustler = [u for u in katmanlar[:i] if _plan_katmani_mi(u) and _alan_mi(u) and _ciziliyor(u, ayar)]
         if not ustler and not _alan_mi(katman):
             continue
-        kimlikler = _ortulenler(katman, ustler, ayar)
+        kimlikler = _ortulenler(katman, ustler, ayar, dolgulu_onbellek)
         if kimlikler:
             out.append((katman, kimlikler))
     return out[::-1]
@@ -389,9 +445,10 @@ def secili_ciz(katman, kimlikler, ayar, painter) -> int:
     return cizilen
 
 
-def ortulen_secimleri_ciz(ayar, painter) -> int:
+def ortulen_secimleri_ciz(ayar, painter, dolgulu_onbellek: dict | None = None) -> int:
     """Bitmiş bir harita çiziminin üstüne örtülen seçimleri çizer; çizilen nesne sayısı."""
-    return sum(secili_ciz(k, kimlikler, ayar, painter) for k, kimlikler in ortulen_secimler(ayar))
+    return sum(secili_ciz(k, kimlikler, ayar, painter)
+               for k, kimlikler in ortulen_secimler(ayar, dolgulu_onbellek))
 
 
 class SecimVurgusu(QObject):
@@ -404,9 +461,15 @@ class SecimVurgusu(QObject):
         self._project = project or QgsProject.instance()
         self._canvas = canvas
         self._baglar = []
+        self._resim_onbellek = {}
+        self._dolgulu_onbellek = {}
         self.son_cizilen = 0  # son tuval çiziminde üste çizilen seçili nesne
         sinyaller = [(getattr(self._project, ad, None), self._uygula) for ad in ("readProject", "selectionColorChanged")
                      if destekleniyor()]
+        for ad in ("layersRemoved", "cleared"):
+            sinyal = getattr(self._project, ad, None)
+            if sinyal is not None:
+                sinyaller.append((sinyal, self._onbellek_temizle))
         if canvas is not None:
             sinyaller.append((getattr(canvas, "renderComplete", None), self._ustte_ciz))
         for sinyal, yuva in sinyaller:
@@ -416,13 +479,22 @@ class SecimVurgusu(QObject):
         if destekleniyor():
             self._uygula()
 
+    def _onbellek_temizle(self, *_):
+        self._resim_onbellek.clear()
+        self._dolgulu_onbellek.clear()
+
     def _uygula(self, *_):
         with contextlib.suppress(RuntimeError):  # proje kapanırken silinmiş katman
-            projeye_uygula(self._project)
+            self._resim_onbellek.clear()
+            projeye_uygula(self._project, self._resim_onbellek)
 
     def _ustte_ciz(self, painter):
         try:
-            self.son_cizilen = ortulen_secimleri_ciz(self._canvas.mapSettings(), painter)
+            ayar = self._canvas.mapSettings()
+            if not any(isinstance(k, QgsVectorLayer) and k.selectedFeatureCount() > 0 for k in ayar.layers()):
+                self.son_cizilen = 0
+                return
+            self.son_cizilen = ortulen_secimleri_ciz(ayar, painter, self._dolgulu_onbellek)
         except Exception as exc:  # vurgu çizilemezse harita bozulmasın; nedeni günlüğe
             self.son_cizilen = 0
             from qgis.core import QgsMessageLog
@@ -434,3 +506,4 @@ class SecimVurgusu(QObject):
             with contextlib.suppress(TypeError, RuntimeError):
                 sinyal.disconnect(yuva)
         self._baglar = []
+        self._onbellek_temizle()

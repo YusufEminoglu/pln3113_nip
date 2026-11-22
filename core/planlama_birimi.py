@@ -70,6 +70,7 @@ def _tablo_ac(gpkg: str, crs) -> bool:
     secenek = QgsVectorFileWriter.SaveVectorOptions()
     secenek.driverName = "GPKG"
     secenek.layerName = TABLO
+    secenek.layerOptions = ["SPATIAL_INDEX=YES"]
     secenek.actionOnExistingFile = QgsVectorFileWriter.ActionOnExistingFile.CreateOrOverwriteLayer
     yazici = QgsVectorFileWriter.create(gpkg, alanlar, QgsWkbTypes.Type.MultiPolygon, crs,
                                         QgsCoordinateTransformContext(), secenek)

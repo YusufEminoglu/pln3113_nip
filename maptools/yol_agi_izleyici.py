@@ -8,9 +8,18 @@ düğüm sürükleyerek değiştirilebilir.
 """
 from __future__ import annotations
 
-from qgis.core import QgsFeature, QgsFeatureRequest, QgsGeometry, QgsProject
+from qgis.core import (
+    QgsFeature,
+    QgsFeatureRequest,
+    QgsGeometry,
+    QgsProject,
+    QgsSpatialIndex,
+    QgsTask,
+    QgsVectorLayerFeatureSource,
+)
 from qgis.PyQt.QtCore import QObject, QTimer, pyqtSignal
 
+from ..core.compat import REQ_NO_GEOMETRY, ozellik_istegi
 from ..core.mpyy_road import ENKESIT_ALANLARI as _MOTOR_ENKESIT_ALANLARI
 
 _IZLEME_DISI = [0]
@@ -60,32 +69,129 @@ def bekleyenleri_kur() -> int:
 
 
 SINIRDA_KES_OZELLIGI = ("pln3113", "yollari_sinirda_kes")
+_TASK_CAN_CANCEL = getattr(getattr(QgsTask, "Flag", QgsTask), "CanCancel")
+_AKTIF_AG_GOREVLER = set()
+
+
+def _yol_katmanlari(project=None):
+    """(yolorta, diger) ya da None. PlanSiniri okumaz; yalnız katman başvurularını bulur."""
+    from .mpyy_road_tool import MpyyYolCizimAraci
+    katmanlar, eksik = MpyyYolCizimAraci.katmanlari_bul()
+    if eksik:
+        return None
+    return katmanlar["Yolorta"], katmanlar["DigerYolNesneleri"]
+
+
+def ag_durumu_geometrilerden(akslar: list, iptal_mi=None) -> str | None:
+    """Saf geometri denetimi (iş parçacığı güvenli: katman ya da proje okumaz)."""
+    if not akslar:
+        return None
+    from ..core.mpyy_road import _kesim_noktalari
+    kutular = [g.boundingBox() for g in akslar]
+    dizin = QgsSpatialIndex()
+    for i, kutu in enumerate(kutular):
+        if iptal_mi is not None and (i & 63) == 0 and iptal_mi():
+            return None
+        dizin.addFeature(i, kutu)
+    bolunmemis = 0
+    for i, g in enumerate(akslar):
+        if iptal_mi is not None and (i & 31) == 0 and iptal_mi():
+            return None
+        if _kesim_noktalari(g, [akslar[j] for j in dizin.intersects(kutular[i]) if j != i]):
+            bolunmemis += 1
+    if bolunmemis:
+        return f"{bolunmemis} yol aksı kesişimlerde bölünmemiş (eski sürümle çizilmiş)."
+    return None
+
+
+def ag_durumu_kaynagi(project=None) -> tuple:
+    """Ana iş parçacığında hızlı ön denetim ve arka plan görevi için iş parçacığı güvenli kaynak.
+
+    Dönüş: ``("sonuc", str | None, damga)`` ya da ``("gorev", (kaynak, istek), damga)``.
+    """
+    k = _yol_katmanlari(project)
+    if k is None:
+        return "sonuc", None, None
+    yolorta, diger = k
+    var_istek = ozellik_istegi([], geometri=False).setLimit(1)
+    if next(yolorta.getFeatures(var_istek), None) is None:
+        return "sonuc", None, None
+    if next(diger.getFeatures(var_istek), None) is None:
+        return "sonuc", "Yol aksları var ama yol platformu yok.", None
+    alt_yol = getattr(yolorta, "layer", yolorta)
+    alt_diger = getattr(diger, "layer", diger)
+    kaynak = QgsVectorLayerFeatureSource(alt_yol)
+    if hasattr(yolorta, "layer"):
+        alanlar = alt_yol.fields()
+        istek = QgsFeatureRequest().setFilterExpression("\"mpyy_tur\" = 'Yolorta'")
+        if alanlar.indexOf("mpyy_tur") >= 0:
+            istek.setSubsetOfAttributes(["mpyy_tur"], alanlar)
+        else:
+            istek.setNoAttributes()
+    else:
+        istek = QgsFeatureRequest().setNoAttributes()
+    damga = (alt_yol.id(), alt_yol.featureCount(), alt_diger.id(), alt_diger.featureCount())
+    return "gorev", (kaynak, istek), damga
+
+
+class AgDurumuGorevi(QgsTask):
+    """Yolorta akslarının kesişim/bölünme taramasını arka plan iş parçacığında yürütür.
+
+    ``QgsVectorLayer`` doğrudan okunmaz; ana iş parçacığında kurulmuş ``QgsVectorLayerFeatureSource``
+    üzerinden geometriler okunur ve ``ag_durumu_geometrilerden`` ile taranır.
+    """
+
+    def __init__(self, kaynak: QgsVectorLayerFeatureSource, istek: QgsFeatureRequest, tamamlandi=None):
+        super().__init__("Yol ağı durumu denetleniyor", _TASK_CAN_CANCEL)
+        self._kaynak = kaynak
+        self._istek = istek
+        self._tamamlandi = tamamlandi
+        self._sonuc = None
+        _AKTIF_AG_GOREVLER.add(self)
+
+    def run(self) -> bool:
+        try:
+            akslar = []
+            for i, f in enumerate(self._kaynak.getFeatures(self._istek)):
+                if (i & 63) == 0 and self.isCanceled():
+                    return False
+                if f.hasGeometry():
+                    akslar.append(QgsGeometry(f.geometry()))
+            if self.isCanceled():
+                return False
+            self._sonuc = ag_durumu_geometrilerden(akslar, iptal_mi=self.isCanceled)
+            return not self.isCanceled()
+        except Exception:
+            self._sonuc = None
+            return False
+
+    def finished(self, result: bool) -> None:
+        try:
+            if result and not self.isCanceled() and self._tamamlandi is not None:
+                self._tamamlandi(self, self._sonuc)
+        finally:
+            self._tamamlandi = None
+            _AKTIF_AG_GOREVLER.discard(self)
 
 
 def ag_durumu(project=None) -> str | None:
     """Eski sürümle çizilmiş ya da onarım isteyen yol ağı için uyarı metni; sorun yoksa None.
     Akslar var ama platform yoksa, ya da akslar kesişimlerde bölünmemişse (eski sürüm)."""
-    from ..core.mpyy_road import _kesim_noktalari
-    k = _katmanlar(project)
+    k = _yol_katmanlari(project)
     if k is None:
         return None
-    yolorta, diger = k[0], k[1]
-    akslar = [f.geometry() for f in yolorta.getFeatures(QgsFeatureRequest().setNoAttributes()) if f.hasGeometry()]
-    if not akslar:
+    yolorta, diger = k
+    var_istek = ozellik_istegi([], geometri=False).setLimit(1)
+    if next(yolorta.getFeatures(var_istek), None) is None:
         return None
-    if next(diger.getFeatures(QgsFeatureRequest().setNoAttributes().setLimit(1)), None) is None:
+    if next(diger.getFeatures(var_istek), None) is None:
         return "Yol aksları var ama yol platformu yok."
-    from qgis.core import QgsSpatialIndex, QgsFeature
-    dizin = QgsSpatialIndex()
-    for i, g in enumerate(akslar):
-        f = QgsFeature(i)
-        f.setGeometry(g)
-        dizin.addFeature(f)
-    bolunmemis = sum(1 for i, g in enumerate(akslar)
-                     if _kesim_noktalari(g, [akslar[j] for j in dizin.intersects(g.boundingBox()) if j != i]))
-    if bolunmemis:
-        return f"{bolunmemis} yol aksı kesişimlerde bölünmemiş (eski sürümle çizilmiş)."
-    return None
+    akslar = [QgsGeometry(f.geometry()) for f in yolorta.getFeatures(QgsFeatureRequest().setNoAttributes())
+              if f.hasGeometry()]
+    return ag_durumu_geometrilerden(akslar)
+
+
+_ASIL_AG_DURUMU = ag_durumu
 
 
 # Değişince kurulan enkesit alanları yol motorununkilerdir (tek kaynak): profil ve zincir eşleşmesi bunları okur.
@@ -523,6 +629,7 @@ class YolAgiIzleyici(QObject):
         # tam kurmadan sonra yine baştan okunur.
         self._kirli = set()
         self._tam_okunacak = True
+        self._onbellek_hazir = False
         # Kayıt sürüyor ve bekleyen düzenleme yok: kayıt yalnız geçici fid'leri kalıcı yapar (featureDeleted(geçici) +
         # featureAdded(kalıcı)); bunlar izleyicinin ya da yol aracının zaten kurduğu akslardır, yeniden kurulmaz.
         self._yalniz_kayit = False
@@ -560,17 +667,22 @@ class YolAgiIzleyici(QObject):
         if self._acik and self._katman is None:
             QTimer.singleShot(0, self._yeniden_bagla)
 
-    def _yeniden_bagla(self, *_):
-        k = _katmanlar()
+    def _yeniden_bagla(self, *args):
+        k = _yol_katmanlari()
         katman = getattr(k[0], "layer", k[0]) if k else None
         if katman is self._katman:
+            # layersAdded (args dolu) ile ilgisiz katman eklendiyse mevcut izlenen katman yeniden okunmaz.
+            if args:
+                return
             self._tam_okunacak = True
-            self._yollari_say()  # izleyici kapalıyken değişen akslar
+            if katman is not None and katman.isEditable():
+                self._yollari_say()  # izleyici kapalıyken düzenlemede değişen akslar
             return
         self._coz()
         if katman is None:
             return
         self._katman = katman
+        katman.editingStarted.connect(self._duzenleme_basladi)
         katman.geometryChanged.connect(self._geometri)
         katman.attributeValueChanged.connect(self._nitelik)
         katman.featureDeleted.connect(self._silindi)
@@ -583,7 +695,14 @@ class YolAgiIzleyici(QObject):
         katman.committedAttributeValuesChanges.connect(self._kaydedilen)
         katman.willBeDeleted.connect(self._siliniyor)
         self._tam_okunacak = True
-        self._yollari_say()
+        self._onbellek_hazir = False
+        # Yalnız inceleme kipinde (düzenlemede değilken) bütün akslar baştan okunmaz; düzenleme başlayınca okunur.
+        if katman.isEditable():
+            self._yollari_say()
+
+    def _duzenleme_basladi(self, *_):
+        if self._tam_okunacak and not self._kuruluyor:
+            self._yollari_say()
 
     def _siliniyor(self, *_):
         """İzlenen katman siliniyor: bağlantılar çözülmez (bkz. AgGeriAlma._katman_gidiyor), yalnız bırakılır."""
@@ -598,6 +717,7 @@ class YolAgiIzleyici(QObject):
         self._onbellek = {}
         self._kirli = set()
         self._tam_okunacak = True
+        self._onbellek_hazir = False
 
     def _kayit_basladi(self, *_):
         """Kayıt başlıyor. Bekleyen düzenleme yoksa kaydın fid yenilemesi yeniden kurma başlatmaz (yol aracının
@@ -619,16 +739,19 @@ class YolAgiIzleyici(QObject):
         self._kirli.update(fid for fid in degisenler if fid in self._onbellek)
 
     def _yeniden_yuklendi(self, *_):
-        """Katmanın verisi baştan değişti (yeniden yükleme): önbellek bütün katmandan kurulur."""
+        """Katmanın verisi baştan değişti (yeniden yükleme): önbellek önceden kurulmuşsa ya da katman
+        düzenlemedeyse baştan okunur; yalnız inceleme kipinde beklemede kalır."""
         self._tam_okunacak = True
-        self._yollari_say()
+        if self._onbellek_hazir or (self._katman is not None and self._katman.isEditable()):
+            self._yollari_say()
 
     def _coz(self, *_):
         katman, self._katman = self._katman, None
         if katman is None:
             return
         self._unut()
-        for sinyal, yuva in ((katman.geometryChanged, self._geometri), (katman.attributeValueChanged, self._nitelik),
+        for sinyal, yuva in ((katman.editingStarted, self._duzenleme_basladi),
+                             (katman.geometryChanged, self._geometri), (katman.attributeValueChanged, self._nitelik),
                              (katman.featureDeleted, self._silindi), (katman.featureAdded, self._eklendi),
                              (katman.beforeCommitChanges, self._kayit_basladi),
                              (katman.afterCommitChanges, self._kayit_bitti), (katman.afterRollBack, self._yollari_say),
@@ -653,7 +776,7 @@ class YolAgiIzleyici(QObject):
             return True  # resmî şemada katmanın kendisi Yolorta
         # Yalnız tür okunur: bütün sütunlar Kontrol sanal alanını hesaplatır. Bayraklar alt kümeden önce verilir
         # (setFlags bayrakların hepsini değiştirir; sonra verilince alt küme düşüyordu).
-        istek = QgsFeatureRequest(fid).setFlags(QgsFeatureRequest.Flag.NoGeometry).setSubsetOfAttributes([i])
+        istek = QgsFeatureRequest(fid).setFlags(REQ_NO_GEOMETRY).setSubsetOfAttributes([i])
         f = next(katman.getFeatures(istek), None)
         return f is not None and f.attribute(i) == "Yolorta"
 
@@ -664,11 +787,12 @@ class YolAgiIzleyici(QObject):
             return
         katman = self._katman
         if katman is None:
-            self._onbellek, self._kirli, self._tam_okunacak = {}, set(), True
+            self._onbellek, self._kirli, self._tam_okunacak, self._onbellek_hazir = {}, set(), True, False
             return
         if self._tam_okunacak:
             self._tam_okunacak, self._kirli = False, set()
             self._onbellek = dict(self._yollar(QgsFeatureRequest()))
+            self._onbellek_hazir = True
             return
         if not self._kirli:
             return

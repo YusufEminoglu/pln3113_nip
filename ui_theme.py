@@ -75,9 +75,26 @@ def ensure_contrast(color: QColor, backgrounds, target: float = AA) -> QColor:
     return max((white, black), key=worst)
 
 
+_RENK_ONBELLEK: dict[tuple[int, int, int, int], dict[str, QColor]] = {}
+_HEX_ONBELLEK: dict[tuple[int, int, int, int], dict[str, str]] = {}
+
+
+def _palet_anahtari(palette: QPalette) -> tuple[int, int, int, int]:
+    return (
+        palette.color(QPalette.ColorRole.Window).rgba(),
+        palette.color(QPalette.ColorRole.Base).rgba(),
+        palette.color(QPalette.ColorRole.WindowText).rgba(),
+        palette.color(QPalette.ColorRole.Text).rgba(),
+    )
+
+
 def studio_colors(palette: QPalette | None = None) -> dict[str, QColor]:
     """Derive palette-aware UI colours; every text colour is ≥ 4.5:1 on its backgrounds."""
     palette = palette or QApplication.palette()
+    anahtar = _palet_anahtari(palette)
+    kayit = _RENK_ONBELLEK.get(anahtar)
+    if kayit is not None:
+        return {k: QColor(v) for k, v in kayit.items()}
     window = palette.color(QPalette.ColorRole.Window)
     pal_base = palette.color(QPalette.ColorRole.Base)
     dark = window.lightness() < 128
@@ -143,6 +160,11 @@ def studio_colors(palette: QPalette | None = None) -> dict[str, QColor]:
         bg = _mix(card, QColor(dark_fg), 0.16) if dark else QColor(light_bg)
         colors[f"{tone}_bg"] = bg
         colors[tone] = ensure_contrast(QColor(dark_fg if dark else light_fg), grounds + (bg,), TEXT_TARGET)
+    if len(_RENK_ONBELLEK) > 16:
+        _RENK_ONBELLEK.clear()
+        _HEX_ONBELLEK.clear()
+    _RENK_ONBELLEK[anahtar] = {k: QColor(v) for k, v in colors.items()}
+    _HEX_ONBELLEK[anahtar] = {k: _hex(v) for k, v in colors.items()}
     return colors
 
 
@@ -152,7 +174,13 @@ def is_dark(colors: dict) -> bool:
 
 def hex_colors(palette: QPalette | None = None) -> dict[str, str]:
     """:func:`studio_colors` as ``#rrggbb`` strings (for style sheets and HTML)."""
-    return {k: _hex(v) for k, v in studio_colors(palette).items()}
+    palette = palette or QApplication.palette()
+    anahtar = _palet_anahtari(palette)
+    kayit = _HEX_ONBELLEK.get(anahtar)
+    if kayit is not None:
+        return dict(kayit)
+    studio_colors(palette)
+    return dict(_HEX_ONBELLEK[anahtar])
 
 
 # ---------------------------------------------------------------------------

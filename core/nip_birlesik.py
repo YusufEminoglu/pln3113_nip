@@ -39,6 +39,7 @@ from qgis.core import (
     QgsFeatureRequest,
     QgsOptionalExpression,
     QgsProject,
+    QgsProviderRegistry,
     QgsRuleBasedRenderer,
     QgsVectorLayer,
 )
@@ -1107,20 +1108,9 @@ def taslak_stilini_guncelle(layer) -> None:
     _taslak_stilini_sakla(layer, tam_renderer(sinif), imza)
 
 
-def lejant_daralt(layer: QgsVectorLayer) -> int:
-    """Stili yalnız katmanda çizilmiş türlere ve kullanılan alt kurallara indirir.
-
-    Tire'de fay sakınım alanı yoksa lejantta görünmez; çizildiği anda eklenir. Kullanılan kurallar
-    değişmediyse ve stil bu arada başka yerden değiştirilmediyse stile dokunulmaz: yeniden çizim,
-    yakalama dizini ve lejant yenilenmez. Hızlı çizimdeki katmanın sade stiline dokunulmaz;
-    daraltılmış tam stil onun yerine katmanın HIZLI_CIZIM_STILI özelliğinde güncellenir.
-    Döndürür: kalan tür sayısı.
-    """
-    sinif = layer.customProperty(SINIF_PROPERTY)
-    if not sinif:
-        return 0
+def _lejant_uygula(layer: QgsVectorLayer, sinif: str, imza: tuple, tur_sayisi: int) -> int:
+    """Hesaplanmış ``imza`` ile katmanın stilini (ya da hızlı çizimde saklanan tam stilini) günceller."""
     tam = tam_renderer(sinif)
-    imza, tur_sayisi = _lejant_imzasi(layer, sinif)
     if hizli_cizimde(layer):
         _taslak_stilini_sakla(layer, tam, imza)
         return tur_sayisi
@@ -1137,27 +1127,49 @@ def lejant_daralt(layer: QgsVectorLayer) -> int:
     return tur_sayisi
 
 
-def lejant_eksik_mi(layer) -> bool:
-    """Katmanın kural tabanlı stili, çizilmiş bir türün ya da kullanılan bir alt kuralın kuralını
-    taşımıyor mu (o nesneler çizilmez, lejantta yoktur). Birleşik katman değilse ya da stil kural tabanlı
-    değilse (kullanıcının kendi stili) False."""
+def lejant_daralt(layer: QgsVectorLayer) -> int:
+    """Stili yalnız katmanda çizilmiş türlere ve kullanılan alt kurallara indirir.
+
+    Tire'de fay sakınım alanı yoksa lejantta görünmez; çizildiği anda eklenir. Kullanılan kurallar
+    değişmediyse ve stil bu arada başka yerden değiştirilmediyse stile dokunulmaz: yeniden çizim,
+    yakalama dizini ve lejant yenilenmez. Hızlı çizimdeki katmanın sade stiline dokunulmaz;
+    daraltılmış tam stil onun yerine katmanın HIZLI_CIZIM_STILI özelliğinde güncellenir.
+    Döndürür: kalan tür sayısı.
+    """
+    sinif = layer.customProperty(SINIF_PROPERTY)
+    if not sinif:
+        return 0
+    imza, tur_sayisi = _lejant_imzasi(layer, sinif)
+    return _lejant_uygula(layer, sinif, imza, tur_sayisi)
+
+
+def _lejant_eksik_imza(layer) -> tuple:
+    """(eksik_mi, imza, tur_sayisi). Katmanın kural tabanlı stili çizilmiş türleri karşılıyor mu;
+    imzayı tek taramada hesaplar ki gerekirse daraltma katmanı ikinci kez okumasın."""
     sinif = layer.customProperty(SINIF_PROPERTY) if layer is not None else None
     renderer = layer.renderer() if sinif else None
     if not isinstance(renderer, QgsRuleBasedRenderer):
-        return False
+        return False, None, 0
     mevcut = {}
     for ust in renderer.rootRule().children():
         mevcut.setdefault(ust.filterExpression(), set()).update(c.filterExpression() for c in ust.children())
     tam_kurallar = tam_renderer(sinif).rootRule().children()
-    imza, _n = _lejant_imzasi(layer, sinif)
+    imza, tur_sayisi = _lejant_imzasi(layer, sinif)
     for i, kullanilan in imza:
         ust = tam_kurallar[i]
         if ust.filterExpression() not in mevcut:
-            return True
+            return True, imza, tur_sayisi
         altlar = ust.children()
         if any(altlar[j].filterExpression() not in mevcut[ust.filterExpression()] for j in kullanilan):
-            return True
-    return False
+            return True, imza, tur_sayisi
+    return False, imza, tur_sayisi
+
+
+def lejant_eksik_mi(layer) -> bool:
+    """Katmanın kural tabanlı stili, çizilmiş bir türün ya da kullanılan bir alt kuralın kuralını
+    taşımıyor mu (o nesneler çizilmez, lejantta yoktur). Birleşik katman değilse ya da stil kural tabanlı
+    değilse (kullanıcının kendi stili) False."""
+    return _lejant_eksik_imza(layer)[0]
 
 
 def _lejant_alanlari(sinif: str) -> set:
@@ -1210,6 +1222,98 @@ def lejanti_izle(layer: QgsVectorLayer) -> None:
     _bagla(layer.willBeDeleted, lambda lid=lid: _LEJANT_ZAMANLAYICI.pop(lid, None))
 
 
+# ---------------------------------------------------------------------------
+# Form bağlantıları: kopyalanan / taşınan / yeniden adlandırılan GeoPackage
+# ---------------------------------------------------------------------------
+_KATALOG_TABLOLARI = (KATALOG, UST_TABLO, ALT_TABLO)
+
+
+def _gpkg_ve_tablo(kaynak: str) -> tuple[str, str]:
+    """OGR kaynağından (dosya yolu, katman adı)."""
+    parca = QgsProviderRegistry.instance().decodeUri("ogr", kaynak or "")
+    return str(parca.get("path") or ""), str(parca.get("layerName") or "")
+
+
+def _ayni_dosya(a: str, b: str) -> bool:
+    try:
+        return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+    except (OSError, ValueError):
+        return False
+
+
+def form_baglantilarini_duzelt(layer, project: QgsProject | None = None) -> int:
+    """Birleşik plan katmanının açılır listeleri (fonksiyon kataloğu, üst grup, alt sınıf) kendi
+    GeoPackage'ındaki tablolara bağlanır.
+
+    Varsayılan form stili GeoPackage'a yazılırken bu tabloların tam dosya yolu da yazılır. Dosya
+    kopyalanır, taşınır ya da yeniden adlandırılırsa stil eski dosyayı gösterir: QGIS tabloları bulamaz
+    ("Missing layer form dependency"), listeler boş kalır ya da başka bir dosyanın kataloğu okunur.
+    Katman projeye eklenirken (QGIS bağımlılıkları çözmeden önce) yol katmanın kendi dosyasına
+    çevrilir; QGIS tabloları buradan bulur, projede yoksa kendisi yükler. Düzeltilen alan sayısı.
+    """
+    if not isinstance(layer, QgsVectorLayer) or layer.providerType() != "ogr":
+        return 0
+    gpkg, tablo = _gpkg_ve_tablo(layer.source())
+    if not gpkg.lower().endswith(".gpkg") or tablo not in {s["tablo"] for s in SINIFLAR.values()}:
+        return 0
+    project = project or QgsProject.instance()
+    sayi = 0
+    for i in range(layer.fields().count()):
+        kur = layer.editorWidgetSetup(i)
+        if kur.type() != "ValueRelation":
+            continue
+        cfg = dict(kur.config())
+        eski_yol, eski_tablo = _gpkg_ve_tablo(cfg.get("LayerSource", ""))
+        if eski_tablo not in _KATALOG_TABLOLARI or (eski_yol and _ayni_dosya(eski_yol, gpkg)):
+            continue
+        cfg["LayerSource"] = f"{gpkg}|layername={eski_tablo}"
+        for lyr in project.mapLayers().values():  # aynı dosyadan zaten yüklü tablo varsa ona bağla
+            if isinstance(lyr, QgsVectorLayer) and lyr.providerType() == "ogr":
+                yol, ad = _gpkg_ve_tablo(lyr.source())
+                if ad == eski_tablo and _ayni_dosya(yol, gpkg):
+                    cfg["Layer"], cfg["LayerName"] = lyr.id(), lyr.name()
+                    break
+        layer.setEditorWidgetSetup(i, QgsEditorWidgetSetup("ValueRelation", cfg))
+        sayi += 1
+    return sayi
+
+
+def _katman_eklendi(layer) -> None:
+    with contextlib.suppress(RuntimeError):
+        form_baglantilarini_duzelt(layer)
+
+
+def form_baglantilarini_izle(project: QgsProject | None = None) -> None:
+    """Eklenti açıkken projeye eklenen her birleşik plan katmanının form bağlantıları düzeltilir
+    (layerWasAdded, QGIS'in form bağımlılığı denetiminden önce gelir)."""
+    project = project or QgsProject.instance()
+    _bagla(project.layerWasAdded, _katman_eklendi)
+    for lyr in list(project.mapLayers().values()):
+        _katman_eklendi(lyr)
+
+
+def form_stillerini_yenile(path: str) -> int:
+    """Bir birleşik GeoPackage'ın varsayılan form ve stillerini eklentinin güncel tanımıyla yeniden
+    yazar (create_birlesik_workspace'teki gibi); tablolar o dosyanın kendisine bağlanır. Kopyalanmış ya
+    da başka araçla onarılmış bir plan dosyası böylece eklentinin oluşturduğu dosyayla aynı formu açar.
+    Yazılan katman sayısı."""
+    gpkg = str(Path(path).resolve())
+    tablolar = {k: QgsVectorLayer(f"{gpkg}|layername={t}", t, "ogr")
+                for k, t in (("katalog", KATALOG), ("ust", UST_TABLO), ("alt", ALT_TABLO))}
+    if not all(t.isValid() for t in tablolar.values()):
+        return 0
+    refs = {s: _expr_string(SINIFLAR[s]["tablo"]) for s in SINIFLAR}
+    sayi = 0
+    for sinif, spec in SINIFLAR.items():
+        lyr = QgsVectorLayer(f"{gpkg}|layername={spec['tablo']}", spec["tablo"], "ogr")
+        if not lyr.isValid():
+            continue
+        configure_birlesik_layer(lyr, sinif, tablolar, _expr_string(KATALOG), refs, tam_stil=True)
+        stili_veritabanina_yaz(lyr, "MPYY 1.1.7 Birleşik", "MPYY 1.1.7 Birleşik NİP formu ve stili")
+        sayi += 1
+    return sayi
+
+
 def birlesik_katmanlarini_izle(project: QgsProject | None = None) -> int:
     """Proje dosyasından açılan (load_birlesik_layers'tan geçmeyen) birleşik plan katmanları: lejant
     izlenir; stili çizilmiş bir türü karşılamıyorsa bir kez daraltılır (stili güncel olan katmana
@@ -1217,11 +1321,19 @@ def birlesik_katmanlarini_izle(project: QgsProject | None = None) -> int:
     project = project or QgsProject.instance()
     sayi = 0
     for lyr in list(project.mapLayers().values()):
-        if not isinstance(lyr, QgsVectorLayer) or not lyr.customProperty(SINIF_PROPERTY):
+        sinif = lyr.customProperty(SINIF_PROPERTY) if isinstance(lyr, QgsVectorLayer) else None
+        if not sinif:
             continue
         lejanti_izle(lyr)
-        if not hizli_cizimde(lyr) and lejant_eksik_mi(lyr):
-            lejant_daralt(lyr)
+        if not hizli_cizimde(lyr):
+            durum = _LEJANT_DURUM.get(lyr.id())
+            if durum is None or durum[0] != _stil_adresi(lyr):
+                eksik, imza, tur_sayisi = _lejant_eksik_imza(lyr)
+                if eksik and imza is not None:
+                    _lejant_uygula(lyr, sinif, imza, tur_sayisi)
+                elif imza is not None:
+                    _lejant_durumunu_izle(lyr)
+                    _LEJANT_DURUM[lyr.id()] = (_stil_adresi(lyr), imza)
         sayi += 1
     return sayi
 

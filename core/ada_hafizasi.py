@@ -162,6 +162,7 @@ class AdaHafizasi:
         secenek = QgsVectorFileWriter.SaveVectorOptions()
         secenek.driverName = "GPKG"
         secenek.layerName = TABLO
+        secenek.layerOptions = ["SPATIAL_INDEX=YES"]
         secenek.actionOnExistingFile = QgsVectorFileWriter.ActionOnExistingFile.CreateOrOverwriteLayer
         yazici = QgsVectorFileWriter.create(self.gpkg, alanlar, QgsWkbTypes.Type.MultiPolygon,
                                             self.crs or QgsCoordinateReferenceSystem(),

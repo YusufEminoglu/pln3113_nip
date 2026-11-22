@@ -174,6 +174,8 @@ def surum_kaydet(kaynak=None, zaman: datetime | None = None) -> str:
         secenek.driverName = "GPKG"
         secenek.layerName = tablo
         secenek.fileEncoding = "UTF-8"
+        if katman.isSpatial():
+            secenek.layerOptions = ["SPATIAL_INDEX=YES"]
         secenek.attributes = _yazilacak_alanlar(katman)
         secenek.actionOnExistingFile = (QgsVectorFileWriter.ActionOnExistingFile.CreateOrOverwriteFile if i == 0
                                         else QgsVectorFileWriter.ActionOnExistingFile.CreateOrOverwriteLayer)

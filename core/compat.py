@@ -8,7 +8,11 @@ başka hiçbir dosyası ``QVariant.X`` yazmaz.
 """
 from __future__ import annotations
 
-from qgis.core import Qgis, QgsGeometry
+import contextlib
+import sqlite3
+from pathlib import Path
+
+from qgis.core import Qgis, QgsFeatureRequest, QgsFeatureSource, QgsGeometry, QgsProviderRegistry, QgsVectorLayer
 
 if Qgis.versionInt() >= 33800:
     from qgis.PyQt.QtCore import QMetaType
@@ -96,3 +100,129 @@ def stili_veritabanina_yaz(katman, ad: str, aciklama: str) -> None:
         katman.saveStyleToDatabaseV2(ad, aciklama, True, "")
     else:
         katman.saveStyleToDatabase(ad, aciklama, True, "")
+
+
+def _istek_bayragi(ad: str):
+    """QgsFeatureRequest bayrağı (QGIS 3.22-3.44 ve QGIS 4 uyumlu)."""
+    for kaynak in (getattr(Qgis, "FeatureRequestFlag", None),
+                   getattr(QgsFeatureRequest, "Flag", None),
+                   QgsFeatureRequest):
+        if kaynak is not None and hasattr(kaynak, ad):
+            return getattr(kaynak, ad)
+    raise AttributeError(f"QgsFeatureRequest bayrağı bulunamadı: {ad}")
+
+
+REQ_NO_GEOMETRY = _istek_bayragi("NoGeometry")
+REQ_SUBSET_OF_ATTRIBUTES = _istek_bayragi("SubsetOfAttributes")
+
+
+def ozellik_istegi(sutunlar=None, alanlar=None, geometri: bool = False) -> QgsFeatureRequest:
+    """Geometri ve öznitelik alt kümesi bayraklarını güvenli sırayla kuran QgsFeatureRequest.
+
+    ``setFlags`` bayrakların hepsini değiştirdiği için önce ``NoGeometry`` verilir, ardından
+    ``setSubsetOfAttributes`` ya da ``setNoAttributes`` eklenir; böylece ``Kontrol`` gibi sanal
+    alanlar istemeden hesaplanmaz.
+    """
+    istek = QgsFeatureRequest()
+    if not geometri:
+        istek.setFlags(REQ_NO_GEOMETRY)
+    if sutunlar is None:
+        return istek
+    liste = list(sutunlar)
+    if not liste:
+        istek.setNoAttributes()
+    elif alanlar is not None:
+        istek.setSubsetOfAttributes(liste, alanlar)
+    else:
+        istek.setSubsetOfAttributes(liste)
+    return istek
+
+
+def silindi_mi(nesne) -> bool:
+    """PyQt/SIP C++ nesnesi silindi mi (QGIS 3 ve QGIS 4 uyumlu)."""
+    if nesne is None:
+        return True
+    from qgis.PyQt import sip
+    return bool(sip.isdeleted(nesne))
+
+
+def _indeks_durumu(ad: str):
+    for kaynak in (getattr(Qgis, "SpatialIndexPresence", None),
+                   getattr(QgsFeatureSource, "SpatialIndexPresence", None)):
+        if kaynak is not None and hasattr(kaynak, ad):
+            return getattr(kaynak, ad)
+    return None
+
+
+def _gpkg_rtree_var_mi(yol: str, tablo: str) -> bool | None:
+    """GeoPackage içinde ``tablo`` için R-tree mekânsal indeksi var mı (salt okunur SQLite sorgusu)."""
+    p = Path(yol)
+    if not yol or not p.is_file():
+        return None
+    con = None
+    try:
+        con = sqlite3.connect(f"{p.resolve().as_uri()}?mode=ro", uri=True, timeout=2)
+        if not tablo:
+            satir = con.execute(
+                "SELECT table_name FROM gpkg_contents WHERE lower(data_type) = 'features' LIMIT 1"
+            ).fetchone()
+            if not satir:
+                return None
+            tablo = str(satir[0])
+        var = con.execute(
+            "SELECT 1 FROM gpkg_extensions WHERE lower(table_name) = lower(?) "
+            "AND extension_name = 'gpkg_rtree_index' LIMIT 1",
+            (tablo,),
+        ).fetchone()
+        return var is not None
+    except (sqlite3.Error, OSError, ValueError):
+        return None
+    finally:
+        if con is not None:
+            with contextlib.suppress(sqlite3.Error):
+                con.close()
+
+
+def mekansal_indeks_var_mi(katman) -> bool | None:
+    """Vektör katmanının mekânsal indeksi var mı (True/False; belirlenemiyorsa None).
+
+    GeoPackage katmanlarında doğrudan salt okunur ``gpkg_extensions`` tablosundaki
+    ``gpkg_rtree_index`` kaydına bakar (OGR sağlayıcısı boş ya da yeni yazılmış
+    tablolarda bazen yanlışlıkla indeks yok bildirebilir); öbür sağlayıcılarda
+    ``dataProvider().hasSpatialIndex()`` sonucunu kullanır. Hiçbir nesne okumaz.
+    """
+    if not isinstance(katman, QgsVectorLayer) or not katman.isValid() or not katman.isSpatial():
+        return None
+    if katman.providerType() == "ogr":
+        parca = QgsProviderRegistry.instance().decodeUri("ogr", katman.source() or "")
+        yol = str(parca.get("path") or "")
+        tablo = str(parca.get("layerName") or "")
+        if yol.lower().endswith(".gpkg"):
+            gpkg_durum = _gpkg_rtree_var_mi(yol, tablo)
+            if gpkg_durum is not None:
+                return gpkg_durum
+    dp = katman.dataProvider()
+    if dp is None:
+        return None
+    var_bayrak = _indeks_durumu("SpatialIndexPresent")
+    yok_bayrak = _indeks_durumu("SpatialIndexNotPresent")
+    with contextlib.suppress(AttributeError, RuntimeError):
+        durum = dp.hasSpatialIndex()
+        if var_bayrak is not None and durum == var_bayrak:
+            return True
+        if yok_bayrak is not None and durum == yok_bayrak:
+            return False
+    return None
+
+
+def mekansal_indeks_olustur(katman) -> bool:
+    """Katmanın veri sağlayıcısında mekânsal indeks oluşturur (GeoPackage / Shapefile)."""
+    if not isinstance(katman, QgsVectorLayer) or not katman.isValid() or not katman.isSpatial():
+        return False
+    dp = katman.dataProvider()
+    if dp is None or not hasattr(dp, "createSpatialIndex"):
+        return False
+    try:
+        return bool(dp.createSpatialIndex())
+    except RuntimeError:
+        return False

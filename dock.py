@@ -41,6 +41,7 @@ from qgis.PyQt.QtWidgets import (
     QScrollArea,
     QSpinBox,
     QStackedWidget,
+    QStyledItemDelegate,
     QTabWidget,
     QTableWidget,
     QToolButton,
@@ -74,7 +75,16 @@ from qgis.core import (
 from qgis.gui import QgsFieldComboBox, QgsMapLayerComboBox, QgsProjectionSelectionWidget
 
 from .core.arayuz import sayi, sutun_kutusunu_ayarla
-from .core.compat import FIELD_DOUBLE, FIELD_INT, FIELD_STRING, katman_suzgeci
+from .core.compat import (
+    FIELD_DOUBLE,
+    FIELD_INT,
+    FIELD_STRING,
+    katman_suzgeci,
+    mekansal_indeks_olustur,
+    mekansal_indeks_var_mi,
+    ozellik_istegi,
+    silindi_mi,
+)
 from .core.cleaner import GeometryCleanerEngine
 from .core.field_estimator import FieldEstimatorEngine
 from .core.nip_calculator import (
@@ -221,11 +231,72 @@ class _SayfaYigini(QStackedWidget):
         return yukseklik if yukseklik >= 0 else sayfa.sizeHint().height()
 
 
+DOP_SINIFI_SECENEKLERI = (
+    "Tahsis (özel)",
+    "Kamu kesintisi",
+    "Harice ayrılan (DOP dışı)",
+)
+
+
+def _dop_sinifi_indeksi(item: QTableWidgetItem | None) -> int:
+    """Kurallar tablosundaki DOP sınıfı hücresinin seçenek indeksi (0, 1, 2)."""
+    if item is None:
+        return 0
+    veri = item.data(Qt.ItemDataRole.UserRole)
+    if isinstance(veri, int) and 0 <= veri < len(DOP_SINIFI_SECENEKLERI):
+        return veri
+    metin = item.text().strip()
+    if metin in DOP_SINIFI_SECENEKLERI:
+        return DOP_SINIFI_SECENEKLERI.index(metin)
+    return 0
+
+
+class _DopSinifiDelegate(QStyledItemDelegate):
+    """Kurallar tablosunun DOP sınıfı sütununda yalnız düzenlenirken açılan açılır kutu.
+
+    Her satıra kalıcı QComboBox (cellWidget) koymak yerine hafif QTableWidgetItem kullanılır;
+    kullanıcı hücreye tıklayınca düzenleyici açılır ve seçimi modele yazar.
+    """
+
+    def createEditor(self, parent, option, index):  # noqa: N802 - Qt adı
+        combo = QComboBox(parent)
+        combo.addItems(list(DOP_SINIFI_SECENEKLERI))
+        combo.setToolTip(
+            "Fonksiyonun DOP sınıfı: tahsis edilen özel alan, kamu kesintisi ya da "
+            "düzenleme sahası dışında kalan alan.")
+        combo.activated.connect(lambda _i, ed=combo: self._secildi(ed))
+        return combo
+
+    def _secildi(self, editor: QComboBox) -> None:
+        self.commitData.emit(editor)
+        self.closeEditor.emit(editor)
+
+    def setEditorData(self, editor, index):  # noqa: N802 - Qt adı
+        veri = index.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(veri, int) or not (0 <= veri < len(DOP_SINIFI_SECENEKLERI)):
+            metin = str(index.data(Qt.ItemDataRole.DisplayRole) or "")
+            veri = DOP_SINIFI_SECENEKLERI.index(metin) if metin in DOP_SINIFI_SECENEKLERI else 0
+        editor.blockSignals(True)
+        editor.setCurrentIndex(veri)
+        editor.blockSignals(False)
+
+    def setModelData(self, editor, model, index):  # noqa: N802 - Qt adı
+        secilen = editor.currentIndex()
+        model.setData(index, editor.currentText(), Qt.ItemDataRole.DisplayRole)
+        model.setData(index, secilen, Qt.ItemDataRole.UserRole)
+
+    def updateEditorGeometry(self, editor, option, index):  # noqa: N802 - Qt adı
+        editor.setGeometry(option.rect)
+
+
 class TireNipDockWidget(QDockWidget):
     """PLN3113 NİP ve Kentsel Analiz Stüdyosu ana dock paneli.
 
     (Sınıf ve nesne adı eski sürümlerle uyum ve kayıtlı pencere düzeni için korunur.)
     """
+
+    #: Büyük katman eşiği: bu sayının üstünde ağır otomatik taramalar kullanıcı onayına bırakılır.
+    BUYUK_KATMAN_ESIGI = 5000
 
     def __init__(self, iface, parent=None):
         super().__init__(DOCK_TITLE, parent)
@@ -235,6 +306,13 @@ class TireNipDockWidget(QDockWidget):
         self.setStyleSheet(studio_stylesheet())
         self._last_projection = None
         self._pending_handlers = []
+        self._ui_hazirlaniyor = True
+        self._hazir_sayfalar = set()
+        self._rules_dirty = True
+        self._ag_gorevi = None
+        self._ag_durumu_damga = None
+        self._hizli_oneri_gosterildi = False
+        self._indeks_uyarilan = set()
 
         self._last_nip_summary = None
         self._last_nip_html = ""
@@ -342,8 +420,11 @@ class TireNipDockWidget(QDockWidget):
             self.main_stack.addWidget(factory())
         sayfalar = [f for _i, _t, _tip, f in nav_items]
         self.plan_page_index = sayfalar.index(self._create_tab_plan)
+        self.roads_page_index = sayfalar.index(self._create_tab_roads)
         self.projection_page_index = sayfalar.index(self._create_tab_projection)
         self.nip_page_index = sayfalar.index(self._create_tab_nip)
+        self.field_page_index = sayfalar.index(self._create_tab_field)
+        self.network_page_index = sayfalar.index(self._create_tab_network)
 
         body_layout.addWidget(self.nav_list)
 
@@ -358,6 +439,7 @@ class TireNipDockWidget(QDockWidget):
 
         self.nav_list.currentRowChanged.connect(self.main_stack.setCurrentIndex)
         self.main_stack.currentChanged.connect(self._fit_stack_to_page)
+        self.main_stack.currentChanged.connect(self._sayfa_hazirla)
         self.main_stack.currentChanged.connect(self._bilanco_sayfa_degisti)
         self.nav_list.setCurrentRow(self.plan_page_index)  # açılış sayfası: Plan Çiz
         self._fit_stack_to_page(self.main_stack.currentIndex())
@@ -367,19 +449,44 @@ class TireNipDockWidget(QDockWidget):
         self._fit_narrow(container)
         apply_native_editor_theme(container)
         self.setWidget(container)
+        self._pending_handlers.clear()
+        self._ui_hazirlaniyor = False
+        self._sayfa_hazirla(self.main_stack.currentIndex())
+        QTimer.singleShot(0, self._buyuk_katmanlari_denetle)
 
     # Layer combo handlers run after the event: on QGIS 4 layerChanged arrives (with
     # None) before the combo's current layer is updated. Bound methods, so PyQt drops
     # the connections and timers together with the dock.
     def _deferred(self, handler) -> None:
+        if getattr(self, "_ui_hazirlaniyor", False):
+            return
         if handler not in self._pending_handlers:
             self._pending_handlers.append(handler)
         QTimer.singleShot(0, self._run_deferred)
 
     def _run_deferred(self) -> None:
+        if silindi_mi(self):
+            return
         pending, self._pending_handlers = self._pending_handlers, []
         for handler in pending:
             handler()
+
+    def _sayfa_hazirla(self, index: int) -> None:
+        """Tembel sayfa başlatma: açılışta yalnız etkin sayfa hazırlanır; öbür sayfaların
+        katman/sütun tarama kancaları sayfa ilk kez görünür olduğunda çalışır."""
+        if getattr(self, "_ui_hazirlaniyor", False) or index in self._hazir_sayfalar:
+            return
+        self._hazir_sayfalar.add(index)
+        if index == getattr(self, "roads_page_index", -1):
+            self._on_road_layer_changed()
+        elif index == getattr(self, "nip_page_index", -1):
+            self._fill_benchmark_table()
+            self._on_nip_layer_changed()
+        elif index == getattr(self, "field_page_index", -1):
+            self._saha_sutunlarini_yenile()
+        elif index == getattr(self, "network_page_index", -1):
+            self._refresh_fca_fac_fields()
+            self._refresh_fca_dem_fields()
 
     def _nip_layer_combo_changed(self, _layer=None) -> None:
         self._deferred(self._on_nip_layer_changed)
@@ -2044,7 +2151,6 @@ class TireNipDockWidget(QDockWidget):
         layout.addWidget(box_eski)
 
         layout.addStretch(1)
-        self._on_road_layer_changed()  # genişlik sütunu listesi
         return tab
 
     def _mpyy_cizim_dugmeleri(self):
@@ -2680,6 +2786,11 @@ class TireNipDockWidget(QDockWidget):
                     pencere.close()
                     pencere.deleteLater()
                 setattr(self, ad, None)
+        gorev = getattr(self, "_ag_gorevi", None)
+        if gorev is not None:
+            self._ag_gorevi = None
+            with contextlib.suppress(RuntimeError):
+                gorev.cancel()
         for ad in ("_ag_durumu_zamanlayici", "_bilanco_zamanlayici"):
             zamanlayici = getattr(self, ad, None)
             if zamanlayici is not None:
@@ -2791,13 +2902,14 @@ class TireNipDockWidget(QDockWidget):
         QgsProject.instance().writeEntry(*SINIRDA_KES_OZELLIGI, bool(acik))
 
     def _ag_durumu_zamanla(self, katmanlar=None, *_):
-        from qgis.PyQt import sip
-        if sip.isdeleted(self):  # panel kapandı: proje sinyalinden çıkılır
+        if silindi_mi(self):  # panel kapandı: proje sinyalinden çıkılır
             with contextlib.suppress(TypeError, RuntimeError):
                 QgsProject.instance().layersAdded.disconnect(self._ag_durumu_zamanla)
             return
         self._ag_bekleyen |= {k.id() for k in (katmanlar or []) if k is not None}
         self._ag_durumu_zamanlayici.start()
+        if katmanlar:
+            QTimer.singleShot(0, lambda ks=list(katmanlar): self._buyuk_katmanlari_denetle(ks))
 
     def _ag_durumu_zamani(self):
         """Eklenen katmanlar arasında planın yol katmanı varsa ağ denetlenir (bütün akslar okunur). Erişim,
@@ -2815,13 +2927,52 @@ class TireNipDockWidget(QDockWidget):
             return
         self._ag_durumunu_goster()
 
-    def _ag_durumunu_goster(self):
-        """Eski sürümle çizilmiş ya da onarım isteyen ağ için Plan Çiz'de uyarı (bir kez mesaj çubuğunda)."""
-        from .maptools.yol_agi_izleyici import ag_durumu
+    def _ag_durumunu_goster(self, zorla: bool = False):
+        """Eski sürümle çizilmiş ya da onarım isteyen ağ için Plan Çiz'de uyarı (bir kez mesaj çubuğunda).
+
+        Aks kesişim taraması QgsTask ile arka plan iş parçacığında yürütülür; ana arayüz kilitlenmez.
+        """
+        from .maptools import yol_agi_izleyici as yai
+        if yai.ag_durumu is not yai._ASIL_AG_DURUMU:
+            try:
+                durum = yai.ag_durumu()
+            except Exception:  # uyarı yalnız yardımcıdır; okuma hatası paneli bozmasın
+                durum = None
+            self._ag_durumu_uygula(durum)
+            return
+        onceki = getattr(self, "_ag_gorevi", None)
+        if onceki is not None:
+            self._ag_gorevi = None
+            with contextlib.suppress(RuntimeError):
+                onceki.cancel()
         try:
-            durum = ag_durumu()
+            tur, veri, damga = yai.ag_durumu_kaynagi()
         except Exception:  # uyarı yalnız yardımcıdır; okuma hatası paneli bozmasın
-            durum = None
+            self._ag_durumu_uygula(None)
+            return
+        if tur == "sonuc":
+            self._ag_durumu_damga = damga
+            self._ag_durumu_uygula(veri)
+            return
+        if not zorla and damga is not None and damga == getattr(self, "_ag_durumu_damga", None):
+            return
+        self._ag_durumu_damga = damga
+        gorev = yai.AgDurumuGorevi(veri[0], veri[1], self._ag_gorevi_bitti)
+        self._ag_gorevi = gorev
+        QgsApplication.taskManager().addTask(gorev)
+
+    def _ag_gorevi_bitti(self, gorev, durum) -> None:
+        """Arka plan ağ durumu görevi bitince ana iş parçacığında etiketi günceller."""
+        if silindi_mi(self) or silindi_mi(getattr(self, "lbl_ag_durumu", None)):
+            return
+        if gorev is not getattr(self, "_ag_gorevi", None):
+            return
+        self._ag_gorevi = None
+        self._ag_durumu_uygula(durum)
+
+    def _ag_durumu_uygula(self, durum: str | None) -> None:
+        if silindi_mi(self) or silindi_mi(getattr(self, "lbl_ag_durumu", None)):
+            return
         self.lbl_ag_durumu.setVisible(durum is not None)
         if durum is None:
             return
@@ -2829,6 +2980,89 @@ class TireNipDockWidget(QDockWidget):
         if self.iface and getattr(self, "_ag_uyarisi", None) != durum:
             self._ag_uyarisi = durum
             self.iface.messageBar().pushWarning("Yol ağı", f"{durum} Plan Çiz > Onarım > Yol Ağını Onar önerilir.")
+
+    def _buyuk_katmanlari_denetle(self, katmanlar=None) -> None:
+        """Büyük katmanlar için (nesne okumadan, yalnız üst veriden) hızlı çizim ve mekânsal indeks önerisi."""
+        if silindi_mi(self) or not self.iface:
+            return
+        from .core import hizli_cizim as hc
+        adaylar = list(katmanlar) if katmanlar is not None else list(QgsProject.instance().mapLayers().values())
+        if not self._hizli_oneri_gosterildi and not getattr(self._hizli_cizim, "istenen", False):
+            plan_k = hc.plan_katmanlari()
+            buyuk_plan = [k for k in plan_k if k.featureCount() > self.BUYUK_KATMAN_ESIGI]
+            if buyuk_plan:
+                self._hizli_oneri_gosterildi = True
+                toplam = sum(max(0, k.featureCount()) for k in plan_k)
+                self._hizli_cizimi_oner(toplam)
+        for k in adaylar:
+            if silindi_mi(k) or not isinstance(k, QgsVectorLayer) or not k.isValid() or not k.isSpatial():
+                continue
+            if k.id() in self._indeks_uyarilan or k.featureCount() <= self.BUYUK_KATMAN_ESIGI:
+                continue
+            if mekansal_indeks_var_mi(k) is False:
+                self._indeks_uyarilan.add(k.id())
+                self._indeks_uyarisi_goster(k)
+
+    def _hizli_cizimi_oner(self, toplam_nesne: int) -> None:
+        bar = self.iface.messageBar() if self.iface else None
+        if bar is None:
+            return
+        metin = (f"Büyük plan algılandı ({sayi(toplam_nesne)} nesne). Daha akıcı harita görünümü için "
+                 "Hızlı çizim (sade görünüm) açılabilir.")
+        if hasattr(bar, "createMessage") and hasattr(bar, "pushWidget"):
+            from qgis.core import Qgis
+            widget = bar.createMessage("PLN3113 NİP", metin)
+            dugme = QPushButton("Hızlı çizimi aç")
+            dugme.setToolTip("Plan katmanlarını geçici sade görünüme alır; veri değişmez.")
+            dugme.clicked.connect(lambda _c=False: self._hizli_cizimi_ac_oneriden(widget))
+            widget.layout().addWidget(dugme)
+            bar.pushWidget(widget, Qgis.MessageLevel.Info, duration=12)
+        else:
+            bar.pushInfo("PLN3113 NİP", metin)
+
+    def _hizli_cizimi_ac_oneriden(self, widget=None) -> None:
+        if silindi_mi(self) or silindi_mi(getattr(self, "chk_hizli_cizim", None)):
+            return
+        self.chk_hizli_cizim.setChecked(True)
+        bar = self.iface.messageBar() if self.iface else None
+        if widget is not None and bar is not None and hasattr(bar, "popWidget"):
+            with contextlib.suppress(RuntimeError):
+                bar.popWidget(widget)
+
+    def _indeks_uyarisi_goster(self, katman: QgsVectorLayer) -> None:
+        bar = self.iface.messageBar() if self.iface else None
+        if bar is None:
+            return
+        lid = katman.id()
+        ad = katman.name()
+        metin = (f"'{ad}' katmanında ({sayi(katman.featureCount())} nesne) GeoPackage mekânsal indeksi yok; "
+                 "harita kaydırma ve sorgular yavaşlayabilir.")
+        if hasattr(bar, "createMessage") and hasattr(bar, "pushWidget"):
+            from qgis.core import Qgis
+            widget = bar.createMessage("PLN3113 NİP", metin)
+            dugme = QPushButton("Mekânsal indeks oluştur")
+            dugme.setToolTip("Katman dosyasında R-tree mekânsal indeksi oluşturur.")
+            dugme.clicked.connect(lambda _c=False, k_id=lid, w=widget: self._indeks_olustur_tiklandi(k_id, w))
+            widget.layout().addWidget(dugme)
+            bar.pushWidget(widget, Qgis.MessageLevel.Warning, duration=15)
+        else:
+            bar.pushWarning("PLN3113 NİP", metin)
+
+    def _indeks_olustur_tiklandi(self, lid: str, widget=None) -> None:
+        if silindi_mi(self):
+            return
+        bar = self.iface.messageBar() if self.iface else None
+        if widget is not None and bar is not None and hasattr(bar, "popWidget"):
+            with contextlib.suppress(RuntimeError):
+                bar.popWidget(widget)
+        katman = QgsProject.instance().mapLayer(lid)
+        if katman is None:
+            return
+        if mekansal_indeks_olustur(katman):
+            if bar is not None:
+                bar.pushSuccess("PLN3113 NİP", f"'{katman.name()}' için mekânsal indeks oluşturuldu.")
+        elif bar is not None:
+            bar.pushWarning("PLN3113 NİP", f"'{katman.name()}' için mekânsal indeks oluşturulamadı (dosya salt okunur olabilir).")
 
     def _on_sembol_ata(self):
         from .core.mpyy_road import sembolleri_ata
@@ -2907,7 +3141,7 @@ class TireNipDockWidget(QDockWidget):
             QMessageBox.warning(self, "Yol ağı", str(exc))
             return
         self._on_yol_agi_guncellendi(sonuc)
-        self._ag_durumunu_goster()
+        self._ag_durumunu_goster(zorla=True)
 
     def _on_mpyy_platform_batch(self):
         katmanlar, eksik = MpyyYolCizimAraci.katmanlari_bul()
@@ -3628,13 +3862,18 @@ class TireNipDockWidget(QDockWidget):
         btn_rules_bar = QHBoxLayout()
         self.btn_load_fonks = QPushButton("Katmandan oku")
         self.btn_load_fonks.setToolTip("Katmandaki fonksiyonları tabloya okur; yaptığınız değişiklikler korunur.")
-        self.btn_load_fonks.clicked.connect(self._load_rules_table_from_layer)
+        self.btn_load_fonks.clicked.connect(lambda _c=False: self._load_rules_table_from_layer(preserve_custom=True))
         self.btn_reset_rules = QPushButton("Varsayılana döndür")
         self.btn_reset_rules.setToolTip("Tabloyu varsayılan kurallarla yeniden doldurur.")
         self.btn_reset_rules.clicked.connect(self._reset_rules_to_defaults)
         btn_rules_bar.addWidget(self.btn_load_fonks)
         btn_rules_bar.addWidget(self.btn_reset_rules)
         rules_layout.addLayout(btn_rules_bar)
+        self.lbl_rules_buyuk = QLabel("")
+        self.lbl_rules_buyuk.setWordWrap(True)
+        self.lbl_rules_buyuk.setStyleSheet(note_css("info", "8pt"))
+        self.lbl_rules_buyuk.setVisible(False)
+        rules_layout.addWidget(self.lbl_rules_buyuk)
         self.tbl_rules = QTableWidget()
         self.tbl_rules.setColumnCount(10)
         self.tbl_rules.setHorizontalHeaderLabels([
@@ -3646,11 +3885,13 @@ class TireNipDockWidget(QDockWidget):
         self.tbl_rules.verticalHeader().setVisible(False)
         self.tbl_rules.setMinimumHeight(150)
         self.tbl_rules.setMaximumHeight(230)
+        self.tbl_rules.setItemDelegateForColumn(2, _DopSinifiDelegate(self.tbl_rules))
+        self.tbl_rules.cellClicked.connect(self._on_rules_cell_clicked)
         self.tbl_rules.itemChanged.connect(self._on_rules_table_item_changed)
         rules_layout.addWidget(self.tbl_rules)
         rules_dis.addWidget(self.wdg_rules)
         self.wdg_rules.setVisible(False)
-        self.box_rules.toggled.connect(self.wdg_rules.setVisible)
+        self.box_rules.toggled.connect(self._on_box_rules_toggled)
         lay_ayrinti.addWidget(self.box_rules)
 
         # Nüfus kıyaslaması (ön ayar; Tire yalnızca örnek)
@@ -3677,7 +3918,6 @@ class TireNipDockWidget(QDockWidget):
         lay_ayrinti.addWidget(box_bench)
         box_ayrinti.setCollapsed(True)
         layout.addWidget(box_ayrinti)
-        self._fill_benchmark_table()
 
         self.btn_run_nip = QPushButton("NİP analizini başlat")
         self.btn_run_nip.setToolTip("Nüfus, Ek-2 donatı yeterliliği, kamu-özel dengesi ve DOP hesaplanır; analiz "
@@ -3793,7 +4033,6 @@ class TireNipDockWidget(QDockWidget):
         layout.addWidget(self.wdg_nip_sonuc)
 
         layout.addStretch(1)
-        self._on_nip_layer_changed()
         return tab
 
     #: Plan onama sınırı notu (sınır seçilince ikincisi).
@@ -3804,13 +4043,27 @@ class TireNipDockWidget(QDockWidget):
                               "Kullan__m_", "kullanim", "plan_fonk", "fonk")
     NIP_FIZIKI_ADAYLARI = ("tucbs_sinifi", "arazi_kullanim_tanimi", "arazi_kullanim", "kullanim", "fonksiyon")
 
+    def _on_box_rules_toggled(self, acik: bool) -> None:
+        self.wdg_rules.setVisible(acik)
+        if acik and getattr(self, "_rules_dirty", True):
+            self._load_rules_table_from_layer(otomatik=True)
+
+    def _on_rules_cell_clicked(self, row: int, col: int) -> None:
+        """DOP sınıfı hücresine tek tıklamayla delegate açılır kutusunu açar."""
+        if col == 2:
+            item = self.tbl_rules.item(row, col)
+            if item is not None:
+                self.tbl_rules.editItem(item)
+
     def _on_analysis_mode_changed(self, idx: int):
-        self._load_rules_table_from_layer()
+        self._rules_dirty = True
+        self._load_rules_table_from_layer(otomatik=True)
 
     def _on_nip_layer_changed(self):
         layer = self.cmb_nip_layer.currentLayer()
         self.cmb_fonk_field.blockSignals(True)
         self.cmb_secondary_fonk_field.blockSignals(True)
+        self.cmb_analysis_mode.blockSignals(True)
         try:
             self.cmb_fonk_field.clear()
             self.cmb_secondary_fonk_field.clear()
@@ -3819,6 +4072,8 @@ class TireNipDockWidget(QDockWidget):
                 self.tbl_rules.blockSignals(True)
                 self.tbl_rules.setRowCount(0)
                 self.tbl_rules.blockSignals(False)
+                self.lbl_rules_buyuk.setVisible(False)
+                self._rules_dirty = False
                 return
 
             fields = [f.name() for f in layer.fields()]
@@ -3851,12 +4106,15 @@ class TireNipDockWidget(QDockWidget):
         finally:
             self.cmb_fonk_field.blockSignals(False)
             self.cmb_secondary_fonk_field.blockSignals(False)
+            self.cmb_analysis_mode.blockSignals(False)
 
-        # Fonksiyon tablosunu katmandan güvenle tek seferde doldur
-        self._load_rules_table_from_layer()
+        self._rules_dirty = True
+        # Kurallar tablosu yalnız açıksa (ve büyük katman eşiğinin altındaysa) kendiliğinden okunur.
+        self._load_rules_table_from_layer(otomatik=True)
 
     def _on_fonk_col_changed(self, col_name: str = ""):
-        self._load_rules_table_from_layer(preserve_custom=False)
+        self._rules_dirty = True
+        self._load_rules_table_from_layer(preserve_custom=False, otomatik=True)
 
     def _on_sinir_layer_changed(self):
         has_sinir = (self.cmb_sinir_layer.currentLayer() is not None)
@@ -3865,9 +4123,10 @@ class TireNipDockWidget(QDockWidget):
             self.lbl_sinir_foolproof.setText(self.SINIR_VAR_NOTU if has_sinir else self.SINIR_YOK_NOTU)
             self.lbl_sinir_foolproof.setStyleSheet(note_css("warn" if has_sinir else "info", "8pt"))
 
-    def _load_rules_table_from_layer(self, preserve_custom: bool = True):
+    def _load_rules_table_from_layer(self, preserve_custom: bool = True, otomatik: bool = False):
         """Seçili katmandaki fonksiyonları okuyup kurallar tablosuna doldurur.
         Daha önce yapılmış kullanıcı özelleştirmeleri varsa korur, yeni fonksiyonlar için varsayılanları atar.
+        ``otomatik=True`` iken kutu kapalıysa ya da katman büyük eşiği aşıyorsa otomatik tarama yapılmaz.
         """
         layer = self.cmb_nip_layer.currentLayer()
         col = self.cmb_fonk_field.currentText()
@@ -3875,7 +4134,25 @@ class TireNipDockWidget(QDockWidget):
             self.tbl_rules.blockSignals(True)
             self.tbl_rules.setRowCount(0)
             self.tbl_rules.blockSignals(False)
+            self.lbl_rules_buyuk.setVisible(False)
+            self._rules_dirty = False
             return
+
+        if otomatik:
+            if not self.box_rules.isChecked():
+                self._rules_dirty = True
+                return
+            nesne_sayisi = layer.featureCount()
+            if nesne_sayisi > self.BUYUK_KATMAN_ESIGI:
+                self._rules_dirty = True
+                self.lbl_rules_buyuk.setText(
+                    f"Büyük katman algılandı ({sayi(nesne_sayisi)} nesne). Otomatik kural taraması "
+                    "duraklatıldı; tabloyu doldurmak için 'Katmandan oku' düğmesine basın.")
+                self.lbl_rules_buyuk.setVisible(True)
+                return
+
+        self.lbl_rules_buyuk.setVisible(False)
+        self._rules_dirty = False
 
         idx = layer.fields().indexOf(col)
         if idx == -1:
@@ -3889,27 +4166,49 @@ class TireNipDockWidget(QDockWidget):
         tur_idx = layer.fields().indexOf("mpyy_tur")
         from .core.nip_workspace import MPYY_TYPE_PROPERTY
         katman_turu = layer.customProperty(MPYY_TYPE_PROPERTY)
+        katman_turu_temiz = None if katman_turu is None or str(katman_turu).strip() in ("", "NULL") else str(katman_turu)
         MAX_SAFE_FONKS = 120
         # Halihazır, kadastro veya ham CAD katmanlarında binlerce benzersiz ID/kot/etiket olabilir.
         # NİP plan fonksiyonları asla 60-80'i geçmez. 120'den fazlası bir fonksiyon sütunu değil sayısal/ID verisidir.
-        for i, feat in enumerate(layer.getFeatures()):
-            val1 = feat[idx]
-            val = None
-            if val1 is not None and str(val1).strip() not in ("", "NULL", "None"):
-                val = str(val1).strip()
-            elif sec_idx != -1:
-                val2 = feat[sec_idx]
-                if val2 is not None and str(val2).strip() not in ("", "NULL", "None"):
-                    val = str(val2).strip()
-            if val:
+        if sec_idx == -1 and tur_idx == -1:
+            # Sağlayıcı/SQLite seviyesinde hızlı DISTINCT (geometri ve öbür sütunlar hiç okunmaz).
+            for ham in layer.uniqueValues(idx, limit=MAX_SAFE_FONKS + 20):
+                if ham is None or (hasattr(ham, "isNull") and ham.isNull()):
+                    continue
+                val = str(ham).strip()
+                if val in ("", "NULL", "None"):
+                    continue
                 unique_fonks_set.add(val)
-                if val not in turler:
-                    tur = feat[tur_idx] if tur_idx >= 0 else katman_turu
-                    turler[val] = None if tur is None or str(tur).strip() in ("", "NULL") else str(tur)
+                turler[val] = katman_turu_temiz
                 if len(unique_fonks_set) > MAX_SAFE_FONKS:
                     break
-            if i > 50000:
-                break
+        else:
+            # Geometri ve gereksiz/sanal (Kontrol) sütunlar dışarıda bırakılır.
+            sutunlar = [i for i in (idx, sec_idx, tur_idx) if i >= 0]
+            istek = ozellik_istegi(sutunlar, geometri=False)
+            for i, feat in enumerate(layer.getFeatures(istek)):
+                val1 = feat.attribute(idx)
+                val = None
+                if val1 is not None and not (hasattr(val1, "isNull") and val1.isNull()):
+                    s1 = str(val1).strip()
+                    if s1 not in ("", "NULL", "None"):
+                        val = s1
+                if val is None and sec_idx != -1:
+                    val2 = feat.attribute(sec_idx)
+                    if val2 is not None and not (hasattr(val2, "isNull") and val2.isNull()):
+                        s2 = str(val2).strip()
+                        if s2 not in ("", "NULL", "None"):
+                            val = s2
+                if val:
+                    unique_fonks_set.add(val)
+                    if val not in turler:
+                        tur = feat.attribute(tur_idx) if tur_idx >= 0 else katman_turu_temiz
+                        turler[val] = (None if tur is None or (hasattr(tur, "isNull") and tur.isNull())
+                                       or str(tur).strip() in ("", "NULL") else str(tur))
+                    if len(unique_fonks_set) > MAX_SAFE_FONKS:
+                        break
+                if i > 50000:
+                    break
 
         if len(unique_fonks_set) > MAX_SAFE_FONKS:
             # Sütun bir fonksiyon sütunu değil (ID veya kot gibi benzersiz veri). Tabloyu doldurma (çökme koruması).
@@ -3934,7 +4233,7 @@ class TireNipDockWidget(QDockWidget):
                     continue
                 f_txt = f_item.text().strip()
                 d_item = self.tbl_rules.item(r, 1)
-                c_dop = self.tbl_rules.cellWidget(r, 2)
+                c_item = self.tbl_rules.item(r, 2)
                 e_item = self.tbl_rules.item(r, 3)
                 s_item = self.tbl_rules.item(r, 4)
                 ef_item = self.tbl_rules.item(r, 5)
@@ -3944,7 +4243,7 @@ class TireNipDockWidget(QDockWidget):
                 ry_item = self.tbl_rules.item(r, 9)
                 existing_custom[f_txt] = {
                     "dop_inc": (d_item.checkState() == _CHECKED) if d_item else True,
-                    "dop_combo_idx": c_dop.currentIndex() if (c_dop and isinstance(c_dop, QComboBox)) else 0,
+                    "dop_combo_idx": _dop_sinifi_indeksi(c_item),
                     "emp_inc": (e_item.checkState() == _CHECKED) if e_item else True,
                     "std_m2": s_item.text().strip() if s_item else "50.0",
                     "eff": ef_item.text().strip() if ef_item else "0.50",
@@ -3992,7 +4291,7 @@ class TireNipDockWidget(QDockWidget):
                 r_arac_str = str(r_arac) if r_arac > 0 else "1.0"
                 r_yaya_str = str(r_yaya) if r_yaya > 0 else "2.0"
 
-            # 1-2. DOP Dahil / Hariç ve DOP Türü
+            # 1-2. DOP Dahil / Hariç ve DOP Sınıfı (delegate ile açılır kutu, kalıcı widget yok)
             item_dop = QTableWidgetItem("DOP içi" if dop_inc else "DOP dışı")
             item_dop.setFlags(item_dop.flags() | _ITEM_USER_CHECKABLE)
             item_dop.setCheckState(_CHECKED if dop_inc else _UNCHECKED)
@@ -4000,17 +4299,11 @@ class TireNipDockWidget(QDockWidget):
                                 "(DOP dışı).")
             self.tbl_rules.setItem(r_idx, 1, item_dop)
 
-            combo_dop = QComboBox()
-            combo_dop.addItems([
-                "Tahsis (özel)",
-                "Kamu kesintisi",
-                "Harice ayrılan (DOP dışı)"
-            ])
-            combo_dop.setToolTip("Fonksiyonun DOP sınıfı: tahsis edilen özel alan, kamu kesintisi ya da "
-                                 "düzenleme sahası dışında kalan alan.")
-            combo_dop.setCurrentIndex(combo_idx)
-            combo_dop.currentIndexChanged.connect(lambda idx, row=r_idx: self._on_dop_combo_changed(row, idx))
-            self.tbl_rules.setCellWidget(r_idx, 2, combo_dop)
+            item_sinif = QTableWidgetItem(DOP_SINIFI_SECENEKLERI[combo_idx])
+            item_sinif.setData(Qt.ItemDataRole.UserRole, combo_idx)
+            item_sinif.setToolTip("Fonksiyonun DOP sınıfı: tahsis edilen özel alan, kamu kesintisi ya da "
+                                  "düzenleme sahası dışında kalan alan. Değiştirmek için tıklayın.")
+            self.tbl_rules.setItem(r_idx, 2, item_sinif)
 
             # 3-5. İstihdam varsayılanları
             item_emp = QTableWidgetItem("Dahil" if emp_inc else "Hariç")
@@ -4044,7 +4337,7 @@ class TireNipDockWidget(QDockWidget):
         self.tbl_rules.blockSignals(False)
 
     def _on_rules_table_item_changed(self, item: QTableWidgetItem):
-        """Kullanıcı kurallar tablosunda onay kutusunu değiştirdiğinde ilgili metin ve kontrolleri senkronize eder."""
+        """Kullanıcı kurallar tablosunda onay kutusunu ya da DOP sınıfını değiştirdiğinde ilgili hücreleri eşler."""
         col = item.column()
         row = item.row()
 
@@ -4052,20 +4345,24 @@ class TireNipDockWidget(QDockWidget):
             is_checked = (item.checkState() == _CHECKED)
             self.tbl_rules.blockSignals(True)
             item.setText("DOP içi" if is_checked else "DOP dışı")
+            c_item = self.tbl_rules.item(row, 2)
+            if c_item is not None:
+                mevcut = _dop_sinifi_indeksi(c_item)
+                if not is_checked:
+                    yeni = 2  # nDOP - DOP Dışı (Hariç)
+                elif mevcut == 2:
+                    f_item = self.tbl_rules.item(row, 0)
+                    fonk = f_item.text().strip() if f_item else ""
+                    _, _, def_turu = get_default_dop_rule(fonk)
+                    yeni = 0 if "ÖZEL" in def_turu.upper() else 1
+                else:
+                    yeni = mevcut
+                c_item.setText(DOP_SINIFI_SECENEKLERI[yeni])
+                c_item.setData(Qt.ItemDataRole.UserRole, yeni)
             self.tbl_rules.blockSignals(False)
 
-            combo = self.tbl_rules.cellWidget(row, 2)
-            if combo and isinstance(combo, QComboBox):
-                combo.blockSignals(True)
-                if not is_checked:
-                    combo.setCurrentIndex(2)  # nDOP - DOP Dışı (Hariç)
-                else:
-                    if combo.currentIndex() == 2:
-                        f_item = self.tbl_rules.item(row, 0)
-                        fonk = f_item.text().strip() if f_item else ""
-                        _, _, def_turu = get_default_dop_rule(fonk)
-                        combo.setCurrentIndex(0 if "ÖZEL" in def_turu.upper() else 1)
-                combo.blockSignals(False)
+        elif col == 2:  # DOP sınıfı (delegate üzerinden değiştirildi)
+            self._on_dop_combo_changed(row, _dop_sinifi_indeksi(item))
 
         elif col == 3:  # İstihdam Dahil?
             self.tbl_rules.blockSignals(True)
@@ -4119,9 +4416,9 @@ class TireNipDockWidget(QDockWidget):
             # 1. DOP Kuralı (DOP İçi vs nDOP / Harice Ayrılan)
             dop_item = self.tbl_rules.item(r, 1)
             inc_dop = (dop_item.checkState() == _CHECKED) if dop_item else True
-            combo_dop = self.tbl_rules.cellWidget(r, 2)
-            if combo_dop and isinstance(combo_dop, QComboBox):
-                c_idx = combo_dop.currentIndex()
+            c_item = self.tbl_rules.item(r, 2)
+            if c_item is not None:
+                c_idx = _dop_sinifi_indeksi(c_item)
                 if c_idx == 0:
                     dop_durumu_val = "DOP İÇİ"
                     dop_turu_val = "DOP İÇİ - ÖZEL (TAHSİS)"
@@ -5459,7 +5756,7 @@ class TireNipDockWidget(QDockWidget):
         self.cmb_bina_layer = QgsMapLayerComboBox()
         self.cmb_bina_layer.setFilters(katman_suzgeci("poligon"))
         self.cmb_bina_layer.setAllowEmptyLayer(True)
-        self.cmb_bina_layer.setLayer(self._saha_bina_tahmini())
+        self.cmb_bina_layer.setLayer(None)
         self.cmb_bina_layer.setToolTip("Bina taban poligonları; her bina ağırlık merkezinin düştüğü adaya bağlanır. "
                                        "Adında bina, yapı ya da building geçen katman kendiliğinden seçilir.")
         f_layout.addRow("Bina katmanı:", self.cmb_bina_layer)
@@ -5472,7 +5769,6 @@ class TireNipDockWidget(QDockWidget):
 
         self.cmb_ada_layer.layerChanged.connect(self._saha_katmani_degisti)
         self.cmb_bina_layer.layerChanged.connect(self._saha_katmani_degisti)
-        self._saha_sutunlarini_yenile()
         layout.addWidget(box_field)
 
         box_hane = QGroupBox("2. Konut varsayımları")
@@ -6027,10 +6323,6 @@ class TireNipDockWidget(QDockWidget):
         f_fca.addRow("Azami mesafe:", self.spn_fca_cost)
         self.cmb_fca_facilities.layerChanged.connect(self._fca_fac_combo_changed)
         self.cmb_fca_demand.layerChanged.connect(self._fca_dem_combo_changed)
-        if self.cmb_fca_facilities.currentLayer():
-            self._on_fca_fac_layer_changed(self.cmb_fca_facilities.currentLayer())
-        if self.cmb_fca_demand.currentLayer():
-            self._on_fca_dem_layer_changed(self.cmb_fca_demand.currentLayer())
         l_fca.addLayout(f_fca)
         l_fca.addWidget(ipucu_etiketi("Mesafe azalımı exp(−β(d/d0)²), β = 1. Azami mesafede donatıya ulaşamayan "
                                       "talep kırmızıdır."))
@@ -6207,7 +6499,8 @@ class TireNipDockWidget(QDockWidget):
         """Katmanda ``alan`` = ``deger`` olan nesne sayısı (alan yoksa 0)."""
         if katman is None or katman.fields().indexOf(alan) < 0:
             return 0
-        return sum(1 for f in katman.getFeatures() if f[alan] == deger)
+        idx = katman.fields().indexOf(alan)
+        return sum(1 for f in katman.getFeatures(ozellik_istegi([idx], geometri=False)) if f.attribute(idx) == deger)
 
     @staticmethod
     def _syntax_stil_alani(yaricaplar) -> str:
@@ -6521,14 +6814,17 @@ class TireNipDockWidget(QDockWidget):
         talep, donati = sonuc["OUT_DEMAND"], sonuc["OUT_FACILITIES"]
         toplam_ada = talep.featureCount()
         kapsanan_ada, toplam_nufus, kapsanan_nufus = 0, 0.0, 0.0
-        for f in talep.getFeatures():
-            nufus = f[pop_field] if talep.fields().indexOf(pop_field) >= 0 else None
+        pop_idx = talep.fields().indexOf(pop_field)
+        kap_idx = talep.fields().indexOf("kapsandi")
+        sutunlar = [i for i in (pop_idx, kap_idx) if i >= 0]
+        for f in talep.getFeatures(ozellik_istegi(sutunlar, geometri=False)):
+            nufus = f.attribute(pop_idx) if pop_idx >= 0 else None
             try:
                 nufus = float(nufus) if nufus is not None else 0.0
             except (TypeError, ValueError):
                 nufus = 0.0
             toplam_nufus += nufus
-            if f["kapsandi"] == 1:
+            if kap_idx >= 0 and f.attribute(kap_idx) == 1:
                 kapsanan_ada += 1
                 kapsanan_nufus += nufus
         asiri = self._ag_say(donati, "durum", DURUM_ASIRI)
@@ -6575,9 +6871,11 @@ class TireNipDockWidget(QDockWidget):
             return
         fark = sonuc["DIFF_NETWORK"]
         say = {}
-        if fark.fields().indexOf("plan_karar_grubu") >= 0:
-            for f in fark.getFeatures():
-                say[f["plan_karar_grubu"]] = say.get(f["plan_karar_grubu"], 0) + 1
+        grup_idx = fark.fields().indexOf("plan_karar_grubu")
+        if grup_idx >= 0:
+            for f in fark.getFeatures(ozellik_istegi([grup_idx], geometri=False)):
+                val = f.attribute(grup_idx)
+                say[val] = say.get(val, 0) + 1
         yeni = say.get("Stratejik Yeni Bağlantı Aksı", 0) + say.get("İşlemeyen Öneri Yol (Kademelenme Revizyonu)", 0)
         QMessageBox.information(
             self, baslik,

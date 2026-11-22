@@ -37,6 +37,9 @@ class NipEklentiPlugin:
         self.initProcessing()
         from .core.nip_checks import register_functions
         register_functions()
+        # Kopyalanan / yeniden adlandırılan plan dosyasının açılır listeleri kendi dosyasına bağlanır.
+        from .core.nip_birlesik import form_baglantilarini_izle
+        form_baglantilarini_izle()
         self._eplan_fontlari()
 
         icon_path = os.path.join(PLUGIN_DIR, "icons", "icon.png")

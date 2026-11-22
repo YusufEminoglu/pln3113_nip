@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.15.2] - 2026-11-23
+
+### Değişti
+- Büyük plan ve meri plan açılış performansı: panel açılışında yalnızca etkin sayfa hazırlanır; gizli sekmelerin katman/sütun taramaları sekme ilk kez açıldığında çalışır.
+- Kurallar tablosu tek fonksiyon sütununda doğrudan `uniqueValues` ile (0 `getFeatures`), çok sütunda `NoGeometry` ve `SubsetOfAttributes` ile (`Kontrol` sanal alanını tetiklemeden) okunur; DOP sınıfı sütunundaki kalıcı `QComboBox` widget'ları `QStyledItemDelegate` ile değiştirildi.
+- Yol ağı durum denetimi (`ag_durumu`) ana iş parçacığını kilitlemeden `QgsTask` (`QgsVectorLayerFeatureSource`) ile arka planda yürütülür ve panel kapanınca güvenle iptal edilir.
+- Canlı yol ağı izleyicisi salt okunur (yalnız inceleme) katmanlarda açılışta aksları okumaz; düzenleme başladığında (`editingStarted`) önbelleği kurar.
+- Seçim vurgusu seçili nesne yokken erken çıkar ve katman/renderer taramalarını önbellekler; tema renkleri palete göre önbelleklenir; lejant izleme zaten güncel katmanlarda imzayı yeniden taramaz.
+- Eklentinin oluşturduğu tüm mekânsal GeoPackage tabloları (`ada_hafizasi`, `kavsak_cozumu`, `planlama_birimi`, `plan_surumu`) `SPATIAL_INDEX=YES` ile üretilir.
+
+### Eklendi
+- Büyük katman korumaları (`5.000` nesne üstü): otomatik kural taraması duraklatılır (elle "Katmandan oku" her zaman çalışır); büyük planlarda tek tık **Hızlı çizimi aç** önerisi ve R-tree mekânsal indeksi eksik GeoPackage katmanlarında tek tık **Mekânsal indeks oluştur** uyarısı sunulur.
+
+### Düzeltildi
+- Kopyalanan, taşınan ya da yeniden adlandırılan birleşik GeoPackage dosyalarında açılır listelerin (fonksiyon kataloğu, üst grup, alt sınıf) eski dosya yoluna bağlı kalıp boş görünmesi sorunu giderildi; katman eklenirken listeler kendi GeoPackage dosyasına bağlanır.
+
 ## [1.15.1] - 2026-11-21
 
 ### Düzeltildi
