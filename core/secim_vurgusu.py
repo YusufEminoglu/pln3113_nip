@@ -463,6 +463,7 @@ class SecimVurgusu(QObject):
         self._baglar = []
         self._resim_onbellek = {}
         self._dolgulu_onbellek = {}
+        self._askida = False
         self.son_cizilen = 0  # son tuval çiziminde üste çizilen seçili nesne
         sinyaller = [(getattr(self._project, ad, None), self._uygula) for ad in ("readProject", "selectionColorChanged")
                      if destekleniyor()]
@@ -488,7 +489,14 @@ class SecimVurgusu(QObject):
             self._resim_onbellek.clear()
             projeye_uygula(self._project, self._resim_onbellek)
 
+    def askiya_al(self, acik: bool) -> None:
+        """Ultra hızlı taslak kipinde tuval sonrası GEOS taramasını geçici durdurur."""
+        self._askida = bool(acik)
+
     def _ustte_ciz(self, painter):
+        if self._askida:
+            self.son_cizilen = 0
+            return
         try:
             ayar = self._canvas.mapSettings()
             if not any(isinstance(k, QgsVectorLayer) and k.selectedFeatureCount() > 0 for k in ayar.layers()):

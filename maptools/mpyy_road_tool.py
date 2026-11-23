@@ -390,6 +390,8 @@ class MpyyYolCizimAraci(QgsMapTool):
         if self.kip == YAY and len(self.noktalar) == 2:
             self.mesaj.emit("◠ Yay için üçüncü nokta (bitiş) gerekli; iki noktayla düz yol yazılır.")
         aks = QgsGeometry.fromPolylineXY(self._aks_noktalari(self.noktalar))
+        from ..core import ultra_mod
+        taslak_kipi = ultra_mod.etkin_mi()
         try:
             aks.transform(self._donusum())
             # Aksa 0,5 m kala biten ya da 2 m kısa kalan uç aksa bağlanır.
@@ -398,19 +400,48 @@ class MpyyYolCizimAraci(QgsMapTool):
             komsular = [f.geometry() for f in self.katmanlar["Yolorta"].getFeatures(
                 QgsFeatureRequest().setFilterRect(kutu).setSubsetOfAttributes([])) if f.hasGeometry()]
             aks, baglanti = uclari_bagla(aks, komsular, UC_BIRLESME_M, UC_UZATMA_M)
-            cepler = _ucu_kapanan_cepler(self.katmanlar["Yolorta"], aks)
             from ..core.mpyy_road import geri_alma_etiketi
-            with geri_alma_etiketi():  # yol, bölme ve çevresinin yeniden kurulması tek Ctrl+Z
-                sayac = self._yaz(aks, cepler)
+            if taslak_kipi:
+                with geri_alma_etiketi():
+                    sayac = self._yaz_taslak(aks)
+            else:
+                cepler = _ucu_kapanan_cepler(self.katmanlar["Yolorta"], aks)
+                with geri_alma_etiketi():  # yol, bölme ve çevresinin yeniden kurulması tek Ctrl+Z
+                    sayac = self._yaz(aks, cepler)
         except Exception as exc:  # öğrenciye hata çubuğunda gösterilir
             self.iface.messageBar().pushCritical("MPYY Yol", f"Yol üretilemedi: {exc}")
             self._temizle()
+            return
+        if taslak_kipi:
+            ultra_mod.taslak_aks_eklendi(1)
+            self.iface.messageBar().pushInfo(
+                "MPYY Yol",
+                f"Taslak aks eklendi ({self.profil.toplam_genislik:.2f} m)"
+                + (f"; {', '.join(baglanti)}" if baglanti else "")
+                + ". Platform ve adalar 'Ağı kur' ile oluşturulur.")
+            self._yollari_tazele()
+            self._temizle()
+            self._durum()
             return
         try:
             cekirdek = ada_cekirdegi(aks, self.profil, cepler, komsular)
         except Exception:  # yolun çevresi çıkarılamazsa adalar bütün planda aranır
             cekirdek = None
         self._bildir(sayac, baglanti, cekirdek)
+
+    def _yaz_taslak(self, aks) -> dict:
+        """Ultra hızlı taslak kipinde yalnız Yolorta aksını yazar ve kesişimlerde böler."""
+        from ..core.mpyy_road import dugumlerde_bol, taslak_yol_ekle
+        from .yol_agi_izleyici import izleme_disi
+        yo = self.katmanlar["Yolorta"]
+        with izleme_disi():
+            sayac = taslak_yol_ekle(aks, self.profil, yo)
+        kutu = aks.boundingBox()
+        kutu.grow(1.0)
+        yakin = [f.id() for f in yo.getFeatures(QgsFeatureRequest().setFilterRect(kutu).setNoAttributes())]
+        with izleme_disi():
+            dugumlerde_bol(yo, yakin)
+        return sayac
 
     def _yaz(self, aks, cepler) -> dict:
         """Yolu yazar, kesişimlerde böler; yeni yolun kavşakları (refüj açıklığı, burun, kavşak

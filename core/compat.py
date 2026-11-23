@@ -12,7 +12,15 @@ import contextlib
 import sqlite3
 from pathlib import Path
 
-from qgis.core import Qgis, QgsFeatureRequest, QgsFeatureSource, QgsGeometry, QgsProviderRegistry, QgsVectorLayer
+from qgis.core import (
+    Qgis,
+    QgsFeatureRequest,
+    QgsFeatureSource,
+    QgsGeometry,
+    QgsProviderRegistry,
+    QgsVectorLayer,
+    QgsVectorSimplifyMethod,
+)
 
 if Qgis.versionInt() >= 33800:
     from qgis.PyQt.QtCore import QMetaType
@@ -226,3 +234,67 @@ def mekansal_indeks_olustur(katman) -> bool:
         return bool(dp.createSpatialIndex())
     except RuntimeError:
         return False
+
+
+def _sadelestirme_bayragi(ad: str):
+    """QgsVectorSimplifyMethod bayrağı (QGIS 3.22-3.44 ve QGIS 4 uyumlu)."""
+    for kaynak in (getattr(Qgis, "VectorRenderingSimplificationFlag", None),
+                   getattr(QgsVectorSimplifyMethod, "SimplifyHint", None),
+                   QgsVectorSimplifyMethod):
+        if kaynak is not None and hasattr(kaynak, ad):
+            return getattr(kaynak, ad)
+    return None
+
+
+SIMPLIFY_GEOMETRY = _sadelestirme_bayragi("GeometrySimplification")
+
+
+def sadelestirme_durumu_al(katman) -> dict | None:
+    """Katmanın C++ çizim geometri sadeleştirme ayarlarının anlık kopyası."""
+    if not isinstance(katman, QgsVectorLayer) or not katman.isValid() or not katman.isSpatial():
+        return None
+    m = katman.simplifyMethod()
+    return {
+        "hints": int(m.simplifyHints()),
+        "threshold": float(m.threshold()),
+        "local": bool(m.forceLocalOptimization()),
+        "max_scale": float(m.maximumScale()),
+        "algorithm": int(m.simplifyAlgorithm()) if hasattr(m, "simplifyAlgorithm") else 0,
+        "hints_raw": m.simplifyHints(),
+        "algorithm_raw": m.simplifyAlgorithm() if hasattr(m, "simplifyAlgorithm") else None,
+    }
+
+
+def sadelestirme_durumu_yukle(katman, durum: dict | None) -> bool:
+    """Saklanmış geometri sadeleştirme ayarlarını katmana geri yükler."""
+    if durum is None or not isinstance(katman, QgsVectorLayer) or not katman.isValid():
+        return False
+    m = QgsVectorSimplifyMethod(katman.simplifyMethod())
+    m.setSimplifyHints(durum["hints_raw"])
+    m.setThreshold(durum["threshold"])
+    m.setForceLocalOptimization(durum["local"])
+    m.setMaximumScale(durum["max_scale"])
+    if durum.get("algorithm_raw") is not None and hasattr(m, "setSimplifyAlgorithm"):
+        m.setSimplifyAlgorithm(durum["algorithm_raw"])
+    katman.setSimplifyMethod(m)
+    return True
+
+
+def geometri_sadelestirme_ayarla(katman, etkin: bool, esik: float = 2.0) -> bool:
+    """Katmanda C++ ekran çizimi geometri sadeleştirmesini açar (GeoPackage verisine dokunmaz)."""
+    if not isinstance(katman, QgsVectorLayer) or not katman.isValid() or not katman.isSpatial():
+        return False
+    if SIMPLIFY_GEOMETRY is None:
+        return False
+    m = QgsVectorSimplifyMethod(katman.simplifyMethod())
+    if etkin:
+        m.setSimplifyHints(SIMPLIFY_GEOMETRY)
+        m.setThreshold(float(esik))
+        m.setForceLocalOptimization(True)
+        m.setMaximumScale(1.0)
+    else:
+        yok = _sadelestirme_bayragi("NoSimplification")
+        if yok is not None:
+            m.setSimplifyHints(yok)
+    katman.setSimplifyMethod(m)
+    return True

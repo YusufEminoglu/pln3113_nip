@@ -967,19 +967,7 @@ def _yol_ekle(center: QgsGeometry, profil: YolProfili, yolorta, diger, ada_kenar
             sayac["donus_cebi"] = cep_sayisi
 
         if yolorta_yaz and yolorta is not None:
-            ozellik = {"YolTip": profil.yol_tipi, "YolGenisligi": round(profil.toplam_genislik, 2),
-                       "SolSeritSayisi": profil.serit_sayisi,
-                       "SagSeritSayisi": 0 if profil.tek_yon else profil.serit_sayisi,
-                       "SeritGenisligi": profil.serit_genisligi,
-                       "RefujGenisligi": 0.0 if profil.tek_yon else profil.refuj,
-                       "SolKaldirimGenisligi": profil.sol_kaldirim,
-                       "SagKaldirimGenisligi": profil.sag_kaldirim,
-                       "KoseYaricapi": profil.kose_yaricapi,
-                       "DonusCebi": profil.donus_cebi if profil.donus_cebi > 0 else None,
-                       # Eski planda alan yoksa _new_feature yazmaz; cep o planda daire kalır.
-                       "DonusCebiTipi": profil.donus_cebi_tipi if profil.donus_cebi > 0 else None,
-                       "DonusCebiKolGenisligi": (profil.donus_cebi_kol if profil.donus_cebi > 0 and profil.donus_cebi_tipi
-                                                 == CEKIC and profil.donus_cebi_kol > 0 else None)}
+            ozellik = _yolorta_ozellikleri(profil)
             if not yolorta.addFeature(_new_feature(yolorta, center, ozellik)):
                 raise YolYazmaHatasi("Yolorta eklenemedi.")
             sayac["Yolorta"] += 1
@@ -1004,6 +992,75 @@ def _yol_ekle(center: QgsGeometry, profil: YolProfili, yolorta, diger, ada_kenar
     for katman in katmanlar:
         katman.triggerRepaint()
     return sayac
+
+
+def _yolorta_ozellikleri(profil: YolProfili) -> dict:
+    """Yolorta nesnesine yazılan enkesit ve kavşak öznitelikleri."""
+    return {
+        "YolTip": profil.yol_tipi,
+        "YolGenisligi": round(profil.toplam_genislik, 2),
+        "SolSeritSayisi": profil.serit_sayisi,
+        "SagSeritSayisi": 0 if profil.tek_yon else profil.serit_sayisi,
+        "SeritGenisligi": profil.serit_genisligi,
+        "RefujGenisligi": 0.0 if profil.tek_yon else profil.refuj,
+        "SolKaldirimGenisligi": profil.sol_kaldirim,
+        "SagKaldirimGenisligi": profil.sag_kaldirim,
+        "KoseYaricapi": profil.kose_yaricapi,
+        "DonusCebi": profil.donus_cebi if profil.donus_cebi > 0 else None,
+        "DonusCebiTipi": profil.donus_cebi_tipi if profil.donus_cebi > 0 else None,
+        "DonusCebiKolGenisligi": (profil.donus_cebi_kol if profil.donus_cebi > 0 and profil.donus_cebi_tipi
+                                  == CEKIC and profil.donus_cebi_kol > 0 else None),
+    }
+
+
+def taslak_yol_ekle(center: QgsGeometry, profil: YolProfili, yolorta, komut: bool = True) -> dict:
+    """Ultra hızlı taslak kipinde yalnız Yolorta aksını yazar (platform, kavşak ve ada kenarı kurmaz).
+
+    Aksın bütün enkesit alanları normal yol_ekle ile aynıdır; sonrasında 'Ağı kur' (yol_agini_guncelle)
+    çalıştırılınca platform, kavşak köşeleri, ada kenarları ve adalar tek seferde üretilir.
+    """
+    hatalar = profil.dogrula()
+    if hatalar:
+        raise ValueError(" ".join(hatalar))
+    if center is None or center.isEmpty() or center.length() <= 0:
+        raise ValueError("Orta aks boş.")
+    if yolorta is None:
+        raise ValueError("Yolorta katmanı bulunamadı.")
+    if yolorta.crs().isGeographic():
+        raise ValueError(f"{yolorta.name()} coğrafi KRS'de; yol ölçüleri metre olduğu için izdüşümlü KRS gerekir.")
+    if center.isMultipart():
+        parcalar = center.asGeometryCollection()
+        if len(parcalar) != 1:
+            raise ValueError("Orta aks tek parça çizgi olmalı.")
+        center = QgsGeometry(parcalar[0])
+
+    alt = _alt(yolorta)
+    acildi = False
+    if not alt.isEditable():
+        if not alt.startEditing():
+            raise YolYazmaHatasi(f"{alt.name()} düzenlemeye açılamadı.")
+        acildi = True
+    if komut:
+        komut_ac(alt, "Taslak yol aksı")
+    komut_acik = komut
+    try:
+        if not yolorta.addFeature(_new_feature(yolorta, center, _yolorta_ozellikleri(profil))):
+            raise YolYazmaHatasi("Yolorta eklenemedi.")
+        if komut:
+            alt.endEditCommand()
+        komut_acik = False
+        if acildi:
+            _kaydedildi(alt)
+            if not alt.commitChanges():
+                raise YolYazmaHatasi(f"{alt.name()} kaydedilemedi: " + "; ".join(alt.commitErrors()))
+    except Exception:
+        if komut_acik:
+            alt.destroyEditCommand()
+        if acildi and alt.isEditable():
+            alt.rollBack()
+        raise
+    alt.triggerRepaint()
+    return {"Yolorta": 1, TASIT_YOLU: 0, REFUJ: 0, KALDIRIM: 0, "AdaKenari": 0, "taslak": True}
 
 
 def _koruma_topla(sayac: dict, sonuc: dict) -> None:

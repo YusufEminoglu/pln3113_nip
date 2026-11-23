@@ -601,6 +601,32 @@ _INDEX = _LayerIndex()
 # Yol ağı gibi toplu geometri yazımlarında Kontrol hesapları askıya alınır: her
 # changeGeometry nesneyi bütün alanlarıyla (Kontrol sanal alanı dahil) okuyabilir.
 _ASKIDA = [0]
+# Ultra hızlı taslak kipinde kullanıcı düzeyi duraklatma: öznitelik tablosu ve form
+# 0 ms GEOS yüküyle açılır; Plan Denetimi / e-Plan denetimi kontrol_etkin() ile gerçek çalışır.
+_DURAKLAT = [0]
+
+
+def _duraklatildi() -> bool:
+    return bool(_ASKIDA[0] or _DURAKLAT[0])
+
+
+def kontrol_duraklatildi_mi() -> bool:
+    return bool(_DURAKLAT[0])
+
+
+def kontrol_duraklat(acik: bool) -> None:
+    _DURAKLAT[0] = 1 if acik else 0
+
+
+@contextlib.contextmanager
+def kontrol_etkin():
+    """Duraklatılmış Kontrol işlevlerini blok boyunca geçici olarak etkinleştirir."""
+    onceki = _DURAKLAT[0]
+    _DURAKLAT[0] = 0
+    try:
+        yield
+    finally:
+        _DURAKLAT[0] = onceki
 
 
 @contextlib.contextmanager
@@ -972,7 +998,7 @@ def nip_cakisma(self_id, targets, feature, parent):
     """<h3>nip_cakisma(kendi_katman_kimliği, map(hedef_kimlik, etiket, ...))</h3>
     Nesneyle ortak alanı en az 1 m² olan nesne bulunan hedef katmanların etiketlerini
     dizi olarak döndürür. Kendi katmanında nesnenin kendisi atlanır. PLN3113 NİP eklentisi."""
-    if _ASKIDA[0] or not targets:
+    if _duraklatildi() or not targets:
         return []
     # İş parçacığı ve katman denetimi geometri hazırlığından önce: ana iş parçacığı dışında
     # bütün hedefler atlanır, sonuç boş dizidir.
@@ -1005,7 +1031,7 @@ def nip_platform_orani(platform_id, feature, parent):
     """<h3>nip_platform_orani(platform_katman_kimliği)</h3>
     Çizginin hedef poligon katmanı (yol platformu) üzerinde kalan uzunluk oranı (0-1).
     PLN3113 NİP eklentisi."""
-    if _ASKIDA[0]:
+    if _duraklatildi():
         return 1.0
     layer = _main_thread_layer(platform_id)
     if layer is None:
@@ -1027,7 +1053,7 @@ def nip_cakisma_tur(layer_id, mosaic_csv, feature, parent):
     """<h3>nip_cakisma_tur(alan_katman_kimliği, 'TürA,TürB,...')</h3>
     Birleşik şemada: nesnenin türü listedeyse, listedeki türlerden ortak alanı en az
     1 m² olan nesneler için "çakışma: Tür" etiketleri. PLN3113 NİP eklentisi."""
-    if _ASKIDA[0]:
+    if _duraklatildi():
         return []
     turler = set(str(mosaic_csv).split(","))
     kendi = feature.attribute(_TUR_ALANI) if feature is not None else None
@@ -1059,7 +1085,7 @@ def nip_cakisma_tur(layer_id, mosaic_csv, feature, parent):
 def nip_platform_orani_tur(layer_id, tur, feature, parent):
     """<h3>nip_platform_orani_tur(alan_katman_kimliği, 'DigerYolNesneleri')</h3>
     Çizginin, alan katmanındaki verilen türden poligonlar üzerinde kalan uzunluk oranı."""
-    if _ASKIDA[0]:
+    if _duraklatildi():
         return 1.0
     layer = _main_thread_layer(layer_id)
     if layer is None:
@@ -1092,6 +1118,8 @@ def nip_plan_disi_tur(layer_id, tur, feature, parent, context):
     Birleşik şemada: nesnenin, alan katmanındaki verilen türden nesnelerin (plan onama sınırı)
     dışında kalan alanı en az 1 m² mi; sınır yoksa NULL. Sınırın birleşimi bir kez kurulur.
     PLN3113 NİP eklentisi."""
+    if _DURAKLAT[0]:
+        return None
     layer = _main_thread_layer(layer_id)
     if layer is None:  # başka iş parçacığı ya da katman yok: yerleşik aggregate ile
         return _ilk_yontemle(plan_disi_olcusu(_q(layer_id), str(tur)), context)
@@ -1155,6 +1183,8 @@ def nip_eksik_tur(sinif, feature, parent, context):
     Birleşik şemada nesnenin türünün boş bırakılmış zorunlu alanları ("eksik: Ad" etiketleri).
     Kontrol ifadesindeki türe göre maddelerin aynısıdır; yalnız nesnenin türününkiler değerlendirilir.
     PLN3113 NİP eklentisi."""
+    if _DURAKLAT[0]:
+        return []
     tur = feature.attribute(_TUR_ALANI) if feature is not None else None
     if not isinstance(tur, str):
         return []  # tür boşsa hiçbir türün maddesi uymaz
@@ -1213,3 +1243,4 @@ def unregister_functions():
     _ANAHTAR_BAYT[0] = 0
     _PLAN.clear()
     _KATALOG.clear()
+    _DURAKLAT[0] = 0

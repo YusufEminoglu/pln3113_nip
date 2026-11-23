@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.15.3] - 2026-11-23
+
+### Eklendi
+- **Ultra hızlı taslak kipi (Plan Çiz):** Büyük planlarda ve 5.000 nesne üstü harici meri/kadastro katmanlarında en yüksek çizim ve harita gezinme hızı için geçici taslak kipi (`core/ultra_mod.py`).
+  - Plan katmanlarında kenarsız düz dolgu, C++ ekran geometri sadeleştirmesi (`QgsVectorSimplifyMethod`, 2 px eşik) ve 1:10.000'den uzak ölçeklerde yol platformu (`DigerYolNesneleri`) ile ada kenarı (`AdaKenari`) gizleme.
+  - 5.000 nesne üstü harici katmanlarda sembolojiye dokunmadan C++ geometri sadeleştirme ve geçici etiket gizleme.
+  - `Kontrol` sanal alanı işlevlerini (`nip_checks`), seçim vurgusu tuval sonrası GEOS taramasını, otomatik plan bilançosunu ve lejant daraltmayı geçici duraklatma (öznitelik tablosu ve form anında açılır).
+  - Taslak yol çizimi: yeni yollar yalnızca `Yolorta` aksı olarak anında eklenir (canlı yol izleyicisi duraklatılır); paneldeki **Ağı kur** düğmesiyle veya kip kapatılırken onay verilince platform, kavşaklar, ada kenarları ve adalar tek seferde kurulur.
+  - Proje kaydı (`.qgz`), pafta, e-Plan aktarımı, sürüm kaydı, düzen tasarımcısı ve Plan/e-Plan Denetimi her zaman tam stil, orijinal sadeleştirme/etiket ayarları ve tam `Kontrol` ile çalışır.
+
 ## [1.15.2] - 2026-11-23
 
 ### Değişti

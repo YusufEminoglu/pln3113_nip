@@ -230,13 +230,14 @@ def _ana_renkler(semboller):
 # ---------------------------------------------------------------------------
 # Sade semboller
 # ---------------------------------------------------------------------------
-def _alan_sembolu(dolgu, kenar, anahtar=""):
-    """Dolgulu tür: düz dolgu, ince koyu kenar. Dolgusuz tür (sınır, seyrek tarama): yalnız kenar."""
+def _alan_sembolu(dolgu, kenar, anahtar="", kenarsiz: bool = False):
+    """Dolgulu tür: düz dolgu, ince koyu kenar (``kenarsiz=True`` iken kenar çizgisi çizilmez).
+    Dolgusuz tür (sınır, seyrek tarama): yalnız kenar."""
     if dolgu is None and kenar is None:
         dolgu = _yedek_renk(anahtar)
     if dolgu is not None:
-        if dolgu.lightness() < 40 and dolgu.alpha() == 255:
-            # Koyu dolguda (yol platformu) kenar görünmez ama çok halkalı büyük poligonda çizimi uzatır.
+        if kenarsiz or (dolgu.lightness() < 40 and dolgu.alpha() == 255):
+            # Koyu dolguda (yol platformu) veya ultra taslak kipinde kenar çizgisi atlanır.
             return QgsFillSymbol.createSimple({"color": _rgba(dolgu), "outline_style": "no"})
         koyu = QColor(dolgu).darker(160)
         koyu.setAlpha(255)
@@ -267,10 +268,10 @@ def _secilmemis_sembolu(geometri):
                                          "size": "3"})
 
 
-def _tur_sembolu(geometri, tur, semboller):
+def _tur_sembolu(geometri, tur, semboller, kenarsiz: bool = False):
     dolgu, kenar = _ana_renkler(semboller)
     if geometri == QgsWkbTypes.GeometryType.PolygonGeometry:
-        return _alan_sembolu(dolgu, kenar, tur)
+        return _alan_sembolu(dolgu, kenar, tur, kenarsiz=kenarsiz)
     if geometri == QgsWkbTypes.GeometryType.LineGeometry:
         if tur == ADA_KENARI:
             return _cizgi_sembolu(kenar or dolgu or QColor("black"), "0.15")
@@ -299,12 +300,16 @@ def _tur_kurallari(renderer) -> dict:
     return out
 
 
-def _birlesik_kategoriler(sinif: str, mevcut=None, yol_tipli: bool = True) -> list:
+ULTRA_DETAY_OLCEGI = 10000
+
+
+def _birlesik_kategoriler(sinif: str, mevcut=None, yol_tipli: bool = True, ultra: bool = False) -> list:
     """Birleşik şemanın türleri (tam stilin "mpyy_tur" kuralları) için sade sembol kategorileri.
 
     Türün rengi önce katmanın şimdiki (lejant_daralt ile daraltılmış) stilinden, yani çizilmiş alt
     türden alınır (ör. orta yoğunluklu konut); türü katmanda yoksa tam stilin ilk dolgulu alt kuralından.
-    ``yol_tipli``: çizgi katmanında YolTip alanı var (Yolorta yol tipine göre ayrılır)."""
+    ``yol_tipli``: çizgi katmanında YolTip alanı var (Yolorta yol tipine göre ayrılır).
+    ``ultra``: dolgulu poligonlarda kenar çizgisi çizilmez (QPainter stroke yükü kalkar)."""
     from .nip_birlesik import SECILMEMIS_ETIKET, tam_renderer
     geometri = {"alan": QgsWkbTypes.GeometryType.PolygonGeometry, "cizgi": QgsWkbTypes.GeometryType.LineGeometry}.get(
         sinif, QgsWkbTypes.GeometryType.PointGeometry)
@@ -322,38 +327,54 @@ def _birlesik_kategoriler(sinif: str, mevcut=None, yol_tipli: bool = True) -> li
             continue
         etiket = next((k.label() for k in tam_renderer(sinif).rootRule().children()
                        if k.filterExpression() == f"\"{TUR}\" = '{tur}'"), tur)
-        sembol = _tur_sembolu(geometri, tur, kullanilan.get(tur, []) + semboller)
+        sembol = _tur_sembolu(geometri, tur, kullanilan.get(tur, []) + semboller, kenarsiz=ultra)
         kategoriler.append(QgsRendererCategory(tur, sembol, etiket))
     kategoriler.append(QgsRendererCategory("", _secilmemis_sembolu(geometri), SECILMEMIS_ETIKET))
     return kategoriler
 
 
-def sade_renderer(katman):
+def sade_renderer(katman, ultra: bool = False, kaynak=None):
     """Katmanın hızlı çizim renderer'ı; plan katmanı değilse None.
 
     Birleşik alan ve nokta: mpyy_tur'a göre kategoriler (renkler tam stilin sembollerinden). Birleşik
     çizgi: tür, yol aksında yol tipi. Resmî şemada her tür ayrı katmandır: katmanın tam stilinden tek
-    sembol; Yolorta yol tipine göre."""
+    sembol; Yolorta yol tipine göre. ``ultra=True`` iken dolgulu poligonlar kenarsız çizilir ve birleşik
+    şemada DigerYolNesneleri / AdaKenari 1:10.000'den uzak ölçeklerde atlanır."""
     from .nip_birlesik import SINIF_PROPERTY
     from .nip_workspace import MPYY_TYPE_PROPERTY
+    ref_r = kaynak if kaynak is not None else katman.renderer()
     sinif = katman.customProperty(SINIF_PROPERTY)
     alanlar = katman.fields()
     if sinif:
         yol_tipli = alanlar.indexOf("YolTip") >= 0
-        kategoriler = _birlesik_kategoriler(sinif, katman.renderer(), yol_tipli)
-        if sinif == "cizgi" and yol_tipli:
-            ifade = (f"CASE WHEN \"{TUR}\" = '{YOLORTA}' THEN '{YOLORTA}:' || coalesce(\"YolTip\", '') "
-                     f"ELSE coalesce(\"{TUR}\", '') END")
+        kategoriler = _birlesik_kategoriler(sinif, ref_r, yol_tipli, ultra=ultra)
+        if sinif == "cizgi":
+            if ultra:
+                if yol_tipli:
+                    ifade = (f"CASE WHEN \"{TUR}\" = '{ADA_KENARI}' AND @map_scale > {ULTRA_DETAY_OLCEGI} "
+                             f"THEN '__gizli__' WHEN \"{TUR}\" = '{YOLORTA}' THEN '{YOLORTA}:' || coalesce(\"YolTip\", '') "
+                             f"ELSE coalesce(\"{TUR}\", '') END")
+                else:
+                    ifade = (f"CASE WHEN \"{TUR}\" = '{ADA_KENARI}' AND @map_scale > {ULTRA_DETAY_OLCEGI} "
+                             f"THEN '__gizli__' ELSE coalesce(\"{TUR}\", '') END")
+            elif yol_tipli:
+                ifade = (f"CASE WHEN \"{TUR}\" = '{YOLORTA}' THEN '{YOLORTA}:' || coalesce(\"YolTip\", '') "
+                         f"ELSE coalesce(\"{TUR}\", '') END")
+            else:
+                ifade = TUR
+        elif sinif == "alan" and ultra:
+            ifade = (f"CASE WHEN \"{TUR}\" = 'DigerYolNesneleri' AND @map_scale > {ULTRA_DETAY_OLCEGI} "
+                     f"THEN '__gizli__' ELSE coalesce(\"{TUR}\", '') END")
         else:
             ifade = TUR
         return QgsCategorizedSymbolRenderer(ifade, kategoriler)
     tur = katman.customProperty(MPYY_TYPE_PROPERTY)
-    if not tur or katman.renderer() is None:
+    if not tur or ref_r is None:
         return None
     if tur == YOLORTA and alanlar.indexOf("YolTip") >= 0:
         return QgsCategorizedSymbolRenderer("YolTip", _yol_kategorileri(""))
-    semboller = list(katman.renderer().symbols(QgsRenderContext()))
-    return QgsSingleSymbolRenderer(_tur_sembolu(katman.geometryType(), tur, semboller))
+    semboller = list(ref_r.symbols(QgsRenderContext()))
+    return QgsSingleSymbolRenderer(_tur_sembolu(katman.geometryType(), tur, semboller, kenarsiz=ultra))
 
 
 # ---------------------------------------------------------------------------
@@ -387,8 +408,12 @@ def _adres(nesne) -> int:
     return sip.unwrapinstance(nesne) if nesne is not None else 0
 
 
-def _sade_kur(katman, sade=None) -> bool:
-    sade = sade if sade is not None else sade_renderer(katman)
+_ULTRA_STIL = [False]
+
+
+def _sade_kur(katman, sade=None, ultra: bool | None = None) -> bool:
+    u = _ULTRA_STIL[0] if ultra is None else bool(ultra)
+    sade = sade if sade is not None else sade_renderer(katman, ultra=u)
     if sade is None:
         return False
     _SADE[katman.id()] = _adres(sade)  # setRenderer'ın rendererChanged'inden önce: kendi renderer'ımız
@@ -425,11 +450,21 @@ def _yeniden_sade(lid) -> None:
             _lejanti_yenile(katman)
 
 
-def katmana_uygula(katman) -> bool:
+def katmana_uygula(katman, ultra: bool = False) -> bool:
     """Tam stili saklar (renderer ve etiket XML'i), sade renderer'ı uygular, etiketi kapatır."""
-    if katman is None or acik_mi(katman) or katman.renderer() is None:
+    if katman is None or katman.renderer() is None:
         return False
-    sade = sade_renderer(katman)
+    if acik_mi(katman):
+        # Zaten sade görünümdeyse yalnız sade/ultra renderer'ı tazelenir; saklanan tam stil korunur.
+        sakli = _renderer_yukle(katman.customProperty(RENDERER_OZELLIGI) or "")
+        sade = sade_renderer(katman, ultra=ultra, kaynak=sakli)
+        if sade is None:
+            return False
+        _sade_kur(katman, sade, ultra=ultra)
+        katman.triggerRepaint()
+        _lejanti_yenile(katman)
+        return True
+    sade = sade_renderer(katman, ultra=ultra)
     if sade is None:
         return False
     katman.setCustomProperty(RENDERER_OZELLIGI, _xml(katman.renderer()))
@@ -437,7 +472,7 @@ def katmana_uygula(katman) -> bool:
     katman.setCustomProperty(ETIKET_ACIK_OZELLIGI, bool(katman.labelsEnabled()))
     katman.setCustomProperty(OZELLIK, True)  # lejant_daralt bundan sonra sade stile dokunmaz, özelliği günceller
     _renderer_izle(katman)
-    _sade_kur(katman, sade)
+    _sade_kur(katman, sade, ultra=ultra)
     katman.setLabelsEnabled(False)
     katman.triggerRepaint()
     _lejanti_yenile(katman)
@@ -481,19 +516,21 @@ def katmani_geri_al(katman, daralt: bool = True) -> bool:
     return True
 
 
-def ac(project=None) -> int:
+def ac(project=None, ultra: bool = False) -> int:
     """Plan katmanlarını sade görünüme alır; sade görünümde olan katman sayısı."""
     project = project or QgsProject.instance()
+    _ULTRA_STIL[0] = bool(ultra)
     katmanlar = plan_katmanlari(project)
     with _kirli_kalsin(project):
         for k in katmanlar:
-            katmana_uygula(k)
+            katmana_uygula(k, ultra=ultra)
     return sum(1 for k in katmanlar if acik_mi(k))
 
 
 def kapat(project=None, daralt: bool = True) -> int:
     """Projede sade görünümdeki bütün katmanları tam stile döndürür; dönen katman sayısı."""
     project = project or QgsProject.instance()
+    _ULTRA_STIL[0] = False
     katmanlar = [k for k in project.mapLayers().values() if isinstance(k, QgsVectorLayer) and acik_mi(k)]
     with _kirli_kalsin(project):
         for k in katmanlar:
@@ -582,6 +619,7 @@ class HizliCizim(QObject):
         super().__init__(parent)
         self.iface = iface
         self.istenen = False
+        self.ultra = False
         self._askida = 0
         self._tasarimci = 0
         self._project = project or QgsProject.instance()
@@ -602,17 +640,27 @@ class HizliCizim(QObject):
         _lejanti_izle(self._project)
 
     # -- anahtar --------------------------------------------------------------------------------------
-    def ac(self) -> int:
+    def ac(self, ultra: bool | None = None) -> int:
         """Anahtar açıldı: plan katmanı sayısı (0: projede plan yok, anahtar kapalı kalır)."""
+        if ultra is not None:
+            self.ultra = bool(ultra)
         katmanlar = plan_katmanlari(self._project)
         self.istenen = bool(katmanlar)
         if self.istenen and not self._askida:
-            ac(self._project)
+            ac(self._project, ultra=self.ultra)
         return len(katmanlar)
 
     def kapat(self) -> int:
         self.istenen = False
+        self.ultra = False
         return kapat(self._project)
+
+    def ultra_ayarla(self, acik: bool) -> int:
+        """Ultra stil bayrağını günceller; açıksa geçici stili yeniler (saklanan tam stile dokunmaz)."""
+        self.ultra = bool(acik)
+        if self.istenen and not self._askida:
+            return ac(self._project, ultra=self.ultra)
+        return 0
 
     @contextlib.contextmanager
     def tam_stille(self):
@@ -631,7 +679,7 @@ class HizliCizim(QObject):
     def _surdur(self):
         self._askida = max(0, self._askida - 1)
         if not self._askida and self.istenen:
-            ac(self._project)
+            ac(self._project, ultra=self.ultra)
 
     # -- kancalar ---------------------------------------------------------------------------------------
     def _katman_yaziliyor(self, katman, eleman, belge):
@@ -647,8 +695,9 @@ class HizliCizim(QObject):
         self._durumu_birak()
 
     def _durumu_birak(self):
-        if self.istenen:
+        if self.istenen or self.ultra:
             self.istenen = False
+            self.ultra = False
             self.durumDegisti.emit(False)
 
     def _katmanlar_eklendi(self, *_):
@@ -659,7 +708,7 @@ class HizliCizim(QObject):
     def _yeni_katmanlar(self):
         with contextlib.suppress(RuntimeError):
             if self.istenen and not self._askida:
-                ac(self._project)
+                ac(self._project, ultra=self.ultra)
 
     def _tasarimci_acildi(self, *_):
         self._tasarimci += 1

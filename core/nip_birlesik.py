@@ -1202,6 +1202,9 @@ def lejanti_izle(layer: QgsVectorLayer) -> None:
         if _TOPLU[0]:  # toplu yazım sürüyor (araya olay döngüsü girdi): bitince bir kez
             timer.start()
             return
+        from .ultra_mod import etkin_mi as _ultra_etkin
+        if _ultra_etkin():  # ultra taslak kipinde lejant daraltma ertelenir; mod kapanınca bir kez çalışır
+            return
         lejant_daralt(lyr)
     _bagla(timer.timeout, calis)
     _LEJANT_ZAMANLAYICI[lid] = timer

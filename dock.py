@@ -1467,6 +1467,36 @@ class TireNipDockWidget(QDockWidget):
             "kendiliğinden kullanılır. Kapatınca tam stil ve lejant geri gelir.")
         self.chk_hizli_cizim.toggled.connect(self._on_hizli_cizim)
         lay_ciz.addWidget(self.chk_hizli_cizim)
+        from .core.ultra_mod import UltraMod
+        self._ultra_mod = UltraMod(self._hizli_cizim, self._secim_vurgusu, self.iface, self)
+        self._ultra_mod.durumDegisti.connect(self._ultra_durumu_degisti)
+        self._ultra_mod.bekleyenDegisti.connect(self._ultra_bekleyen_degisti)
+        self.chk_ultra_hizli = QCheckBox("Ultra hızlı taslak kipi")
+        self.chk_ultra_hizli.setToolTip(
+            "Büyük planda ve dev harici katmanlarda en yüksek çizim hızı: kenarsız düz dolgu, C++ geometri "
+            "sadeleştirme, 1:10.000 üstünde yol detayı gizleme, Kontrol denetimini ve otomatik yol/bilanço "
+            "güncellemesini geçici duraklatma. Çizilen yollar yalnız aks olarak eklenir; bitince Ağı kur ile "
+            "platform ve adalar tek seferde kurulur. Proje kaydı ve çıktılar her zaman tam stille yapılır.")
+        self.chk_ultra_hizli.toggled.connect(self._on_ultra_hizli)
+        lay_ciz.addWidget(self.chk_ultra_hizli)
+        self.wdg_ultra_serit = QWidget()
+        satir_ultra = QHBoxLayout(self.wdg_ultra_serit)
+        satir_ultra.setContentsMargins(0, 0, 0, 0)
+        satir_ultra.setSpacing(4)
+        self.lbl_ultra_durum = QLabel("Taslak kipi açık: yol platformu, Kontrol ve otomatik bilanço duraklatıldı.")
+        self.lbl_ultra_durum.setWordWrap(True)
+        self.lbl_ultra_durum.setStyleSheet(note_css("warn", "8pt"))
+        self.btn_ultra_agi_kur = QPushButton("Ağı kur")
+        self.btn_ultra_agi_kur.setObjectName("SecondaryButton")
+        self.btn_ultra_agi_kur.setCursor(_POINTING_HAND)
+        self.btn_ultra_agi_kur.setToolTip(
+            "Taslak kipinde çizilen bütün yol akslarından platformu, kavşakları, ada kenarlarını ve adaları "
+            "tek seferde kurar.")
+        self.btn_ultra_agi_kur.clicked.connect(self._on_ultra_agi_kur)
+        satir_ultra.addWidget(self.lbl_ultra_durum, 1)
+        satir_ultra.addWidget(self.btn_ultra_agi_kur)
+        self.wdg_ultra_serit.setVisible(False)
+        lay_ciz.addWidget(self.wdg_ultra_serit)
         from .maptools.mpyy_road_tool import ACI_ADIMLARI, aci_adimi
         satir_aci = QHBoxLayout()
         satir_aci.addWidget(QLabel("Shift açı adımı:"))
@@ -2327,10 +2357,111 @@ class TireNipDockWidget(QDockWidget):
         self.chk_hizli_cizim.blockSignals(False)
 
     def _tam_stille(self):
-        """Pafta, e-Plan aktarımı, sürüm kaydı ve ada numarası etiketi tam stille çalışır: hızlı çizim
-        açıksa önce tam stil geri gelir, iş bitince (hata olsa da) sade görünüme dönülür."""
+        """Pafta, e-Plan aktarımı, sürüm kaydı ve ada numarası etiketi tam stille ve tam Kontrol ile çalışır:
+        hızlı çizim veya ultra taslak kipi açıksa geçici tam duruma döner, iş bitince geri gelir."""
+        ultra = getattr(self, "_ultra_mod", None)
+        if ultra is not None:
+            return ultra.tam_kip()
         yonetici = getattr(self, "_hizli_cizim", None)
         return yonetici.tam_stille() if yonetici is not None else contextlib.nullcontext()
+
+    def _on_ultra_hizli(self, acik):
+        """Ultra hızlı taslak kipi anahtarı."""
+        ultra = getattr(self, "_ultra_mod", None)
+        if ultra is None:
+            return
+        if acik:
+            onceki_hizli = self.chk_hizli_cizim.isChecked()
+            onceki_canli = self.chk_mpyy_canli.isChecked()
+            try:
+                sonuc = ultra.ac(onceki_hizli=onceki_hizli, onceki_canli=onceki_canli)
+            except Exception as exc:  # öğrenciye açık mesaj
+                QMessageBox.warning(self, "Ultra hızlı taslak kipi", str(exc))
+                self._ultra_durumu_degisti(False)
+                return
+            if not sonuc["plan"] and not sonuc["harici"]:
+                self._ultra_durumu_degisti(False)
+                if self.iface:
+                    self.iface.messageBar().pushInfo(
+                        "Ultra hızlı taslak kipi",
+                        "Projede plan katmanı ya da büyük vektör katmanı yok: önce veriyi yükleyin.")
+                return
+            if sonuc["plan"]:
+                self._hizli_cizim_durumu(True)
+                self.chk_hizli_cizim.setEnabled(False)
+            self.chk_mpyy_canli.blockSignals(True)
+            self.chk_mpyy_canli.setChecked(False)
+            self.chk_mpyy_canli.setEnabled(False)
+            self.chk_mpyy_canli.blockSignals(False)
+            self._yol_izleyici.etkin(False)
+            self.wdg_ultra_serit.setVisible(True)
+            self._ultra_bekleyen_degisti(ultra.bekleyen_aks)
+            if self.iface:
+                parca = []
+                if sonuc["plan"]:
+                    parca.append(f"{sonuc['plan']} plan katmanı")
+                if sonuc["harici"]:
+                    parca.append(f"{sonuc['harici']} büyük harici katman")
+                self.iface.messageBar().pushInfo(
+                    "Ultra hızlı taslak kipi",
+                    f"Etkin ({', '.join(parca)}): yol platformu, Kontrol ve otomatik bilanço duraklatıldı.")
+        else:
+            bekleyen = ultra.kapat(hizliyi_geri_al=True)
+            self.chk_hizli_cizim.setEnabled(True)
+            self._hizli_cizim_durumu(self._hizli_cizim.istenen)
+            self.chk_mpyy_canli.setEnabled(True)
+            self.chk_mpyy_canli.blockSignals(True)
+            self.chk_mpyy_canli.setChecked(ultra.onceki_canli)
+            self.chk_mpyy_canli.blockSignals(False)
+            self._yol_izleyici.etkin(ultra.onceki_canli)
+            self.wdg_ultra_serit.setVisible(False)
+            if getattr(self, "_bilanco_eski", False) and self._bilanco_gorunur():
+                self._bilanco_sayfa_degisti()
+            if bekleyen > 0:
+                if self.iface and hasattr(self.iface, "mainWindow"):
+                    cevap = QMessageBox.question(
+                        self, "Ultra hızlı taslak kipi",
+                        f"Taslak kipinde eklenen {sayi(bekleyen)} yol aksının platformu ve adaları şimdi kurulsun mu?")
+                    if cevap == QMessageBox.StandardButton.Yes:
+                        self._on_ultra_agi_kur()
+                    else:
+                        ultra.bekleyen_sifirla()
+                        self.iface.messageBar().pushInfo(
+                            "Ultra hızlı taslak kipi",
+                            "Bekleyen aksları istediğiniz zaman Plan Çiz > Onarım > Yol Ağını Onar ile kurabilirsiniz.")
+                else:
+                    ultra.bekleyen_sifirla()
+            elif self.iface:
+                self.iface.messageBar().pushInfo("Ultra hızlı taslak kipi", "Kapatıldı; normal görünüm ve denetimler etkin.")
+
+    def _ultra_durumu_degisti(self, acik):
+        """Proje açılıp kapanınca ultra anahtarını ve bağlı kutuları sinyalsiz sıfırlar."""
+        self.chk_ultra_hizli.blockSignals(True)
+        self.chk_ultra_hizli.setChecked(bool(acik))
+        self.chk_ultra_hizli.blockSignals(False)
+        if not acik:
+            self.chk_hizli_cizim.setEnabled(True)
+            ultra = getattr(self, "_ultra_mod", None)
+            onceki_canli = ultra.onceki_canli if ultra is not None else True
+            self.chk_mpyy_canli.setEnabled(True)
+            self.chk_mpyy_canli.blockSignals(True)
+            self.chk_mpyy_canli.setChecked(onceki_canli)
+            self.chk_mpyy_canli.blockSignals(False)
+            self._yol_izleyici.etkin(onceki_canli)
+            self.wdg_ultra_serit.setVisible(False)
+
+    def _ultra_bekleyen_degisti(self, adet: int):
+        if silindi_mi(getattr(self, "lbl_ultra_durum", None)):
+            return
+        if adet > 0:
+            self.lbl_ultra_durum.setText(
+                f"Taslak kipi açık ({sayi(adet)} bekleyen yol aksı): platform ve adalar için Ağı kur düğmesine basın.")
+        else:
+            self.lbl_ultra_durum.setText(
+                "Taslak kipi açık: yol platformu, Kontrol ve otomatik bilanço duraklatıldı.")
+
+    def _on_ultra_agi_kur(self, *_):
+        self._on_mpyy_yol_onar()
 
     def _on_yol_agi_guncellendi(self, sonuc):
         if not self.iface:
@@ -2543,15 +2674,21 @@ class TireNipDockWidget(QDockWidget):
         """Plan katmanı kaydedildi: özet eskidi. Sayfa görünürse sayaç her kayıtta baştan kurulur."""
         self._bilanco_eski = True
         self._bilanco_son_kayit = time.monotonic()
+        if getattr(self, "_ultra_mod", None) is not None and self._ultra_mod.etkin:
+            return
         if self._bilanco_gorunur():
             self._bilanco_zamanlayici.start(self.BILANCO_GECIKMESI_MS)
 
     def _bilanco_zamani(self):
+        if getattr(self, "_ultra_mod", None) is not None and self._ultra_mod.etkin:
+            return
         if getattr(self, "_bilanco_eski", False) and self._bilanco_gorunur():
             self._on_bilanco()
 
     def _bilanco_sayfa_degisti(self, *_):
         """Sayfa ya da panel görünür oldu: eskimiş özet hesaplanır; son kayıttan 3 sn geçmediyse kalanı beklenir."""
+        if getattr(self, "_ultra_mod", None) is not None and self._ultra_mod.etkin:
+            return
         if not getattr(self, "_bilanco_eski", False) or not self._bilanco_gorunur():
             return
         gecen = (time.monotonic() - getattr(self, "_bilanco_son_kayit", 0.0)) * 1000.0
@@ -2719,10 +2856,12 @@ class TireNipDockWidget(QDockWidget):
         return sonuc
 
     def _on_plan_denetle(self, *_):
+        from .core.nip_checks import kontrol_etkin
         from .core.plan_denetimi import plan_denetimi
 
         def denetle():
-            return {"bulgular": plan_denetimi()}
+            with kontrol_etkin():
+                return {"bulgular": plan_denetimi()}
         try:
             sonuc = denetle()
         except Exception as exc:  # öğrenciye açık mesaj
@@ -2754,6 +2893,10 @@ class TireNipDockWidget(QDockWidget):
         if izleyici is not None:
             with contextlib.suppress(RuntimeError):
                 izleyici.etkin(False)
+        ultra = getattr(self, "_ultra_mod", None)
+        if ultra is not None:
+            with contextlib.suppress(Exception):
+                ultra.coz()
         hizli = getattr(self, "_hizli_cizim", None)
         if hizli is not None:  # sade görünüm eklentiyle gider: katmanlar tam stile döner, kancalar çözülür
             with contextlib.suppress(Exception):  # kaldırma yarıda kalmasın
@@ -3016,6 +3159,11 @@ class TireNipDockWidget(QDockWidget):
             dugme.setToolTip("Plan katmanlarını geçici sade görünüme alır; veri değişmez.")
             dugme.clicked.connect(lambda _c=False: self._hizli_cizimi_ac_oneriden(widget))
             widget.layout().addWidget(dugme)
+            if toplam_nesne > 15000:
+                dugme_u = QPushButton("Ultra taslak aç")
+                dugme_u.setToolTip("Ultra hızlı taslak kipini açar; yol platformu ve Kontrol geçici duraklatılır.")
+                dugme_u.clicked.connect(lambda _c=False: self._ultra_ac_oneriden(widget))
+                widget.layout().addWidget(dugme_u)
             bar.pushWidget(widget, Qgis.MessageLevel.Info, duration=12)
         else:
             bar.pushInfo("PLN3113 NİP", metin)
@@ -3024,6 +3172,15 @@ class TireNipDockWidget(QDockWidget):
         if silindi_mi(self) or silindi_mi(getattr(self, "chk_hizli_cizim", None)):
             return
         self.chk_hizli_cizim.setChecked(True)
+        bar = self.iface.messageBar() if self.iface else None
+        if widget is not None and bar is not None and hasattr(bar, "popWidget"):
+            with contextlib.suppress(RuntimeError):
+                bar.popWidget(widget)
+
+    def _ultra_ac_oneriden(self, widget=None) -> None:
+        if silindi_mi(self) or silindi_mi(getattr(self, "chk_ultra_hizli", None)):
+            return
+        self.chk_ultra_hizli.setChecked(True)
         bar = self.iface.messageBar() if self.iface else None
         if widget is not None and bar is not None and hasattr(bar, "popWidget"):
             with contextlib.suppress(RuntimeError):
@@ -3140,6 +3297,8 @@ class TireNipDockWidget(QDockWidget):
         except Exception as exc:  # öğrenciye açık mesaj
             QMessageBox.warning(self, "Yol ağı", str(exc))
             return
+        if getattr(self, "_ultra_mod", None) is not None:
+            self._ultra_mod.bekleyen_sifirla()
         self._on_yol_agi_guncellendi(sonuc)
         self._ag_durumunu_goster(zorla=True)
 
@@ -3163,15 +3322,20 @@ class TireNipDockWidget(QDockWidget):
     def _on_eplan_denetim(self, *_):
         from .core.arayuz import hata_goster
         from .core.eplan_denetim import eplan_on_denetim
+        from .core.nip_checks import kontrol_etkin
+
+        def denetle():
+            with kontrol_etkin():
+                return eplan_on_denetim()
         try:
-            sonuc = eplan_on_denetim()
+            sonuc = denetle()
         except (ValueError, RuntimeError) as exc:  # öğrenciye açık mesaj (ör. veritabanı bulunamadı)
             QMessageBox.warning(self, "e-Plan ön denetimi", str(exc))
             return None
         except Exception as exc:  # beklenmeyen hata: kısa ileti, iz günlüğe
             hata_goster(self, "e-Plan ön denetimi", exc)
             return None
-        return self._denetim_penceresini_ac(sonuc, eplan_on_denetim, "e-Plan ön denetimi")
+        return self._denetim_penceresini_ac(sonuc, denetle, "e-Plan ön denetimi")
 
     def _on_birlesik_aktar(self):
         from .algorithms.alg_birlesik_disa_aktar import dosyadan_katmanlar, kaydedilmemis_metni
