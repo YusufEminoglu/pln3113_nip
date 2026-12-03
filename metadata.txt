@@ -4,7 +4,7 @@ qgisMinimumVersion=3.22
 plugin_dependencies=MPYY Studio
 qgisMaximumVersion=4.99
 description=Turkish-language studio for 1/5000 master plans (Nazım İmar Planı) in Turkey: population and MPYY amenity standards, DOP land readjustment, urban morphology, space syntax and accessibility.
-version=1.15.3
+version=1.15.4
 author=Geophilo
 email=yusuf.eminoglu@deu.edu.tr
 about=PLN3113 NİP ve Kentsel Analiz Stüdyosu, 1/5000 Nazım İmar Planı çalışmasının analiz ve hesap yükünü tek bir panelde toplar. MPYY normlarına, 3194 sayılı İmar Kanunu 18. maddeye ve PlanX kentsel analitik motoruna dayanır; şehir planlama stüdyoları, öğrenciler ve araştırmacılar için hazırlanmıştır.
@@ -23,6 +23,7 @@ hasProcessingProvider=yes
 license=GPL-2.0-or-later
 icon=icons/icon.png
 changelog=
+    1.15.4 - Plan ölçeği desteği (1/5.000, 1/10.000, 1/25.000): Veritabanı ve Plan Çiz sayfaları ile NİP Çizim Veritabanı Processing aracına ölçek seçimi eklendi (varsayılan 1/5.000 korunur). Harita birimli merkez sembolleri, taramalar, sınır desenleri, sınır yazıları ve ada numaraları seçilen ölçeğe göre ölçeklenir; kâğıt birimindeki (mm) çizgiler değişmez. Yol genişlik sembolü ve Ultra Hızlı Taslak Kipi görünürlük eşikleri ölçeğe uyarlanır; pafta üretimi seçilen ölçekte çalışır ve ölçek bilgisi GeoPackage ile projede saklanır.
     1.15.3 - Ultra hızlı taslak kipi (Plan Çiz): büyük planlarda ve 5000 nesne üstü harici kadastro/meri katmanlarında en yüksek çizim ve gezinme hızı. Plan katmanlarında kenarsız düz dolgu, C++ geometri sadeleştirme (QgsVectorSimplifyMethod) ve 1:10.000 üstü ölçekte yol platformu/ada kenarı gizleme; büyük harici katmanlarda sembolojiyi bozmadan C++ sadeleştirme ve geçici etiket gizleme; Kontrol sanal alanı, seçim vurgusu GEOS taraması, otomatik bilanço ve lejant daraltma geçici duraklatma; taslak yol çizimiyle yeni yollar yalnız aks olarak anında eklenir, bitince Ağı kur düğmesiyle platform ve adalar tek seferde kurulur. Proje kaydı, pafta, e-Plan aktarımı, sürüm kaydı ve Plan Denetimi her zaman tam stil ve tam Kontrol ile çalışır.
     1.15.2 - Büyük plan ve meri plan performansı: panel açılışında gizli sekmeler taranmaz, kurallar tablosu tek sütunda uniqueValues ile (çok sütunda geometrisiz ve Kontrol hesaplatmadan) okunur, DOP sınıfı sütunu kalıcı widget yerine delegate ile çalışır, tema renkleri ve lejant imzası önbelleklenir, seçim vurgusu seçim yokken erken çıkar, yol ağı durumu arka planda QgsTask ile denetlenir, canlı yol izleyicisi salt okunur planda aksları okumaz. Büyük katmanlarda (5000 nesne üstü) otomatik kural taraması duraklatılır, hızlı çizim ve eksik GeoPackage R-tree mekânsal indeksi için tek tık öneri sunulur; eklentinin ürettiği tüm GeoPackage tabloları mekânsal indeksli oluşur. Düzeltme: kopyalanan veya yeniden adlandırılan birleşik GeoPackage dosyalarının form açılır listeleri kendi dosyasına bağlanır.
     1.15.1 - Plan Çiz: alt türü seçilmemiş teknik altyapı, içme suyu ve atıksu adaları haritada görünmüyor, seçim ve bilgi aracında da çıkmıyordu (ada silinmemişti, stil çizmiyordu); artık türün e-Plan sembolüyle çizilir, eski projelerde de açılışta düzelir. Hızlı palete Teknik altyapı grubu: su deposu, içme suyu arıtma ve terfi, atıksu arıtma ve terfi, haberleşme (alt tür kodu yazılır).

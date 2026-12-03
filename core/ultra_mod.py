@@ -225,13 +225,14 @@ class UltraMod(QObject):
                 geometri_sadelestirme_ayarla(k, True, esik=ULTRA_SADELESTIRME_ESIGI)
                 tur = k.customProperty(MPYY_TYPE_PROPERTY)
                 if tur in _RESMI_DETAY_TURLERI and yedek["olcek"] is None:
+                    from .plan_olcegi import katman_olcegi, ultra_detay_olcegi_hesapla
                     yedek["olcek"] = (
                         bool(k.hasScaleBasedVisibility()),
                         float(k.minimumScale()),
                         float(k.maximumScale()),
                     )
                     k.setScaleBasedVisibility(True)
-                    k.setMinimumScale(float(ULTRA_DETAY_OLCEGI))
+                    k.setMinimumScale(float(ultra_detay_olcegi_hesapla(katman_olcegi(k, self._project))))
                     k.setMaximumScale(0.0)
                 k.triggerRepaint()
             for k in harici_k:

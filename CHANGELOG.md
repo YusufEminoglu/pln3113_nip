@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.15.4] - 2026-12-03
+
+### Eklendi
+- **Plan ölçeği desteği (`1/5.000`, `1/10.000`, `1/25.000`):** Veritabanı ve Plan Çiz sayfaları ile NİP Çizim Veritabanı Processing aracına ölçek seçimi eklendi (`core/plan_olcegi.py`; varsayılan `1/5.000` ve tüm mevcut projeler aynen korunur).
+  - Harita birimli (`MetersInMapUnits` / `MapUnits`) merkez sembolleri, taramalar, sınır desenleri, sınır yazıları ve ada numaraları seçilen ölçekle orantılı ölçeklenir; kâğıt birimindeki (`mm`) çizgiler korunur.
+  - Yol genişlik sembolü ve Ultra Hızlı Taslak Kipi görünürlük eşikleri ölçeğe uyarlanır (`1/25.000` planda sırasıyla `75.000` ve `50.000`).
+  - Plan Çiz'de ölçek değiştirildiğinde açık planın sembolleri ve etiketleri canlı olarak güncellenir; paftalar seçilen ölçekte üretilir.
+  - Seçilen ölçek GeoPackage `mpyy_metadata` tablosunda ve QGIS projesinde saklanır, yeniden açıldığında ve resmî MPYY 1.1.7 dışa aktarımında hatırlanır.
+
 ## [1.15.3] - 2026-11-23
 
 ### Eklendi

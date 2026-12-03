@@ -122,13 +122,13 @@ def numarala(project=None, onek: str = "", bolge_katmani=None, bolge_alani: str 
             "katmanlar": len(katmanlar)}
 
 
-def etiket_kur(katman) -> None:
+def etiket_kur(katman, olcek: int | None = None) -> None:
     """Ada numarası etiketi (ada ortasında, 3 mm, beyaz haleli); katmandaki öbür etiket kuralları korunur."""
-    from qgis.core import (Qgis, QgsPalLayerSettings, QgsRuleBasedLabeling, QgsTextBufferSettings, QgsTextFormat,
-                           QgsVectorLayerSimpleLabeling)
+    from qgis.core import (Qgis, QgsPalLayerSettings, QgsProject, QgsRuleBasedLabeling, QgsTextBufferSettings,
+                           QgsTextFormat, QgsVectorLayerSimpleLabeling)
     from qgis.PyQt.QtGui import QColor, QFont
 
-    from .sld_font_markers import PLAN_OLCEGI
+    from .plan_olcegi import katman_olcegi, olcek_gecerli
     if katman is None or katman.fields().indexOf(ADA_NO) < 0:
         return
     mevcut = katman.labeling() if katman.labelsEnabled() else None
@@ -141,7 +141,8 @@ def etiket_kur(katman) -> None:
         kok = QgsRuleBasedLabeling.Rule(None)
         if isinstance(mevcut, QgsVectorLayerSimpleLabeling):
             kok.appendChild(QgsRuleBasedLabeling.Rule(QgsPalLayerSettings(mevcut.settings())))
-    carpan = PLAN_OLCEGI / 1000.0
+    secili = olcek_gecerli(olcek) if olcek is not None else katman_olcegi(katman, QgsProject.instance())
+    carpan = secili / 1000.0
     ayar = QgsPalLayerSettings()
     ayar.fieldName = ADA_NO
     ayar.placement = Qgis.LabelPlacement.OverPoint

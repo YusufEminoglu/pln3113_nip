@@ -34,6 +34,7 @@ NO_THREADING = (Qgis.ProcessingAlgorithmFlag.NoThreading if hasattr(Qgis, "Proce
 class NipWorkspaceAlgorithm(QgsProcessingAlgorithm):
     OUTPUT_GPKG = 'OUTPUT_GPKG'
     SCHEMA_TYPE = 'SCHEMA_TYPE'
+    PLAN_SCALE = 'PLAN_SCALE'
     CRS = 'CRS'
     LOAD_LAYERS = 'LOAD_LAYERS'
     RESULT_PATH = 'RESULT_PATH'
@@ -46,6 +47,8 @@ class NipWorkspaceAlgorithm(QgsProcessingAlgorithm):
     ]
     SCHEMA_TYPES = (SCHEMA_MPYY_117, SCHEMA_YEREL_NIP, SCHEMA_BIRLESIK)
     SCHEMA_NAMES = ("Resmî MPYY 1.1.7 XSD", "Yerel / Klasik NİP (1/5000)", "Birleşik MPYY 1.1.7")
+    SCALE_OPTIONS = ('1/5.000', '1/10.000', '1/25.000')
+    SCALE_VALUES = (5000, 10000, 25000)
 
     def name(self):
         return 'nip_workspace_generator'
@@ -99,6 +102,15 @@ class NipWorkspaceAlgorithm(QgsProcessingAlgorithm):
             )
         )
         self.addParameter(
+            QgsProcessingParameterEnum(
+                self.PLAN_SCALE,
+                'Plan Ölçeği',
+                options=list(self.SCALE_OPTIONS),
+                defaultValue=0,
+                optional=True
+            )
+        )
+        self.addParameter(
             QgsProcessingParameterCrs(
                 self.CRS,
                 'Koordinat Referans Sistemi (KRS)',
@@ -122,6 +134,7 @@ class NipWorkspaceAlgorithm(QgsProcessingAlgorithm):
     def processAlgorithm(self, parameters, context, feedback):
         output_file = self.parameterAsFileOutput(parameters, self.OUTPUT_GPKG, context)
         schema_idx = self.parameterAsEnum(parameters, self.SCHEMA_TYPE, context)
+        scale_idx = self.parameterAsEnum(parameters, self.PLAN_SCALE, context)
         crs = self.parameterAsCrs(parameters, self.CRS, context)
         load_layers = self.parameterAsBool(parameters, self.LOAD_LAYERS, context)
 
@@ -136,21 +149,23 @@ class NipWorkspaceAlgorithm(QgsProcessingAlgorithm):
         schema_idx = schema_idx if 0 <= schema_idx < len(self.SCHEMA_TYPES) else 0
         schema_type = self.SCHEMA_TYPES[schema_idx]
         schema_name = self.SCHEMA_NAMES[schema_idx]
+        scale_idx = scale_idx if 0 <= scale_idx < len(self.SCALE_VALUES) else 0
+        olcek = 5000 if schema_type == SCHEMA_YEREL_NIP else self.SCALE_VALUES[scale_idx]
 
         feedback.pushInfo(f"NİP Çizim Veritabanı üretiliyor: {output_file}")
-        feedback.pushInfo(f"Şablon Türü: {schema_name} | KRS: {crs.authid() or crs.description()}...")
+        feedback.pushInfo(f"Şablon Türü: {schema_name} | Ölçek: 1/{olcek} | KRS: {crs.authid() or crs.description()}...")
 
         try:
-            created_path = create_nip_workspace(output_file, crs=crs, schema_type=schema_type)
+            created_path = create_nip_workspace(output_file, crs=crs, schema_type=schema_type, olcek=olcek)
         except (ValueError, FileExistsError) as e:  # coğrafi KRS, var olan dosya: ileti olduğu gibi
             raise QgsProcessingException(str(e)) from e
         except (RuntimeError, OSError) as e:
             raise QgsProcessingException(f"Veritabanı oluşturulamadı: {e}") from e
-        feedback.pushInfo("Veritabanı, lookup tabloları ve stiller başarıyla yazıldı.")
+        feedback.pushInfo("Veritabanı, lookup tabloları ve stiller yazıldı.")
 
         if load_layers and context.project():
             feedback.pushInfo("Katmanlar ve nitelik ilişkileri QGIS projesine yükleniyor...")
-            load_nip_layers(created_path, project=context.project(), schema_type=schema_type)
+            load_nip_layers(created_path, project=context.project(), schema_type=schema_type, olcek=olcek)
 
         return {
             self.RESULT_PATH: created_path

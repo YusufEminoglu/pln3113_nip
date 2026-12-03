@@ -132,9 +132,10 @@ class BirlesikDisaAktarAlgorithm(QgsProcessingAlgorithm):
                     f"Var olan çıktı dosyası silinemedi ({exc.strerror}); dosya başka bir programda açık olabilir."
                 ) from exc
 
+        from ..core.plan_olcegi import gpkg_olcegi
         katmanlar = {s: _stilsiz(f"{kaynak}|layername={spec['tablo']}") for s, spec in SINIFLAR.items()}
         crs = katmanlar["alan"].crs()
-        create_mpyy_117_workspace(hedef, crs=crs, ek_alanlar=False)
+        create_mpyy_117_workspace(hedef, crs=crs, ek_alanlar=False, olcek=gpkg_olcegi(kaynak))
 
         aktarilan = atlanan = eksik = 0
         sayac = {}

@@ -1172,6 +1172,17 @@ class TireNipDockWidget(QDockWidget):
         self.cmb_db_schema.currentIndexChanged.connect(self._on_db_schema_changed)
         form_db.addRow("Şema:", self.cmb_db_schema)
 
+        from .core.plan_olcegi import PLAN_OLCEKLERI, VARSAYILAN_OLCEK, olcek_etiketi
+        self.cmb_db_olcek = QComboBox()
+        for o in PLAN_OLCEKLERI:
+            self.cmb_db_olcek.addItem(olcek_etiketi(o), o)
+        self.cmb_db_olcek.setCurrentIndex(self.cmb_db_olcek.findData(VARSAYILAN_OLCEK))
+        self.cmb_db_olcek.setToolTip(
+            "Plan ölçeği: merkez sembolleri, taramalar, sınır yazıları ve paftalar bu ölçeğe göre kurulur "
+            "(MPYY Ek-1e). Yerel şablon yalnız 1/5.000 içindir.")
+        self.cmb_db_olcek.currentIndexChanged.connect(self._on_db_olcek_changed)
+        form_db.addRow("Ölçek:", self.cmb_db_olcek)
+
         path_box = QHBoxLayout()
         self.txt_db_path = QLineEdit()
         self.txt_db_path.setPlaceholderText("C:/Projeler/1_5000_Nazim_Imar_Plani.gpkg")
@@ -1279,10 +1290,24 @@ class TireNipDockWidget(QDockWidget):
         self.schema_html.setText(metin)
         if schema_type == SCHEMA_BIRLESIK:
             self.chk_db_setup_relations.setEnabled(False)
+            self.cmb_db_olcek.setEnabled(True)
             return
         if schema_type == SCHEMA_YEREL_NIP:
             self.chk_db_setup_relations.setEnabled(True)
             self.chk_db_setup_relations.setChecked(True)
+            idx = self.cmb_db_olcek.findData(5000)
+            if idx >= 0:
+                self.cmb_db_olcek.setCurrentIndex(idx)
+            self.cmb_db_olcek.setEnabled(False)
+            return
+        self.cmb_db_olcek.setEnabled(True)
+
+    def _on_db_olcek_changed(self, _index=0):
+        from .core.plan_olcegi import varsayilan_dosya_guncelle
+        olcek = self.cmb_db_olcek.currentData() or 5000
+        guncel = varsayilan_dosya_guncelle(self.txt_db_path.text().strip(), olcek)
+        if guncel and guncel != self.txt_db_path.text().strip():
+            self.txt_db_path.setText(guncel)
 
     def _browse_db_path(self):
         filename, _ = QFileDialog.getSaveFileName(
@@ -1331,10 +1356,12 @@ class TireNipDockWidget(QDockWidget):
         apply_styles = self.chk_db_apply_styles.isChecked()
         setup_forms = self.chk_db_setup_forms.isChecked()
         setup_relations = self.chk_db_setup_relations.isChecked()
+        from .core.plan_olcegi import olcek_etiketi
+        olcek = 5000 if schema_type == SCHEMA_YEREL_NIP else int(self.cmb_db_olcek.currentData() or 5000)
 
         try:
             self.btn_create_db.setEnabled(False)
-            create_nip_workspace(gpkg_path, crs=crs, schema_type=schema_type)
+            create_nip_workspace(gpkg_path, crs=crs, schema_type=schema_type, olcek=olcek)
 
             loaded_names = []
             if load_layers:
@@ -1342,16 +1369,19 @@ class TireNipDockWidget(QDockWidget):
                     gpkg_path,
                     project=QgsProject.instance(),
                     schema_type=schema_type,
+                    olcek=olcek,
                     apply_styles=apply_styles,
                     setup_forms=setup_forms,
                     setup_relations=setup_relations
                 )
                 loaded_names = list(layers_dict.keys())
+                if hasattr(self, "cmb_plan_olcek"):
+                    self._plan_olcegi_kutusunu_yaz(olcek)
 
             schema_name = {SCHEMA_MPYY_117: "Resmî MPYY 1.1.7 XSD", SCHEMA_BIRLESIK: "Birleşik MPYY 1.1.7"}.get(
                 schema_type, "PLN3113 Yerel NİP (MpyyNipDB)")
             msg = (
-                f"1/5000 NİP çizim veritabanı ({schema_name}) oluşturuldu.\n\n"
+                f"{olcek_etiketi(olcek)} NİP çizim veritabanı ({schema_name}) oluşturuldu.\n\n"
                 f"Dosya: {gpkg_path}\n"
                 f"Koordinat sistemi: {crs_adi}\n"
             )
@@ -1878,15 +1908,27 @@ class TireNipDockWidget(QDockWidget):
         lay_bil.addWidget(self.btn_bilanco_rapor)
         lay_bil.addWidget(self.btn_erisim)
 
-        # 1/5000 pafta: plan sınırını kaplayan paftalar, her biri PDF ve QGIS düzeni.
+        # Plan ölçeği ve pafta: plan sınırını kaplayan paftalar, her biri PDF ve QGIS düzeni.
         box_pafta = QGroupBox("7. Çıktı ve sürümler")
-        box_pafta.setToolTip("Plan onama sınırını (yoksa planın kapsamını) 1/5000'de kaplayan paftalar: harita, "
-                             "lejant (yalnız çizilen türler), kuzey oku, ölçek çubuğu ve künye. Her pafta PDF olarak "
-                             "yazılır ve Düzen Yöneticisi'ne eklenir, orada elle düzenlenebilir.")
+        box_pafta.setToolTip("Plan onama sınırını (yoksa planın kapsamını) seçilen ölçekte kaplayan paftalar: "
+                             "harita, lejant (yalnız çizilen türler), kuzey oku, ölçek çubuğu ve künye. Her pafta "
+                             "PDF olarak yazılır ve Düzen Yöneticisi'ne eklenir, orada elle düzenlenebilir.")
         lay_pafta_dis = QVBoxLayout(box_pafta)
         lay_pafta_dis.setSpacing(4)
         lay_pafta = QHBoxLayout()
         lay_pafta.setSpacing(4)
+        from .core.plan_olcegi import PLAN_OLCEKLERI, olcek_etiketi, proje_olcegi
+        self.cmb_plan_olcek = QComboBox()
+        for o in PLAN_OLCEKLERI:
+            self.cmb_plan_olcek.addItem(olcek_etiketi(o), o)
+        self._plan_olcegi_kutusunu_yaz(proje_olcegi(QgsProject.instance()))
+        self.cmb_plan_olcek.setToolTip(
+            "Plan ve pafta ölçeği: değişince açık planın sembolleri, taramaları, sınır yazıları ve ada "
+            "numaraları seçilen ölçeğe uyarlanır; paftalar bu ölçekte üretilir.")
+        self.cmb_plan_olcek.currentIndexChanged.connect(self._on_plan_olcek_degisti)
+        QgsProject.instance().readProject.connect(self._plan_olcegi_proje_degisti)
+        QgsProject.instance().cleared.connect(self._plan_olcegi_proje_degisti)
+        QgsProject.instance().layersAdded.connect(self._plan_olcegi_proje_degisti)
         self.cmb_pafta_kagit = QComboBox()
         for kagit in ("A0", "A1", "A2", "A3"):
             for yon, yatay in (("yatay", True), ("dikey", False)):
@@ -1897,7 +1939,13 @@ class TireNipDockWidget(QDockWidget):
         self.btn_pafta.setObjectName("SecondaryButton")
         self.btn_pafta.setCursor(_POINTING_HAND)
         self.btn_pafta.clicked.connect(self._on_pafta)
+        lay_olcek = QHBoxLayout()
+        lay_olcek.setSpacing(4)
+        lay_olcek.addWidget(QLabel("Ölçek:"))
+        lay_olcek.addWidget(self.cmb_plan_olcek, 1)
+        lay_pafta.addWidget(QLabel("Kağıt:"))
         lay_pafta.addWidget(self.cmb_pafta_kagit, 1)
+        lay_pafta_dis.addLayout(lay_olcek)
         lay_pafta_dis.addLayout(lay_pafta)
         lay_pafta_dis.addWidget(self.btn_pafta)
         # Plan sürümleri: planın o anki hali ayrı bir GeoPackage; şimdiki planla karşılaştırma.
@@ -2912,6 +2960,10 @@ class TireNipDockWidget(QDockWidget):
         for sinyal in (QgsProject.instance().readProject, QgsProject.instance().cleared):
             with contextlib.suppress(TypeError, RuntimeError):
                 sinyal.disconnect(self._ilce_proje_degisti)
+        for sinyal in (QgsProject.instance().readProject, QgsProject.instance().cleared,
+                       QgsProject.instance().layersAdded):
+            with contextlib.suppress(TypeError, RuntimeError):
+                sinyal.disconnect(self._plan_olcegi_proje_degisti)
         if self.iface:
             canvas = self.iface.mapCanvas()
             with contextlib.suppress(TypeError, RuntimeError):
@@ -3024,6 +3076,48 @@ class TireNipDockWidget(QDockWidget):
         for k in pa.ada_katmanlari():
             k.triggerRepaint()
 
+    def _plan_olcegi_kutusunu_yaz(self, olcek: int) -> None:
+        from .core.plan_olcegi import olcek_etiketi, olcek_gecerli
+        deger = olcek_gecerli(olcek)
+        eski = self.cmb_plan_olcek.blockSignals(True)
+        try:
+            idx = self.cmb_plan_olcek.findData(deger)
+            if idx < 0:
+                self.cmb_plan_olcek.addItem(olcek_etiketi(deger), deger)
+                idx = self.cmb_plan_olcek.findData(deger)
+            if idx >= 0:
+                self.cmb_plan_olcek.setCurrentIndex(idx)
+        finally:
+            self.cmb_plan_olcek.blockSignals(eski)
+
+    def _secili_plan_olcegi(self) -> int:
+        from .core.plan_olcegi import olcek_gecerli
+        return olcek_gecerli(self.cmb_plan_olcek.currentData()) if hasattr(self, "cmb_plan_olcek") else 5000
+
+    def _plan_olcegi_proje_degisti(self, *_):
+        if silindi_mi(self):
+            for sinyal in (QgsProject.instance().readProject, QgsProject.instance().cleared,
+                           QgsProject.instance().layersAdded):
+                with contextlib.suppress(TypeError, RuntimeError):
+                    sinyal.disconnect(self._plan_olcegi_proje_degisti)
+            return
+        from .core.plan_olcegi import proje_olcegi
+        self._plan_olcegi_kutusunu_yaz(proje_olcegi(QgsProject.instance()))
+
+    def _on_plan_olcek_degisti(self, _index=0):
+        from .core.plan_olcegi import olcek_etiketi, plan_olcegini_uygula
+        olcek = self._secili_plan_olcegi()
+        try:
+            with self._tam_stille():
+                guncellenen = plan_olcegini_uygula(olcek, QgsProject.instance())
+        except Exception as exc:
+            QMessageBox.warning(self, "Plan ölçeği", str(exc))
+            return
+        if self.iface and guncellenen:
+            self.iface.messageBar().pushInfo(
+                "Plan ölçeği",
+                f"Plan ölçeği {olcek_etiketi(olcek)} olarak güncellendi ({sayi(guncellenen)} katman).")
+
     def _on_pafta(self, *_):
         from .core.pafta import paftalari_yaz
         klasor = QFileDialog.getExistingDirectory(self, "Paftaların yazılacağı klasör")
@@ -3031,8 +3125,9 @@ class TireNipDockWidget(QDockWidget):
             return
         try:
             kagit, yatay = self.cmb_pafta_kagit.currentData()
+            olcek = self._secili_plan_olcegi()
             with self._tam_stille():  # hızlı çizim açıksa pafta yine tam stille
-                yazilan = paftalari_yaz(QgsProject.instance(), klasor, olcek=5000, kagit=kagit, yatay=yatay)
+                yazilan = paftalari_yaz(QgsProject.instance(), klasor, olcek=olcek, kagit=kagit, yatay=yatay)
         except Exception as exc:  # öğrenciye açık mesaj
             QMessageBox.warning(self, "Pafta", str(exc))
             return

@@ -105,12 +105,18 @@ def genislik_sembolu() -> QgsLineSymbol:
 EN_UZAK_OLCEK = 15000
 
 
-def sembol_kurali(tur_suzgeci: str = "") -> QgsRuleBasedRenderer.Rule:
-    return QgsRuleBasedRenderer.Rule(genislik_sembolu(), 0, EN_UZAK_OLCEK, sembol_suzgeci(tur_suzgeci),
+def en_uzak_olcek(olcek: int = 5000) -> int:
+    """Plan ölçeğine göre yol genişlik sembolünün görüneceği en uzak ölçek (1/5000'de 15.000)."""
+    from .plan_olcegi import yol_genislik_en_uzak_olcek
+    return yol_genislik_en_uzak_olcek(olcek)
+
+
+def sembol_kurali(tur_suzgeci: str = "", olcek: int = 5000) -> QgsRuleBasedRenderer.Rule:
+    return QgsRuleBasedRenderer.Rule(genislik_sembolu(), 0, en_uzak_olcek(olcek), sembol_suzgeci(tur_suzgeci),
                                      SEMBOL_ETIKETI)
 
 
-def sembol_kurali_ekle(layer, tur_suzgeci: str = "") -> None:
+def sembol_kurali_ekle(layer, tur_suzgeci: str = "", olcek: int = 5000) -> None:
     """Katmanın stiline sembol kuralını ekler (kural tabanlı değilse çevrilir); varsa yeniler."""
     renderer = layer.renderer()
     if renderer is None:
@@ -124,7 +130,7 @@ def sembol_kurali_ekle(layer, tur_suzgeci: str = "") -> None:
     for kural in list(kok.children()):
         if kural.label() == SEMBOL_ETIKETI:
             kok.removeChild(kural)
-    kok.appendChild(sembol_kurali(tur_suzgeci))
+    kok.appendChild(sembol_kurali(tur_suzgeci, olcek=olcek))
     en_uste_al(renderer)
 
 
@@ -173,10 +179,11 @@ def _etiket(ifade: str, yer: str, boy: str):
     return ayar
 
 
-def etiket_kurallari(tur_suzgeci: str = ""):
+def etiket_kurallari(tur_suzgeci: str = "", olcek: int = 5000):
     """Tam kısım (sol orta) ve küsurat (sağ üstte, altı çizili; tam sayıda 00) etiket kuralları."""
     from qgis.core import QgsRuleBasedLabeling
     suzgec = sembol_suzgeci(tur_suzgeci)
+    sinir = en_uzak_olcek(olcek)
     # Etiket kutusu metnin yazı yüksekliğiyle ortalanır; rakam yüksekliği boyun ~0,72'si.
     tam = _etiket(f"to_string(floor({_W}))",
                   f"translate({_MERKEZ}, -0.19 * {_D}, 0)", f"0.47 * {_D}")
@@ -187,16 +194,16 @@ def etiket_kurallari(tur_suzgeci: str = ""):
         kural = QgsRuleBasedLabeling.Rule(ayar)
         kural.setFilterExpression(suzgec + ek)
         kural.setDescription(ad)
-        kural.setMinimumScale(EN_UZAK_OLCEK)  # sembolün kendisiyle aynı ölçek sınırı
+        kural.setMinimumScale(sinir)  # sembolün kendisiyle aynı ölçek sınırı
         out.append(kural)
     return out
 
 
-def etiketleri_kur(layer, tur_suzgeci: str = "") -> None:
+def etiketleri_kur(layer, tur_suzgeci: str = "", olcek: int = 5000) -> None:
     """Katmanın etiketlemesini sembol yazılarına ayarlar (başka etiket yoksa)."""
     from qgis.core import QgsRuleBasedLabeling
     kok = QgsRuleBasedLabeling.Rule(None)
-    for kural in etiket_kurallari(tur_suzgeci):
+    for kural in etiket_kurallari(tur_suzgeci, olcek=olcek):
         kok.appendChild(kural)
     layer.setLabeling(QgsRuleBasedLabeling(kok))
     layer.setLabelsEnabled(True)

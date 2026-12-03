@@ -342,20 +342,22 @@ def sade_renderer(katman, ultra: bool = False, kaynak=None):
     şemada DigerYolNesneleri / AdaKenari 1:10.000'den uzak ölçeklerde atlanır."""
     from .nip_birlesik import SINIF_PROPERTY
     from .nip_workspace import MPYY_TYPE_PROPERTY
+    from .plan_olcegi import katman_olcegi, ultra_detay_olcegi_hesapla
     ref_r = kaynak if kaynak is not None else katman.renderer()
     sinif = katman.customProperty(SINIF_PROPERTY)
     alanlar = katman.fields()
+    detay_olcegi = ultra_detay_olcegi_hesapla(katman_olcegi(katman))
     if sinif:
         yol_tipli = alanlar.indexOf("YolTip") >= 0
         kategoriler = _birlesik_kategoriler(sinif, ref_r, yol_tipli, ultra=ultra)
         if sinif == "cizgi":
             if ultra:
                 if yol_tipli:
-                    ifade = (f"CASE WHEN \"{TUR}\" = '{ADA_KENARI}' AND @map_scale > {ULTRA_DETAY_OLCEGI} "
+                    ifade = (f"CASE WHEN \"{TUR}\" = '{ADA_KENARI}' AND @map_scale > {detay_olcegi} "
                              f"THEN '__gizli__' WHEN \"{TUR}\" = '{YOLORTA}' THEN '{YOLORTA}:' || coalesce(\"YolTip\", '') "
                              f"ELSE coalesce(\"{TUR}\", '') END")
                 else:
-                    ifade = (f"CASE WHEN \"{TUR}\" = '{ADA_KENARI}' AND @map_scale > {ULTRA_DETAY_OLCEGI} "
+                    ifade = (f"CASE WHEN \"{TUR}\" = '{ADA_KENARI}' AND @map_scale > {detay_olcegi} "
                              f"THEN '__gizli__' ELSE coalesce(\"{TUR}\", '') END")
             elif yol_tipli:
                 ifade = (f"CASE WHEN \"{TUR}\" = '{YOLORTA}' THEN '{YOLORTA}:' || coalesce(\"YolTip\", '') "
@@ -363,7 +365,7 @@ def sade_renderer(katman, ultra: bool = False, kaynak=None):
             else:
                 ifade = TUR
         elif sinif == "alan" and ultra:
-            ifade = (f"CASE WHEN \"{TUR}\" = 'DigerYolNesneleri' AND @map_scale > {ULTRA_DETAY_OLCEGI} "
+            ifade = (f"CASE WHEN \"{TUR}\" = 'DigerYolNesneleri' AND @map_scale > {detay_olcegi} "
                      f"THEN '__gizli__' ELSE coalesce(\"{TUR}\", '') END")
         else:
             ifade = TUR

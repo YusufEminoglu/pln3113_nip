@@ -367,7 +367,7 @@ def configure_nip_layer(layer: QgsVectorLayer, ft: dict, codelists: dict) -> Non
         layer.setFieldAlias(yi, "Yol genişliği (m, enkesitten)")
 
 
-def apply_sld_to_layer(layer: QgsVectorLayer, tname: str) -> bool:
+def apply_sld_to_layer(layer: QgsVectorLayer, tname: str, olcek: int = 5000) -> bool:
     """Katmanda resmî e-Plan SLD stilini uygular ve taramaları gömer."""
     sld_path = SLD_DIR / f"{tname}.sld"
     if not sld_path.exists():
@@ -398,6 +398,10 @@ def apply_sld_to_layer(layer: QgsVectorLayer, tname: str) -> bool:
             if nokta or olcumle_boyutla(layer.renderer(), tname) is None:
                 for hedef in _hedefler(layer.renderer()):
                     sembol_boyutunu_ayarla(hedef.symbol(), nokta=nokta)
+            from .plan_olcegi import olcek_gecerli, renderer_olcekle
+            hedef_olcek = olcek_gecerli(olcek, PLAN_OLCEGI)
+            if hedef_olcek != PLAN_OLCEGI:
+                renderer_olcekle(layer.renderer(), PLAN_OLCEGI, hedef_olcek)
             symbol = layer.renderer().symbol() if hasattr(layer.renderer(), "symbol") else None
             if symbol:
                 _embed_images(symbol)
@@ -437,13 +441,14 @@ def studio_katalogu(layer: QgsVectorLayer, tname: str) -> None:
             layer.setCustomProperty(SINIR_YAZISI_PROPERTY, json.dumps(yazilar, ensure_ascii=False))
 
 
-def sinir_yazilari(layer: QgsVectorLayer, girdiler) -> None:
+def sinir_yazilari(layer: QgsVectorLayer, girdiler, olcek: int = PLAN_OLCEGI) -> None:
     """Sınır yazılarını (süzgeç, yazı, "r/g/b") poligon çevresinde tekrarlayan etiket kuralları.
 
     Katmanda etiket varsa korunur; kurallar onun yanına eklenir.
     """
     from qgis.core import QgsPalLayerSettings, QgsRuleBasedLabeling, QgsTextFormat, QgsVectorLayerSimpleLabeling
     from qgis.PyQt.QtGui import QColor, QFont
+    from .plan_olcegi import olcek_gecerli
     girdiler = [g for g in girdiler if g[1]]
     if not girdiler:
         return
@@ -454,7 +459,7 @@ def sinir_yazilari(layer: QgsVectorLayer, girdiler) -> None:
         root = QgsRuleBasedLabeling.Rule(None)
         if isinstance(mevcut, QgsVectorLayerSimpleLabeling):
             root.appendChild(QgsRuleBasedLabeling.Rule(QgsPalLayerSettings(mevcut.settings())))
-    carpan = PLAN_OLCEGI / 1000.0
+    carpan = olcek_gecerli(olcek, PLAN_OLCEGI) / 1000.0
     for suzgec, yazi, renk in girdiler:
         ayar = QgsPalLayerSettings()
         ayar.isExpression = True
@@ -522,13 +527,16 @@ def sqlite_artiklarini_temizle(output) -> None:
                 "katman varsa projeden kaldırın ya da QGIS'i yeniden başlatıp tekrar deneyin.") from exc
 
 
-def create_mpyy_117_workspace(output_path: str, crs="EPSG:5253", ek_alanlar: bool = True) -> str:
+def create_mpyy_117_workspace(output_path: str, crs="EPSG:5253", ek_alanlar: bool = True,
+                              olcek: int = PLAN_OLCEGI) -> str:
     """Bakanlığın MPYY 1.1.7 (nip.V.1.1.7.xsd) şemasına uygun boş NİP GeoPackage üretir.
 
     ek_alanlar: Yolorta tablosuna XSD dışı yol enkesiti alanları (şerit sayıları,
     şerit/refüj/kaldırım genişlikleri) eklenir; YolGenisligi bunlardan hesaplanır.
     e-Plan teslim dosyası için False verilir (yalnız XSD alanları).
     """
+    from .plan_olcegi import KATMAN_OLCEK_OZELLIGI, olcek_gecerli
+    secili_olcek = olcek_gecerli(olcek, PLAN_OLCEGI)
     output = Path(output_path).resolve()
     if output.exists():
         raise FileExistsError(f"Hedef dosya zaten mevcut: {output}")
@@ -578,9 +586,11 @@ def create_mpyy_117_workspace(output_path: str, crs="EPSG:5253", ek_alanlar: boo
         try:
             con.execute(
                 "CREATE TABLE mpyy_metadata (dataset_id TEXT PRIMARY KEY, schema_version INTEGER NOT NULL, "
-                "workspace_kind TEXT NOT NULL, plan_levels TEXT NOT NULL)"
+                "workspace_kind TEXT NOT NULL, plan_levels TEXT NOT NULL, "
+                "plan_olcegi INTEGER NOT NULL DEFAULT 5000)"
             )
-            con.execute("INSERT INTO mpyy_metadata VALUES (?, ?, ?, ?)", (str(uuid.uuid4()), SCHEMA_VERSION, KIND, "NIP"))
+            con.execute("INSERT INTO mpyy_metadata VALUES (?, ?, ?, ?, ?)",
+                        (str(uuid.uuid4()), SCHEMA_VERSION, KIND, "NIP", secili_olcek))
 
             con.execute(
                 "CREATE TABLE mpyy_sema (plan_kademesi TEXT PRIMARY KEY, xsd_dosyasi TEXT NOT NULL, "
@@ -656,15 +666,16 @@ def create_mpyy_117_workspace(output_path: str, crs="EPSG:5253", ek_alanlar: boo
         if not lyr.isValid():
             continue
         configure_nip_layer(lyr, ft, codelists)
-        if not apply_sld_to_layer(lyr, tname) and ft["geometry"]:
+        if not apply_sld_to_layer(lyr, tname, olcek=secili_olcek) and ft["geometry"]:
             from qgis.core import QgsSingleSymbolRenderer
             lyr.setRenderer(QgsSingleSymbolRenderer(yedek_sembol(ft["geometry"])))
         if tname == "Yolorta":  # genişlik her aksa yazılmaz, yol genişlik sembolü gösterir
             from .yol_genislik_sembolu import etiketleri_kur, sembol_kurali_ekle
-            sembol_kurali_ekle(lyr)
-            etiketleri_kur(lyr)
-        sinir_yazilari(lyr, kayitli_sinir_yazilari(lyr))
+            sembol_kurali_ekle(lyr, olcek=secili_olcek)
+            etiketleri_kur(lyr, olcek=secili_olcek)
+        sinir_yazilari(lyr, kayitli_sinir_yazilari(lyr), olcek=secili_olcek)
         if ft["geometry"]:
+            lyr.setCustomProperty(KATMAN_OLCEK_OZELLIGI, secili_olcek)
             apply_checks(lyr, ft, name_refs, caption)
         hata = stil_kaydet(lyr, "MPYY 1.1.7", "MPYY 1.1.7 NİP Şablon Formu")
         if hata:
@@ -920,14 +931,15 @@ def load_yerel_nip_layers(
     return loaded
 
 
-def create_nip_workspace(output_path: str, crs="EPSG:5253", schema_type=SCHEMA_MPYY_117) -> str:
-    """1/5000 NİP çizim veritabanını oluşturur (MPYY 1.1.7, birleşik MPYY veya yerel şablon)."""
+def create_nip_workspace(output_path: str, crs="EPSG:5253", schema_type=SCHEMA_MPYY_117,
+                         olcek: int = PLAN_OLCEGI) -> str:
+    """NİP çizim veritabanını oluşturur (MPYY 1.1.7, birleşik MPYY veya yerel şablon)."""
     if str(schema_type).lower() == SCHEMA_BIRLESIK:
         from .nip_birlesik import create_birlesik_workspace
-        return create_birlesik_workspace(output_path, crs=crs)
+        return create_birlesik_workspace(output_path, crs=crs, olcek=olcek)
     if str(schema_type).lower() in ("yerel_nip", "yerel", "mpyynipdb", "1", "klasik"):
         return create_yerel_nip_workspace(output_path, crs=crs)
-    return create_mpyy_117_workspace(output_path, crs=crs)
+    return create_mpyy_117_workspace(output_path, crs=crs, olcek=olcek)
 
 
 def detect_nip_schema(path: str) -> str:
@@ -945,10 +957,12 @@ def detect_nip_schema(path: str) -> str:
     return SCHEMA_MPYY_117
 
 
-def load_mpyy_117_layers(path: str, project: QgsProject | None = None, **kwargs) -> dict[str, QgsVectorLayer]:
+def load_mpyy_117_layers(path: str, project: QgsProject | None = None, olcek: int | None = None, **kwargs) -> dict[str, QgsVectorLayer]:
     """MPYY 1.1.7 NİP GeoPackage katmanlarını gruplu ve stillendirilmiş olarak projeye yükler."""
+    from .plan_olcegi import KATMAN_OLCEK_OZELLIGI, gpkg_olcegi, olcek_gecerli, proje_olcegi_yaz
     project = project or QgsProject.instance()
     gpkg = str(Path(path).resolve())
+    secili_olcek = olcek_gecerli(olcek) if olcek is not None else gpkg_olcegi(gpkg)
     root = project.layerTreeRoot()
     title = GROUP_NAME
     base = root.findGroup(title) or root.insertGroup(0, title)
@@ -986,9 +1000,11 @@ def load_mpyy_117_layers(path: str, project: QgsProject | None = None, **kwargs)
                 kavsak_suzgeclerini_yenile(layer.renderer())
             if tname == "Yolorta":  # eski sürümle kaydedilmiş stilde genişlik sembolü yoktu
                 from .yol_genislik_sembolu import etiketleri_kur, sembol_kurali_ekle
-                sembol_kurali_ekle(layer)
-                etiketleri_kur(layer)
+                sembol_kurali_ekle(layer, olcek=secili_olcek)
+                etiketleri_kur(layer, olcek=secili_olcek)
             layer.setCustomProperty(MPYY_TYPE_PROPERTY, tname)
+            if ft["geometry"]:
+                layer.setCustomProperty(KATMAN_OLCEK_OZELLIGI, secili_olcek)
             project.addMapLayer(layer, False)
             vurgu_uygula(layer, project)  # e-Plan taraması seçim rengini örter: seçili nesne sarı
             group.addLayer(layer)
@@ -1010,20 +1026,23 @@ def load_mpyy_117_layers(path: str, project: QgsProject | None = None, **kwargs)
         cat_group.addLayer(cat_layer)
         loaded.append(cat_layer)
 
+    if secili_olcek != PLAN_OLCEGI or olcek is not None:
+        proje_olcegi_yaz(secili_olcek, project, kirli_koru=True)
     return {lyr.name(): lyr for lyr in loaded}
 
 
-def load_nip_layers(path: str, project: QgsProject | None = None, schema_type: str | None = None, **kwargs) -> dict[str, QgsVectorLayer]:
+def load_nip_layers(path: str, project: QgsProject | None = None, schema_type: str | None = None,
+                    olcek: int | None = None, **kwargs) -> dict[str, QgsVectorLayer]:
     """Seçilen veya otomatik algılanan şemaya göre katmanları projeye yükler."""
     if not schema_type:
         schema_type = detect_nip_schema(path)
     if str(schema_type).lower() == SCHEMA_BIRLESIK:
         from .nip_birlesik import load_birlesik_layers
-        katmanlar = load_birlesik_layers(path, project=project)
+        katmanlar = load_birlesik_layers(path, project=project, olcek=olcek)
     elif str(schema_type).lower() in ("yerel_nip", "yerel", "mpyynipdb", "1", "klasik"):
         katmanlar = load_yerel_nip_layers(path, project=project, **kwargs)
     else:
-        katmanlar = load_mpyy_117_layers(path, project=project, **kwargs)
+        katmanlar = load_mpyy_117_layers(path, project=project, olcek=olcek, **kwargs)
     proje_krs_ayarla(katmanlar, project)
     return katmanlar
 

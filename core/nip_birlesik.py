@@ -364,8 +364,10 @@ def fonksiyon_bul(tur: str, nitelik: dict, sinif: str | None = None) -> str | No
 # ---------------------------------------------------------------------------
 # GeoPackage üretimi
 # ---------------------------------------------------------------------------
-def create_birlesik_workspace(output_path: str, crs="EPSG:5253") -> str:
+def create_birlesik_workspace(output_path: str, crs="EPSG:5253", olcek: int = 5000) -> str:
     """Birleşik (üç katmanlı) MPYY 1.1.7 NİP GeoPackage'ı üretir."""
+    from .plan_olcegi import olcek_gecerli
+    secili_olcek = olcek_gecerli(olcek)
     output = Path(output_path).resolve()
     if output.exists():
         raise FileExistsError(f"Hedef dosya zaten mevcut: {output}")
@@ -428,8 +430,10 @@ def create_birlesik_workspace(output_path: str, crs="EPSG:5253") -> str:
         con = sqlite3.connect(staged)
         try:
             con.execute("CREATE TABLE mpyy_metadata (dataset_id TEXT PRIMARY KEY, schema_version INTEGER NOT NULL, "
-                        "workspace_kind TEXT NOT NULL, plan_levels TEXT NOT NULL)")
-            con.execute("INSERT INTO mpyy_metadata VALUES (?, ?, ?, ?)", (str(uuid.uuid4()), 1, KIND, "NIP"))
+                        "workspace_kind TEXT NOT NULL, plan_levels TEXT NOT NULL, "
+                        "plan_olcegi INTEGER NOT NULL DEFAULT 5000)")
+            con.execute("INSERT INTO mpyy_metadata VALUES (?, ?, ?, ?, ?)",
+                        (str(uuid.uuid4()), 1, KIND, "NIP", secili_olcek))
             con.execute(
                 "CREATE TABLE layer_styles (id INTEGER PRIMARY KEY AUTOINCREMENT, f_table_catalog TEXT(256), "
                 "f_table_schema TEXT(256), f_table_name TEXT(256), f_geometry_column TEXT(256), styleName TEXT(30), "
@@ -458,7 +462,8 @@ def create_birlesik_workspace(output_path: str, crs="EPSG:5253") -> str:
         lyr = QgsVectorLayer(f"{output}|layername={spec['tablo']}", spec["tablo"], "ogr")
         if not lyr.isValid():
             continue
-        configure_birlesik_layer(lyr, sinif, tablolar, _expr_string(KATALOG), refs, tam_stil=True)
+        configure_birlesik_layer(lyr, sinif, tablolar, _expr_string(KATALOG), refs, tam_stil=True,
+                                 olcek=secili_olcek)
         with contextlib.suppress(Exception):
             stili_veritabanina_yaz(lyr, "MPYY 1.1.7 Birleşik", "MPYY 1.1.7 Birleşik NİP formu ve stili")
     return str(output)
@@ -492,11 +497,14 @@ def _deger_listesi(tablo: QgsVectorLayer, anahtar: str, filtre: str) -> QgsEdito
 
 
 def configure_birlesik_layer(layer: QgsVectorLayer, sinif: str, tablolar: dict, katalog_ref: str,
-                             refs: dict, fast_ids: dict | None = None, tam_stil: bool = False) -> None:
+                             refs: dict, fast_ids: dict | None = None, tam_stil: bool = False,
+                             olcek: int = 5000) -> None:
     """Formu, fonksiyon listelerini, varsayılan değerleri, kontrolü ve stili kurar.
 
     tablolar: {"katalog", "ust", "alt"} -> fonksiyon kataloğu, üst grup ve alt sınıf tabloları.
     """
+    from .plan_olcegi import KATMAN_OLCEK_OZELLIGI, olcek_gecerli
+    secili_olcek = olcek_gecerli(olcek)
     if sinif == "cizgi":
         from .nip_workspace import yolorta_alanlarini_tamamla
         yolorta_alanlarini_tamamla(layer)
@@ -615,13 +623,14 @@ def configure_birlesik_layer(layer: QgsVectorLayer, sinif: str, tablolar: dict, 
     _olcu_alani(layer, sinif)
     _build_form(layer, sinif)
     layer.setCustomProperty(SINIF_PROPERTY, sinif)
+    layer.setCustomProperty(KATMAN_OLCEK_OZELLIGI, secili_olcek)
     if tam_stil:
-        layer.setRenderer(tam_renderer(sinif).clone())
+        layer.setRenderer(tam_renderer(sinif, olcek=secili_olcek).clone())
     if sinif == "cizgi":  # genişlik her aksa yazılmaz, yol genişlik sembolü gösterir
         from .yol_genislik_sembolu import etiketleri_kur
-        etiketleri_kur(layer, f"\"{TUR}\" = '{ROAD_CENTER_TYPE}'")
+        etiketleri_kur(layer, f"\"{TUR}\" = '{ROAD_CENTER_TYPE}'", olcek=secili_olcek)
     if tam_stil:
-        sinir_yazilari(layer, _SINIR_YAZILARI.get(sinif, []))
+        sinir_yazilari(layer, _SINIR_YAZILARI.get(sinif, []), olcek=secili_olcek)
 
 
 def _olcu_alani(layer: QgsVectorLayer, sinif: str) -> None:
@@ -709,10 +718,18 @@ def alt_turu_bos_kurali(ust, tur: str):
                                      genel or f"{tur_etiketi(tur)} (ALT TÜRÜ SEÇİLMEMİŞ)")
 
 
-def tam_renderer(sinif: str) -> QgsRuleBasedRenderer:
+def tam_renderer(sinif: str, olcek: int = 5000) -> QgsRuleBasedRenderer:
     """Sınıfın bütün türlerinin e-Plan SLD'lerini "mpyy_tur" kuralları altında birleştirir."""
-    if sinif in _RENDERER_CACHE:
-        return _RENDERER_CACHE[sinif]
+    from .plan_olcegi import VARSAYILAN_OLCEK, olcek_gecerli, renderer_olcekle
+    secili = olcek_gecerli(olcek, VARSAYILAN_OLCEK)
+    anahtar = (sinif, secili)
+    if anahtar in _RENDERER_CACHE:
+        return _RENDERER_CACHE[anahtar]
+    if secili != VARSAYILAN_OLCEK:
+        kopya = tam_renderer(sinif, VARSAYILAN_OLCEK).clone()
+        renderer_olcekle(kopya, VARSAYILAN_OLCEK, secili)
+        _RENDERER_CACHE[anahtar] = kopya
+        return kopya
     _SINIR_YAZILARI[sinif] = []
     root = QgsRuleBasedRenderer.Rule(None)
     for ft in turler(sinif):
@@ -776,7 +793,7 @@ def tam_renderer(sinif: str) -> QgsRuleBasedRenderer:
     if sinif == "cizgi":
         from .yol_genislik_sembolu import en_uste_al
         en_uste_al(renderer)
-    _RENDERER_CACHE[sinif] = renderer
+    _RENDERER_CACHE[(sinif, VARSAYILAN_OLCEK)] = renderer
     return renderer
 
 
@@ -1101,21 +1118,24 @@ def _taslak_stilini_sakla(layer, tam, imza) -> None:
 def taslak_stilini_guncelle(layer) -> None:
     """Hızlı çizimdeki birleşik katmanın saklanan tam stili o anki nesnelere göre güncellenir (hızlı
     çizim kapanmadan, proje kaydından ve tam stil gereken işlerden önce hizli_cizim çağırır)."""
+    from .plan_olcegi import katman_olcegi
     sinif = layer.customProperty(SINIF_PROPERTY) if layer is not None else None
     if not sinif or not hizli_cizimde(layer):
         return
     imza, _n = _lejant_imzasi(layer, sinif)
-    _taslak_stilini_sakla(layer, tam_renderer(sinif), imza)
+    _taslak_stilini_sakla(layer, tam_renderer(sinif, olcek=katman_olcegi(layer)), imza)
 
 
 def _lejant_uygula(layer: QgsVectorLayer, sinif: str, imza: tuple, tur_sayisi: int) -> int:
     """Hesaplanmış ``imza`` ile katmanın stilini (ya da hızlı çizimde saklanan tam stilini) günceller."""
-    tam = tam_renderer(sinif)
+    from .plan_olcegi import katman_olcegi
+    olcek = katman_olcegi(layer)
+    tam = tam_renderer(sinif, olcek=olcek)
     if hizli_cizimde(layer):
         _taslak_stilini_sakla(layer, tam, imza)
         return tur_sayisi
     durum = _LEJANT_DURUM.get(layer.id())
-    if durum is not None and durum == (_stil_adresi(layer), imza):
+    if durum is not None and durum == (_stil_adresi(layer), imza, olcek):
         if _sayim_gosteriliyor(layer):
             _lejanti_yenile(layer)  # nesne sayıları değişmiş olabilir
         return tur_sayisi
@@ -1123,7 +1143,7 @@ def _lejant_uygula(layer: QgsVectorLayer, sinif: str, imza: tuple, tur_sayisi: i
     layer.setRenderer(_daraltilmis_renderer(tam, imza))
     layer.triggerRepaint()
     _lejanti_yenile(layer)
-    _LEJANT_DURUM[layer.id()] = (_stil_adresi(layer), imza)
+    _LEJANT_DURUM[layer.id()] = (_stil_adresi(layer), imza, olcek)
     return tur_sayisi
 
 
@@ -1300,7 +1320,9 @@ def form_stillerini_yenile(path: str) -> int:
     yazar (create_birlesik_workspace'teki gibi); tablolar o dosyanın kendisine bağlanır. Kopyalanmış ya
     da başka araçla onarılmış bir plan dosyası böylece eklentinin oluşturduğu dosyayla aynı formu açar.
     Yazılan katman sayısı."""
+    from .plan_olcegi import gpkg_olcegi
     gpkg = str(Path(path).resolve())
+    secili_olcek = gpkg_olcegi(gpkg)
     tablolar = {k: QgsVectorLayer(f"{gpkg}|layername={t}", t, "ogr")
                 for k, t in (("katalog", KATALOG), ("ust", UST_TABLO), ("alt", ALT_TABLO))}
     if not all(t.isValid() for t in tablolar.values()):
@@ -1311,7 +1333,8 @@ def form_stillerini_yenile(path: str) -> int:
         lyr = QgsVectorLayer(f"{gpkg}|layername={spec['tablo']}", spec["tablo"], "ogr")
         if not lyr.isValid():
             continue
-        configure_birlesik_layer(lyr, sinif, tablolar, _expr_string(KATALOG), refs, tam_stil=True)
+        configure_birlesik_layer(lyr, sinif, tablolar, _expr_string(KATALOG), refs, tam_stil=True,
+                                 olcek=secili_olcek)
         stili_veritabanina_yaz(lyr, "MPYY 1.1.7 Birleşik", "MPYY 1.1.7 Birleşik NİP formu ve stili")
         sayi += 1
     return sayi
@@ -1321,6 +1344,7 @@ def birlesik_katmanlarini_izle(project: QgsProject | None = None) -> int:
     """Proje dosyasından açılan (load_birlesik_layers'tan geçmeyen) birleşik plan katmanları: lejant
     izlenir; stili çizilmiş bir türü karşılamıyorsa bir kez daraltılır (stili güncel olan katmana
     dokunulmaz). İzlenen katman sayısı."""
+    from .plan_olcegi import katman_olcegi
     project = project or QgsProject.instance()
     sayi = 0
     for lyr in list(project.mapLayers().values()):
@@ -1336,7 +1360,7 @@ def birlesik_katmanlarini_izle(project: QgsProject | None = None) -> int:
                     _lejant_uygula(lyr, sinif, imza, tur_sayisi)
                 elif imza is not None:
                     _lejant_durumunu_izle(lyr)
-                    _LEJANT_DURUM[lyr.id()] = (_stil_adresi(lyr), imza)
+                    _LEJANT_DURUM[lyr.id()] = (_stil_adresi(lyr), imza, katman_olcegi(lyr))
         sayi += 1
     return sayi
 
@@ -1344,9 +1368,11 @@ def birlesik_katmanlarini_izle(project: QgsProject | None = None) -> int:
 # ---------------------------------------------------------------------------
 # Yükleme
 # ---------------------------------------------------------------------------
-def load_birlesik_layers(path: str, project: QgsProject | None = None, **kwargs) -> dict:
+def load_birlesik_layers(path: str, project: QgsProject | None = None, olcek: int | None = None, **kwargs) -> dict:
+    from .plan_olcegi import VARSAYILAN_OLCEK, gpkg_olcegi, olcek_gecerli, proje_olcegi_yaz
     project = project or QgsProject.instance()
     gpkg = str(Path(path).resolve())
+    secili_olcek = olcek_gecerli(olcek) if olcek is not None else gpkg_olcegi(gpkg)
     root = project.layerTreeRoot()
     group = root.findGroup(GROUP_NAME) or root.insertGroup(0, GROUP_NAME)
     tablolar_k = {
@@ -1374,10 +1400,13 @@ def load_birlesik_layers(path: str, project: QgsProject | None = None, **kwargs)
     refs = {s: _expr_string(lyr.id()) for s, lyr in loaded.items()}
     fast = {s: lyr.id() for s, lyr in loaded.items()}
     for sinif, lyr in loaded.items():
-        configure_birlesik_layer(lyr, sinif, tablolar_k, _expr_string(katalog.id()), refs, fast)
+        configure_birlesik_layer(lyr, sinif, tablolar_k, _expr_string(katalog.id()), refs, fast,
+                                 olcek=secili_olcek)
         lejant_daralt(lyr)
         lejanti_izle(lyr)
         vurgu_uygula(lyr, project)  # alan katmanı: e-Plan taraması seçim rengini örter, seçili ada sarı
+    if secili_olcek != VARSAYILAN_OLCEK or olcek is not None:
+        proje_olcegi_yaz(secili_olcek, project, kirli_koru=True)
     loaded.update(tablolar_k)
     return {lyr.name(): lyr for lyr in loaded.values()}
 
