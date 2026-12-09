@@ -1440,14 +1440,14 @@ class TireNipDockWidget(QDockWidget):
             return d
         kisayol = "Backspace: son noktayı geri al, Esc: çizimi temizle. Enkesit paneli açılır; değerler çizerken de değişir."
         self.btn_mpyy_road = ciz_dugmesi(
-            DUZ, f"<b>MPYY Yol Çiz</b><br>Sol tık: nokta, Shift: açı kilidi, sağ tık / Enter: yolu yaz. {kisayol}",
+            DUZ, f"<b>MPYY Yol Çiz</b><br>Sol tık: nokta, Shift: açı kilidi, çift tık / sağ tık / Enter: yolu yaz. {kisayol}",
             lambda: self._on_mpyy_road_draw(DUZ))
         self.btn_mpyy_yay = ciz_dugmesi(
             YAY, f"<b>Yay ile yol çiz</b><br>Başlangıcı, yayın geçeceği bir noktayı ve bitişi tıklayın; üçüncü tıkta "
                  f"yol yazılır. Uçlar yakındaki akslara yakalanır. {kisayol}", lambda: self._on_mpyy_road_draw(YAY))
         self.btn_mpyy_yuvarlak = ciz_dugmesi(
             YUVARLAK, f"<b>Köşeleri yuvarlatılmış yol</b><br>Kırık çizgiyi çizin; her köşe yandaki R yarıçapıyla teğet "
-                      f"yaya çevrilir (kısa parçada yarıçap küçülür). Sağ tık / Enter: yolu yaz. {kisayol}",
+                      f"yaya çevrilir (kısa parçada yarıçap küçülür). Çift tık / sağ tık / Enter: yolu yaz. {kisayol}",
             lambda: self._on_mpyy_road_draw(YUVARLAK))
         self.spn_mpyy_yaricap = QDoubleSpinBox()
         self.spn_mpyy_yaricap.setRange(5.0, 2000.0)
@@ -1700,38 +1700,28 @@ class TireNipDockWidget(QDockWidget):
         lbl_boya.setStyleSheet(text_css("subtle", "8.5pt"))
         lay_boya.addWidget(lbl_boya, 1)
         # Hızlı fonksiyon paleti: renge tıklayınca fırça o kullanımla boyar (kaynak ada gerekmez).
-        from .core.plan_araclari import palet_coz
-        from .maptools.plan_araclari_tool import PALET_GRUPLARI, palet_simgesi
         box_palet = QGroupBox("Hızlı fonksiyon paleti")
         box_palet.setToolTip("Bir simgeye tıklayın, sonra o kullanımı vermek istediğiniz adalara tıklayın; adanın "
                              "önceki kullanımından kalan kodlar silinir. Aynı simgeye yeniden basmak ya da Esc kapatır.")
-        lay_palet = QVBoxLayout(box_palet)
-        lay_palet.setSpacing(2)
-        for grup, ogeler in PALET_GRUPLARI:
-            lbl_grup = QLabel(grup)
-            lbl_grup.setStyleSheet(text_css("subtle", "8pt", bold=True))
-            lay_palet.addWidget(lbl_grup)
-            izgara_palet = QGridLayout()
-            izgara_palet.setSpacing(0)
-            for i, (kisa, fonksiyon) in enumerate(ogeler):
-                d = QToolButton()
-                d.setIcon(palet_simgesi(fonksiyon))
-                d.setIconSize(QSize(18, 18))
-                fonk_adi, kodlar = palet_coz(fonksiyon)
-                d.setToolTip(f"<b>{grup}: {kisa}</b><br>{fonk_adi}"
-                             + "".join(f"<br>{k} = {v}" for k, v in kodlar.items()))
-                d.setCheckable(True)
-                d.setAutoRaise(True)
-                d.setCursor(_POINTING_HAND)
-                d.setProperty("plan_araci", "boyaci")
-                d.setProperty("palet", fonksiyon)
-                d.clicked.connect(self._on_plan_araci)
-                self._plan_dugmeleri[f"palet:{fonksiyon}"] = d
-                izgara_palet.addWidget(d, i // 8, i % 8)
-            satir_palet = QHBoxLayout()
-            satir_palet.addLayout(izgara_palet)
-            satir_palet.addStretch(1)
-            lay_palet.addLayout(satir_palet)
+        self._lay_palet = QVBoxLayout(box_palet)
+        self._lay_palet.setSpacing(2)
+        ust_palet = QHBoxLayout()
+        ust_palet.setContentsMargins(0, 0, 0, 2)
+        lbl_palet_ipucu = QLabel("Tıklayıp adaları boyayın; istediğiniz kullanımları ekleyebilirsiniz.")
+        lbl_palet_ipucu.setStyleSheet(text_css("subtle", "8pt"))
+        lbl_palet_ipucu.setWordWrap(True)
+        ust_palet.addWidget(lbl_palet_ipucu, 1)
+        self.btn_palet_duzenle = QPushButton("Düzenle…")
+        self.btn_palet_duzenle.setObjectName("SecondaryButton")
+        self.btn_palet_duzenle.setCursor(_POINTING_HAND)
+        self.btn_palet_duzenle.setToolTip("Hızlı fonksiyon paletinde hangi kullanımların görüneceğini seçin.")
+        self.btn_palet_duzenle.clicked.connect(self._on_palet_duzenle)
+        ust_palet.addWidget(self.btn_palet_duzenle)
+        self._lay_palet.addLayout(ust_palet)
+        self._palet_icerik = QVBoxLayout()
+        self._palet_icerik.setSpacing(2)
+        self._lay_palet.addLayout(self._palet_icerik)
+        self._paleti_doldur()
 
         # Statüler: arazi kullanımı değil, adaların üstünde sınır. DOP'a, Ek-2'ye, bilançoya girmez.
         from .core.statu import MUDAHALE
@@ -2018,6 +2008,55 @@ class TireNipDockWidget(QDockWidget):
         # Bölüm sırası: 1 yollar, 2 çizim yardımcıları, 3 kavşak çözümü, 4 adalar (fonksiyon, palet, stil boyacısı,
         # statü), 5 onarım, 6 plan bilançosu, 7 çıktı. Genişlik sembolü yolların bölümünde.
         lay_ciz.addWidget(box_sembol)
+        # Hatlar: demiryolu, raylı toplu taşıma, enerji/boru hattı ve diğer çizgisel kullanımlar (yol ağına karışmaz).
+        from .core.plan_araclari import hat_fonksiyonlari
+        from .maptools.plan_araclari_tool import HIZLI_HATLAR, hat_simgesi
+        box_hat = QGroupBox("Hatlar (demiryolu, raylı, altyapı)")
+        box_hat.setToolTip(
+            "Karayolu dışındaki çizgisel kullanımlar: demiryolu, hızlı tren, raylı toplu taşıma, enerji nakil, "
+            "boru ve içme suyu hatları, tünel, kıyı kenar çizgisi ... Birleşik şemada çizgi katmanına yazılır, "
+            "karayolu ağına ve adalara karışmaz.")
+        lay_hat = QHBoxLayout(box_hat)
+        lay_hat.setSpacing(2)
+        self._hat_dugmeleri = {}
+        hizli_hat_kume = set()
+        for kisa, fonksiyon in HIZLI_HATLAR:
+            hizli_hat_kume.add(fonksiyon)
+            d = QToolButton()
+            d.setIcon(hat_simgesi(fonksiyon, 24, renk))
+            d.setIconSize(QSize(22, 22))
+            d.setToolTip(f"<b>{kisa}</b><br>{fonksiyon}<br>Sol tık: nokta, Backspace: geri al, çift tık / sağ tık / Enter: bitir.")
+            d.setCheckable(True)
+            d.setAutoRaise(True)
+            d.setCursor(_POINTING_HAND)
+            d.setProperty("hat", fonksiyon)
+            d.clicked.connect(self._on_hat_dugme)
+            self._hat_dugmeleri[fonksiyon] = d
+            lay_hat.addWidget(d)
+        self.btn_hat_diger = QToolButton()
+        self.btn_hat_diger.setIcon(hat_simgesi(None, 24, renk))
+        self.btn_hat_diger.setIconSize(QSize(22, 22))
+        self.btn_hat_diger.setToolTip("<b>Diğer hatlar</b><br>Havaray, havai hat, triyaj, tünel, deniz/su ulaşımı, "
+                                      "soğutma suyu hattı, kıyı kenar çizgisi, sahil şeridi, mania sınırı ...")
+        self.btn_hat_diger.setAutoRaise(True)
+        self.btn_hat_diger.setCursor(_POINTING_HAND)
+        self.btn_hat_diger.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.mnu_hat = QMenu(self.btn_hat_diger)
+        hat_gruplari = {}
+        for satir in hat_fonksiyonlari():
+            if satir["fonksiyon"] in hizli_hat_kume:
+                continue
+            hat_gruplari.setdefault(satir["detay_alt_sinifi"] or satir["detay_sinifi"], []).append(satir["fonksiyon"])
+        for grup in sorted(hat_gruplari):
+            alt = self.mnu_hat.addMenu(grup)
+            for fonksiyon in hat_gruplari[grup]:
+                eylem = alt.addAction(hat_simgesi(fonksiyon, 20, renk), fonksiyon)
+                eylem.setData(fonksiyon)
+        self.mnu_hat.triggered.connect(self._on_hat_menu)
+        self.btn_hat_diger.setMenu(self.mnu_hat)
+        lay_hat.addWidget(self.btn_hat_diger)
+        lay_hat.addStretch(1)
+        lay_ciz.addWidget(box_hat)
         box_adalar = QGroupBox("4. Adalar: fonksiyon, stil ve statü")
         lay_adalar = QVBoxLayout(box_adalar)
         lay_adalar.setSpacing(6)
@@ -2509,7 +2548,7 @@ class TireNipDockWidget(QDockWidget):
                 "Taslak kipi açık: yol platformu, Kontrol ve otomatik bilanço duraklatıldı.")
 
     def _on_ultra_agi_kur(self, *_):
-        self._on_mpyy_yol_onar()
+        self._on_mpyy_agi_kur()
 
     def _on_yol_agi_guncellendi(self, sonuc):
         if not self.iface:
@@ -2539,6 +2578,38 @@ class TireNipDockWidget(QDockWidget):
     def _on_statu_menu(self, eylem):
         if eylem is not None and eylem.data():
             self._statu_baslat(eylem.data())
+
+    def _on_hat_dugme(self, *_):
+        dugme = self.sender()
+        if dugme is not None and dugme.property("hat"):
+            self._hat_baslat(dugme.property("hat"))
+
+    def _on_hat_menu(self, eylem):
+        if eylem is not None and eylem.data():
+            self._hat_baslat(eylem.data())
+
+    def _hat_baslat(self, fonksiyon: str):
+        """Demiryolu, raylı toplu taşıma, altyapı vb. çizgisel kullanım çizim aracını açar."""
+        from .maptools.plan_araclari_tool import PlanAraci
+        if not self.iface:
+            dugme = self._hat_dugmeleri.get(fonksiyon)
+            if dugme is not None:
+                dugme.setChecked(False)
+            return
+        canvas = self.iface.mapCanvas()
+        mevcut = getattr(self, "_plan_araci", None)
+        if isinstance(mevcut, PlanAraci) and canvas.mapTool() is mevcut and mevcut.kod == "hat" and mevcut.hat == fonksiyon:
+            canvas.unsetMapTool(mevcut)
+            return
+        for d in self._plan_dugmeleri.values():
+            d.setChecked(False)
+        for f_adi, d in self._hat_dugmeleri.items():
+            d.setChecked(f_adi == fonksiyon)
+        self._plan_olcu_goster("hat")
+        self._plan_araci = PlanAraci(self.iface, "hat", self._plan_olcusu, hat=fonksiyon)
+        self._plan_araci.mesaj.connect(self._sembol_mesaji)
+        self._plan_araci.deactivated.connect(self._plan_araci_kapandi)
+        canvas.setMapTool(self._plan_araci)
 
     def _on_kavsak_araligi(self):
         from .maptools.kavsak_cozumu_tool import kavsak_araligi_penceresi
@@ -2633,11 +2704,72 @@ class TireNipDockWidget(QDockWidget):
             return
         for k, d in self._plan_dugmeleri.items():
             d.setChecked(k == anahtar)
+        for d in getattr(self, "_hat_dugmeleri", {}).values():
+            d.setChecked(False)
         self._plan_olcu_goster(kod)
         self._plan_araci = PlanAraci(self.iface, kod, self._plan_olcusu, palet)
         self._plan_araci.mesaj.connect(self._sembol_mesaji)
         self._plan_araci.deactivated.connect(self._plan_araci_kapandi)
         canvas.setMapTool(self._plan_araci)
+
+    def _paleti_doldur(self):
+        """Hızlı fonksiyon paletinin düğmelerini etkin (varsayılan ya da özel) seçimden kurar."""
+        from .core.plan_araclari import palet_coz
+        from .maptools.plan_araclari_tool import aktif_palet_gruplari, palet_simgesi
+
+        def _temizle(duzen):
+            while duzen.count():
+                oge = duzen.takeAt(0)
+                if oge.widget() is not None:
+                    oge.widget().deleteLater()
+                elif oge.layout() is not None:
+                    _temizle(oge.layout())
+
+        for k in [k for k in self._plan_dugmeleri if k.startswith("palet:")]:
+            self._plan_dugmeleri.pop(k, None)
+        _temizle(self._palet_icerik)
+
+        for grup, ogeler in aktif_palet_gruplari():
+            lbl_grup = QLabel(grup)
+            lbl_grup.setStyleSheet(text_css("subtle", "8pt", bold=True))
+            self._palet_icerik.addWidget(lbl_grup)
+            izgara_palet = QGridLayout()
+            izgara_palet.setSpacing(0)
+            for i, (kisa, fonksiyon) in enumerate(ogeler):
+                d = QToolButton()
+                d.setIcon(palet_simgesi(fonksiyon))
+                d.setIconSize(QSize(18, 18))
+                fonk_adi, kodlar = palet_coz(fonksiyon)
+                d.setToolTip(f"<b>{grup}: {kisa}</b><br>{fonk_adi}"
+                             + "".join(f"<br>{k} = {v}" for k, v in kodlar.items()))
+                d.setCheckable(True)
+                d.setAutoRaise(True)
+                d.setCursor(_POINTING_HAND)
+                d.setProperty("plan_araci", "boyaci")
+                d.setProperty("palet", fonksiyon)
+                d.clicked.connect(self._on_plan_araci)
+                self._plan_dugmeleri[f"palet:{fonksiyon}"] = d
+                izgara_palet.addWidget(d, i // 8, i % 8)
+            satir_palet = QHBoxLayout()
+            satir_palet.addLayout(izgara_palet)
+            satir_palet.addStretch(1)
+            self._palet_icerik.addLayout(satir_palet)
+
+    def _on_palet_duzenle(self):
+        from .maptools.plan_araclari_tool import PlanAraci, palet_ayari_kaydet, palet_duzenle_penceresi
+        secilenler = palet_duzenle_penceresi(self)
+        if secilenler is None:
+            return
+        palet_ayari_kaydet(secilenler)
+        self._paleti_doldur()
+        # Etkin palet fırçası varsa düğme durumunu eşitle (çıkarıldıysa aracı kapat).
+        mevcut = getattr(self, "_plan_araci", None)
+        if self.iface and isinstance(mevcut, PlanAraci) and mevcut.palet and self.iface.mapCanvas().mapTool() is mevcut:
+            dugme = self._plan_dugmeleri.get(f"palet:{mevcut.palet}")
+            if dugme is not None:
+                dugme.setChecked(True)
+            else:
+                self.iface.mapCanvas().unsetMapTool(mevcut)
 
     def _plan_olcusu(self) -> float:
         arac = getattr(self, "_plan_araci", None)
@@ -2652,6 +2784,8 @@ class TireNipDockWidget(QDockWidget):
         if arac is not None and self.iface and self.iface.mapCanvas().mapTool() is arac:
             return
         for d in self._plan_dugmeleri.values():
+            d.setChecked(False)
+        for d in getattr(self, "_hat_dugmeleri", {}).values():
             d.setChecked(False)
         self._plan_olcu_goster(None)
 

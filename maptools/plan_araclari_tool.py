@@ -46,6 +46,9 @@ ARACLAR = {
     "statu": ("Statü", "Statünün sınırını çizin (sol tık nokta, sağ tık bitir). Haritada ada seçiliyse düğme "
               "statüyü doğrudan seçili adalardan kurar. Statü arazi kullanımı değildir: DOP'a, Ek-2'ye girmez.",
               "poligon", None, 0.0),
+    "hat": ("Hat çiz", "Demiryolu, raylı toplu taşıma, enerji nakil, boru hattı vb. çizgisel kullanım çizin "
+            "(sol tık nokta, Backspace geri al, sağ tık / Enter bitir, Esc kapat). Yol ağına karışmaz.",
+            "cizgi", None, 0.0),
     "dik_yol": ("Dik yol", "Bir yol aksına, sonra bir noktaya tıklayın: noktadan aksa dik inen yol çizilir. Aksın "
                 "üzerine tıklarsanız bir de yana tıklayın: o yana verilen uzunlukta dik yol. Yeni yol kaynak aksın "
                 "enkesitini alır ve kesiştiği yollarla bağlanır. Sağ tık: yeni aks.", "tikla", "Uzunluk", 50.0),
@@ -107,22 +110,31 @@ PALET = tuple(o for _g, ogeler in PALET_GRUPLARI for o in ogeler)
 
 
 def palet_sembolu(fonksiyon: str):
-    """Fonksiyonun birleşik stildeki e-Plan sembolünün kopyası (aynı adlı kural); yoksa None.
-    Palet anahtarı alt tür kodu taşıyorsa (su deposu) o koda uyan alt kuralın sembolü."""
+    """Fonksiyonun birleşik stildeki e-Plan sembolünün kopyası (aynı adlı ya da aynı kodlu kural);
+    yoksa None. Palet anahtarı alt tür kodu taşıyorsa (su deposu) o koda uyan alt kuralın sembolü."""
+    import json
     from ..core.nip_birlesik import tam_renderer
     from ..core.plan_araclari import fonksiyon_satiri, palet_coz
     renderer = tam_renderer("alan")  # kural ağacı renderer'a aittir: referans tutulur
     kok = renderer.rootRule()
     fonksiyon, kodlar = palet_coz(fonksiyon)
     satir = fonksiyon_satiri(fonksiyon)
-    if kodlar and satir is not None:
+    tum_kodlar = {}
+    if satir is not None and satir.get("kosullar"):
+        try:
+            tum_kodlar.update(json.loads(satir["kosullar"]))
+        except (TypeError, ValueError):
+            pass
+    if kodlar:
+        tum_kodlar.update(kodlar)
+    if tum_kodlar and satir is not None:
         for ust in kok.children():
             if f"'{satir['mpyy_tur']}'" not in ust.filterExpression():
                 continue
             for kural in ust.children():
                 suzgec = kural.filterExpression()
                 if kural.symbol() is not None and all(ad in suzgec and f"'{kod}'" in suzgec
-                                                      for ad, kod in kodlar.items()):
+                                                      for ad, kod in tum_kodlar.items()):
                     return kural.symbol().clone()
     for kural in kok.descendants():
         if kural.label() == fonksiyon and kural.symbol() is not None:
@@ -137,8 +149,14 @@ def palet_sembolu(fonksiyon: str):
     return None
 
 
+_PALET_SIMGE_ONBELLEGI = {}
+
+
 def palet_simgesi(fonksiyon: str, boyut: int = 32) -> QIcon:
     """Düğme simgesi: fonksiyonun e-Plan sembolünün önizlemesi (taramalı dolgular da), çerçeveli."""
+    anahtar = (str(fonksiyon), int(boyut))
+    if anahtar in _PALET_SIMGE_ONBELLEGI:
+        return _PALET_SIMGE_ONBELLEGI[anahtar]
     from qgis.core import QgsRenderContext, QgsSymbolLayerUtils
     from qgis.PyQt.QtCore import QSize
     pm = QPixmap(boyut, boyut)
@@ -157,7 +175,9 @@ def palet_simgesi(fonksiyon: str, boyut: int = 32) -> QIcon:
         p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawRoundedRect(QRectF(3, 3, boyut - 6, boyut - 6), 4, 4)
     p.end()
-    return QIcon(pm)
+    simge = QIcon(pm)
+    _PALET_SIMGE_ONBELLEGI[anahtar] = simge
+    return simge
 
 
 def simge_ortalama_rengi(simge: QIcon, boyut: int = 32) -> str:
@@ -177,10 +197,95 @@ SIRA_2 = ("ada_bol", "ada_birlestir", "yesil_serit", "mesafe", "alan", "bilgi")
 SIRA_3 = ("dik_yol", "esit_bol", "sinir_otele")  # v1.13 çizim yardımcıları (dock üçüncü sıra)
 
 
+# Hızlı hat paleti: demiryolu, raylı toplu taşıma ve başlıca altyapı hatları.
+HIZLI_HATLAR = (
+    ("Demiryolu", "DEMİRYOLU"),
+    ("Hızlı tren", "HIZLI TREN HATTI"),
+    ("Raylı toplu taşıma", "RAYLI TOPLU TAŞIMA HATTI"),
+    ("Enerji nakil", "ENERJİ NAKİL HATTI"),
+    ("Boru hattı", "BORU HATTI"),
+    ("İçme suyu ana hat", "İÇME SUYU ANA İLETİM HATTI"),
+)
+_HAT_SIMGE_ONBELLEGI = {}
+
+
+def hat_sembolu(fonksiyon: str):
+    """Çizgisel kullanımın birleşik çizgi stilindeki e-Plan sembolünün kopyası; yoksa None."""
+    import json
+    from ..core.nip_birlesik import tam_renderer
+    from ..core.plan_araclari import hat_fonksiyonlari
+    satir = next((s for s in hat_fonksiyonlari() if s["fonksiyon"] == fonksiyon), None)
+    if satir is None:
+        return None
+    renderer = tam_renderer("cizgi")
+    kok = renderer.rootRule()
+    kodlar = {}
+    if satir.get("kosullar"):
+        try:
+            kodlar.update(json.loads(satir["kosullar"]))
+        except (TypeError, ValueError):
+            pass
+    if kodlar:
+        for ust in kok.children():
+            if f"'{satir['mpyy_tur']}'" not in ust.filterExpression():
+                continue
+            for kural in ust.children():
+                suzgec = kural.filterExpression()
+                if kural.symbol() is not None and all(ad in suzgec and f"'{kod}'" in suzgec
+                                                      for ad, kod in kodlar.items()):
+                    return kural.symbol().clone()
+    for kural in kok.descendants():
+        if kural.label() == fonksiyon and kural.symbol() is not None:
+            return kural.symbol().clone()
+    for ust in kok.children():
+        if f"'{satir['mpyy_tur']}'" in ust.filterExpression():
+            for kural in [ust] + list(ust.descendants()):
+                if kural.symbol() is not None:
+                    return kural.symbol().clone()
+    return None
+
+
+def hat_simgesi(fonksiyon: str | None, boyut: int = 28, renk: str = "#1f2937") -> QIcon:
+    """Hat düğmesi simgesi: e-Plan çizgi sembolünün önizlemesi; None ise 'Diğer hatlar' simgesi."""
+    anahtar = (fonksiyon, int(boyut), str(renk))
+    if anahtar in _HAT_SIMGE_ONBELLEGI:
+        return _HAT_SIMGE_ONBELLEGI[anahtar]
+    from qgis.core import QgsRenderContext, QgsSymbolLayerUtils
+    from qgis.PyQt.QtCore import QSize
+    pm = QPixmap(boyut, boyut)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    if fonksiyon is None:
+        kalem = QPen(QColor(renk), 2.0)
+        p.setPen(kalem)
+        p.drawLine(QPointF(4, boyut * 0.35), QPointF(boyut - 4, boyut * 0.35))
+        kalem.setStyle(Qt.PenStyle.DashLine)
+        p.setPen(kalem)
+        p.drawLine(QPointF(4, boyut * 0.68), QPointF(boyut - 4, boyut * 0.68))
+    else:
+        sembol = hat_sembolu(fonksiyon)
+        if sembol is not None:
+            onizleme = QgsSymbolLayerUtils.symbolPreviewPixmap(sembol, QSize(boyut - 4, boyut - 4), 0,
+                                                              QgsRenderContext())
+            p.drawPixmap(2, 2, onizleme)
+        else:
+            p.setPen(QPen(QColor(renk), 2.2))
+            p.drawLine(QPointF(4, boyut / 2), QPointF(boyut - 4, boyut / 2))
+        p.setPen(QPen(QColor("#374151"), 1.2))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(QRectF(2, 2, boyut - 4, boyut - 4), 4, 4)
+    p.end()
+    simge = QIcon(pm)
+    _HAT_SIMGE_ONBELLEGI[anahtar] = simge
+    return simge
+
+
 class PlanAraci(QgsMapTool):
     mesaj = pyqtSignal(str)
 
-    def __init__(self, iface, kod: str, olcu=lambda: 0.0, palet: str | None = None, statu: str | None = None):
+    def __init__(self, iface, kod: str, olcu=lambda: 0.0, palet: str | None = None,
+                 statu: str | None = None, hat: str | None = None):
         super().__init__(iface.mapCanvas())
         self.iface = iface
         self.canvas = iface.mapCanvas()
@@ -193,8 +298,13 @@ class PlanAraci(QgsMapTool):
         self.ayak = None  # dik yol: aks üzerinde tıklanan başlangıç
         self.palet = palet  # hızlı palet: kaynak adası yerine bu fonksiyon boyanır
         self.statu = statu  # çizilecek statü (Ek-1e adı)
+        self.hat = hat  # çizilecek çizgisel kullanım (demiryolu, raylı hat, altyapı ...)
+        self._cift_tik_yut = False  # sol çift tıkla bitirince ardından gelen 2. release yutulur
         if statu:
             self.ad = statu
+        if hat:
+            self.ad = hat
+            self.ipucu = "Sol tık: nokta, Backspace: geri al, çift tık / sağ tık / Enter: bitir, Esc: kapat."
         if palet:
             from ..core.plan_araclari import palet_coz
             fonk, kodlar = palet_coz(palet)
@@ -239,6 +349,7 @@ class PlanAraci(QgsMapTool):
                 self.canvas.scene().removeItem(rb)
         self.rb = self.rb_secim = None
         self.noktalar, self.secim, self.kaynak, self.ayak = [], [], None, None
+        self._cift_tik_yut = False
         super().deactivate()
 
     # -- yardımcılar -----------------------------------------------------
@@ -367,7 +478,22 @@ class PlanAraci(QgsMapTool):
         self.rb.setToGeometry(self._tuvale(yeni), None)
         self.rb.show()
 
+    def canvasPressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            self._cift_tik_yut = False
+
+    def canvasDoubleClickEvent(self, e):
+        if e.button() != Qt.MouseButton.LeftButton or self.kip not in ("cizgi", "poligon"):
+            return
+        asgari = 3 if self.kip == "poligon" else 2
+        if len(self.noktalar) >= asgari:
+            self._cift_tik_yut = True
+            self._bitir()
+
     def canvasReleaseEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton and self._cift_tik_yut:
+            self._cift_tik_yut = False
+            return
         p = QgsPointXY(e.mapPoint())
         if e.button() == Qt.MouseButton.RightButton:
             self._bitir()
@@ -439,6 +565,12 @@ class PlanAraci(QgsMapTool):
                 raise ValueError("Statü sınırı için en az üç nokta.")
             s = pa.statu_ekle(self.statu, QgsGeometry.fromPolygonXY([pts + [pts[0]]]))
             self._bildir(f"{self.statu} çizildi ({s['alan_m2'] / 10000:.2f} ha). Statü arazi kullanımı değildir.")
+            return
+        if self.kod == "hat":
+            if len(pts) < 2:
+                raise ValueError("Hat için en az iki nokta.")
+            s = pa.hat_ekle(self.hat, QgsGeometry.fromPolylineXY(pts))
+            self._bildir(f"{self.hat} çizildi ({s['uzunluk_m']:.1f} m).")
             return
         if self.kod == "kavsak_adasi":
             if len(pts) < 3:
@@ -768,3 +900,200 @@ def statu_simgesi(harf: str | None, renk: str = "#1f2937") -> QIcon:
         p.drawPolygon(QPolygonF([QPointF(17, 12), QPointF(33, 17), QPointF(17, 23)]))
     p.end()
     return QIcon(pm)
+
+
+# ---------------------------------------------------------------------------
+# Düzenlenebilir hızlı fonksiyon paleti (varsayılan PALET_GRUPLARI korunur)
+# ---------------------------------------------------------------------------
+PALET_AYAR_ANAHTARI = "pln3113_nip/hizli_palet_ozel"
+
+
+def palet_secenekleri() -> list:
+    """Palet düzenleyicide seçilebilecek bütün fonksiyonlar: [(grup_adi, [(kisa_ad, anahtar), ...])].
+
+    Önce varsayılan PALET_GRUPLARI sırasıyla gelir; ardından katalogdaki diğer bütün ada fonksiyonları
+    alt sınıfına göre gruplanır. Aynı anahtar yinelenmez.
+    """
+    from .mpyy_road_tool import ada_fonksiyonlari
+    gruplar = []
+    gorulen = set()
+    for grup, ogeler in PALET_GRUPLARI:
+        liste = []
+        for kisa, anahtar in ogeler:
+            gorulen.add(anahtar)
+            liste.append((kisa, anahtar))
+        gruplar.append([grup, liste])
+    diger = {}
+    for satir in ada_fonksiyonlari():
+        fonk = satir["fonksiyon"]
+        if fonk in gorulen:
+            continue
+        gorulen.add(fonk)
+        grup_adi = (satir.get("detay_alt_sinifi") or satir.get("detay_sinifi") or "Diğer").strip()
+        diger.setdefault(grup_adi, []).append((fonk, fonk))
+    for grup_adi in sorted(diger):
+        gruplar.append([grup_adi, diger[grup_adi]])
+    return [(g, tuple(ogeler)) for g, ogeler in gruplar]
+
+
+def _kayitli_palet_anahtarlari(settings=None) -> list | None:
+    """QSettings'te saklı özel palet anahtarları listesi; özel ayar yoksa None."""
+    import json
+    from qgis.PyQt.QtCore import QSettings
+    s = settings if settings is not None else QSettings()
+    ham = s.value(PALET_AYAR_ANAHTARI, None)
+    if not ham:
+        return None
+    try:
+        veri = json.loads(ham) if isinstance(ham, str) else list(ham)
+        if isinstance(veri, list) and veri:
+            return [str(x) for x in veri if str(x).strip()]
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
+def palet_ayari_kaydet(anahtarlar: list | None, settings=None) -> None:
+    """Özel palet seçimini QSettings'e yazar; None ya da varsayılanla aynıysa ayarı temizler."""
+    import json
+    from qgis.PyQt.QtCore import QSettings
+    s = settings if settings is not None else QSettings()
+    varsayilan = [f for _k, f in PALET]
+    if not anahtarlar or list(anahtarlar) == varsayilan:
+        s.remove(PALET_AYAR_ANAHTARI)
+    else:
+        s.setValue(PALET_AYAR_ANAHTARI, json.dumps(list(anahtarlar), ensure_ascii=False))
+
+
+def aktif_palet_gruplari(settings=None) -> tuple:
+    """Hızlı fonksiyon paletinde gösterilecek gruplar. Özel seçim yoksa PALET_GRUPLARI aynen döner."""
+    secili = _kayitli_palet_anahtarlari(settings)
+    if not secili:
+        return PALET_GRUPLARI
+    secili_kume = set(secili)
+    out = []
+    for grup, ogeler in palet_secenekleri():
+        kalan = tuple((kisa, an) for kisa, an in ogeler if an in secili_kume)
+        if kalan:
+            out.append((grup, kalan))
+    return tuple(out) if out else PALET_GRUPLARI
+
+
+def palet_duzenle_penceresi(parent=None, settings=None):
+    """Kullanıcının hızlı fonksiyon paletinde hangi kullanımların görüneceğini seçeceği pencere.
+
+    Onaylanırsa seçili anahtarlar listesini döndürür; iptal edilirse None.
+    """
+    from qgis.PyQt.QtCore import QSize
+    from qgis.PyQt.QtWidgets import (
+        QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
+    )
+    from ..core.plan_araclari import palet_coz
+    from ..core.tire_constants import norm_tr
+
+    dlg = QDialog(parent)
+    dlg.setWindowTitle("Hızlı Fonksiyon Paletini Düzenle")
+    dlg.resize(520, 560)
+    lay = QVBoxLayout(dlg)
+    lay.setSpacing(8)
+
+    aciklama = QLabel("Hızlı fonksiyon paletinde görünmesini istediğiniz arazi kullanımlarını işaretleyin. "
+                      "Seçiminiz kaydedilir; istediğiniz zaman varsayılana dönebilirsiniz.")
+    aciklama.setWordWrap(True)
+    lay.addWidget(aciklama)
+
+    txt_ara = QLineEdit()
+    txt_ara.setPlaceholderText("Kullanım ara (ör. sanayi, otopark, park, konut)...")
+    txt_ara.setClearButtonEnabled(True)
+    lay.addWidget(txt_ara)
+
+    agac = QTreeWidget()
+    agac.setHeaderHidden(True)
+    agac.setIconSize(QSize(18, 18))
+    agac.setRootIsDecorated(True)
+    lay.addWidget(agac, 1)
+
+    aktif_kume = {an for _g, ogeler in aktif_palet_gruplari(settings) for _k, an in ogeler}
+    varsayilan_kume = {f for _k, f in PALET}
+    tum_ogeler = []
+
+    for grup, ogeler in palet_secenekleri():
+        ust = QTreeWidgetItem([grup])
+        ust.setFlags(ust.flags() & ~Qt.ItemFlag.ItemIsSelectable)
+        font = ust.font(0)
+        font.setBold(True)
+        ust.setFont(0, font)
+        agac.addTopLevelItem(ust)
+        any_checked = False
+        for kisa, anahtar in ogeler:
+            fonk_adi, kodlar = palet_coz(anahtar)
+            etiket = kisa if kisa == fonk_adi else f"{kisa} — {fonk_adi}"
+            cocuk = QTreeWidgetItem([etiket])
+            cocuk.setFlags(cocuk.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            sec = anahtar in aktif_kume
+            cocuk.setCheckState(0, Qt.CheckState.Checked if sec else Qt.CheckState.Unchecked)
+            cocuk.setData(0, Qt.ItemDataRole.UserRole, anahtar)
+            cocuk.setIcon(0, palet_simgesi(anahtar, 24))
+            cocuk.setToolTip(0, fonk_adi + "".join(f"\n{k} = {v}" for k, v in kodlar.items()))
+            ust.addChild(cocuk)
+            tum_ogeler.append((ust, cocuk, norm_tr(f"{grup} {etiket} {fonk_adi}")))
+            if sec:
+                any_checked = True
+        ust.setExpanded(any_checked)
+
+    lbl_sayac = QLabel()
+    lay.addWidget(lbl_sayac)
+
+    alt_bar = QHBoxLayout()
+    btn_varsayilan = QPushButton("Varsayılana döndür")
+    btn_iptal = QPushButton("İptal")
+    btn_kaydet = QPushButton("Kaydet")
+    btn_kaydet.setDefault(True)
+    alt_bar.addWidget(btn_varsayilan)
+    alt_bar.addStretch(1)
+    alt_bar.addWidget(btn_iptal)
+    alt_bar.addWidget(btn_kaydet)
+    lay.addLayout(alt_bar)
+
+    def _sayac_guncelle(*_):
+        n = sum(1 for _u, c, _t in tum_ogeler if c.checkState(0) == Qt.CheckState.Checked)
+        lbl_sayac.setText(f"Seçili kullanım: {n}" if n else "En az bir kullanım seçin.")
+        btn_kaydet.setEnabled(n > 0)
+
+    agac.itemChanged.connect(_sayac_guncelle)
+    _sayac_guncelle()
+
+    def _filtrele(metin: str):
+        q = norm_tr(metin)
+        gorunen_ust = set()
+        for ust, cocuk, aranacak in tum_ogeler:
+            uyar = (not q) or (q in aranacak)
+            cocuk.setHidden(not uyar)
+            if uyar:
+                gorunen_ust.add(id(ust))
+        for i in range(agac.topLevelItemCount()):
+            ust = agac.topLevelItem(i)
+            gorunur = id(ust) in gorunen_ust
+            ust.setHidden(not gorunur)
+            if q and gorunur:
+                ust.setExpanded(True)
+
+    txt_ara.textChanged.connect(_filtrele)
+
+    def _varsayilana_don():
+        agac.blockSignals(True)
+        for _u, cocuk, _t in tum_ogeler:
+            an = cocuk.data(0, Qt.ItemDataRole.UserRole)
+            cocuk.setCheckState(0, Qt.CheckState.Checked if an in varsayilan_kume else Qt.CheckState.Unchecked)
+        agac.blockSignals(False)
+        _sayac_guncelle()
+
+    btn_varsayilan.clicked.connect(_varsayilana_don)
+    btn_iptal.clicked.connect(dlg.reject)
+    btn_kaydet.clicked.connect(dlg.accept)
+
+    if dlg.exec() != QDialog.DialogCode.Accepted:
+        return None
+    secilenler = [c.data(0, Qt.ItemDataRole.UserRole) for _u, c, _t in tum_ogeler
+                  if c.checkState(0) == Qt.CheckState.Checked]
+    return secilenler if secilenler else None

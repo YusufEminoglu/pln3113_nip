@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.15.5] - 2026-12-09
+
+### Eklendi
+- **Düzenlenebilir hızlı fonksiyon paleti (Plan Çiz):** Varsayılan 27 kullanım (5 grup) aynen korunur; palet kutusuna eklenen **Düzenle…** düğmesiyle katalogdaki tüm 106 ada kullanımı arama kutusu ve e-Plan sembol önizlemeleriyle seçilip çıkarılabilir. Seçim `QSettings` içinde saklanır, palet canlı yenilenir ve **Varsayılana döndür** ile varsayılana dönülebilir.
+- **Çizgisel kullanımlar / Hatlar (Plan Çiz → 1. Yolları çiz ve düzenle):** Demiryolu, hızlı tren hattı, raylı toplu taşıma hattı, enerji nakil hattı, boru hattı, içme suyu ana iletim hattı için 6 hızlı düğme ve **Diğer hatlar** menüsü (havaray, havai hat, triyaj, tünel, deniz/su ulaşımı, soğutma suyu hattı, kıyı kenar çizgisi, sahil şeridi, mania sınırı — toplam 16 çizgisel MPYY kullanımı) eklendi (`hat_fonksiyonlari`, `hat_ekle`, `hat_simgesi`). Birleşik şemada `nip_cizgi`, resmî şemada ilgili MPYY tablosuna yazılır; karayolu ağına ve adalara karışmaz.
+
+- **Çift tıkla çizim tamamlama (Plan Çiz):** Yol çizimi (`MPYY Yol Çiz`, `Köşeleri yuvarlatılmış yol`) ve çizgi/poligon araçlarında (`Hatlar`, `Ada böl`, `Statü`, `Kavşak adası`, `Mesafe`/`Alan ölç`) sol fare çift tıklaması çizimi tamamlar (sağ tık ve `Enter` korunur).
+
+### Düzeltildi
+- **Ultra hızlı taslak kipinde `Ağı kur` hatası (`dock.py`):** `_on_ultra_agi_kur` içindeki yanlış yöntem adı (`_on_mpyy_yol_onar`) `_on_mpyy_agi_kur` olarak düzeltildi.
+- **Palet sembol eşleştirmesi (`palet_sembolu`):** Katalogdaki alt tür kodları (`kosullar`, ör. `CalismaTip = 'SanayiAlani'`) SLD alt kurallarıyla doğrudan eşleştirilerek palete eklenen her kullanımın kendi e-Plan sembolüyle görünmesi sağlandı; palet simgeleri önbelleklendi.
+- **Birleşik şemada `mpyy_tur` koruması (`core/nip_birlesik.py`):** `nip_fonksiyon_katalogu` projede yüklü değilken yapılan düzenlemelerde mevcut `mpyy_tur` değerinin `NULL` olarak silinmesi giderildi (`fonksiyon` boşaltıldığında `mpyy_tur` yine temizlenir).
+
 ## [1.15.4] - 2026-12-03
 
 ### Eklendi

@@ -285,6 +285,12 @@ class MpyyYolCizimAraci(QgsMapTool):
         elif event.button() == Qt.MouseButton.RightButton:
             self._bitir()
 
+    def canvasDoubleClickEvent(self, event):
+        if self.rb_aks is None:
+            return
+        if event.button() == Qt.MouseButton.LeftButton and self.kip != YAY and len(self.noktalar) >= 2:
+            self._bitir()
+
     def canvasMoveEvent(self, event):
         if self.rb_aks is None:
             return

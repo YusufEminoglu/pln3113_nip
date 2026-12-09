@@ -37,6 +37,11 @@ def birlesik_alan(project=None):
     return birlesik_katman("alan", project or QgsProject.instance())
 
 
+def birlesik_cizgi(project=None):
+    from .nip_birlesik import birlesik_katman
+    return birlesik_katman("cizgi", project or QgsProject.instance())
+
+
 def ada_katmanlari(project=None) -> list:
     """Adaların bulunduğu katmanlar: birleşik şemada alan katmanı; resmî şemada fonksiyon
     tabloları ve fonksiyonu seçilmemiş adaların ara katmanı."""
@@ -793,6 +798,57 @@ def statu_ekle(fonksiyon: str, geom: QgsGeometry, project=None) -> dict:
     _duzenle(_alt(hedef), f"Statü: {fonksiyon}", ekle)
     _alt(hedef).triggerRepaint()
     return {"katman": _alt(hedef), "alan_m2": round(geom.area(), 1)}
+
+
+# ---------------------------------------------------------------------------
+# Çizgisel kullanımlar (demiryolu, raylı toplu taşıma, enerji/boru hattı ...)
+# ---------------------------------------------------------------------------
+def hat_fonksiyonlari() -> list:
+    """Çizilebilecek yol dışı çizgisel kullanımlar (Ek-1e çizgi satırları; Yolorta ve AdaKenari hariç)."""
+    from .nip_birlesik import katalog_satirlari
+    return [s for s in katalog_satirlari()
+            if s["geometri"] == "cizgi" and s["mpyy_tur"] not in ("Yolorta", "AdaKenari")]
+
+
+def hat_ekle(fonksiyon: str, geom: QgsGeometry, project=None) -> dict:
+    """Çizgisel kullanımı (demiryolu, raylı hat, enerji nakil, boru hattı ...) kendi türüne yazar.
+
+    Birleşik şemada çizgi katmanına (mpyy_tur != 'Yolorta' olduğundan yol motoruna karışmaz), resmî
+    şemada türün tablosuna yazar. Dönüş: {"katman", "uzunluk_m"}.
+    """
+    from qgis.core import QgsVectorLayerUtils
+
+    from ..maptools.mpyy_road_tool import _duzenle
+    from .mpyy_road import _alt, _yazilabilir
+    from .nip_workspace import find_mpyy_layer
+    project = project or QgsProject.instance()
+    satir = next((s for s in hat_fonksiyonlari() if s["fonksiyon"] == fonksiyon), None)
+    if satir is None:
+        raise ValueError(f"Çizilebilir bir hat fonksiyonu değil: {fonksiyon}")
+    geom = QgsGeometry(geom)
+    if geom is None or geom.isEmpty() or geom.length() < 0.5:
+        raise ValueError("Hat en az 0,5 m uzunluğunda olmalı.")
+    cizgi = birlesik_cizgi(project)
+    hedef = cizgi if cizgi is not None else find_mpyy_layer(satir["mpyy_tur"], project)
+    if hedef is None:
+        raise ValueError(f"{satir['mpyy_tur']} tablosu projede yüklü değil.")
+    alanlar = hedef.fields()
+    degerler = dict(json.loads(satir["kosullar"]))
+    if alanlar.indexOf("fonksiyon") >= 0:
+        degerler.update({"fonksiyon": fonksiyon, "ust_grup": satir["detay_sinifi"],
+                         "alt_sinif": satir["detay_alt_sinifi"], "mpyy_tur": satir["mpyy_tur"]})
+    nesne = QgsVectorLayerUtils.createFeature(
+        _alt(hedef), _yazilabilir(hedef, geom),
+        {alanlar.indexOf(k): v for k, v in degerler.items() if alanlar.indexOf(k) >= 0})
+    if alanlar.indexOf("fid") >= 0:
+        nesne.setAttribute(alanlar.indexOf("fid"), None)
+
+    def ekle():
+        if not _alt(hedef).addFeature(nesne):
+            raise ValueError(f"{hedef.name()} katmanına yazılamadı.")
+    _duzenle(_alt(hedef), f"Hat: {fonksiyon}", ekle)
+    _alt(hedef).triggerRepaint()
+    return {"katman": _alt(hedef), "uzunluk_m": round(geom.length(), 1)}
 
 
 # ---------------------------------------------------------------------------

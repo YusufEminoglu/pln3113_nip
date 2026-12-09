@@ -557,7 +557,9 @@ def configure_birlesik_layer(layer: QgsVectorLayer, sinif: str, tablolar: dict, 
     # alma adımı, nitelik sinyali, yakalama dizini). Yazılan değerler aynıdır.
     layer.setDefaultValueDefinition(ti, QgsDefaultValue(
         f"with_variable('nip_tur', attribute({satir}, 'mpyy_tur'), "
-        f"if(@nip_tur IS NULL AND \"{TUR}\" IS NULL, \"{TUR}\", @nip_tur))", True))
+        f"if(\"{FONK}\" IS NULL OR trim(\"{FONK}\") = '', "
+        f"if(\"{TUR}\" IS NULL, \"{TUR}\", NULL), "
+        f"coalesce(@nip_tur, \"{TUR}\")))", True))
     cfg = layer.editFormConfig()
     cfg.setReadOnly(ti, True)
 
