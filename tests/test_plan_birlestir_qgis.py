@@ -263,7 +263,117 @@ def run_all(tmp):
     p.chk_sinir.setChecked(False)
     _ok("pencere: seçenek değişince yeniden tarama istenir", p.sonuc is None and not p.btn_birlestir.isEnabled())
     p.deleteLater()
+
+    _elle_birlesik(tmp, yol2, konut, sinir)
     return all(_RESULTS)
+
+
+def _elle_birlesik(tmp, yol2, konut, sinir):
+    """Sınıfın birleşik planı gibi: iki parça QGIS "Vektör katmanlarını birleştir" ile tek dosyada (layer ve path
+    sütunları), sonra dosyada toplu fonksiyon değişikliği ada kenarlarını şeritsiz yol ortasına çevirmiş."""
+    import sqlite3
+
+    from pln3113_nip.core import plan_birlestir as pb
+    from pln3113_nip.core.plan_denetimi import UYARI
+    print("Elle (QGIS ile) birleştirilmiş tek dosya")
+
+    def m1_ciz(alan, cizgi, ekle):
+        ekle(cizgi, _line([(-50, 100), (300, 100)]), {"fonksiyon": yol2})
+        ekle(cizgi, _line([(150, -50), (150, 300)]), {"fonksiyon": yol2})
+        ekle(alan, _kutu(-60, -60, 300, 320), {"fonksiyon": sinir})
+        ekle(alan, _kutu(10, 120, 130, 220), {"fonksiyon": konut})
+
+    def m2_ciz(alan, cizgi, ekle):
+        ekle(cizgi, _line([(301.5, 100), (600, 100)]), {"fonksiyon": yol2})  # dikişte 1,5 m açık
+        ekle(cizgi, _line([(150, -50), (150, 300)]), {"fonksiyon": yol2})    # öteki parçanın aksı
+        ekle(alan, _kutu(300, -60, 610, 320), {"fonksiyon": sinir})
+        ekle(alan, _kutu(310, 120, 430, 220), {"fonksiyon": konut})
+    m1, m2 = _plan(tmp, "m1", m1_ciz), _plan(tmp, "m2", m2_ciz)
+    m = os.path.join(tmp, "sinif_birlesik.gpkg")
+    shutil.copyfile(m1, m)
+    con = sqlite3.connect(m)
+    for t in ("nip_cizgi", "nip_alan"):
+        con.execute(f"ALTER TABLE {t} ADD COLUMN layer TEXT")
+        con.execute(f"ALTER TABLE {t} ADD COLUMN path TEXT")
+        con.execute(f"UPDATE {t} SET layer = 'M1_PARCA — {t}', path = 'C:/ogr/M1.gpkg|layername={t}'")
+    con.commit()
+    con.close()
+    for t in ("nip_cizgi", "nip_alan"):
+        hedef = pb._stilsiz(f"{m}|layername={t}", t)
+        kaynak = pb._stilsiz(f"{m2}|layername={t}", t)
+        alanlar = hedef.fields()
+        yeni = []
+        for f in kaynak.getFeatures():
+            n = QgsVectorLayerUtils.createFeature(hedef, f.geometry(), {})
+            for ad in kaynak.fields().names():
+                if ad not in ("fid", "Kontrol", "uzunluk_m") and alanlar.indexOf(ad) >= 0:
+                    n[ad] = f[ad]
+            n["fid"] = None
+            n["layer"] = f"M2_PARCA — {t}"
+            yeni.append(n)
+        ok, _ = hedef.dataProvider().addFeatures(yeni)
+        _ok(f"sınama düzeni: M2 parçası {t} tablosuna eklendi", ok)
+        del hedef, kaynak
+    # Birleştirmeden sonra (layer boş): iki ada kenarı şeritsiz aksa dönmüş, biri kenarla örtüşmeyen şeritsiz aks;
+    # M1 parçasında kenarla örtüşmeyen şeritsiz bir aks (silinmez, uyarı).
+    c = pb._stilsiz(f"{m}|layername=nip_cizgi", "c")
+    i = {ad: c.fields().indexOf(ad) for ad in ("mpyy_tur", "fonksiyon", "AdaKenariCizgiTip", "SolSeritSayisi",
+                                                  "SagSeritSayisi", "layer")}
+    tum_kenar = [f for f in c.getFeatures() if f["mpyy_tur"] == "AdaKenari"]
+    kenar, kopya = tum_kenar[:2], tum_kenar[2]
+    c.dataProvider().changeAttributeValues({f.id(): {i["mpyy_tur"]: "Yolorta", i["fonksiyon"]: "BİRİNCİ DERECE YOL",
+                                                     i["AdaKenariCizgiTip"]: None, i["SolSeritSayisi"]: None,
+                                                     i["SagSeritSayisi"]: None, i["layer"]: None} for f in kenar})
+    ekler = []
+    # M1 parçasında bir ada kenarının birebir üstünde şeritsiz aks (ada kenarı kuralı, sonradan değil).
+    for g, parca in ((_line([(20, 250), (120, 250)]), None), (_line([(20, 40), (120, 40)]), "M1_PARCA — nip_cizgi"),
+                     (QgsGeometry(kopya.geometry()), "M1_PARCA — nip_cizgi")):
+        n = QgsVectorLayerUtils.createFeature(c, g, {})
+        n["fid"] = None
+        n["mpyy_tur"], n["fonksiyon"], n["layer"] = "Yolorta", yol2, parca
+        n["SolSeritSayisi"] = n["SagSeritSayisi"] = None
+        ekler.append(n)
+    c.dataProvider().addFeatures(ekler)
+    del c
+
+    sonuc = pb.tara([m])
+    turler = {(b["seviye"], b["tur"]) for b in sonuc.bulgular}
+    adlar = [k.ad for k in sonuc.kaynaklar]
+    _ok("parçalar ayrı kaynak (M1, M2, sonradan eklenen)", len(adlar) == 3 and adlar[0].endswith("M1_PARCA")
+        and adlar[1].endswith("M2_PARCA") and adlar[2].endswith("birleştirmeden sonra eklenen"), str(adlar))
+    _ok("elle birleştirme notu", (pb.NOT, "Elle birleştirilmiş dosya") in turler)
+    sahte = sum(len(b.get("fidler") or []) for b in sonuc.bulgular if b["tur"] == "Sahte aks")
+    _ok("şeritsiz sahte akslar ayıklandı (3 sonradan eklenen, 1 parçada kenarın üstünde)", sahte == 4, str(sahte))
+    seritsiz = [b for b in sonuc.bulgular if b["tur"] == "Şeritsiz aks"]
+    _ok("parçadaki şeritsiz aks yalnız uyarı", len(seritsiz) == 1 and seritsiz[0]["seviye"] == UYARI
+        and len(seritsiz[0]["fidler"]) == 1, str([(b["seviye"], b["aciklama"][:40]) for b in seritsiz]))
+    _ok("parçalar arası çift aks ve dikiş", (pb.DUZELTILDI, "Çift aks") in turler
+        and (pb.DUZELTILDI, "Dikiş") in turler, str(sorted(turler)))
+    _ok("tek dosya uyarısı yok (en az iki kaynak)", not any(b["tur"] == "Dosya" and "en az iki" in b["aciklama"]
+                                                          for b in sonuc.bulgular))
+    cikti = os.path.join(tmp, "sinif_onarilmis.gpkg")
+    out = pb.birlestir(sonuc, cikti, zorla=True)
+    c2 = QgsVectorLayer(f"{cikti}|layername=nip_cizgi", "c2", "ogr")
+    akslar = [f for f in c2.getFeatures() if f["mpyy_tur"] == "Yolorta"]
+    _ok("birleşik planda yalnız uyarılan şeritsiz aks kaldı, layer sütunu yok",
+        sum(1 for f in akslar if f["SolSeritSayisi"] is None or str(f["SolSeritSayisi"]) == "NULL") == 1
+        and c2.fields().indexOf("layer") < 0, f"{len(akslar)} aks, {out['tablolar']}")
+    with open(out["rapor"], encoding="utf-8") as fh:
+        metin = fh.read()
+    _ok("raporda parçalar adıyla", "[M1_PARCA]" in metin and "[M2_PARCA]" in metin)
+    del c2
+
+    from pln3113_nip.maptools.plan_birlestir_penceresi import PlanBirlestirPenceresi
+    p = PlanBirlestirPenceresi(None)
+    p._ekle(m)
+    p.yakalama.setValue(10.0)
+    _ok("pencere: yakalama mesafesi ayara geçer", p.ayarlar().yakalama == 10.0)
+    p.yakalama.setValue(0.0)
+    _ok("pencere: 0 ölçeğe göre", p.ayarlar().yakalama is None)
+    s3 = p.tara()
+    _ok("pencere: elle birleştirilmiş tek dosya taranır, birleştir açık", s3 is not None
+        and len(s3.kaynaklar) == 3 and p.btn_birlestir.isEnabled())
+    p.deleteLater()
 
 
 def _hata_verir(fn) -> bool:

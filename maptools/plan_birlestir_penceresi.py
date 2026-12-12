@@ -18,6 +18,7 @@ from qgis.PyQt.QtWidgets import (
     QApplication,
     QCheckBox,
     QDialog,
+    QDoubleSpinBox,
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
@@ -65,7 +66,8 @@ class PlanBirlestirPenceresi(QDialog):
             "Aynı veritabanı türünde (birleşik ya da resmî MPYY) ayrı ayrı çizilmiş plan dosyalarını seçin. Önce "
             "bütün dosyalar taranır: düzeltilebilen sorunlar düzeltilir, düzeltilemeyenler listelenir. Kaynak "
             "dosyalara dokunulmaz; birleşik plan yeni bir dosyaya yazılır. Listedeki sıra önceliktir: iki dosya "
-            "aynı yerde çakışırsa üstteki dosyanın nesnesi kalır.")
+            "aynı yerde çakışırsa üstteki dosyanın nesnesi kalır. QGIS'in Vektör katmanlarını birleştir aracıyla "
+            "toplanmış tek dosyayı da ekleyebilirsiniz: parçaları ayrı dosya gibi taranır ve onarılır.")
         aciklama.setWordWrap(True)
         aciklama.setStyleSheet(text_css("subtle", "8.5pt"))
         lay.addWidget(aciklama)
@@ -117,10 +119,30 @@ class PlanBirlestirPenceresi(QDialog):
         self.chk_onar = QCheckBox("Yükledikten sonra yol ağını onar (platform ve ada kenarları akslardan kurulur)")
         self.chk_onar.setChecked(True)
         self.chk_yukle.toggled.connect(self.chk_onar.setEnabled)
+        yakala = QHBoxLayout()
+        yakala.setContentsMargins(22, 0, 0, 0)
+        yakala.addWidget(QLabel("Yakalama mesafesi:"))
+        self.yakalama = QDoubleSpinBox()
+        self.yakalama.setRange(0.0, 50.0)
+        self.yakalama.setDecimals(1)
+        self.yakalama.setSingleStep(1.0)
+        self.yakalama.setSuffix(" m")
+        self.yakalama.setSpecialValueText("ölçeğe göre")
+        self.yakalama.setValue(0.0)
+        self.yakalama.setToolTip("Açık aks ucunun öteki dosyanın aksına taşındığı en büyük uzaklık. Ölçeğe göre: "
+                                 "1/5.000'de 2 m. Öğrenciler ada kenarına yakalayıp aks çizdiyse açıklık 7-10 m "
+                                 "olabilir; büyük değer bilerek bırakılmış çıkmaz yolu da bağlar, Dikiş bulgularına "
+                                 "bakın.")
+        yakala.addWidget(self.yakalama)
+        yakala.addStretch(1)
+        self.chk_uc.toggled.connect(self.yakalama.setEnabled)
         for c in (self.chk_uc, self.chk_kes, self.chk_sinir, self.chk_yukle, self.chk_onar):
             lay.addWidget(c)
+            if c is self.chk_uc:
+                lay.addLayout(yakala)
         for c in (self.chk_uc, self.chk_kes, self.chk_sinir):
             c.toggled.connect(self._sonucu_unut)
+        self.yakalama.valueChanged.connect(self._sonucu_unut)
 
         self.durum = QLabel("Dosyaları ekleyip Tara'ya basın.")
         self.durum.setWordWrap(True)
@@ -216,7 +238,8 @@ class PlanBirlestirPenceresi(QDialog):
 
     def ayarlar(self) -> Ayarlar:
         return Ayarlar(uclari_yakala=self.chk_uc.isChecked(), ada_cakismasini_kes=self.chk_kes.isChecked(),
-                       plan_sinirlarini_birlestir=self.chk_sinir.isChecked())
+                       plan_sinirlarini_birlestir=self.chk_sinir.isChecked(),
+                       yakalama=self.yakalama.value() or None)
 
     def _sonucu_unut(self, *_):
         """Liste ya da seçenek değişti: eski tarama geçersizdir, yeniden taranmadan birleştirilmez."""
@@ -229,8 +252,9 @@ class PlanBirlestirPenceresi(QDialog):
     def tara(self):
         from ..ui_theme import text_css
         yollar = self.dosyalar()
-        if len(yollar) < 2:
-            QMessageBox.information(self, "Planları birleştir", "Birleştirmek için en az iki plan dosyası ekleyin.")
+        if not yollar:
+            QMessageBox.information(self, "Planları birleştir", "Birleştirmek için plan dosyalarını ekleyin (iki ya "
+                                    "da daha çok dosya, ya da QGIS ile elle birleştirilmiş tek dosya).")
             return None
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:

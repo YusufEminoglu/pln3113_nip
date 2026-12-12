@@ -15,6 +15,9 @@ Tarama (``tara``), dosya başına:
 - birleşik şemada fonksiyon kataloğu: türü fonksiyonuyla uyuşmayan nesne (tür katalogdan yazılır), ada
   kenarından yol ortasına dönmüş sahte aks (alınmaz), yol fonksiyonu yazılmış ada kenarı (fonksiyonu geri
   yazılır), katalogda olmayan fonksiyon ve fonksiyonu seçilmemiş adalar (uyarı);
+- QGIS "Vektör katmanlarını birleştir" ile elle toplanmış dosya (``layer`` sütunu): her parça ayrı kaynak sayılır,
+  dosyalar arası denetimler parçalar arasında yapılır; birleştirmeden sonra eklenen satırlar (``layer`` boş) en
+  sonda ayrı bir kaynaktır;
 - eski sürümde kurulmuş dosyada eksik ya da fazla sütun (eksik sütun boş kalır; kaynaktaki ek sütun, ör. AdaNo,
   birleşik planda da açılır).
 
@@ -77,6 +80,8 @@ CIZIM_ALANLARI = frozenset({"cizen", "ilk_tarih", "son_tarih"})  # kopya karşı
 # Taşınmayan sütunlar: eklentinin sanal alanları (bir araçla kaydedilince gerçek sütuna dönüşür; çıktıda yine
 # sanal alan olarak kurulur) ve QGIS "Vektör katmanlarını birleştir" aracının eklediği kaynak sütunları.
 ATILAN_SUTUNLAR = frozenset({"kontrol", "uzunluk_m", "alan_ha", "layer", "path"})
+PARCA_SUTUNU = "layer"  # QGIS "Vektör katmanlarını birleştir" her satıra kaynak katmanın adını yazar
+SONRADAN = ""           # elle birleştirilmiş dosyada ``layer`` boş satırlar: birleştirmeden sonra eklenmiş
 
 # 1/5.000 için mesafeler (m); öteki ölçeklerde ölçek oranıyla büyür.
 YAKALAMA = 2.0       # dikişte açık aks ucunun öteki dosyanın aksına taşındığı en büyük uzaklık
@@ -104,6 +109,7 @@ class Kayit:
     nitelik: dict
     geometri: QgsGeometry | None
     alindi: bool = True
+    parca: str | None = None  # elle birleştirilmiş dosyada ``layer`` sütunundaki parça adı
 
 
 @dataclass
@@ -117,6 +123,7 @@ class Kaynak:
     alanlar: dict = field(default_factory=dict)   # tablo -> [QgsField] taşınacak sütunlar
     sayilar: dict = field(default_factory=dict)
     disarida: bool = False
+    parca: str | None = None      # elle birleştirilmiş dosyanın parçası (ad), birleştirmeden sonraki satırlar için ""
 
 
 @dataclass
@@ -362,9 +369,11 @@ def _kayitlari_oku(sonuc_kayit: dict, k: Kaynak, i: int, hedef_krs, bulgular: _B
         bos = gecersiz = onarilamayan = parcalanan = 0
         liste = sonuc_kayit.setdefault(t, [])
         n = 0
-        istek = QgsFeatureRequest().setSubsetOfAttributes(alanlar, lyr.fields())
+        parcali = lyr.fields().indexOf(PARCA_SUTUNU) >= 0
+        istek = QgsFeatureRequest().setSubsetOfAttributes(alanlar + ([PARCA_SUTUNU] if parcali else []), lyr.fields())
         for f in lyr.getFeatures(istek):
             nitelik = {ad: _deger(f[ad]) for ad in alanlar}
+            parca = _parca_adi(f[PARCA_SUTUNU], t) if parcali else None
             g = None
             if lyr.isSpatial():
                 if not f.hasGeometry() or f.geometry().isEmpty():
@@ -397,10 +406,10 @@ def _kayitlari_oku(sonuc_kayit: dict, k: Kaynak, i: int, hedef_krs, bulgular: _B
                 if _tek_parcali(lyr) and g.isMultipart() and g.constGet().partCount() > 1:
                     parcalanan += 1
                     for p in g.asGeometryCollection():
-                        liste.append(Kayit(t, i, f.id(), dict(nitelik), p))
+                        liste.append(Kayit(t, i, f.id(), dict(nitelik), p, parca=parca))
                         n += 1
                     continue
-            liste.append(Kayit(t, i, f.id(), nitelik, g))
+            liste.append(Kayit(t, i, f.id(), nitelik, g, parca=parca))
             n += 1
         k.sayilar[t] = n
         if bos:
@@ -414,6 +423,53 @@ def _kayitlari_oku(sonuc_kayit: dict, k: Kaynak, i: int, hedef_krs, bulgular: _B
                           "parçalarına ayrılarak alındı.", k.ad, t)
 
 
+def _parca_adi(deger, tablo: str):
+    """``layer`` değerinden parça adı: "EMINE_PARCA — nip_cizgi" -> "EMINE_PARCA"; boşsa SONRADAN."""
+    if _bos(deger):
+        return SONRADAN
+    ad = str(deger).strip()
+    for ayrac in (" — ", " - "):
+        if ad.endswith(f"{ayrac}{tablo}"):
+            ad = ad[: -len(f"{ayrac}{tablo}")].strip()
+    return ad or SONRADAN
+
+
+def _parcalara_ayir(kaynaklar: list, kayitlar: dict, bulgular: _Bulgular) -> list:
+    """Elle birleştirilmiş dosyanın parçaları ayrı kaynak olur (dosyanın yerinde, parça adı sırasıyla;
+    birleştirmeden sonra eklenen satırlar en sonda). Kayıtların kaynak sırası yeni listeye göre yazılır."""
+    gruplar = {}
+    for liste in kayitlar.values():
+        for r in liste:
+            if r.parca is not None:
+                gruplar.setdefault(r.kaynak, set()).add(r.parca)
+    bolunen = {i: ps for i, ps in gruplar.items() if len(ps - {SONRADAN}) >= 2
+               or (len(ps - {SONRADAN}) == 1 and SONRADAN in ps)}
+    if not bolunen:
+        return kaynaklar
+    from dataclasses import replace
+    yeni, harita = [], {}
+    for i, k in enumerate(kaynaklar):
+        if i not in bolunen:
+            harita[(i, None)] = len(yeni)
+            yeni.append(k)
+            continue
+        adlar = sorted(bolunen[i] - {SONRADAN}) + ([SONRADAN] if SONRADAN in bolunen[i] else [])
+        for ad in adlar:
+            harita[(i, ad)] = len(yeni)
+            etiket = ad if ad != SONRADAN else "birleştirmeden sonra eklenen"
+            yeni.append(replace(k, ad=f"{k.ad} / {etiket}", parca=ad, sayilar={}))
+        bulgular.ekle(NOT, "Elle birleştirilmiş dosya",
+                      f"Dosya QGIS ile elle birleştirilmiş ({PARCA_SUTUNU} sütunu): {len(adlar)} parça ayrı kaynak "
+                      f"sayıldı ({', '.join(a or 'sonradan eklenen' for a in adlar[:8])}). Dosyalar arası denetimler "
+                      "parçalar arasında yapılır.", k.ad)
+    for t, liste in kayitlar.items():
+        for r in liste:
+            r.kaynak = harita[(r.kaynak, r.parca if r.kaynak in bolunen else None)]
+            k = yeni[r.kaynak]
+            k.sayilar[t] = k.sayilar.get(t, 0) + 1
+    return yeni
+
+
 def _katalog_denetimi(kayitlar: dict, kaynaklar: list, bulgular: _Bulgular):
     """Birleşik şemada tür / fonksiyon tutarlılığı (bkz. nip_birlesik ada kenarı koruması)."""
     from .mpyy_turleri import MOSAIC_TYPES
@@ -422,6 +478,7 @@ def _katalog_denetimi(kayitlar: dict, kaynaklar: list, bulgular: _Bulgular):
     for s in katalog_satirlari():
         katalog[(s["fonksiyon"], s["geometri"])] = s
     import json
+    sahte, seritsiz = _sahte_akslar(kayitlar.get("nip_cizgi", []), kaynaklar)
     for tablo, sinif in BIRLESIK_SINIF.items():
         sayac = {}
 
@@ -431,10 +488,13 @@ def _katalog_denetimi(kayitlar: dict, kaynaklar: list, bulgular: _Bulgular):
             if not r.alindi:
                 continue
             fonk, tur = r.nitelik.get(FONK), r.nitelik.get(TUR)
-            if tablo == "nip_cizgi" and tur == "Yolorta" and not _bos(r.nitelik.get("AdaKenariCizgiTip")):
+            if tablo == "nip_cizgi" and tur == "Yolorta" and (
+                    not _bos(r.nitelik.get("AdaKenariCizgiTip")) or id(r) in sahte):
                 r.alindi = False
                 say("sahte_aks", r.kaynak, r)
                 continue
+            if tablo == "nip_cizgi" and id(r) in seritsiz:
+                say("seritsiz", r.kaynak, r)
             satir = katalog.get((fonk, sinif)) if fonk else None
             if tur == "AdaKenari" and satir is not None and satir["mpyy_tur"] != "AdaKenari":
                 r.nitelik[FONK] = fonksiyon_bul("AdaKenari", {"AdaKenariCizgiTip": r.nitelik.get("AdaKenariCizgiTip")},
@@ -456,6 +516,8 @@ def _katalog_denetimi(kayitlar: dict, kaynaklar: list, bulgular: _Bulgular):
                           "değişikliği); birleştirmeye alınmadı. Yol Ağını Onar ada kenarlarını akslardan yeniden kurar."),
             "ada_kenari_fonk": (DUZELTILDI, "Ada kenarı fonksiyonu", "{n} ada kenarına başka türün fonksiyonu "
                                 "yazılmış; fonksiyonu ada kenarı olarak geri yazıldı."),
+            "seritsiz": (UYARI, "Şeritsiz aks", "{n} yol aksının şerit sayısı boş; yol aracıyla çizilmemiş olabilir "
+                         "(ada kenarı ya da başka bir çizgi yol fonksiyonu almış). Birleşik planda aksı denetleyin."),
             "katalog_disi": (UYARI, "Fonksiyon", "{n} nesnenin fonksiyonu bu eklenti sürümünün kataloğunda yok "
                              "({ornek}); olduğu gibi aktarıldı, birleşik planda fonksiyonu yeniden seçin."),
             "tur": (DUZELTILDI, "Nesne türü", "{n} nesnenin MPYY türü fonksiyonuyla uyuşmuyordu; tür ve kodları "
@@ -469,6 +531,46 @@ def _katalog_denetimi(kayitlar: dict, kaynaklar: list, bulgular: _Bulgular):
             geom = QgsGeometry.collectGeometry([r.geometri for r in liste[:200] if r.geometri is not None])
             bulgular.ekle(seviye, tur_adi, sablon.format(n=len(liste), ornek=ornek), kaynaklar[ki].ad, tablo,
                           geometri=geom, fidler=[r.fid for r in liste])
+
+
+def _sahte_akslar(cizgiler: list, kaynaklar: list) -> tuple:
+    """Şerit sayısı boş Yolorta: yol aracı her aksa enkesit yazar. Bir ada kenarının üstünde (boyunun en az
+    %90'ı, 5 cm içinde) ya da elle birleştirilmiş dosyada birleştirmeden sonra eklenmişse ada kenarından dönmüş
+    sahte akstır; ikisi de değilse yalnız uyarılır. Eski sürümde kurulmuş planda enkesit sütunları sonradan
+    açıldığı için akslar şeritsiz olabilir: dosyanın akslarının çoğu şeritsizse yalnız ada kenarı kuralı
+    uygulanır. Dönüş: (sahte, şeritsiz) kayıt kimlikleri."""
+    adaylar = [r for r in cizgiler if r.alindi and r.geometri is not None and r.nitelik.get("mpyy_tur") == "Yolorta"
+               and "SolSeritSayisi" in r.nitelik and _bos(r.nitelik.get("SolSeritSayisi"))]
+    if not adaylar:
+        return set(), set()
+    kenarlar, seritli = {}, {}
+    for r in cizgiler:
+        yol = kaynaklar[r.kaynak].yol
+        if r.geometri is not None and r.nitelik.get("mpyy_tur") == "AdaKenari":
+            kenarlar.setdefault(yol, []).append(r)
+        elif r.nitelik.get("mpyy_tur") == "Yolorta":
+            say = seritli.setdefault(yol, [0, 0])
+            say[0] += not _bos(r.nitelik.get("SolSeritSayisi"))
+            say[1] += 1
+    guncel = {yol: s_ >= 0.5 * n for yol, (s_, n) in seritli.items()}
+    dizinler = {yol: (_dizin(rs), rs) for yol, rs in kenarlar.items()}
+    sahte, seritsiz = set(), set()
+    for r in adaylar:
+        yol = kaynaklar[r.kaynak].yol
+        if kaynaklar[r.kaynak].parca == SONRADAN and guncel.get(yol):
+            sahte.add(id(r))
+            continue
+        dizin, rs = dizinler.get(yol, (None, []))
+        yakin = [rs[m].geometri for m in dizin.intersects(r.geometri.boundingBox().buffered(0.1))] if dizin else []
+        boy = r.geometri.length()
+        if yakin and boy > 0:
+            ortak = r.geometri.intersection(QgsGeometry.unaryUnion(yakin).buffer(0.05, 2))
+            if ortak is not None and not ortak.isEmpty() and ortak.length() >= 0.9 * boy:
+                sahte.add(id(r))
+                continue
+        if guncel.get(yol):
+            seritsiz.add(id(r))
+    return sahte, seritsiz
 
 
 def _tur(r: Kayit, tablo: str) -> str:
@@ -769,6 +871,7 @@ def tara(yollar: list, ayar: Ayarlar | None = None, project=None) -> TaramaSonuc
             _kayitlari_oku(kayitlar, k, i, krs, bulgular, project, sablonlar)
             if not any(k.sayilar.values()):
                 bulgular.ekle(NOT, "Dosya", "Dosyada çizilmiş nesne yok.", k.ad)
+    kaynaklar = _parcalara_ayir(kaynaklar, kayitlar, bulgular)
     oran = olcek_orani(olcek)
     if sema is not None:
         if sema == SCHEMA_BIRLESIK:
@@ -781,7 +884,8 @@ def tara(yollar: list, ayar: Ayarlar | None = None, project=None) -> TaramaSonuc
     acik = [k for k in kaynaklar if not k.disarida]
     if len(acik) < 2:
         bulgular.ekle(UYARI if acik else HATA, "Dosya", "Birleştirmek için aynı şemada en az iki plan dosyası "
-                      f"gerekir; taranabilen dosya sayısı {len(acik)}.", "")
+                      "(ya da QGIS ile elle birleştirilmiş, layer sütunlu tek dosya) gerekir; taranabilen dosya "
+                      f"sayısı {len(acik)}.", "")
     bulgular.sort(key=lambda b: (SEVIYE_SIRASI.get(b["seviye"], 9)))
     for k in kaynaklar:
         k.tablolar = {}  # katmanlar bırakılır: kaynak GeoPackage'lar açık kalmaz (Windows dosyayı kilitler)
@@ -830,7 +934,8 @@ def rapor_metni(sonuc: TaramaSonucu, cikti: str | None = None) -> str:
     satirlar.append("Kaynak dosyalar (öncelik sırasıyla):")
     for i, k in enumerate(sonuc.kaynaklar, 1):
         durum = "alınmadı" if k.disarida else f"{sum(k.sayilar.values())} kayıt"
-        satirlar.append(f"  {i}. {k.yol} ({durum})")
+        satirlar.append(f"  {i}. {k.yol}" + (f" [{k.ad.rsplit(' / ', 1)[-1]}]" if k.parca is not None else "")
+                        + f" ({durum})")
     satirlar.append(f"Hata {s[HATA]}, uyarı {s[UYARI]}, düzeltilen {s[DUZELTILDI]}, not {s[NOT]}.")
     satirlar.append("")
     for b in sonuc.bulgular:
