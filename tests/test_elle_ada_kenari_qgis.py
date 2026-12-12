@@ -214,7 +214,9 @@ def _yol_elle_kenari_keser(project, alan, cizgi, fi):
     _ok("yol aracının yolu elle kenarı keser", sayac.get("kesilen_elle_kenar") == 2 and yoldaki < 0.01
         and len(_elle(cizgi)) == sayi + 2, f"{sayac.get('kesilen_elle_kenar')} yoldaki {yoldaki:.3f} "
         f"{sayi} -> {len(_elle(cizgi))}")
-    cizgi.undoStack().undo()
+    yigin = cizgi.undoStack()
+    print("    geri alma yığını:", [yigin.text(i) for i in range(yigin.count())])
+    yigin.undo()
     _ok("yol aracında Ctrl+Z kesimi de geri alır", durum() == onar, str(len(durum())))
     cizgi.rollBack()
     alan.rollBack()
