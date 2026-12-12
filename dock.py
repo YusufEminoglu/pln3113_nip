@@ -1270,6 +1270,22 @@ class TireNipDockWidget(QDockWidget):
         lay_den.addWidget(self.btn_birlesik_aktar)
         layout.addWidget(box_denetim)
 
+        box_birlestir = QGroupBox("3. Planları birleştir")
+        box_birlestir.setToolTip("Ayrı dosyalarda çizilmiş planlar tek planda toplanır.")
+        lay_bir = QVBoxLayout(box_birlestir)
+        lay_bir.setSpacing(6)
+        self.btn_plan_birlestir = QPushButton("Planları birleştir…")
+        self.btn_plan_birlestir.setToolTip(
+            "Aynı veritabanı türünde (birleşik ya da resmî MPYY; 1/5.000, 1/10.000, 1/25.000) ayrı ayrı çizilmiş "
+            "plan dosyalarını seçin. Bütün dosyalar önce taranır: koordinat sistemi, ölçek, geçersiz geometri, "
+            "kopya nesne, iki kez çizilmiş aks, dikişte açık aks ucu, ada çakışması, plan sınırı ve ada numarası. "
+            "Düzeltilebilenler düzeltilir, düzeltilemeyenler listelenir; birleşik plan yeni dosyaya yazılır.")
+        self.btn_plan_birlestir.setObjectName("SecondaryButton")
+        self.btn_plan_birlestir.setCursor(_POINTING_HAND)
+        self.btn_plan_birlestir.clicked.connect(self._on_plan_birlestir)
+        lay_bir.addWidget(self.btn_plan_birlestir)
+        layout.addWidget(box_birlestir)
+
         self.box_schema = QGroupBox("Şemanın katmanları")
         schema_lay = QVBoxLayout(self.box_schema)
         self.schema_html = QLabel("")
@@ -3547,6 +3563,16 @@ class TireNipDockWidget(QDockWidget):
         from .core.nip_birlesik import birlesik_katman
         ref = find_mpyy_layer("GelismeKonut") or find_mpyy_layer("PlanSiniri") or birlesik_katman("alan")
         return ref.source().split("|")[0] if ref is not None else self.txt_db_path.text().strip()
+
+    def _on_plan_birlestir(self, *_):
+        from .maptools.plan_birlestir_penceresi import PlanBirlestirPenceresi
+        pencere = getattr(self, "_plan_birlestir_penceresi", None)
+        if pencere is None:
+            pencere = PlanBirlestirPenceresi(self.iface, self.iface.mainWindow() if self.iface else self)
+            self._plan_birlestir_penceresi = pencere
+        pencere.show()
+        pencere.raise_()
+        pencere.activateWindow()
 
     def _on_eplan_denetim(self, *_):
         from .core.arayuz import hata_goster

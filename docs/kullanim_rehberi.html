@@ -1662,6 +1662,41 @@
                 <li>Fonksiyonu seçilmemiş (türü belirsiz) nesneler aktarılmaz ve sayısı bildirilir; zorunlu alanı boş nesneler aktarılır ama uyarılır.</li>
                 <li>Aktarım her zaman tam stille yapılır; hızlı çizim açıksa pencere kapanınca sade görünüme dönülür.</li>
             </ul>
+
+            <h4 id="t-birlestir">3. Planları birleştir: ayrı dosyalarda çizilen planı tek dosyada toplamak</h4>
+            <p>
+                Büyük bir plan (1/5.000, 1/10.000 ya da 1/25.000) parça parça ayrı GeoPackage dosyalarında çizildiyse
+                <kbd>Planları birleştir…</kbd> bu dosyaları tek planda toplar. Dosyalar aynı veritabanı türünde olmalıdır: hepsi birleşik
+                ya da hepsi resmî MPYY. Kaynak dosyalara dokunulmaz; birleşik plan yeni bir dosyaya yazılır.
+            </p>
+            <ol class="step-list">
+                <li><kbd>Dosya ekle…</kbd> ile birleştirilecek dosyaları seçin; projede açık plan kendiliğinden listeye girer. Listedeki sıra önceliktir: iki dosya aynı yerde çakışırsa üstteki dosyanın nesnesi kalır, ölçek ve koordinat sistemi de üstteki dosyadan alınır. Sırayı <kbd>Yukarı</kbd> ve <kbd>Aşağı</kbd> ile değiştirin.</li>
+                <li><em>Birleşik plan</em> kutusuna yeni dosyanın yolunu yazın. Bu adla bir dosya varsa yazılmaz.</li>
+                <li><kbd>Tara</kbd> bütün dosyaları okur ve denetler. Bulgular dört düzeydedir: <em>hata</em>, <em>uyarı</em>, <em>düzeltildi</em> ve <em>not</em>. Bir satırı seçince harita bulgunun yerine yaklaşır.</li>
+                <li><kbd>Birleştir</kbd> birleşik planı yazar. Taramada hata kaldıysa onay istenir; önerilen, hatayı kaynak dosyada düzeltip yeniden taramaktır. Birleşik plan projeye yüklenir ve yol ağı dikişlerde akslardan yeniden kurulur (Yol Ağını Onar).</li>
+            </ol>
+            <table class="ref-table">
+                <thead>
+                    <tr><th>Tarama</th><th>Ne yapılır?</th><th>Düzey</th></tr>
+                </thead>
+                <tbody>
+                    <tr><td>Şema</td><td>Öteki dosyalardan farklı veritabanı türündeki dosya birleştirmeye alınmaz.</td><td>hata</td></tr>
+                    <tr><td>Koordinat sistemi ve ölçek</td><td>Farklı koordinat sistemindeki dosya üstteki dosyanınkine dönüştürülür; tanımsız koordinat sistemi hatadır. Farklı ölçek uyarılır.</td><td>düzeltildi / uyarı</td></tr>
+                    <tr><td>Geometri</td><td>Boş geometri alınmaz, geçersiz geometri onarılır; onarılamayan nesne alınmaz ve listelenir. Tek parçalı tabloya gidecek çok parçalı nesne parçalarına ayrılır.</td><td>düzeltildi / hata</td></tr>
+                    <tr><td>Tür ve fonksiyon</td><td>Birleşik şemada türü fonksiyonuyla uyuşmayan nesnenin türü katalogdan yazılır. Toplu fonksiyon değişikliğiyle ada kenarından yol ortasına dönmüş akslar alınmaz, ada kenarına yazılmış yol fonksiyonu geri alınır. Katalogda olmayan fonksiyon ve fonksiyonu seçilmemiş ada uyarılır.</td><td>düzeltildi / uyarı</td></tr>
+                    <tr><td>Kopya nesne</td><td>Aynı tabloda, aynı yerde, aynı tür ve fonksiyonla birden çok kez bulunan nesne bir kez alınır.</td><td>düzeltildi</td></tr>
+                    <tr><td>Çift aks</td><td>İki dosyada aynı yere çizilmiş yol aksından üstteki dosyanınki alınır; kısmen üst üste binen akslar uyarılır.</td><td>düzeltildi / uyarı</td></tr>
+                    <tr><td>Dikiş</td><td>Bir dosyanın açık aks ucu öteki dosyanın aksına yakalama mesafesindeyse (1/5.000'de 2 m, ölçekle büyür) aksa taşınır; biraz daha uzaktaki uç uyarılır.</td><td>düzeltildi / uyarı</td></tr>
+                    <tr><td>Ada çakışması</td><td>İki dosyanın adası üst üste biniyorsa hangi kullanımın kalacağı plan kararıdır ve hata olarak listelenir. <em>Çakışan adayı öncelikli dosyaya göre kes</em> seçeneği açıkken üstteki dosyanın adası korunur, öteki adadan kesilir.</td><td>hata / düzeltildi</td></tr>
+                    <tr><td>Plan sınırı</td><td>Dosyaların plan onama sınırları tek sınırda birleştirilir; birleşen sınır ayrı parçalardan oluşuyorsa uyarılır.</td><td>düzeltildi / uyarı</td></tr>
+                    <tr><td>Ada ve birim numarası</td><td>Birden çok dosyada kullanılmış ada numarası uyarılır; birleşik planda adaları yeniden numaralandırın.</td><td>uyarı / not</td></tr>
+                </tbody>
+            </table>
+            <p>
+                Kavşak çözümleri, planlama birimleri ve ada hafızası da birleşik plana taşınır; kaynak dosyalarda sonradan açılmış sütunlar
+                (ör. <code>AdaNo</code>) birleşik planda da açılır. Bulgular birleşik planın <code>pln_birlestirme_raporu</code> tablosuna
+                (projede <em>Birleştirme bulguları</em> katmanı) ve dosyanın yanına <code>&lt;plan&gt;_birlestirme_raporu.txt</code> metin raporuna yazılır.
+            </p>
             <h3 id="t-plan-ciz">0.4. Plan Çiz sayfası: yolları çizmek, kavşakları düzenlemek ve adalara fonksiyon vermek</h3>
             <p>
                 Plan Çiz sayfası planı yol aksından kurar. Yolun orta aksını (Yolorta) çizersiniz; taşıt yolu, refüj, kaldırım, kavşak köşeleri
