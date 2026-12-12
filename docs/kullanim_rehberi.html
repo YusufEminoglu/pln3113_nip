@@ -2273,8 +2273,10 @@
             </p>
             <ul class="bullet-list">
                 <li>Çizginin yol platformunun içinde kalan kısmı ve yolun öte yanına taşan kısa ucu atılır; uçları yolun ada kenarına ya da plan sınırına yakalayın.</li>
+                <li>Bir uç hiçbir kenara değmiyorsa blok kapanmaz; araç kaç ucun açık kaldığını sarı uyarıyla söyler. Çizgiyi silip uçları yakalayarak yeniden çizin.</li>
                 <li>Çizginin kapattığı blok fonksiyonsuz ada olur; çizgi var olan bir adayı baştan sona kesiyorsa ada bölünür, parçalar adanın niteliklerini taşır.</li>
-                <li>Yol Ağını Onar ve yol çizimi elle çizilen kenara dokunmaz: silmez, kesmez, yeniden kurmaz. Kenarı kaldırmak için haritada ya da öznitelik tablosunda silin. Sonradan bu çizginin üstünden yol geçirirseniz yolun içinde kalan kısmını silin.</li>
+                <li>Yol Ağını Onar elle çizilen kenarı silmez ve yeniden kurmaz. Sonradan bu çizginin üstünden yol geçirirseniz kenarın yolun içinde kalan kısmı kendiliğinden kesilir, iki yandaki parçalar kalır; <kbd>Ctrl+Z</kbd> yolu ve kesimi birlikte geri alır.</li>
+                <li>Kenarı sonradan taşır ya da silerseniz adalar kendiliğinden değişmez. Ardından <em>Ada kenarlarından adaları oluştur</em> ile yeni blokları üretin; artık kapanmayan adayı komşusuyla <em>Ada birleştir</em> ile birleştirin.</li>
                 <li>e-Plan'a ada kenarı olarak gider; <code>ElleKenar</code> eklentinin işleyiş alanıdır ve aktarılmaz.</li>
             </ul>
 

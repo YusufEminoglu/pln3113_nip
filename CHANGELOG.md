@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.16.1] - 2026-12-12
+
+### Düzeltildi
+- **Yolsuz ada kenarının üstünden geçen yol kenarı kesmiyordu (`core/mpyy_road.py`, `elle_kenarlari_kirp`):** Yol motoru elle kenarı görmediği için sonradan üstünden çizilen yolun platformunda kenar parçası kalıyor, e-Plan'a da gidiyordu. Yol aracının yolu (`yol_ekle`, yolun kendi düzenleme adımında) ve her ağ kurma (canlı yerel kurma, Yol Ağını Onar; `yol_agini_guncelle`) artık kenarın platformdaki kısmını keser; iki yandaki parçalar aynı niteliklerle kalır, yolun öte yanına taşan kısa serbest uç atılır. Ctrl+Z yolu ve kesimi birlikte geri alır.
+
+### Eklendi
+- **Açık uç uyarısı (yolsuz ada kenarı):** Ucu yolun ada kenarına, başka bir ada kenarına ya da plan sınırına değmeyen kenar bloğu kapatmaz; araç kaç ucun açık kaldığını uyarıyla söyler (`acik_uc`). Rehbere kenar taşınınca ya da silinince adaların nasıl güncelleneceği eklendi (`tests/test_elle_ada_kenari_qgis.py`).
+
 ## [1.16.0] - 2026-12-12
 
 ### Eklendi

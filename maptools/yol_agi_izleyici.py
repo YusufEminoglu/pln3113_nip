@@ -269,9 +269,11 @@ def yol_agini_guncelle(project=None, eski: dict | None = None, ag=None) -> dict:
     çözümlerin düğümleri, kurma ve düğümlerde bölme bu okumayı kullanır; kurma aksları değiştirmez.
     Sürerken canlı izleyici kurmaz (_islem_suruyor).
     """
+    from ..core.mpyy_road import geri_alma_etiketi
     _CALISAN[0] += 1
     try:
-        return _yol_agini_guncelle(project, eski, ag)
+        with geri_alma_etiketi():  # kurma, düğümlerde bölme ve elle kenar kesme tek Ctrl+Z
+            return _yol_agini_guncelle(project, eski, ag)
     finally:
         _CALISAN[0] -= 1
 
@@ -310,6 +312,23 @@ def _yol_agini_guncelle(project, eski, ag) -> dict:
     with izleme_disi():
         sonuc["bolunen_aks"] = dugumlerde_bol(yolorta, list(eski) if eski else None,
                                               ag=None if degisim.var else ag)["bolunen"]
+    # Yol motoru yolsuz ada kenarını görmez: kurulan platformun içinde kalan kısmı burada kesilir. Yerel kurmada
+    # yalnız değişen aksların eski ve yeni yerinin çevresine bakılır (katman ikinci kez baştan okunmaz).
+    from ..core.mpyy_road import elle_kenarlari_kirp
+    kutu = None
+    if eski and sonuc.get("yerel"):
+        yeni = ag.geometriler()
+        for g in [v[0] if isinstance(v, tuple) else v for v in eski.values()] + [yeni.get(fid) for fid in eski]:
+            if not isinstance(g, QgsGeometry) or g.isEmpty():
+                continue
+            if kutu is None:
+                kutu = g.boundingBox()
+            else:
+                kutu.combineExtentWith(g.boundingBox())
+        if kutu is not None:
+            kutu.grow(60.0)  # en geniş platformun yarısı ve kavşak köşesi
+    with izleme_disi():
+        sonuc["kesilen_elle_kenar"] = elle_kenarlari_kirp(ada_kenari, diger, kutu, sinir)
     sonuc["tasinan_cozum"] = tasinan
     if tasinan and bildirim:
         sonuc["hata"] = bildirim + sonuc["hata"]
