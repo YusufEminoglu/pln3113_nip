@@ -6,6 +6,9 @@ Yol olmayan yerde adayı kapatan çizgi: AdaKenari (ÖNERİLEN), ElleKenar = 1.
 - Yol Ağını Onar (tam kurma) elle kenarı silmez; ada yerinde kalır.
 - Adayı baştan sona kesen ikinci elle kenar adayı böler (parçalar aynı nitelikle).
 - Yol platformunun içinde kalan kısım atılır; tamamen platformdaki çizgi reddedilir.
+- Ucu hiçbir kenara değmeyen kenar açık uç sayılır (araç uyarır), ada oluşmaz.
+- Sonradan üstünden yol geçerse (ağ kurma, Yol Ağını Onar, yol aracı) kenarın platformdaki kısmı kesilir;
+  Ctrl+Z yolu ve kesimi birlikte geri alır.
 - Eski veritabanında ElleKenar alanı yoksa eklenir; e-Plan ön denetimi alanı XSD dışı saymaz.
 
 Çalıştırma (monorepo kökünden, offscreen):
@@ -214,9 +217,14 @@ def _yol_elle_kenari_keser(project, alan, cizgi, fi):
     _ok("yol aracının yolu elle kenarı keser", sayac.get("kesilen_elle_kenar") == 2 and yoldaki < 0.01
         and len(_elle(cizgi)) == sayi + 2, f"{sayac.get('kesilen_elle_kenar')} yoldaki {yoldaki:.3f} "
         f"{sayi} -> {len(_elle(cizgi))}")
+    # Kesim yolun "MPYY yol platformu" adımındadır; aynı ⟨ağ n⟩ etiketli tarih adımıyla (AgGeriAlma) tek Ctrl+Z.
     yigin = cizgi.undoStack()
-    print("    geri alma yığını:", [yigin.text(i) for i in range(yigin.count())])
-    yigin.undo()
+    etiket = yigin.text(yigin.index() - 1).rsplit("⟨", 1)[-1]
+    _ok("kesim yolun düzenleme adımında", any(yigin.text(i).startswith("MPYY yol platformu")
+                                             for i in range(yigin.count())) and yigin.count() <= 2,
+        str([yigin.text(i) for i in range(yigin.count())]))
+    while yigin.canUndo() and yigin.text(yigin.index() - 1).endswith(etiket):
+        yigin.undo()
     _ok("yol aracında Ctrl+Z kesimi de geri alır", durum() == onar, str(len(durum())))
     cizgi.rollBack()
     alan.rollBack()
