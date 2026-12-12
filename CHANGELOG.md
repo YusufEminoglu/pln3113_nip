@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.17.0] - 2026-12-12
+
+### Eklendi
+- **Elle birleştirilmiş dosyayı onarma (Planları birleştir, `core/plan_birlestir.py`):** QGIS "Vektör katmanlarını birleştir" ile toplanmış tek dosya listeye eklenebilir. `layer` sütunundaki her parça ayrı kaynak sayılır (`_parcalara_ayir`); çift aks, dikiş ve ada çakışması parçalar arasında denetlenir, birleştirmeden sonra eklenen satırlar (`layer` boş) en sonda ayrı kaynaktır. Rapor parçaları adıyla anar. Sınıfın birleşik planında elle onarımın sonucunu verir: 945 sahte aks, 13 boş geometri, 5 çift aks ayıklanır, 32 dikiş ucu bağlanır (`tests/test_plan_birlestir_qgis.py`).
+- **Yakalama mesafesi kutusu (Planları birleştir penceresi):** Dikişte açık aks ucunun taşındığı en büyük uzaklık; varsayılan ölçeğe göre (1/5.000'de 2 m).
+
+### Düzeltildi
+- **Sahte aks tanıma (Planları birleştir):** Ada kenarından yol ortasına dönmüş aks yalnız `AdaKenariCizgiTip` doluysa tanınıyordu; toplu değişiklikte bu alan boşalabildiği için sınıf dosyasındaki 945 sahte aksın hiçbiri yakalanmıyordu. Şerit sayısı boş aks artık bir ada kenarının üstündeyse ya da elle birleştirilmiş dosyaya birleştirmeden sonra eklenmişse sahte sayılır; öteki şeritsiz akslar uyarılır. Enkesit sütunları sonradan açılmış eski planlarda yalnız ada kenarı kuralı uygulanır.
+
 ## [1.16.1] - 2026-12-12
 
 ### Düzeltildi

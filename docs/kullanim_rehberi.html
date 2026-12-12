@@ -1672,6 +1672,7 @@
             <ol class="step-list">
                 <li><kbd>Dosya ekle…</kbd> ile birleştirilecek dosyaları seçin; projede açık plan kendiliğinden listeye girer. Listedeki sıra önceliktir: iki dosya aynı yerde çakışırsa üstteki dosyanın nesnesi kalır, ölçek ve koordinat sistemi de üstteki dosyadan alınır. Sırayı <kbd>Yukarı</kbd> ve <kbd>Aşağı</kbd> ile değiştirin.</li>
                 <li><em>Birleşik plan</em> kutusuna yeni dosyanın yolunu yazın. Bu adla bir dosya varsa yazılmaz.</li>
+                <li><em>Yakalama mesafesi</em> dikişte açık aks ucunun öteki dosyanın aksına taşındığı en büyük uzaklıktır. Varsayılan ölçeğe göredir (1/5.000'de 2 m). Öğrenciler aksı komşu parçanın ada kenarına yakalayıp çizdiyse açıklık 7 ile 10 m arasında olur; o zaman 10 m verin ve sonra <em>Dikiş</em> bulgularına bakın, çünkü büyük mesafe bilerek bırakılmış çıkmaz yolu da bağlayabilir.</li>
                 <li><kbd>Tara</kbd> bütün dosyaları okur ve denetler. Bulgular dört düzeydedir: <em>hata</em>, <em>uyarı</em>, <em>düzeltildi</em> ve <em>not</em>. Bir satırı seçince harita bulgunun yerine yaklaşır.</li>
                 <li><kbd>Birleştir</kbd> birleşik planı yazar. Taramada hata kaldıysa onay istenir; önerilen, hatayı kaynak dosyada düzeltip yeniden taramaktır. Birleşik plan projeye yüklenir ve yol ağı dikişlerde akslardan yeniden kurulur (Yol Ağını Onar).</li>
             </ol>
@@ -1684,6 +1685,7 @@
                     <tr><td>Koordinat sistemi ve ölçek</td><td>Farklı koordinat sistemindeki dosya üstteki dosyanınkine dönüştürülür; tanımsız koordinat sistemi hatadır. Farklı ölçek uyarılır.</td><td>düzeltildi / uyarı</td></tr>
                     <tr><td>Geometri</td><td>Boş geometri alınmaz, geçersiz geometri onarılır; onarılamayan nesne alınmaz ve listelenir. Tek parçalı tabloya gidecek çok parçalı nesne parçalarına ayrılır.</td><td>düzeltildi / hata</td></tr>
                     <tr><td>Tür ve fonksiyon</td><td>Birleşik şemada türü fonksiyonuyla uyuşmayan nesnenin türü katalogdan yazılır. Toplu fonksiyon değişikliğiyle ada kenarından yol ortasına dönmüş akslar alınmaz, ada kenarına yazılmış yol fonksiyonu geri alınır. Katalogda olmayan fonksiyon ve fonksiyonu seçilmemiş ada uyarılır.</td><td>düzeltildi / uyarı</td></tr>
+                    <tr><td>Şeritsiz aks</td><td>Yol aracı her aksa şerit sayısı yazar. Şerit sayısı boş aks bir ada kenarının üstündeyse ya da elle birleştirilmiş dosyaya birleştirmeden sonra eklenmişse ada kenarından dönmüş sahte akstır ve alınmaz. Öteki şeritsiz akslar uyarılır.</td><td>düzeltildi / uyarı</td></tr>
                     <tr><td>Kopya nesne</td><td>Aynı tabloda, aynı yerde, aynı tür ve fonksiyonla birden çok kez bulunan nesne bir kez alınır.</td><td>düzeltildi</td></tr>
                     <tr><td>Çift aks</td><td>İki dosyada aynı yere çizilmiş yol aksından üstteki dosyanınki alınır; kısmen üst üste binen akslar uyarılır.</td><td>düzeltildi / uyarı</td></tr>
                     <tr><td>Dikiş</td><td>Bir dosyanın açık aks ucu öteki dosyanın aksına yakalama mesafesindeyse (1/5.000'de 2 m, ölçekle büyür) aksa taşınır; biraz daha uzaktaki uç uyarılır.</td><td>düzeltildi / uyarı</td></tr>
@@ -1696,6 +1698,14 @@
                 Kavşak çözümleri, planlama birimleri ve ada hafızası da birleşik plana taşınır; kaynak dosyalarda sonradan açılmış sütunlar
                 (ör. <code>AdaNo</code>) birleşik planda da açılır. Bulgular birleşik planın <code>pln_birlestirme_raporu</code> tablosuna
                 (projede <em>Birleştirme bulguları</em> katmanı) ve dosyanın yanına <code>&lt;plan&gt;_birlestirme_raporu.txt</code> metin raporuna yazılır.
+            </p>
+            <h4 id="t-birlestir-elle">QGIS ile elle birleştirilmiş dosyayı onarmak</h4>
+            <p>
+                Parçalar QGIS'in <em>Vektör katmanlarını birleştir</em> aracıyla toplandıysa dosyada <code>layer</code> ve <code>path</code>
+                sütunları olur. Bu tek dosyayı listeye eklemeniz yeterlidir. Her parça (<code>layer</code> değeri) ayrı dosya gibi taranır;
+                çift aks, dikiş ve ada çakışması denetimleri parçalar arasında yapılır. Birleştirmeden sonra dosyaya eklenen satırlar
+                (<code>layer</code> boş) en sonda ayrı bir kaynaktır. Rapor parçaları adıyla anar; <code>layer</code> ve <code>path</code>
+                sütunları birleşik plana taşınmaz.
             </p>
             <h3 id="t-plan-ciz">0.4. Plan Çiz sayfası: yolları çizmek, kavşakları düzenlemek ve adalara fonksiyon vermek</h3>
             <p>
