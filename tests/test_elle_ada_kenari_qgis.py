@@ -229,6 +229,27 @@ def _yol_elle_kenari_keser(project, alan, cizgi, fi):
     cizgi.rollBack()
     alan.rollBack()
 
+    # Yerel kurma: var olan aks taşınır, yalnız çevresi kurulur; elle kenar yeni yerde de kesilir.
+    aks = next(f for f in cizgi.getFeatures(QgsFeatureRequest().setFilterExpression("\"mpyy_tur\" = 'Yolorta'"))
+               if abs(f.geometry().boundingBox().yMinimum() - (Y0 + 100)) < 0.01
+               and f.geometry().boundingBox().height() < 0.01)
+    g = aks.geometry()
+    g.translate(0, 30)
+    izleyici.etkin(True)
+    gelen.clear()
+    alan.startEditing()
+    cizgi.startEditing()
+    cizgi.beginEditCommand("aks taşı")
+    cizgi.changeGeometry(aks.id(), g)
+    cizgi.endEditCommand()
+    bekle()
+    yoldaki = _yoldaki_boy(alan, cizgi)
+    _ok("yerel kurmada da elle kenarın yoldaki boyu 0", len(gelen) == 1 and gelen[0].get("yerel") and yoldaki < 0.01,
+        f"kurma {len(gelen)} yerel {gelen[0].get('yerel') if gelen else None} yoldaki {yoldaki:.3f} {hatalar}")
+    izleyici.etkin(False)
+    alan.commitChanges()
+    cizgi.commitChanges()
+
 
 def main():
     app = QgsApplication.instance()

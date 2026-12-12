@@ -312,11 +312,23 @@ def _yol_agini_guncelle(project, eski, ag) -> dict:
     with izleme_disi():
         sonuc["bolunen_aks"] = dugumlerde_bol(yolorta, list(eski) if eski else None,
                                               ag=None if degisim.var else ag)["bolunen"]
-    # Yol motoru yolsuz ada kenarını görmez: kurulan platformun içinde kalan kısmı burada kesilir. Elle kenar
-    # az olur; yerel kurmada da hepsine bakılır (taşınan aksın yeni yeri eski pencerenin dışında olabilir).
+    # Yol motoru yolsuz ada kenarını görmez: kurulan platformun içinde kalan kısmı burada kesilir. Yerel kurmada
+    # yalnız değişen aksların eski ve yeni yerinin çevresine bakılır (katman ikinci kez baştan okunmaz).
     from ..core.mpyy_road import elle_kenarlari_kirp
+    kutu = None
+    if eski and sonuc.get("yerel"):
+        yeni = ag.geometriler()
+        for g in [g for g, _y in eski.values()] + [yeni.get(fid) for fid in eski]:
+            if g is None or g.isEmpty():
+                continue
+            if kutu is None:
+                kutu = g.boundingBox()
+            else:
+                kutu.combineExtentWith(g.boundingBox())
+        if kutu is not None:
+            kutu.grow(60.0)  # en geniş platformun yarısı ve kavşak köşesi
     with izleme_disi():
-        sonuc["kesilen_elle_kenar"] = elle_kenarlari_kirp(ada_kenari, diger, None, sinir)
+        sonuc["kesilen_elle_kenar"] = elle_kenarlari_kirp(ada_kenari, diger, kutu, sinir)
     sonuc["tasinan_cozum"] = tasinan
     if tasinan and bildirim:
         sonuc["hata"] = bildirim + sonuc["hata"]
