@@ -4,7 +4,7 @@ qgisMinimumVersion=3.22
 plugin_dependencies=MPYY Studio
 qgisMaximumVersion=4.99
 description=Turkish-language studio for 1/5000 master plans (Nazım İmar Planı) in Turkey: population and MPYY amenity standards, DOP land readjustment, urban morphology, space syntax and accessibility.
-version=1.16.0
+version=1.16.1
 author=Geophilo
 email=yusuf.eminoglu@deu.edu.tr
 about=PLN3113 NİP ve Kentsel Analiz Stüdyosu, 1/5000 Nazım İmar Planı çalışmasının analiz ve hesap yükünü tek bir panelde toplar. MPYY normlarına, 3194 sayılı İmar Kanunu 18. maddeye ve PlanX kentsel analitik motoruna dayanır; şehir planlama stüdyoları, öğrenciler ve araştırmacılar için hazırlanmıştır.
@@ -23,6 +23,7 @@ hasProcessingProvider=yes
 license=GPL-2.0-or-later
 icon=icons/icon.png
 changelog=
+    1.16.1 - Yolsuz ada kenarının üstünden sonradan yol geçerse kenarın yol platformunda kalan kısmı kesilir (yol aracı, canlı ağ kurma ve Yol Ağını Onar); Ctrl+Z yolu ve kesimi birlikte geri alır. Ucu hiçbir kenara değmeyen yolsuz ada kenarı için uyarı: blok kapanmadı.
     1.16.0 - Planları birleştir (Veritabanı > 3. Planları birleştir): ayrı dosyalarda çizilmiş planlar (birleşik ya da resmî MPYY; 1/5.000, 1/10.000, 1/25.000) önce taranır, düzeltilebilenler düzeltilir (koordinat sistemi, geçersiz ve boş geometri, kopya nesne, iki kez çizilmiş aks, dikişte açık aks ucu, ada çakışması, plan sınırı, sahte aks), düzeltilemeyenler listelenir; birleşik plan yeni dosyaya yazılır, projeye yüklenir ve yol ağı onarılır. Yolsuz ada kenarı (Plan Çiz > Hatlar): yol olmayan yerde adayı kapatan ada kenarı; kestiği adayı böler, kapattığı bloğu ada yapar, Yol Ağını Onar ona dokunmaz. Düzeltme: öznitelik tablosunda fonksiyon topluca değiştirilince ada kenarları yol ortasına dönüyor, ada kenarlarının üstüne fazladan aks çiziliyordu; ada kenarı artık korunur (eski planlar da açılırken korumayı alır).
     1.15.5 - Plan Çiz geliştirmeleri: (1) Düzenlenebilir hızlı fonksiyon paleti — varsayılan 27 kullanım korunur, "Düzenle…" ile katalogdaki 106 ada kullanımı Türkçe aramalı pencerede e-Plan sembolleriyle eklenip çıkarılabilir; alt tür kodları (CalismaTip vb.) SLD kurallarıyla doğrudan eşleştirilir. (2) Hatlar (demiryolu, hızlı tren, raylı toplu taşıma, enerji nakil, boru, içme suyu ana hat ve "Diğer hatlar" menüsüyle 16 çizgisel MPYY kullanımı): karayolu ağına ve adalara karışmaz. (3) Sol çift tıkla yol/hat/poligon çizimini tamamlama. (4) Düzeltmeler: Ultra hızlı taslak kipindeki "Ağı kur" AttributeError (_on_mpyy_yol_onar) giderildi; nip_fonksiyon_katalogu yüklü değilken yapılan düzenlemelerde mevcut mpyy_tur değerinin NULL'a düşmesi giderildi.
     1.15.4 - Plan ölçeği desteği (1/5.000, 1/10.000, 1/25.000): Veritabanı ve Plan Çiz sayfaları ile NİP Çizim Veritabanı Processing aracına ölçek seçimi eklendi (varsayılan 1/5.000 korunur). Harita birimli merkez sembolleri, taramalar, sınır desenleri, sınır yazıları ve ada numaraları seçilen ölçeğe göre ölçeklenir; kâğıt birimindeki (mm) çizgiler değişmez. Yol genişlik sembolü ve Ultra Hızlı Taslak Kipi görünürlük eşikleri ölçeğe uyarlanır; pafta üretimi seçilen ölçekte çalışır ve ölçek bilgisi GeoPackage ile projede saklanır.
