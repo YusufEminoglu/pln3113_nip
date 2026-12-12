@@ -107,6 +107,16 @@ def run_all(tmp):
     _hepsini_degistir(cizgi, "BİRİNCİ DERECE YOL")
     _bekle(0.2)
     _kenar_denetle("koruma", cizgi, kenar_fid)
+    # Geri alma: toplu değişiklik Ctrl+Z ile geri alınabilmeli (koruma geri almayı yeniden yazmamalı).
+    yigin = cizgi.undoStack()
+    for _ in range(10):
+        if yigin.index() == 0:
+            break
+        yigin.undo()
+        _bekle(0.1)
+    aks = [f for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta"]
+    _ok("koruma: Ctrl+Z toplu değişikliği geri alır (döngü yok)", yigin.index() == 0
+        and all(f["fonksiyon"] == "İKİNCİ DERECE YOL" for f in aks), f"{yigin.index()}/{yigin.count()}")
     cizgi.rollBack()
 
     # 2. Eski sürümde kurulmuş katman: varsayılanlar korumasız; proje açılırken (layerWasAdded) korunur.

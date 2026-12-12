@@ -127,6 +127,14 @@ def run_all(tmp):
         ekle(alan, _kutu(310, 120, 430, 220), {"fonksiyon": konut, "AdaNo": "101"})  # aynı AdaNo
         ekle(alan, _kutu(126, 10, 146, 80), {"fonksiyon": egitim})  # A'nın adasıyla 4 x 70 = 280 m² çakışma
 
+    print("Kısa aks çift sayılmaz")
+    from pln3113_nip.core.plan_birlestir import Kayit, _aks_denetimi, _Bulgular, Kaynak, Ayarlar
+    capraz = Kayit("Yolorta", 0, 1, {}, _line([(0, 0), (1000, 1000)]))
+    kisa = Kayit("Yolorta", 1, 2, {}, _line([(800, 100), (800.8, 100)]))
+    _aks_denetimi({"Yolorta": [capraz, kisa]}, "mpyy_117", [Kaynak("a", "a"), Kaynak("b", "b")], _Bulgular(), 1.0,
+                  Ayarlar(uclari_yakala=False))
+    _ok("uzaktaki kısa aks alınır (yalnız kutusu öteki aksın kutusunda)", kisa.alindi)
+
     a = _plan(tmp, "ogrenci_a", a_ciz)
     a_boz_yol = a
 
@@ -137,6 +145,19 @@ def run_all(tmp):
     b = _plan(tmp, "ogrenci_b", b_ciz, krs="EPSG:5254")
     c = os.path.join(tmp, "resmi.gpkg")
     create_nip_workspace(c, schema_type="mpyy_117")
+
+    altlik = os.path.join(tmp, "altlik.gpkg")
+    from qgis.core import QgsVectorFileWriter, QgsFields, QgsWkbTypes, QgsCoordinateTransformContext
+    sec = QgsVectorFileWriter.SaveVectorOptions()
+    sec.driverName, sec.layerName = "GPKG", "parseller"
+    yz = QgsVectorFileWriter.create(altlik, QgsFields(), QgsWkbTypes.Type.Polygon,
+                                    QgsCoordinateReferenceSystem("EPSG:5253"), QgsCoordinateTransformContext(), sec)
+    del yz
+    s0 = pb.tara([altlik, a, b])
+    _ok("plan olmayan GeoPackage dışarıda, ölçü şema sonraki dosyadan", s0.kaynaklar[0].disarida
+        and not s0.kaynaklar[1].disarida and not s0.kaynaklar[2].disarida and s0.sema == "mpyy_birlesik",
+        str([k.disarida for k in s0.kaynaklar]))
+    _ok("tarama sonrası kaynak katmanlar bırakıldı", all(not k.tablolar for k in s0.kaynaklar))
 
     print("Tarama (çakışma kesme kapalı)")
     sonuc = pb.tara([a, b, c])
@@ -195,6 +216,18 @@ def run_all(tmp):
     _ok("bulgular rapor tablosunda", rapor.isValid() and rapor.featureCount() == len(sonuc.bulgular),
         f"{rapor.featureCount()} / {len(sonuc.bulgular)}")
     _ok("var olan çıktının üzerine yazılmaz", _hata_verir(lambda: pb.birlestir(sonuc, cikti, zorla=True)))
+
+    print("Başka plan açıkken yükleme")
+    from pln3113_nip.core.nip_workspace import load_nip_layers
+    load_nip_layers(a, project=QgsProject.instance())
+    ikinci = os.path.join(tmp, "birlesik_2.gpkg")
+    pb.birlestir(pb.tara([a, b], pb.Ayarlar(ada_cakismasini_kes=True)), ikinci, zorla=True)
+    once_a = QgsVectorLayer(f"{a}|layername=nip_cizgi", "x", "ogr").featureCount()
+    r0 = pb.birlesik_plani_yukle(ikinci)
+    _ok("başka plan açıkken yol ağı onarılmaz, nedeni söylenir", r0["yol_agi"] is None and r0["onar_atlandi"]
+        and "ogrenci_a.gpkg" in r0["onar_atlandi"], str(r0["onar_atlandi"]))
+    _ok("kaynak plan değişmedi", QgsVectorLayer(f"{a}|layername=nip_cizgi", "x", "ogr").featureCount() == once_a)
+    QgsProject.instance().clear()
 
     print("Projeye yükleme ve yol ağını onarma")
     r = pb.birlesik_plani_yukle(cikti)

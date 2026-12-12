@@ -331,6 +331,8 @@ class PlanBirlestirPenceresi(QDialog):
         toplam = sum(sonuc["tablolar"].values())
         metin = f"Birleşik plan yazıldı: {os.path.basename(cikti)} ({toplam} kayıt). Rapor: {os.path.basename(sonuc['rapor'])}."
         yol = (yuklenen or {}).get("yol_agi")
+        if (yuklenen or {}).get("onar_atlandi"):
+            metin += " " + yuklenen["onar_atlandi"]
         if yol and yol.get("hata"):
             metin += f" Yol ağı kuruldu, {len(yol['hata'])} uyarı: Plan Çiz > Onarım'dan denetleyin."
         self.durum.setText(metin)

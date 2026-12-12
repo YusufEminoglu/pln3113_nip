@@ -2264,6 +2264,20 @@
                 </tbody>
             </table>
 
+            <h4 id="t-yolsuz-kenar">Yolsuz ada kenarı: yol olmayan yerde adayı kapatmak</h4>
+            <p>
+                Adalar yolların ada kenarlarıyla kapanır. Bir bloğun bir yanında yol yoksa (yeşil alan, dere, kullanım sınırı)
+                blok açık kalır ve ada oluşmaz. <em>Hatlar ve yolsuz ada kenarı</em> kutusunun üstündeki <kbd>Yolsuz ada kenarı</kbd> düğmesi
+                bu yere ada kenarı çizer: noktalara sol tıklayın, çift tık, sağ tık ya da <kbd>Enter</kbd> çizimi bitirir. Çizgi
+                birleşik şemada çizgi katmanına ADA KENARI (ÖNERİLEN) olarak yazılır ve <code>ElleKenar</code> alanı 1 olur.
+            </p>
+            <ul class="bullet-list">
+                <li>Çizginin yol platformunun içinde kalan kısmı ve yolun öte yanına taşan kısa ucu atılır; uçları yolun ada kenarına ya da plan sınırına yakalayın.</li>
+                <li>Çizginin kapattığı blok fonksiyonsuz ada olur; çizgi var olan bir adayı baştan sona kesiyorsa ada bölünür, parçalar adanın niteliklerini taşır.</li>
+                <li>Yol Ağını Onar ve yol çizimi elle çizilen kenara dokunmaz: silmez, kesmez, yeniden kurmaz. Kenarı kaldırmak için haritada ya da öznitelik tablosunda silin. Sonradan bu çizginin üstünden yol geçirirseniz yolun içinde kalan kısmını silin.</li>
+                <li>e-Plan'a ada kenarı olarak gider; <code>ElleKenar</code> eklentinin işleyiş alanıdır ve aktarılmaz.</li>
+            </ul>
+
             <h4 id="t-ucuncu-sira">Üçüncü sıra: dik yol, eşit bölme, sınırı öteleme</h4>
             <table class="ref-table sym-buttons">
                 <thead>

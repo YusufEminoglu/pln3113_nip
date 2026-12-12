@@ -63,6 +63,8 @@ from .nip_checks import (
     apply_check_expression,
 )
 from .nip_workspace import (
+    ELLE_KENAR,
+    ELLE_KENAR_ETIKETI,
     HIERARCHY_PATH,
     YOLORTA_EK_ADLAR,
     YOLORTA_EK_ALANLAR,
@@ -211,6 +213,8 @@ def birlesik_alanlar(sinif: str) -> list[dict]:
         for ad, tip, _ in YOLORTA_EK_ALANLAR:
             seen.add(ad.lower())
             out.append({"name": ad, "type": tip, "required": False, "ek": True})
+        seen.add(ELLE_KENAR.lower())
+        out.append({"name": ELLE_KENAR, "type": "int", "required": False, "ek": True})
     for ft in turler(sinif):
         for f in ft["fields"]:
             if f["name"].lower() not in seen:
@@ -508,6 +512,8 @@ def configure_birlesik_layer(layer: QgsVectorLayer, sinif: str, tablolar: dict, 
     if sinif == "cizgi":
         from .nip_workspace import yolorta_alanlarini_tamamla
         yolorta_alanlarini_tamamla(layer)
+        from .nip_workspace import elle_kenar_alani_tamamla
+        elle_kenar_alani_tamamla(layer)
     fields = layer.fields()
     codelists = _schema()["codelists"]
     alanlar = birlesik_alanlar(sinif)
@@ -602,6 +608,11 @@ def configure_birlesik_layer(layer: QgsVectorLayer, sinif: str, tablolar: dict, 
                 f"CASE WHEN \"{TUR}\" = 'Yolorta' THEN coalesce(\"{ad}\", {deger!r}) ELSE \"{ad}\" END", False))
         for ad, _, _ in YOLORTA_EK_ALANLAR:
             layer.setEditorWidgetSetup(fields.indexFromName(ad), enkesit_duzenleyici(ad))
+        ei = fields.indexFromName(ELLE_KENAR)
+        if ei >= 0:
+            layer.setFieldAlias(ei, ELLE_KENAR_ETIKETI)
+            layer.setEditorWidgetSetup(ei, QgsEditorWidgetSetup("ValueMap", {"map": [
+                {"Yol ağından (otomatik)": "{2839923C-8B7D-419E-B84B-CA2FE9B80EC7}"}, {"Elle çizildi": 1}]}))
     layer.setEditFormConfig(cfg)
 
     # Çizim bilgisi: çizen, ilk çizim ve son düzenleme (yerel 5000 şablonundaki gibi)
@@ -667,6 +678,12 @@ def _ada_kenari_varsayilanlari(layer: QgsVectorLayer) -> int:
     return sayi
 
 
+@lru_cache(maxsize=1)
+def _cizgi_katalogu() -> dict:
+    """Çizgi fonksiyonu -> katalog satırı (toplu değişiklikte her nesne için katalog taranmaz)."""
+    return {s["fonksiyon"]: s for s in katalog_satirlari() if s["geometri"] == "cizgi"}
+
+
 def ada_kenarini_koru(layer: QgsVectorLayer) -> None:
     """Projedeki birleşik çizgi katmanında ada kenarının fonksiyonu başka türe (ör. yol) değiştirilirse geri
     yazılır ve öğrenci bir kez uyarılır; tür ve kod alanları zaten değişmez (_ada_kenari_varsayilanlari).
@@ -684,6 +701,11 @@ def ada_kenarini_koru(layer: QgsVectorLayer) -> None:
         lyr = QgsProject.instance().mapLayer(lid)
         if _eklenti_gitti() or lyr is None or not lyr.isEditable():
             return
+        yigin = lyr.undoStack()
+        if yigin is not None and yigin.index() < yigin.count():
+            # Geri alma (Ctrl+Z) sinyali: öğrenci toplu değişikliği geri alıyor; yeniden yazılırsa geri alma
+            # hiç ilerleyemez ve ileri alma yığını silinirdi.
+            return
         fi, ki = lyr.fields().indexOf(FONK), lyr.fields().indexOf("AdaKenariCizgiTip")
         sayi = 0
         lyr.beginEditCommand("Ada kenarı fonksiyonu korundu")
@@ -694,7 +716,10 @@ def ada_kenarini_koru(layer: QgsVectorLayer) -> None:
             eski = fonksiyon_bul("AdaKenari", {"AdaKenariCizgiTip": f[ki] if ki >= 0 else None}, "cizgi")
             if eski and f[FONK] != eski:
                 sayi += bool(lyr.changeAttributeValue(fid, fi, eski))
-        lyr.endEditCommand()
+        if sayi:
+            lyr.endEditCommand()
+        else:
+            lyr.destroyEditCommand()  # boş geri alma adımı bırakılmaz
         if sayi:
             mesaj = (f"{sayi} ada kenarının fonksiyonu korundu: ada kenarı yol ortasına ya da başka türe "
                      f"çevrilemez. Toplu değişiklikte yalnız yol ortalarını seçin (süzgeç: \"{TUR}\" = 'Yolorta').")
@@ -710,7 +735,7 @@ def ada_kenarini_koru(layer: QgsVectorLayer) -> None:
         alanlar = lyr.fields()
         if not (0 <= alan_no < alanlar.count()) or alanlar.at(alan_no).name() != FONK:
             return
-        satir = next((s for s in katalog_satirlari() if s["fonksiyon"] == deger and s["geometri"] == "cizgi"), None)
+        satir = _cizgi_katalogu().get(deger)
         if satir is None or satir["mpyy_tur"] == "AdaKenari":
             return
         ti = alanlar.indexOf(TUR)
@@ -772,6 +797,8 @@ def _build_form(layer, sinif):
             for f in ft["fields"]:
                 if f["name"] != "symbolizer":
                     add(c, fiziksel_ad(sinif, f["name"]))
+            if ft["name"] == "AdaKenari" and layer.fields().indexFromName(ELLE_KENAR) >= 0:
+                add(c, ELLE_KENAR)
         root.addChildElement(c)
     bilgi = _container("Çizim bilgisi", root)
     for name in ("alan_ha", "uzunluk_m", "cizen", "ilk_tarih", "son_tarih"):
@@ -1400,7 +1427,9 @@ def _katman_eklendi(layer) -> None:
     with contextlib.suppress(RuntimeError):
         form_baglantilarini_duzelt(layer)
         # Proje dosyasından açılan (eski sürümde kurulmuş) çizgi katmanı da ada kenarı korumasını alır.
-        if isinstance(layer, QgsVectorLayer) and layer.providerType() == "ogr"                 and _gpkg_ve_tablo(layer.source())[1] == SINIFLAR["cizgi"]["tablo"]:
+        cizgi_mi = (isinstance(layer, QgsVectorLayer) and layer.providerType() == "ogr"
+                    and _gpkg_ve_tablo(layer.source())[1] == SINIFLAR["cizgi"]["tablo"])
+        if cizgi_mi:
             ada_kenarini_koru(layer)
 
 

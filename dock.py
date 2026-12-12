@@ -2027,14 +2027,39 @@ class TireNipDockWidget(QDockWidget):
         # Hatlar: demiryolu, raylı toplu taşıma, enerji/boru hattı ve diğer çizgisel kullanımlar (yol ağına karışmaz).
         from .core.plan_araclari import hat_fonksiyonlari
         from .maptools.plan_araclari_tool import HIZLI_HATLAR, hat_simgesi
-        box_hat = QGroupBox("Hatlar (demiryolu, raylı, altyapı)")
+        box_hat = QGroupBox("Hatlar ve yolsuz ada kenarı")
         box_hat.setToolTip(
-            "Karayolu dışındaki çizgisel kullanımlar: demiryolu, hızlı tren, raylı toplu taşıma, enerji nakil, "
-            "boru ve içme suyu hatları, tünel, kıyı kenar çizgisi ... Birleşik şemada çizgi katmanına yazılır, "
+            "İlk düğme yolsuz ada kenarıdır: yol olmayan yerde (yeşil alan, dere, kullanım sınırı) adayı kapatan "
+            "çizgi; kestiği adayı böler, kapattığı bloğu ada yapar, Yol Ağını Onar ona dokunmaz (birleşik şema). "
+            "Ötekiler karayolu dışındaki çizgisel kullanımlardır: demiryolu, hızlı tren, raylı toplu taşıma, "
+            "enerji nakil, boru ve içme suyu hatları, tünel, kıyı kenar çizgisi ... Çizgi katmanına yazılır, "
             "karayolu ağına ve adalara karışmaz.")
-        lay_hat = QHBoxLayout(box_hat)
+        lay_hat_dis = QVBoxLayout(box_hat)
+        lay_hat_dis.setSpacing(4)
+        from .core.plan_araclari import ELLE_ADA_KENARI
+        self.btn_elle_kenar = QPushButton("Yolsuz ada kenarı")
+        self.btn_elle_kenar.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)  # dar panel
+        self.btn_elle_kenar.setIcon(hat_simgesi(ELLE_ADA_KENARI, 24, renk))
+        self.btn_elle_kenar.setToolTip(
+            "<b>Yolsuz ada kenarı</b><br>Yol olmayan yerde (yeşil alan, dere, kullanım sınırı) adayı kapatan ada "
+            "kenarı. Kestiği adayı böler, kapattığı bloğu ada yapar; Yol Ağını Onar ona dokunmaz.<br>"
+            "Sol tık: nokta, Backspace: geri al, çift tık / sağ tık / Enter: bitir.")
+        self.btn_elle_kenar.setObjectName("SecondaryButton")
+        self.btn_elle_kenar.setCheckable(True)
+        self.btn_elle_kenar.setCursor(_POINTING_HAND)
+        self.btn_elle_kenar.setProperty("hat", ELLE_ADA_KENARI)
+        self.btn_elle_kenar.clicked.connect(self._on_hat_dugme)
+        lay_hat_dis.addWidget(self.btn_elle_kenar)
+        # İkonlar dörderli satırlarda: tek satır dar panelde (258 px) sığmıyordu.
+        lay_hat = QGridLayout()
         lay_hat.setSpacing(2)
-        self._hat_dugmeleri = {}
+        lay_hat_dis.addLayout(lay_hat)
+        hat_sirasi = [0]
+
+        def hat_yerlestir(w):
+            lay_hat.addWidget(w, hat_sirasi[0] // 4, hat_sirasi[0] % 4)
+            hat_sirasi[0] += 1
+        self._hat_dugmeleri = {ELLE_ADA_KENARI: self.btn_elle_kenar}
         hizli_hat_kume = set()
         for kisa, fonksiyon in HIZLI_HATLAR:
             hizli_hat_kume.add(fonksiyon)
@@ -2048,7 +2073,7 @@ class TireNipDockWidget(QDockWidget):
             d.setProperty("hat", fonksiyon)
             d.clicked.connect(self._on_hat_dugme)
             self._hat_dugmeleri[fonksiyon] = d
-            lay_hat.addWidget(d)
+            hat_yerlestir(d)
         self.btn_hat_diger = QToolButton()
         self.btn_hat_diger.setIcon(hat_simgesi(None, 24, renk))
         self.btn_hat_diger.setIconSize(QSize(22, 22))
@@ -2070,8 +2095,8 @@ class TireNipDockWidget(QDockWidget):
                 eylem.setData(fonksiyon)
         self.mnu_hat.triggered.connect(self._on_hat_menu)
         self.btn_hat_diger.setMenu(self.mnu_hat)
-        lay_hat.addWidget(self.btn_hat_diger)
-        lay_hat.addStretch(1)
+        hat_yerlestir(self.btn_hat_diger)
+        lay_hat.setColumnStretch(4, 1)
         lay_ciz.addWidget(box_hat)
         box_adalar = QGroupBox("4. Adalar: fonksiyon, stil ve statü")
         lay_adalar = QVBoxLayout(box_adalar)

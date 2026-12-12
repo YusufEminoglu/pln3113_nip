@@ -311,6 +311,9 @@ class TurluKatman:
             # İstek tek süzgeç taşır: ifade eklemek fid süzgecini silerdi; fid'ler zaten açık.
             return self.layer.getFeatures(request)
         request.combineFilterExpression(f"\"mpyy_tur\" = '{self.tur}'")
+        if self.tur == "AdaKenari" and self.layer.fields().indexFromName("ElleKenar") >= 0:
+            # Elle çizilmiş (yolsuz) ada kenarı yol motorunun değildir: silinmez, kesilmez, yeniden kurulmaz.
+            request.combineFilterExpression("coalesce(\"ElleKenar\", 0) = 0")
         return self.layer.getFeatures(request)
 
     def tur_nitelikleri(self, nitelik: dict) -> dict:
@@ -1761,6 +1764,27 @@ def _ilgili_adaylar(adaylar, ilgili, pay: float = 1.0) -> set:
     return alinan
 
 
+def elle_kenarlar(ada_kenari, kutu=None) -> list:
+    """Elle çizilmiş (yolsuz) ada kenarları: yol motorunun ada kenarı görünümü (TurluKatman) bunları göstermez;
+    ada üretimi kapatıcı çizgi olarak ekler. ``kutu`` verilirse ona kırpılır."""
+    alt = _alt(ada_kenari)
+    if alt is None or alt.fields().indexFromName("ElleKenar") < 0:
+        return []
+    # Yalnız tür ve işaret sütunu: bütün sütunlarla okuma her nesnede Kontrol sanal alanını hesaplatır.
+    istek = QgsFeatureRequest().setFilterExpression("\"mpyy_tur\" = 'AdaKenari' AND \"ElleKenar\" = 1")
+    istek.setSubsetOfAttributes(["mpyy_tur", "ElleKenar"], alt.fields())
+    if kutu is not None:
+        istek.setFilterRect(kutu)
+    out = []
+    for f in alt.getFeatures(istek):
+        if not f.hasGeometry():
+            continue
+        g = f.geometry() if kutu is None else hassas_kesisim(f.geometry(), QgsGeometry.fromRect(kutu))
+        if g is not None and not g.isEmpty():
+            out.append(g)
+    return out
+
+
 def adalari_olustur(ada_kenari, diger, sinir: QgsGeometry | None = None, mevcut: QgsGeometry | None = None,
                     secili: QgsGeometry | None = None, kutu=None, ilgili=None) -> dict:
     """Ada kenarlarının çevrelediği alanları imar adası poligonu olarak döndürür.
@@ -1796,6 +1820,7 @@ def adalari_olustur(ada_kenari, diger, sinir: QgsGeometry | None = None, mevcut:
         cizgiler = [g for g in (hassas_kesisim(f.geometry(), dikdortgen) for f in _features_near(ada_kenari, kutu, []))
                     if not g.isEmpty()]
         platform = _union([_kirp(f.geometry(), kutu) for f in _features_near(diger, kutu, [])])
+    cizgiler += elle_kenarlar(ada_kenari, kutu)
     kenarlar = _union(cizgiler).buffer(0.05, 2) if cizgiler else None
     sonuc = {"adalar": [], "yol": 0, "mevcut": 0, "mevcut_adalar": []}
     # Platform ve mevcut adalarla "değiyor mu" sınamaları hazırlanmış geometriyle (sonuç aynı, her adayda

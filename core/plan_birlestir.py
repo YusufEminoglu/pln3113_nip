@@ -71,7 +71,12 @@ SISTEM_TABLOLARI = frozenset({
     "mpyy_sema", "mpyy_detay_katalogu", "pln_surum_bilgisi", RAPOR_TABLOSU, "qgis_projects",
 })
 BIRLESIK_SINIF = {"nip_alan": "alan", "nip_cizgi": "cizgi", "nip_nokta": "nokta"}
-TURETILMIS = ("DigerYolNesneleri", "AdaKenari")  # yol motorunun ürünü: Yol Ağını Onar akslardan yeniden kurar
+PLAN_TABLOLARI = frozenset({"nip_alan", "nip_cizgi", "Yolorta", "AdaKenari", "PlanSiniri", "DigerYolNesneleri",
+                            "alanlar-5000"})
+CIZIM_ALANLARI = frozenset({"cizen", "ilk_tarih", "son_tarih"})  # kopya karşılaştırmasına girmez
+# Taşınmayan sütunlar: eklentinin sanal alanları (bir araçla kaydedilince gerçek sütuna dönüşür; çıktıda yine
+# sanal alan olarak kurulur) ve QGIS "Vektör katmanlarını birleştir" aracının eklediği kaynak sütunları.
+ATILAN_SUTUNLAR = frozenset({"kontrol", "uzunluk_m", "alan_ha", "layer", "path"})
 
 # 1/5.000 için mesafeler (m); öteki ölçeklerde ölçek oranıyla büyür.
 YAKALAMA = 2.0       # dikişte açık aks ucunun öteki dosyanın aksına taşındığı en büyük uzaklık
@@ -108,7 +113,8 @@ class Kaynak:
     sema: str | None = None
     olcek: int | None = None
     krs: QgsCoordinateReferenceSystem | None = None
-    tablolar: dict = field(default_factory=dict)  # tablo -> katman
+    tablolar: dict = field(default_factory=dict)  # tablo -> katman (yalnız tarama sürerken; sonra bırakılır)
+    alanlar: dict = field(default_factory=dict)   # tablo -> [QgsField] taşınacak sütunlar
     sayilar: dict = field(default_factory=dict)
     disarida: bool = False
 
@@ -156,7 +162,8 @@ def _deger(v):
 
 def _tablolar(gpkg: str) -> list:
     """GeoPackage'taki plan tabloları (sistem tabloları hariç), gpkg_contents sırasıyla."""
-    con = sqlite3.connect(f"file:{gpkg}?mode=ro", uri=True, timeout=5)
+    from pathlib import Path
+    con = sqlite3.connect(f"{Path(gpkg).resolve().as_uri()}?mode=ro", uri=True, timeout=5)
     try:
         satirlar = con.execute("SELECT table_name, data_type FROM gpkg_contents").fetchall()
     finally:
@@ -172,22 +179,26 @@ def _stilsiz(uri: str, ad: str) -> QgsVectorLayer:
 
 
 def _proje_katmani(gpkg: str, tablo: str, project) -> QgsVectorLayer | None:
-    """Projede bu dosyanın bu tablosu yüklüyse o katman (kaydedilmemiş düzenlemeler onda)."""
+    """Projede bu dosyanın bu tablosu yüklüyse o katman (kaydedilmemiş düzenlemeler onda). Süzgeçli
+    (Filtre...) katman alınmaz: bütün nesneleri göstermez; aynı tablo iki kez yüklüyse düzenlenen önce gelir."""
+    adaylar = []
     for k in project.mapLayers().values():
-        if not isinstance(k, QgsVectorLayer) or k.providerType() != "ogr":
+        if not isinstance(k, QgsVectorLayer) or k.providerType() != "ogr" or k.subsetString():
             continue
         parca = k.source().split("|")
         ad = next((p.split("=", 1)[1] for p in parca[1:] if p.startswith("layername=")), None)
         if ad == tablo and _norm(parca[0]) == _norm(gpkg):
-            return k
-    return None
+            adaylar.append(k)
+    adaylar.sort(key=lambda k: not (k.isEditable() and k.isModified()))
+    return adaylar[0] if adaylar else None
 
 
 def _yazilacak_alanlar(katman) -> list:
     from .nip_checks import _is_expression_origin
     alanlar = katman.fields()
     return [alanlar.at(i).name() for i in range(alanlar.count())
-            if alanlar.at(i).name().lower() != "fid" and not _is_expression_origin(alanlar.fieldOrigin(i))]
+            if alanlar.at(i).name().lower() not in ATILAN_SUTUNLAR | {"fid"}
+            and not _is_expression_origin(alanlar.fieldOrigin(i))]
 
 
 def olcek_orani(olcek: int) -> float:
@@ -251,6 +262,12 @@ def _kaynak_ac(i: int, yol: str, bulgular: _Bulgular, project) -> Kaynak:
         k.disarida = True
         return k
     k.sema, k.olcek = detect_nip_schema(yol), gpkg_olcegi(yol)
+    if not set(tablolar) & PLAN_TABLOLARI:
+        # detect_nip_schema tanımadığı her dosyayı resmî sayar: plan tablosu olmayan dosya (altlık, parsel) alınmaz.
+        bulgular.ekle(HATA, "Dosya", "Dosyada plan tablosu yok (nip_alan, Yolorta, PlanSiniri ...): NİP çizim "
+                      "veritabanı değil; birleştirmeye alınmadı.", k.ad)
+        k.sema, k.disarida = None, True
+        return k
     duzenlenen = []
     for t in tablolar:
         lyr = _proje_katmani(yol, t, project)
@@ -317,6 +334,10 @@ def _geometri_onar(g: QgsGeometry, tip) -> QgsGeometry | None:
     onarilmis = g.makeValid()
     if onarilmis is None or onarilmis.isEmpty():
         return None
+    if QgsWkbTypes.flatType(onarilmis.wkbType()) == QgsWkbTypes.Type.GeometryCollection:
+        onarilmis = onarilmis.convertGeometryCollectionToSubclass(tip)
+        if onarilmis is None or onarilmis.isEmpty():
+            return None
     if onarilmis.type() != tip:
         onarilmis = onarilmis.convertToType(tip, True)
     if onarilmis is None or onarilmis.isEmpty() or not onarilmis.isGeosValid():
@@ -327,6 +348,7 @@ def _geometri_onar(g: QgsGeometry, tip) -> QgsGeometry | None:
 def _kayitlari_oku(sonuc_kayit: dict, k: Kaynak, i: int, hedef_krs, bulgular: _Bulgular, project, sablonlar: dict):
     for t, lyr in k.tablolar.items():
         alanlar = _yazilacak_alanlar(lyr)
+        k.alanlar[t] = [lyr.fields().field(ad) for ad in alanlar]
         if t not in sablonlar:
             from qgis.core import QgsFields
             f_ = QgsFields()
@@ -349,6 +371,9 @@ def _kayitlari_oku(sonuc_kayit: dict, k: Kaynak, i: int, hedef_krs, bulgular: _B
                     bos += 1
                     continue
                 g = QgsGeometry(f.geometry())
+                if tip == QgsWkbTypes.GeometryType.LineGeometry and g.length() < 1e-3:
+                    bos += 1  # tek noktaya çökmüş çizgi: yol motoru platform kuramaz
+                    continue
                 if don is not None:
                     try:
                         g.transform(don)
@@ -365,6 +390,10 @@ def _kayitlari_oku(sonuc_kayit: dict, k: Kaynak, i: int, hedef_krs, bulgular: _B
                                       fidler=[f.id()])
                         continue
                     g = onarilmis
+                if tip == QgsWkbTypes.GeometryType.PolygonGeometry and g.area() < 1e-4:
+                    # Onarımdan sonra: kendini kesen (kelebek) poligonun işaretli alanı onarımdan önce 0 çıkar.
+                    bos += 1
+                    continue
                 if _tek_parcali(lyr) and g.isMultipart() and g.constGet().partCount() > 1:
                     parcalanan += 1
                     for p in g.asGeometryCollection():
@@ -375,8 +404,8 @@ def _kayitlari_oku(sonuc_kayit: dict, k: Kaynak, i: int, hedef_krs, bulgular: _B
             n += 1
         k.sayilar[t] = n
         if bos:
-            bulgular.ekle(DUZELTILDI, "Boş geometri", f"{bos} nesnenin geometrisi yok; birleştirmeye alınmadı.",
-                          k.ad, t)
+            bulgular.ekle(DUZELTILDI, "Boş geometri", f"{bos} nesnenin geometrisi yok ya da tek noktaya çökmüş; "
+                          "birleştirmeye alınmadı.", k.ad, t)
         if gecersiz - onarilamayan > 0:
             bulgular.ekle(DUZELTILDI, "Geçersiz geometri", f"{gecersiz - onarilamayan} geçersiz geometri onarıldı.",
                           k.ad, t)
@@ -459,7 +488,9 @@ def _kopyalari_ayikla(kayitlar: dict, kaynaklar: list, bulgular: _Bulgular, oran
             if g is None or g.isEmpty():
                 continue
             g.normalize()
-            anahtar = (_tur(r, tablo), str(r.nitelik.get("fonksiyon") or ""), g.asWkt(3))
+            nitelik = tuple(sorted((a, str(v)) for a, v in r.nitelik.items()
+                                   if a not in CIZIM_ALANLARI and v is not None))
+            anahtar = (_tur(r, tablo), nitelik, g.asWkt(3))
             ilk = gorulen.get(anahtar)
             if ilk is None:
                 gorulen[anahtar] = r
@@ -503,27 +534,40 @@ def _aks_denetimi(kayitlar: dict, sema: str, kaynaklar: list, bulgular: _Bulgula
     tablo = "nip_cizgi" if any(r.tablo == "nip_cizgi" for r in akslar) else "Yolorta"
     ayni, ortusen = AYNI_AKS * oran, ORTUSME_BOYU * oran
     dizin = _dizin(akslar)
-    ciftler = {}
-    kismi = {}
+    ciftler, kismi, seritler, ic_ciftler = {}, {}, {}, {}
     # Akslar düğümden düğüme parçalıdır: aynı yol iki dosyada farklı parçalanmış olabilir. Öncelikli dosyaların
     # akslarının (yakın şeridinin) tamamen örttüğü aks çifttir; kısmen örtülen aks uyarıdır.
     for n, r in enumerate(akslar):
         if not r.alindi:
             continue
         kutu = r.geometri.boundingBox().buffered(ayni)
+        # Aynı dosyada iki kez çizilmiş aks (nitelikleri farklı olabilir; birebir kopya ayıklamasına girmez).
+        ikiz = next((akslar[m] for m in dizin.intersects(kutu) if m < n and akslar[m].alindi
+                     and akslar[m].kaynak == r.kaynak
+                     and akslar[m].geometri.hausdorffDistance(r.geometri) <= ayni), None)
+        if ikiz is not None:
+            r.alindi = False
+            ic_ciftler.setdefault(r.kaynak, []).append(r)
+            continue
         onceki = [akslar[m] for m in dizin.intersects(kutu)
-                  if m != n and akslar[m].alindi and akslar[m].kaynak < r.kaynak]
+                  if m != n and akslar[m].alindi and akslar[m].kaynak < r.kaynak
+                  and akslar[m].geometri.distance(r.geometri) <= ayni]
         if not onceki:
             continue
-        serit = QgsGeometry.unaryUnion([s.geometri.buffer(ayni, 4) for s in onceki])
+        serit = QgsGeometry.unaryUnion([seritler.setdefault(id(s), s.geometri.buffer(ayni, 4)) for s in onceki])
         disarida = r.geometri.difference(serit)
         kalan = 0.0 if disarida is None or disarida.isEmpty() else disarida.length()
+        boy = r.geometri.length()
         ilk = min(s.kaynak for s in onceki)
-        if kalan <= ayni * 2:
+        if kalan <= min(ayni * 2, boy * 0.1):
             r.alindi = False
             ciftler.setdefault((r.kaynak, ilk), []).append(r)
-        elif r.geometri.length() - kalan >= ortusen:
+        elif boy - kalan >= ortusen:
             kismi.setdefault((r.kaynak, ilk), []).append(r.geometri.intersection(serit))
+    for ki, rs in ic_ciftler.items():
+        bulgular.ekle(DUZELTILDI, "Çift aks", f"{len(rs)} aks dosyada aynı yere iki kez çizilmiş; ilki alındı. "
+                      "Kalan aksın enkesitini (şerit, kaldırım) denetleyin.", kaynaklar[ki].ad, tablo,
+                      geometri=QgsGeometry.collectGeometry([r.geometri for r in rs]), fidler=[r.fid for r in rs])
     for (ki, si), rs in ciftler.items():
         bulgular.ekle(DUZELTILDI, "Çift aks", f"{len(rs)} aks {kaynaklar[si].ad} dosyasında da aynı yere çizilmiş; "
                       f"öncelikli dosyanınki ({kaynaklar[si].ad}) alındı.", kaynaklar[ki].ad, tablo,
@@ -539,13 +583,16 @@ def _aks_denetimi(kayitlar: dict, sema: str, kaynaklar: list, bulgular: _Bulgula
     yakala = (ayar.yakalama if ayar.yakalama is not None else YAKALAMA * oran)
     uzak = max(YAKIN_UC * oran, yakala * 2)
     tasinan, acik = {}, {}
-    # Önce düşük öncelikli dosyanın uçları taşınır: öncelikli dosyanın ağı yerinde kalır.
+    # Önce düşük öncelikli dosyanın uçları taşınır; öncelikli dosyanın ucu yalnız hâlâ açıksa (öteki dosyanın
+    # aksının ortasına yakın, T bağlantı) taşınır.
     for n, r in sorted(enumerate(akslar), key=lambda x: -x[1].kaynak):
         for uc in _uclar(r.geometri):
             ucg = QgsGeometry.fromPointXY(QgsPointXY(uc))
             yakin = [akslar[m] for m in dizin.intersects(ucg.boundingBox().buffered(uzak)) if m != n]
             if any(s.geometri.distance(ucg) < 1e-3 for s in yakin):
                 continue  # uç bir aksa bağlı
+            if sum(1 for u in _uclar(r.geometri) if QgsPointXY(u).distance(QgsPointXY(uc)) < 1e-3) > 1:
+                continue  # çok parçalı aksın kendi parçalarının buluştuğu nokta
             oteki = [(s.geometri.distance(ucg), s) for s in yakin if s.kaynak != r.kaynak]
             if not oteki:
                 continue
@@ -562,6 +609,9 @@ def _aks_denetimi(kayitlar: dict, sema: str, kaynaklar: list, bulgular: _Bulgula
                 tasinan.setdefault(r.kaynak, []).append(QgsGeometry.fromPointXY(QgsPointXY(hedef)))
             else:
                 acik.setdefault(r.kaynak, []).append((d, ucg))
+    for r in akslar:
+        if r.alindi and r.geometri.length() < 1e-3:
+            r.alindi = False  # iki ucu da aynı noktaya taşınan çok kısa aks: platformu kurulamaz
     for ki, gs in tasinan.items():
         bulgular.ekle(DUZELTILDI, "Dikiş", f"{len(gs)} açık aks ucu öteki dosyanın aksına {yakala:.1f} m içinde; "
                       "aksa taşındı (birleştirilen yol ağı dikişte bağlanır).", kaynaklar[ki].ad, tablo,
@@ -733,6 +783,8 @@ def tara(yollar: list, ayar: Ayarlar | None = None, project=None) -> TaramaSonuc
         bulgular.ekle(UYARI if acik else HATA, "Dosya", "Birleştirmek için aynı şemada en az iki plan dosyası "
                       f"gerekir; taranabilen dosya sayısı {len(acik)}.", "")
     bulgular.sort(key=lambda b: (SEVIYE_SIRASI.get(b["seviye"], 9)))
+    for k in kaynaklar:
+        k.tablolar = {}  # katmanlar bırakılır: kaynak GeoPackage'lar açık kalmaz (Windows dosyayı kilitler)
     return TaramaSonucu(kaynaklar, list(bulgular), kayitlar, sema, olcek, krs, sablonlar, ayar)
 
 
@@ -802,20 +854,34 @@ def birlestir(sonuc: TaramaSonucu, cikti: str, zorla: bool = False, project=None
     if any(_norm(k.yol) == _norm(cikti) for k in sonuc.kaynaklar):
         raise ValueError("Birleşik plan kaynak dosyalardan birinin üzerine yazılamaz.")
     project = project or QgsProject.instance()
-    ctx = project.transformContext()
     krs = sonuc.krs or QgsCoordinateReferenceSystem("EPSG:5253")
     create_nip_workspace(cikti, crs=krs, schema_type=sonuc.sema, olcek=sonuc.olcek)
-    var = set(_tablolar(cikti))
+    try:
+        return _birlestir_yaz(sonuc, cikti, krs, project.transformContext())
+    except BaseException:
+        # Yarım kalan çıktı silinir: yeniden denemede "dosya var" hatası çıkmasın.
+        import gc
+        gc.collect()
+        for ek in ("", "-wal", "-shm", "-journal"):
+            try:
+                os.remove(cikti + ek)
+            except OSError:
+                pass
+        raise
+
+
+def _birlestir_yaz(sonuc: TaramaSonucu, cikti: str, krs, ctx) -> dict:
+    var = {t.lower() for t in _tablolar(cikti)}
     yazilan, eklenen_sutun = {}, {}
     for tablo, liste in sonuc.kayitlar.items():
         alinan = [r for r in liste if r.alindi]
-        if tablo not in var:
+        if tablo.lower() not in var:
             if not alinan and tablo not in sonuc.sablonlar:
                 continue
             alanlar, wkb, _krs = sonuc.sablonlar[tablo]
             yazici = _yazici_ac(cikti, tablo, alanlar, wkb, krs if wkb != QgsWkbTypes.Type.NoGeometry else None, ctx)
             del yazici  # tablo boş açılır; kayıtlar aşağıda sağlayıcıdan yazılır
-            var.add(tablo)
+            var.add(tablo.lower())
         if not alinan:
             continue
         lyr = _stilsiz(f"{cikti}|layername={tablo}", tablo)
@@ -824,13 +890,12 @@ def birlestir(sonuc: TaramaSonucu, cikti: str, zorla: bool = False, project=None
         # Kaynaklarda eklentinin sonradan açtığı sütunlar (ör. AdaNo, Yolorta enkesit alanları) çıktıda da açılır.
         eklenecek, adlar = [], {a.name().lower() for a in lyr.fields()}
         for k in sonuc.kaynaklar:
-            kl = k.tablolar.get(tablo)
-            if kl is None or k.disarida:
+            if k.disarida:
                 continue
-            for ad in _yazilacak_alanlar(kl):
-                if ad.lower() not in adlar:
-                    adlar.add(ad.lower())
-                    eklenecek.append(kl.fields().field(ad))
+            for alan in k.alanlar.get(tablo, []):
+                if alan.name().lower() not in adlar:
+                    adlar.add(alan.name().lower())
+                    eklenecek.append(alan)
         if eklenecek:
             lyr.dataProvider().addAttributes(eklenecek)
             lyr.updateFields()
@@ -859,6 +924,11 @@ def birlestir(sonuc: TaramaSonucu, cikti: str, zorla: bool = False, project=None
         yazilan[tablo] = len(nesneler)
         del lyr
     bulgular = _Bulgular(sonuc.krs)
+    turetilmis = sum(1 for t, rs in sonuc.kayitlar.items() for r in rs if r.alindi and (
+        t in ("DigerYolNesneleri", "AdaKenari") or r.nitelik.get("mpyy_tur") in ("DigerYolNesneleri", "AdaKenari")))
+    if turetilmis:
+        bulgular.ekle(NOT, "Yol platformu", f"Yol platformu ve ada kenarları ({turetilmis} nesne) her dosyadan olduğu "
+                      "gibi alındı; dikişlerde üst üste binebilir. Yol Ağını Onar bunları akslardan yeniden kurar.", "")
     for t, adlar_ in eklenen_sutun.items():
         bulgular.ekle(NOT, "Sütun", f"Kaynak dosyalardaki {len(adlar_)} ek sütun birleşik planda da açıldı "
                       f"({', '.join(adlar_[:6])}).", "", t)
@@ -870,22 +940,53 @@ def birlestir(sonuc: TaramaSonucu, cikti: str, zorla: bool = False, project=None
     return {"cikti": cikti, "rapor": rapor, "tablolar": yazilan}
 
 
+def projedeki_oteki_planlar(cikti: str, project=None) -> list:
+    """Projede ``cikti`` dışındaki plan dosyaları (birleşik plan katmanı ya da MPYY yol / plan tablosu)."""
+    project = project or QgsProject.instance()
+    out = set()
+    for k in project.mapLayers().values():
+        if not isinstance(k, QgsVectorLayer) or k.providerType() != "ogr":
+            continue
+        parca = k.source().split("|")
+        ad = next((p.split("=", 1)[1] for p in parca[1:] if p.startswith("layername=")), None)
+        if ad in PLAN_TABLOLARI and _norm(parca[0]) != _norm(cikti):
+            out.add(parca[0])
+    return sorted(out)
+
+
 def birlesik_plani_yukle(cikti: str, project=None, onar: bool = True) -> dict:
     """Birleşik planı projeye yükler; ``onar`` ise yol ağını akslardan baştan kurar (Yol Ağını Onar): dikişlerde
-    platform, kavşak ve ada kenarları yeniden üretilir. Dönüş: {"katmanlar", "yol_agi" (sonuç ya da None)}."""
+    platform, kavşak ve ada kenarları yeniden üretilir.
+
+    Yol motoru katmanlarını projede adlarından bulur: projede başka bir plan da açıksa yanlış planı (kaynak
+    dosyayı) onarabilir. Bu durumda onarım yapılmaz, nedeni döner; öğrenci öteki planı kaldırıp Yol Ağını
+    Onar'a basar. Dönüş: {"katmanlar", "yol_agi" (sonuç ya da None), "onar_atlandi" (neden ya da None)}."""
     from .nip_workspace import load_nip_layers
     project = project or QgsProject.instance()
     katmanlar = load_nip_layers(cikti, project=project)
     rapor = _stilsiz(f"{cikti}|layername={RAPOR_TABLOSU}", "Birleştirme bulguları")
     if rapor.isValid() and rapor.featureCount():
         project.addMapLayer(rapor)
-    sonuc = None
+    sonuc, atlandi = None, None
     if onar:
-        from ..maptools.yol_agi_izleyici import tek_islem, yol_agini_guncelle
-        with tek_islem():
-            sonuc = yol_agini_guncelle(project)
-    return {"katmanlar": katmanlar, "yol_agi": sonuc}
+        oteki = projedeki_oteki_planlar(cikti, project)
+        if oteki:
+            atlandi = (f"Projede başka plan da açık ({', '.join(os.path.basename(o) for o in oteki[:3])}); yol ağı "
+                       "onarılmadı. Öteki planın katmanlarını projeden kaldırıp Plan Çiz > Onarım > Yol Ağını Onar'a "
+                       "basın.")
+        else:
+            from ..maptools.mpyy_road_tool import MpyyYolCizimAraci
+            from ..maptools.yol_agi_izleyici import tek_islem, yol_agini_guncelle
+            bulunan, eksik = MpyyYolCizimAraci.katmanlari_bul()
+            yolorta = getattr(bulunan.get("Yolorta"), "layer", bulunan.get("Yolorta"))
+            if eksik or yolorta is None or _norm(yolorta.source().split("|")[0]) != _norm(cikti):
+                atlandi = "Yol katmanları birleşik planda bulunamadı; yol ağı onarılmadı."
+            else:
+                with tek_islem():
+                    sonuc = yol_agini_guncelle(project)
+    return {"katmanlar": katmanlar, "yol_agi": sonuc, "onar_atlandi": atlandi}
 
 
-__all__ = ["Ayarlar", "TaramaSonucu", "tara", "birlestir", "birlesik_plani_yukle", "rapor_metni",
+__all__ = ["Ayarlar", "TaramaSonucu", "tara", "birlestir", "birlesik_plani_yukle", "projedeki_oteki_planlar",
+           "rapor_metni",
            "DUZELTILDI", "SEVIYE_ADI", "SEVIYE_SIRASI", "RAPOR_TABLOSU"]

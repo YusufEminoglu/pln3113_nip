@@ -343,8 +343,10 @@ def test_varsayilanlar(tmpdir):
             karsilastirilan += 1
             if not ((_bos(yeni_deger) and _bos(eski_deger)) or yeni_deger == eski_deger):
                 farkli += 1
-    _ok("tür ve kod varsayılanları 1.13 ifadeleriyle aynı değeri verir (3 nesne: tutarlı, tutarsız, fonksiyonsuz)",
-        karsilastirilan == 3 * (len(guncellenen) - 1) and farkli == 0, f"{karsilastirilan} karşılaştırma, {farkli} farklı")
+    # Tür ifadesi 1.15.5'ten beri 1.13 biçiminde değildir (fonksiyon boşalınca tür de temizlenir, katalog yoksa tür
+    # korunur): karşılaştırma dışındadır. Kod alanlarının hepsi (son_tarih ve tür dışındaki her alan) karşılaştırılır.
+    _ok("kod varsayılanları 1.13 ifadeleriyle aynı değeri verir (3 nesne: tutarlı, tutarsız, fonksiyonsuz)",
+        karsilastirilan == 3 * (len(guncellenen) - 2) and farkli == 0, f"{karsilastirilan} karşılaştırma, {farkli} farklı")
 
     _kontrolu_say(alan)
     alan.startEditing()

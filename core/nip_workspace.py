@@ -137,6 +137,31 @@ def yolorta_alanlarini_tamamla(layer) -> list:
     return []
 
 
+# Elle çizilmiş (yolsuz) ada kenarı: yol olmayan yerde adayı kapatan çizgi. Yol motoru bu kenarları görmez
+# (silmez, kesmez, Yol Ağını Onar'da yeniden kurmaz); ada üretimi onları kapatıcı çizgi olarak kullanır.
+# Birleşik şemanın işleyiş alanıdır, e-Plan'a gitmez.
+ELLE_KENAR = "ElleKenar"
+ELLE_KENAR_ETIKETI = "Elle çizilmiş ada kenarı (yol ağı onarımı dokunmaz)"
+
+
+def elle_kenar_alani_tamamla(layer) -> bool:
+    """Birleşik çizgi katmanında ElleKenar alanı yoksa ekler (eski sürümde kurulmuş veritabanı). Katman
+    düzenlemedeyse alan düzenleme tamponuna eklenir (kayıtla yazılır). Eklendiyse True."""
+    from qgis.core import QgsField
+    fields = layer.fields()
+    if fields.indexFromName(ELLE_KENAR) >= 0 or fields.indexFromName("AdaKenariCizgiTip") < 0 \
+            or fields.indexFromName("mpyy_tur") < 0:
+        return False
+    alan = QgsField(ELLE_KENAR, FIELD_INT)
+    with contextlib.suppress(Exception):  # salt okunur dosya: alan eklenemez
+        if layer.isEditable():
+            return bool(layer.addAttribute(alan))
+        if layer.dataProvider().addAttributes([alan]):
+            layer.updateFields()
+            return True
+    return False
+
+
 def enkesit_duzenleyici(ad: str) -> QgsEditorWidgetSetup:
     """Yolorta enkesit alanının form düzenleyicisi: şerit sayıları kaydırıcı, şerit genişliği
     standart değerlerden açılır liste (QGIS kaydırıcısı ondalık değeri tam sayıya yuvarlar),

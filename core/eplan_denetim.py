@@ -69,7 +69,7 @@ TURKIYE_KRS = frozenset(
 
 # Birleşik şemanın kendi işleyiş alanları: XSD dışıdır ama öğrencinin girdiği plan bilgisi değildir.
 _ISLEYIS_ALANLARI = {"fid", "fonksiyon", "mpyy_tur", "ust_grup", "alt_sinif", "cizen", "ilk_tarih",
-                     "son_tarih", "kontrol"}
+                     "son_tarih", "kontrol", "ellekenar"}
 
 # Yolorta enkesit alanlarının Türkçe adları
 _ENKESIT = {ad: etiket for ad, _, etiket in YOLORTA_EK_ALANLAR}

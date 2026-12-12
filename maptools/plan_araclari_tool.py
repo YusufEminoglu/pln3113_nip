@@ -570,6 +570,10 @@ class PlanAraci(QgsMapTool):
             if len(pts) < 2:
                 raise ValueError("Hat için en az iki nokta.")
             s = pa.hat_ekle(self.hat, QgsGeometry.fromPolylineXY(pts))
+            if self.hat == pa.ELLE_ADA_KENARI:
+                self._bildir(f"Yolsuz ada kenarı çizildi ({s['uzunluk_m']:.1f} m): {s['bolunen_ada']} ada bölündü, "
+                             f"{s['yeni_ada']} yeni ada oluştu. Yol Ağını Onar bu kenara dokunmaz.")
+                return
             self._bildir(f"{self.hat} çizildi ({s['uzunluk_m']:.1f} m).")
             return
         if self.kod == "kavsak_adasi":
