@@ -107,6 +107,19 @@ def run_all(tmp):
     _ok("e-Plan ön denetimi ElleKenar'ı XSD dışı saymaz", not any("ElleKenar" in str(b.get("aciklama", ""))
                                                                for b in bulgular))
 
+    # Açık uç: kenar yolun ada kenarına ya da plan sınırına yakalanmazsa blok kapanmaz, araç uyarır.
+    _ok("yakalanmış elle kenarlar açık uç saymaz", s["acik_uc"] == 0 and s2["acik_uc"] == 0,
+        f"{s['acik_uc']} {s2['acik_uc']}")
+    ada_sayisi = len(_adalar(alan))
+    s3 = pa.elle_ada_kenari_ekle(_line([(380, -5), (380, ust - 3)]))
+    _ok("ucu 3 m açık kenar uyarı verir, ada oluşmaz", s3["acik_uc"] == 1 and s3["yeni_ada"] == 0
+        and len(_adalar(alan)) == ada_sayisi, str(s3))
+    cizgi.startEditing()
+    cizgi.deleteFeatures([f.id() for f in _elle(cizgi) if f.geometry().boundingBox().xMinimum() > X0 + 350])
+    cizgi.commitChanges()
+
+    _yol_elle_kenari_keser(project, alan, cizgi, fi)
+
     # Eski veritabanı: alan yok -> eklenir
     from pln3113_nip.core.nip_workspace import elle_kenar_alani_tamamla
     from qgis.core import QgsVectorLayer
@@ -123,6 +136,88 @@ def run_all(tmp):
     del lyr
     project.clear()
     return all(_RESULTS)
+
+
+def _platform(alan):
+    return QgsGeometry.unaryUnion([f.geometry() for f in alan.getFeatures(QgsFeatureRequest().setFilterExpression(
+        "\"mpyy_tur\" = 'DigerYolNesneleri'"))])
+
+
+def _yoldaki_boy(alan, cizgi):
+    p = _platform(alan)
+    return sum(f.geometry().intersection(p).length() for f in _elle(cizgi))
+
+
+def _yol_elle_kenari_keser(project, alan, cizgi, fi):
+    """Elle kenarların (x = 150 ve x = 300) üstünden sonradan yol geçer: yol platformundaki kısım kesilir."""
+    from qgis.PyQt.QtCore import QEventLoop, QTimer
+
+    from pln3113_nip.core import mpyy_road as m
+    from pln3113_nip.maptools.mpyy_road_tool import MpyyYolCizimAraci
+    from pln3113_nip.maptools.yol_agi_izleyici import YolAgiIzleyici, yol_agini_guncelle
+
+    def bekle(ms=1500):
+        dongu = QEventLoop()
+        QTimer.singleShot(ms, dongu.quit)
+        dongu.exec()
+
+    def durum():
+        return sorted((round(f.geometry().length(), 3), f.geometry().asWkt(3)) for f in _elle(cizgi))
+
+    print("Yol elle kenarın üstünden geçer")
+    once = durum()
+    toplam = sum(b for b, _w in once)
+    izleyici = YolAgiIzleyici(gecikme_ms=100)
+    gelen, hatalar = [], []
+    izleyici.guncellendi.connect(gelen.append)
+    izleyici.hata.connect(hatalar.append)
+    izleyici.etkin(True)
+    alan.startEditing()
+    cizgi.startEditing()
+    cizgi.beginEditCommand("yol çiz")
+    cizgi.addFeature(QgsVectorLayerUtils.createFeature(cizgi, _line([(0, 100), (450, 100)]),
+                                                       {fi: "İKİNCİ DERECE YOL"}))
+    cizgi.endEditCommand()
+    bekle()
+    sonra = durum()
+    yoldaki = _yoldaki_boy(alan, cizgi)
+    kalan = sum(b for b, _w in sonra)
+    _ok("ağ kurulunca elle kenarın yoldaki boyu 0", len(gelen) == 1 and not hatalar and yoldaki < 0.01,
+        f"kurma {len(gelen)} hata {hatalar} yoldaki {yoldaki:.3f}")
+    _ok("yolun iki yanındaki parçalar kalır", len(sonra) == 2 * len(once) and toplam - 60 < kalan < toplam - 10,
+        f"{len(once)} -> {len(sonra)} parça, {toplam:.1f} -> {kalan:.1f} m")
+    gelen.clear()
+    cizgi.undoStack().undo()  # tek Ctrl+Z: yol, ağ ve elle kenar kesimi birlikte
+    bekle(800)
+    _ok("tek Ctrl+Z yolu ve elle kenar kesimini birlikte geri alır", durum() == once and not gelen,
+        f"{len(durum())} parça, kurma {len(gelen)}")
+    cizgi.undoStack().redo()
+    bekle(800)
+    _ok("Ctrl+Y kesimi yineler", durum() == sonra, str(len(durum())))
+    izleyici.etkin(False)
+    alan.commitChanges()
+    cizgi.commitChanges()
+
+    yol_agini_guncelle()  # Yol Ağını Onar: tam kurma
+    onar = durum()
+    _ok("Yol Ağını Onar sonrası aynı sonuç", len(onar) == len(sonra) and _yoldaki_boy(alan, cizgi) < 0.01
+        and abs(sum(b for b, _w in onar) - kalan) < 0.05, f"{len(onar)} parça {sum(b for b, _w in onar):.2f} m")
+
+    # Plan Çiz yol aracının yolu (yol_ekle): ağ kurulmadan, yolun kendi düzenleme adımında kesilir.
+    k, _eksik = MpyyYolCizimAraci.katmanlari_bul()
+    p = m.YolProfili(serit_sayisi=1, serit_genisligi=3.5, sol_kaldirim=2.0, sag_kaldirim=2.0, kose_yaricapi=4.0)
+    sayi = len(onar)
+    cizgi.startEditing()
+    alan.startEditing()
+    sayac = m.yol_ekle(_line([(120, 160), (330, 160)]), p, k["Yolorta"], k["DigerYolNesneleri"], k["AdaKenari"])
+    yoldaki = _yoldaki_boy(alan, cizgi)
+    _ok("yol aracının yolu elle kenarı keser", sayac.get("kesilen_elle_kenar") == 2 and yoldaki < 0.01
+        and len(_elle(cizgi)) == sayi + 2, f"{sayac.get('kesilen_elle_kenar')} yoldaki {yoldaki:.3f} "
+        f"{sayi} -> {len(_elle(cizgi))}")
+    cizgi.undoStack().undo()
+    _ok("yol aracında Ctrl+Z kesimi de geri alır", durum() == onar, str(len(durum())))
+    cizgi.rollBack()
+    alan.rollBack()
 
 
 def main():

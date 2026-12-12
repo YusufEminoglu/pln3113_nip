@@ -872,7 +872,7 @@ def elle_ada_kenari_ekle(geom: QgsGeometry, project=None, adalari_kur: bool = Tr
     from qgis.core import QgsVectorLayerUtils
 
     from ..maptools.mpyy_road_tool import _duzenle
-    from .mpyy_road import ADA_KENARI_KALINLIK, ADA_KENARI_TIPI, _line_parts, _union, _yazilabilir
+    from .mpyy_road import ADA_KENARI_KALINLIK, ADA_KENARI_TIPI, _line_parts, _uc_noktalari, _union, _yazilabilir
     from .nip_birlesik import birlesik_katman, fonksiyon_satiri
     from .nip_workspace import ELLE_KENAR, elle_kenar_alani_tamamla
     project = project or QgsProject.instance()
@@ -902,6 +902,7 @@ def elle_ada_kenari_ekle(geom: QgsGeometry, project=None, adalari_kur: bool = Tr
         parcalar = [p for p in parcalar if not tasma(p)] or parcalar
     if not parcalar:
         raise ValueError("Çizgi tamamen yol platformunun içinde: yolsuz ada kenarı yol olmayan yere çizilir.")
+    acik_uc = _acik_uclar(cizgi, platform, parcalar, project)
     elle_kenar_alani_tamamla(cizgi)
     alanlar = cizgi.fields()
     satir = fonksiyon_satiri("AdaKenari", {"AdaKenariCizgiTip": ADA_KENARI_TIPI}, "cizgi") or {}
@@ -922,19 +923,46 @@ def elle_ada_kenari_ekle(geom: QgsGeometry, project=None, adalari_kur: bool = Tr
                 raise ValueError(f"{cizgi.name()} katmanına yazılamadı.")
     _duzenle(cizgi, "Yolsuz ada kenarı", ekle)
     sonuc = {"katman": cizgi, "uzunluk_m": round(sum(p.length() for p in parcalar), 1), "parca": len(parcalar),
-             "bolunen_ada": 0, "yeni_ada": 0}
+             "bolunen_ada": 0, "yeni_ada": 0, "acik_uc": acik_uc}
     if adalari_kur:
         sonuc.update(_elle_kenar_adalari(alan, parcalar, project))
     cizgi.triggerRepaint()
     return sonuc
 
 
-def _uc_noktalari(g: QgsGeometry) -> list:
-    out = []
-    for parca in (g.asMultiPolyline() if g.isMultipart() else [g.asPolyline()]):
-        if len(parca) >= 2:
-            out.extend([parca[0], parca[-1]])
-    return out
+def _acik_uclar(cizgi, platform, parcalar, project, tol: float = 1e-3) -> int:
+    """Hiçbir kenara değmeyen uç sayısı: ucun yol platformuna (yolun ada kenarı onun sınırıdır), bir ada kenarına
+    (motorun ya da elle), plan sınırına ya da aynı çizginin başka bir parçasına ``tol``'den yakın olması gerekir.
+    Açık uçlu kenar bloğu kapatmaz."""
+    from .mpyy_road import _alt, _uc_noktalari
+    kutu = QgsGeometry.unaryUnion(parcalar).boundingBox()
+    kutu.grow(1.0)
+    dayanak = [platform] if platform is not None and not platform.isEmpty() else []
+    alt = _alt(cizgi)
+    istek = QgsFeatureRequest().setFilterRect(kutu).setFilterExpression("\"mpyy_tur\" = 'AdaKenari'") \
+        .setSubsetOfAttributes(["mpyy_tur"], alt.fields())
+    dayanak += [QgsGeometry(f.geometry()) for f in alt.getFeatures(istek) if f.hasGeometry()]
+    sinir = plan_siniri(project, alt.crs())
+    if sinir is not None and not sinir.isEmpty():
+        dayanak.append(QgsGeometry(sinir.constGet().boundary()))
+    acik = 0
+    for p in parcalar:
+        for i, u in enumerate(_uc_noktalari(p)):
+            u = QgsGeometry.fromPointXY(QgsPointXY(u))
+            if any(d.distance(u) <= tol for d in dayanak) or _kendine_degiyor(p, i == 0, u, tol):
+                continue
+            acik += 1
+    return acik
+
+
+def _kendine_degiyor(parca: QgsGeometry, bas: bool, u: QgsGeometry, tol: float) -> bool:
+    """Uç, çizginin kendisine (öteki ucuna ya da gövdesine) değiyor mu: halka ya da kendine dönen çizgi. Ucun
+    bağlı olduğu ilk (son) doğru parçası sayılmaz."""
+    noktalar = parca.asMultiPolyline()[0] if parca.isMultipart() else parca.asPolyline()
+    govde = noktalar[1:] if bas else noktalar[:-1]
+    if len(govde) == 1:
+        return QgsGeometry.fromPointXY(QgsPointXY(govde[0])).distance(u) <= tol
+    return len(govde) >= 2 and QgsGeometry.fromPolylineXY([QgsPointXY(n) for n in govde]).distance(u) <= tol
 
 
 def _elle_kenar_adalari(alan, parcalar, project) -> dict:

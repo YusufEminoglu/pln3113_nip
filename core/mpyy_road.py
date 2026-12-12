@@ -953,6 +953,10 @@ def _yol_ekle(center: QgsGeometry, profil: YolProfili, yolorta, diger, ada_kenar
                     if not ada_kenari.addFeature(_new_feature(ada_kenari, parca, ozellik)):
                         raise YolYazmaHatasi("AdaKenari eklenemedi.")
                     sayac["AdaKenari"] += 1
+            if komut:
+                # Motorun görmediği yolsuz ada kenarı da yeni platformda kesilir (aynı geri alma adımı). Ağ
+                # yeniden kurulurken (komut=False) bütün yollar bitince yol_agini_guncelle keser.
+                sayac["kesilen_elle_kenar"] = elle_kenarlari_kirp(ada_kenari, diger, kutu, komut=False)
 
         # 5. Kavşak köşeleri yuvarlanır (bordür ve ada kenarı eş merkezli yaylar). Yarıçap ve
         # kaldırım kavşakta buluşan bütün yollardan gelir: yarıçap en büyükleri (ana yolun geniş
@@ -1782,6 +1786,100 @@ def elle_kenarlar(ada_kenari, kutu=None) -> list:
         g = f.geometry() if kutu is None else hassas_kesisim(f.geometry(), QgsGeometry.fromRect(kutu))
         if g is not None and not g.isEmpty():
             out.append(g)
+    return out
+
+
+def _elle_kenar_istegi(alt, kutu=None):
+    istek = QgsFeatureRequest().setFilterExpression("\"mpyy_tur\" = 'AdaKenari' AND \"ElleKenar\" = 1")
+    istek.setSubsetOfAttributes(["mpyy_tur", "ElleKenar"], alt.fields())
+    if kutu is not None:
+        istek.setFilterRect(kutu)
+    return istek
+
+
+def elle_kenarlari_kirp(ada_kenari, diger, kutu=None, sinir: QgsGeometry | None = None, komut: bool = True) -> int:
+    """Yolsuz (elle çizilmiş) ada kenarının sonradan üstünden geçen yolun platformunda kalan kısmı atılır.
+
+    Yol motoru elle kenarı görmez (TurluKatman): yeni yol ya da yeniden kurulan ağ onu kesmez. Kenar
+    platformla farkına indirilir; platformun öte yanına taşan kısa uç (öğrencinin çizdiği serbest ucu taşıyan,
+    öbür ucu platforma dayanan parça) atılır. Uç platforma, başka bir elle kenara ya da plan sınırına
+    dayanıyorsa parça kalır. Parçalar aynı niteliklerle ayrı nesne olur, hiçbir şey kalmazsa kenar silinir.
+    ``komut``: kendi geri alma adımını açar (katman düzenlemede değilse açılıp kaydedilir); False ise çağıranın
+    açık düzenleme komutuna yazar. Dönüş: değişen ya da silinen kenar sayısı."""
+    alt = _alt(ada_kenari)
+    if alt is None or diger is None or alt.fields().indexFromName("ElleKenar") < 0:
+        return 0
+    kenarlar = {f.id(): QgsGeometry(f.geometry()) for f in alt.getFeatures(_elle_kenar_istegi(alt, kutu))
+                if f.hasGeometry()}
+    if not kenarlar:
+        return 0
+    sinir_kenari = None
+    if sinir is not None and not sinir.isEmpty():
+        sinir_kenari = QgsGeometry(sinir.constGet().boundary())
+    plan = {}
+    for fid, g in kenarlar.items():
+        cevre = g.boundingBox()
+        cevre.grow(1.0)
+        platform = _union([f.geometry() for f in _features_near(diger, cevre, [])])
+        if platform is None or platform.isEmpty() or not g.intersects(platform):
+            continue
+        kalan = hassas_fark(g, platform)
+        parcalar = [p for p in _line_parts(kalan) if p.length() >= 0.5] if kalan is not None else []
+        if len(parcalar) == 1 and abs(parcalar[0].length() - g.length()) <= _EPS_LENGTH:
+            continue  # kenar platforma yalnız değiyor (ucu yolun ada kenarına yakalanmış)
+        if len(parcalar) > 1:
+            komsu = [QgsGeometry(f.geometry()) for f in alt.getFeatures(_elle_kenar_istegi(alt, cevre))
+                     if f.hasGeometry() and f.id() != fid]
+            dayanak = [platform] + komsu + ([sinir_kenari] if sinir_kenari is not None else [])
+            toplam = sum(p.length() for p in parcalar)
+            serbest = [u for u in (QgsGeometry.fromPointXY(QgsPointXY(n)) for n in _uc_noktalari(g))
+                       if min(d.distance(u) for d in dayanak) > 1e-3]
+
+            def tasma(p):
+                return (p.length() < 0.2 * toplam and any(u.distance(p) < 1e-6 for u in serbest)
+                        and p.distance(platform) < 1e-3)
+            parcalar = [p for p in parcalar if not tasma(p)] or parcalar
+        plan[fid] = parcalar
+    if not plan:
+        return 0
+    acildi = komut and not alt.isEditable()
+    if acildi and not alt.startEditing():
+        raise YolYazmaHatasi(f"{alt.name()} düzenlemeye açılamadı.")
+    if komut:
+        komut_ac(alt, "Yolsuz ada kenarını yolda kes")
+    try:
+        for fid, parcalar in plan.items():
+            if not parcalar:
+                alt.deleteFeature(fid)
+                continue
+            tam = _kopya_kaynagi(alt, fid) if len(parcalar) > 1 else None
+            alt.changeGeometry(fid, _single_like(alt, parcalar[0]))
+            for parca in parcalar[1:]:
+                ek = QgsFeature(tam)
+                ek.setGeometry(_single_like(alt, parca))
+                _clear_fid(ek, alt)
+                if not alt.addFeature(ek):
+                    raise YolYazmaHatasi("Yolsuz ada kenarı parçası eklenemedi.")
+        if komut:
+            alt.endEditCommand()
+        if acildi:
+            _kaydedildi(alt)
+            if not alt.commitChanges():
+                raise YolYazmaHatasi(f"{alt.name()} kaydedilemedi: " + "; ".join(alt.commitErrors()))
+    except Exception:
+        if komut:
+            alt.destroyEditCommand()
+        if acildi:
+            alt.rollBack()
+        raise
+    return len(plan)
+
+
+def _uc_noktalari(g: QgsGeometry) -> list:
+    out = []
+    for parca in (g.asMultiPolyline() if g.isMultipart() else [g.asPolyline()]):
+        if len(parca) >= 2:
+            out.extend([parca[0], parca[-1]])
     return out
 
 
