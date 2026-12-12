@@ -462,9 +462,13 @@ def _parcalara_ayir(kaynaklar: list, kayitlar: dict, bulgular: _Bulgular) -> lis
                       f"Dosya QGIS ile elle birleştirilmiş ({PARCA_SUTUNU} sütunu): {len(adlar)} parça ayrı kaynak "
                       f"sayıldı ({', '.join(a or 'sonradan eklenen' for a in adlar[:8])}). Dosyalar arası denetimler "
                       "parçalar arasında yapılır.", k.ad)
+    ilk = {}
+    for (i, _ad), n in harita.items():
+        ilk[i] = min(n, ilk.get(i, n))
     for t, liste in kayitlar.items():
         for r in liste:
-            r.kaynak = harita[(r.kaynak, r.parca if r.kaynak in bolunen else None)]
+            # layer sütunu olmayan tablonun (QGIS birleştirmesine girmemiş) satırları dosyanın ilk parçasına
+            r.kaynak = harita.get((r.kaynak, r.parca if r.kaynak in bolunen else None), ilk[r.kaynak])
             k = yeni[r.kaynak]
             k.sayilar[t] = k.sayilar.get(t, 0) + 1
     return yeni
