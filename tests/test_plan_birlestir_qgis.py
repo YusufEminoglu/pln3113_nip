@@ -271,8 +271,6 @@ def run_all(tmp):
 def _elle_birlesik(tmp, yol2, konut, sinir):
     """Sınıfın birleşik planı gibi: iki parça QGIS "Vektör katmanlarını birleştir" ile tek dosyada (layer ve path
     sütunları), sonra dosyada toplu fonksiyon değişikliği ada kenarlarını şeritsiz yol ortasına çevirmiş."""
-    import sqlite3
-
     from pln3113_nip.core import plan_birlestir as pb
     from pln3113_nip.core.plan_denetimi import UYARI
     print("Elle (QGIS ile) birleştirilmiş tek dosya")
@@ -291,13 +289,17 @@ def _elle_birlesik(tmp, yol2, konut, sinir):
     m1, m2 = _plan(tmp, "m1", m1_ciz), _plan(tmp, "m2", m2_ciz)
     m = os.path.join(tmp, "sinif_birlesik.gpkg")
     shutil.copyfile(m1, m)
-    con = sqlite3.connect(m)
+    from qgis.core import QgsField
+
+    from pln3113_nip.core.compat import FIELD_STRING
     for t in ("nip_cizgi", "nip_alan"):
-        con.execute(f"ALTER TABLE {t} ADD COLUMN layer TEXT")
-        con.execute(f"ALTER TABLE {t} ADD COLUMN path TEXT")
-        con.execute(f"UPDATE {t} SET layer = 'M1_PARCA — {t}', path = 'C:/ogr/M1.gpkg|layername={t}'")
-    con.commit()
-    con.close()
+        k = pb._stilsiz(f"{m}|layername={t}", t)
+        k.dataProvider().addAttributes([QgsField("layer", FIELD_STRING), QgsField("path", FIELD_STRING)])
+        k.updateFields()
+        il, ip = k.fields().indexOf("layer"), k.fields().indexOf("path")
+        k.dataProvider().changeAttributeValues({f.id(): {il: f"M1_PARCA — {t}", ip: f"C:/ogr/M1.gpkg|layername={t}"}
+                                                for f in k.getFeatures(QgsFeatureRequest().setNoAttributes())})
+        del k
     for t in ("nip_cizgi", "nip_alan"):
         hedef = pb._stilsiz(f"{m}|layername={t}", t)
         kaynak = pb._stilsiz(f"{m2}|layername={t}", t)
