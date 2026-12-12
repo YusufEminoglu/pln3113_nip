@@ -45,7 +45,7 @@ from qgis.core import (
 )
 from qgis.PyQt.QtCore import QTimer
 
-from .compat import stili_veritabanina_yaz
+from .compat import REQ_NO_GEOMETRY, stili_veritabanina_yaz
 from .hizli_cizim import OZELLIK as HIZLI_CIZIM, RENDERER_OZELLIGI as HIZLI_CIZIM_STILI
 from .hizli_cizim import _renderer_yukle as _stil_yukle
 from .mpyy_road import _TOPLU  # yol motorunun toplu yazım sayacı: bir kez bağlanır, yuvada içe aktarılmaz
@@ -633,6 +633,98 @@ def configure_birlesik_layer(layer: QgsVectorLayer, sinif: str, tablolar: dict, 
         etiketleri_kur(layer, f"\"{TUR}\" = '{ROAD_CENTER_TYPE}'", olcek=secili_olcek)
     if tam_stil:
         sinir_yazilari(layer, _SINIR_YAZILARI.get(sinif, []), olcek=secili_olcek)
+    if sinif == "cizgi":
+        _ada_kenari_varsayilanlari(layer)
+
+
+# ---------------------------------------------------------------------------
+# Ada kenarı koruması: toplu fonksiyon değişikliği ada kenarını yol ortasına çevirmez
+# ---------------------------------------------------------------------------
+# Yolorta ve AdaKenari aynı çizgi tablosundadır; tür fonksiyondan güncellemede uygulanan varsayılanla gelir.
+# Öznitelik tablosunda bütün çizgiler seçilip fonksiyon yol yapılınca ada kenarları Yolorta'ya dönüyor, canlı
+# izleyici bunların çevresine yeni platform ve kenar kuruyordu. Ada kenarı yol motorunun ürünüdür: türü ve kod
+# alanları başka türün fonksiyonuyla değişmez, fonksiyonu geri yazılır.
+_SATIR_KALIBI = re.compile(r"get_feature\([^()]*?, 'anahtar', \"fonksiyon\" \|\| '\|cizgi'\)")
+_ADA_KENARI_KOSULU = f"\"{TUR}\" = 'AdaKenari' AND coalesce(attribute("
+_KORUNAN_KATMANLAR: set = set()
+
+
+def _ada_kenari_varsayilanlari(layer: QgsVectorLayer) -> int:
+    """Fonksiyondan güncellemede yazılan varsayılanlar (tür ve kod alanları) ada kenarında yalnız ada kenarı
+    fonksiyonuyla değişir. Proje dosyasından ya da eski stilden gelen katmanda da uygulanır; iki kez sarmaz."""
+    fields = layer.fields()
+    sayi = 0
+    for i in range(fields.count()):
+        tanim = layer.defaultValueDefinition(i)
+        ifade = tanim.expression()
+        m = _SATIR_KALIBI.search(ifade or "")
+        if not tanim.applyOnUpdate() or m is None or _ADA_KENARI_KOSULU in ifade:
+            continue
+        ad = fields.at(i).name()
+        layer.setDefaultValueDefinition(i, QgsDefaultValue(
+            f"if({_ADA_KENARI_KOSULU}{m.group(0)}, '{TUR}'), '') <> 'AdaKenari', \"{ad}\", {ifade})", True))
+        sayi += 1
+    return sayi
+
+
+def ada_kenarini_koru(layer: QgsVectorLayer) -> None:
+    """Projedeki birleşik çizgi katmanında ada kenarının fonksiyonu başka türe (ör. yol) değiştirilirse geri
+    yazılır ve öğrenci bir kez uyarılır; tür ve kod alanları zaten değişmez (_ada_kenari_varsayilanlari).
+    Yuvalar katmanı kimliğiyle projeden alır: proje dışındaki katman tutulmaz (dosyası açık kalmaz)."""
+    _ada_kenari_varsayilanlari(layer)
+    lid = layer.id()
+    if lid in _KORUNAN_KATMANLAR or QgsProject.instance().mapLayer(lid) is not layer:
+        return
+    _KORUNAN_KATMANLAR.add(lid)
+    bekleyen: dict = {}
+
+    def geri_yaz():
+        isler = list(bekleyen)
+        bekleyen.clear()
+        lyr = QgsProject.instance().mapLayer(lid)
+        if _eklenti_gitti() or lyr is None or not lyr.isEditable():
+            return
+        fi, ki = lyr.fields().indexOf(FONK), lyr.fields().indexOf("AdaKenariCizgiTip")
+        sayi = 0
+        lyr.beginEditCommand("Ada kenarı fonksiyonu korundu")
+        for fid in isler:
+            f = lyr.getFeature(fid)
+            if not f.isValid() or f[TUR] != "AdaKenari":
+                continue
+            eski = fonksiyon_bul("AdaKenari", {"AdaKenariCizgiTip": f[ki] if ki >= 0 else None}, "cizgi")
+            if eski and f[FONK] != eski:
+                sayi += bool(lyr.changeAttributeValue(fid, fi, eski))
+        lyr.endEditCommand()
+        if sayi:
+            mesaj = (f"{sayi} ada kenarının fonksiyonu korundu: ada kenarı yol ortasına ya da başka türe "
+                     f"çevrilemez. Toplu değişiklikte yalnız yol ortalarını seçin (süzgeç: \"{TUR}\" = 'Yolorta').")
+            with contextlib.suppress(Exception):
+                from qgis.utils import iface
+                if iface is not None and iface.messageBar() is not None:
+                    iface.messageBar().pushWarning("Ada kenarı", mesaj)
+
+    def nitelik(fid, alan_no, deger):
+        lyr = QgsProject.instance().mapLayer(lid)
+        if lyr is None:
+            return
+        alanlar = lyr.fields()
+        if not (0 <= alan_no < alanlar.count()) or alanlar.at(alan_no).name() != FONK:
+            return
+        satir = next((s for s in katalog_satirlari() if s["fonksiyon"] == deger and s["geometri"] == "cizgi"), None)
+        if satir is None or satir["mpyy_tur"] == "AdaKenari":
+            return
+        ti = alanlar.indexOf(TUR)
+        istek = QgsFeatureRequest(fid).setFlags(REQ_NO_GEOMETRY).setSubsetOfAttributes([ti])
+        f = next(lyr.getFeatures(istek), None)
+        if f is None or f.attribute(ti) != "AdaKenari":
+            return
+        if _eklenti_gitti():
+            return
+        if not bekleyen:
+            QTimer.singleShot(0, geri_yaz)  # alan hesaplayıcı döngüsü bitince bir kez
+        bekleyen[fid] = True
+    _bagla(layer.attributeValueChanged, nitelik)
+    _bagla(layer.willBeDeleted, lambda lid=lid: _KORUNAN_KATMANLAR.discard(lid))
 
 
 def _olcu_alani(layer: QgsVectorLayer, sinif: str) -> None:
@@ -965,6 +1057,7 @@ def baglantilari_coz() -> None:
     for kayit in (_LEJANT_ZAMANLAYICI, _LEJANT_DURUM, _TASLAK_DURUM):
         kayit.clear()
     _LEJANT_IZLENEN.clear()
+    _KORUNAN_KATMANLAR.clear()
 
 
 def _eklenti_gitti() -> bool:
@@ -1306,6 +1399,9 @@ def form_baglantilarini_duzelt(layer, project: QgsProject | None = None) -> int:
 def _katman_eklendi(layer) -> None:
     with contextlib.suppress(RuntimeError):
         form_baglantilarini_duzelt(layer)
+        # Proje dosyasından açılan (eski sürümde kurulmuş) çizgi katmanı da ada kenarı korumasını alır.
+        if isinstance(layer, QgsVectorLayer) and layer.providerType() == "ogr"                 and _gpkg_ve_tablo(layer.source())[1] == SINIFLAR["cizgi"]["tablo"]:
+            ada_kenarini_koru(layer)
 
 
 def form_baglantilarini_izle(project: QgsProject | None = None) -> None:
@@ -1406,6 +1502,8 @@ def load_birlesik_layers(path: str, project: QgsProject | None = None, olcek: in
                                  olcek=secili_olcek)
         lejant_daralt(lyr)
         lejanti_izle(lyr)
+        if sinif == "cizgi":
+            ada_kenarini_koru(lyr)
         vurgu_uygula(lyr, project)  # alan katmanı: e-Plan taraması seçim rengini örter, seçili ada sarı
     if secili_olcek != VARSAYILAN_OLCEK or olcek is not None:
         proje_olcegi_yaz(secili_olcek, project, kirli_koru=True)

@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Düzeltildi
+- **Toplu fonksiyon değişikliğinde ada kenarı yol ortasına dönüyordu (`core/nip_birlesik.py`):** Birleşik şemada öznitelik tablosunda bütün çizgiler seçilip fonksiyon yol yapılınca (ör. `BİRİNCİ DERECE YOL`) ada kenarları da `Yolorta` oluyor, canlı izleyici bunların çevresine yeni yol kuruyordu; ada kenarlarının altında fazladan akslar kalıyordu. Ada kenarının türü ve kod alanları artık yalnız ada kenarı fonksiyonuyla değişir; başka türün fonksiyonu yazılırsa fonksiyonu geri yazılır ve uyarı verilir. Eski sürümde kurulmuş planlar proje açılırken korumayı alır (`ada_kenarini_koru`, `tests/test_toplu_fonksiyon_qgis.py`).
+
 ## [1.15.5] - 2026-12-09
 
 ### Eklendi
