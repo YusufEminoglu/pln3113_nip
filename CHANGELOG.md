@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.17.1] - 2026-12-13
+
+### Düzeltildi
+- **Plan ölçeği fare tekerleğiyle kayıp sembolleri 5 kat büyütüyordu (`ui_theme.py`, `core/plan_olcegi.py`, `dock.py`):** Plan Çiz panelini fare tekerleğiyle kaydırırken imleç *7. Çıktı ve sürümler* kutusundaki *Ölçek* açılır kutusunun üstünden geçince ölçek odaklanmadan `1/5.000` → `1/10.000` → `1/25.000`'e kayıyor, bütün merkez sembolleri, taramalar ve yazılar sessizce 5 kat büyüyüp `.qgz` projesiyle kalıcılaşıyordu.
+  - Paneldeki bütün açılır kutu ve sayı kutularına (`QComboBox`, `QSpinBox`, `QDoubleSpinBox`) odaksız tekerlek koruması (`tekerlek_korumasi`, `StrongFocus`) takıldı: kutu tıklanıp odaklanmadıkça fare tekerleği değeri değiştirmez, panel kaydırması sürer.
+  - Açık planın ölçeğini veritabanındaki kayıtlı ölçekten (`mpyy_metadata.plan_olcegi`) farklı bir ölçeğe çevirmek onay ister (`_olcek_degisimi_onayla`); onaylanmazsa kutu eski ölçeğe döner, onaylanırsa yeni ölçek GeoPackage'a da yazılır (`gpkg_olcegi_yaz`).
+  - GeoPackage'taki kayıtlı ölçek (`gpkg_kayitli_olcek`) esas alınır: proje açılınca ya da plan katmanı eklenince katman/proje ölçeği veritabanındaki kayıttan farklıysa (`veritabani_olcegini_uygula`) semboller ve etiketler asıl ölçeğe kendiliğinden yeniden kurulur ve ileti çubuğunda bildirilir (`tests/test_plan_olcegi_qgis.py`).
+
 ## [1.17.0] - 2026-12-12
 
 ### Eklendi

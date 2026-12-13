@@ -141,6 +141,7 @@ from .ui_theme import (
     hex_colors,
     note_css,
     studio_stylesheet,
+    tekerlek_korumasi,
     text_css,
 )
 
@@ -313,6 +314,8 @@ class TireNipDockWidget(QDockWidget):
         self._ag_durumu_damga = None
         self._hizli_oneri_gosterildi = False
         self._indeks_uyarilan = set()
+        self._olcek_esitleniyor = False
+        self._olcek_esitleme_bekliyor = False
 
         self._last_nip_summary = None
         self._last_nip_html = ""
@@ -449,10 +452,12 @@ class TireNipDockWidget(QDockWidget):
         self._fit_narrow(container)
         apply_native_editor_theme(container)
         self.setWidget(container)
+        tekerlek_korumasi(self)
         self._pending_handlers.clear()
         self._ui_hazirlaniyor = False
         self._sayfa_hazirla(self.main_stack.currentIndex())
         QTimer.singleShot(0, self._buyuk_katmanlari_denetle)
+        QTimer.singleShot(0, self._plan_olcegi_proje_degisti)
 
     # Layer combo handlers run after the event: on QGIS 4 layerChanged arrives (with
     # None) before the combo's current layer is updated. Bound methods, so PyQt drops
@@ -3276,16 +3281,67 @@ class TireNipDockWidget(QDockWidget):
                 with contextlib.suppress(TypeError, RuntimeError):
                     sinyal.disconnect(self._plan_olcegi_proje_degisti)
             return
-        from .core.plan_olcegi import proje_olcegi
-        self._plan_olcegi_kutusunu_yaz(proje_olcegi(QgsProject.instance()))
+        if getattr(self, "_olcek_esitleniyor", False):
+            return
+        if not getattr(self, "_olcek_esitleme_bekliyor", False):
+            self._olcek_esitleme_bekliyor = True
+            QTimer.singleShot(0, self._plan_olcegi_veritabanindan_esitle)
+
+    def _plan_olcegi_veritabanindan_esitle(self) -> None:
+        self._olcek_esitleme_bekliyor = False
+        if silindi_mi(self) or getattr(self, "_olcek_esitleniyor", False):
+            return
+        from .core.plan_olcegi import olcek_etiketi, proje_olcegi, veritabani_olcegini_uygula
+        self._olcek_esitleniyor = True
+        try:
+            project = QgsProject.instance()
+            with self._tam_stille():
+                duzeltilen = veritabani_olcegini_uygula(project)
+            if silindi_mi(self):
+                return
+            if duzeltilen is not None and self.iface:
+                self.iface.messageBar().pushInfo(
+                    "Plan ölçeği",
+                    f"Plan ölçeği veritabanındaki {olcek_etiketi(duzeltilen)}'e göre yeniden kuruldu.")
+            if hasattr(self, "cmb_plan_olcek"):
+                self._plan_olcegi_kutusunu_yaz(proje_olcegi(project))
+        finally:
+            self._olcek_esitleniyor = False
+
+    def _olcek_degisimi_onayla(self, eski: int, yeni: int) -> bool:
+        from .core.plan_olcegi import olcek_etiketi
+        cevap = QMessageBox.question(
+            self,
+            "Plan ölçeğini değiştir",
+            f"Bu plan {olcek_etiketi(eski)} ölçeğinde oluşturuldu. Semboller, taramalar, yazılar ve "
+            f"paftalar {olcek_etiketi(yeni)}'e göre yeniden kurulacak ve plan veritabanına "
+            f"{olcek_etiketi(yeni)} yazılacak.\n\nDevam edilsin mi?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return cevap == QMessageBox.StandardButton.Yes
 
     def _on_plan_olcek_degisti(self, _index=0):
-        from .core.plan_olcegi import olcek_etiketi, plan_olcegini_uygula
+        from .core.plan_olcegi import (
+            olcek_etiketi,
+            plan_olcegini_uygula,
+            proje_olcegi,
+            proje_veritabani_olcegi,
+        )
+        project = QgsProject.instance()
         olcek = self._secili_plan_olcegi()
+        kayitli = proje_veritabani_olcegi(project)
+        veritabanina_yaz = False
+        if kayitli is not None and kayitli != olcek:
+            if not self._olcek_degisimi_onayla(kayitli, olcek):
+                self._plan_olcegi_kutusunu_yaz(kayitli)
+                return
+            veritabanina_yaz = True
         try:
             with self._tam_stille():
-                guncellenen = plan_olcegini_uygula(olcek, QgsProject.instance())
+                guncellenen = plan_olcegini_uygula(olcek, project, veritabanina_yaz=veritabanina_yaz)
         except Exception as exc:
+            self._plan_olcegi_kutusunu_yaz(proje_olcegi(project))
             QMessageBox.warning(self, "Plan ölçeği", str(exc))
             return
         if self.iface and guncellenen:

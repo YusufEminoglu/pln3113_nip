@@ -12,6 +12,7 @@ Varsayılan ölçek 1/5.000'dir: eski projeler ve ölçek belirtmeyen çağrıla
 from __future__ import annotations
 
 import contextlib
+import os
 import re
 import sqlite3
 from pathlib import Path
@@ -70,18 +71,63 @@ def varsayilan_dosya_guncelle(mevcut_yol: str, yeni_olcek: int) -> str:
     return yeni.replace("\\", "/") if "/" in mevcut_yol and "\\" not in mevcut_yol else yeni
 
 
-def gpkg_olcegi(path: str) -> int:
-    """GeoPackage'ın mpyy_metadata tablosuna kayıtlı plan ölçeği; yoksa 5000."""
+def gpkg_kayitli_olcek(path: str) -> int | None:
+    """GeoPackage'ın mpyy_metadata.plan_olcegi sütununa kayıtlı ölçek; sütun ya da satır yoksa None."""
     if not path:
-        return VARSAYILAN_OLCEK
+        return None
+    p = Path(path)
+    if not p.is_file():
+        return None
     with contextlib.suppress(Exception):
-        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        con = sqlite3.connect(f"{p.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
         try:
             sutunlar = {r[1] for r in con.execute("PRAGMA table_info('mpyy_metadata')").fetchall()}
             if "plan_olcegi" in sutunlar:
                 satir = con.execute("SELECT plan_olcegi FROM mpyy_metadata LIMIT 1").fetchone()
-                if satir and satir[0]:
-                    return olcek_gecerli(satir[0])
+                if satir and satir[0] is not None:
+                    deger = olcek_gecerli(satir[0], 0)
+                    if deger > 0:
+                        return deger
+        finally:
+            con.close()
+    return None
+
+
+def gpkg_olcegi_yaz(path: str, olcek: int) -> bool:
+    """GeoPackage'ın mpyy_metadata.plan_olcegi değerini günceller; sütun yoksa ekler."""
+    if not path or not Path(path).is_file():
+        return False
+    deger = olcek_gecerli(olcek)
+    try:
+        con = sqlite3.connect(path, timeout=5)
+        try:
+            sutunlar = {r[1] for r in con.execute("PRAGMA table_info('mpyy_metadata')").fetchall()}
+            if not sutunlar:
+                return False
+            if "plan_olcegi" not in sutunlar:
+                con.execute("ALTER TABLE mpyy_metadata ADD COLUMN plan_olcegi INTEGER NOT NULL DEFAULT 5000")
+            cur = con.execute("UPDATE mpyy_metadata SET plan_olcegi = ?", (deger,))
+            con.commit()
+            return cur.rowcount > 0
+        finally:
+            con.close()
+    except Exception:
+        return False
+
+
+def gpkg_olcegi(path: str) -> int:
+    """GeoPackage'ın mpyy_metadata tablosuna kayıtlı plan ölçeği; yoksa 5000."""
+    if not path:
+        return VARSAYILAN_OLCEK
+    kayitli = gpkg_kayitli_olcek(path)
+    if kayitli is not None:
+        return kayitli
+    p = Path(path)
+    if not p.is_file():
+        return VARSAYILAN_OLCEK
+    with contextlib.suppress(Exception):
+        con = sqlite3.connect(f"{p.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
+        try:
             satir = con.execute(
                 "SELECT styleQML FROM layer_styles WHERE styleQML LIKE '%nip/plan_olcegi%' LIMIT 1"
             ).fetchone()
@@ -122,6 +168,30 @@ def _katman_gpkg_yolu(layer) -> str:
         return ""
     kaynak = (layer.source() or "").split("|", 1)[0]
     return kaynak if kaynak.lower().endswith(".gpkg") else ""
+
+
+def _proje_plan_gpkgleri(project=None) -> list[str]:
+    """Projedeki plan katmanlarının benzersiz GeoPackage yolları (katman sırasıyla)."""
+    yollar = []
+    gorulen = set()
+    for lyr in _plan_katmanlari(project):
+        gpkg = _katman_gpkg_yolu(lyr)
+        if not gpkg:
+            continue
+        anahtar = os.path.normcase(os.path.abspath(gpkg))
+        if anahtar not in gorulen:
+            gorulen.add(anahtar)
+            yollar.append(gpkg)
+    return yollar
+
+
+def proje_veritabani_olcegi(project=None) -> int | None:
+    """Projedeki ilk plan katmanının GeoPackage'ında kayıtlı ölçek; yoksa None."""
+    for gpkg in _proje_plan_gpkgleri(project):
+        kayitli = gpkg_kayitli_olcek(gpkg)
+        if kayitli is not None:
+            return kayitli
+    return None
 
 
 def katman_olcegi(layer, project=None) -> int:
@@ -347,12 +417,13 @@ def etiketleme_olcekle(layer, eski_olcek: int, yeni_olcek: int) -> int:
     return degisen
 
 
-def plan_olcegini_uygula(olcek: int, project=None) -> int:
+def plan_olcegini_uygula(olcek: int, project=None, veritabanina_yaz: bool = False) -> int:
     """Projenin plan ölçeğini değiştirir ve açık MPYY plan katmanlarının stil/etiketlerini günceller.
 
     Birleşik şemada daraltılmış stil yeni ölçeğin tam_renderer'ından yenilenir; resmî MPYY 1.1.7
-    katmanlarında harita birimli ölçüler eski/yeni ölçek oranıyla ölçeklenir.
-    Dönüş: güncellenen plan katmanı sayısı.
+    katmanlarında harita birimli ölçüler eski/yeni ölçek oranıyla ölçeklenir. ``veritabanina_yaz``
+    True ise açık plan katmanlarının GeoPackage'larındaki ``mpyy_metadata.plan_olcegi`` alanı da
+    yeni ölçeğe güncellenir. Dönüş: güncellenen plan katmanı sayısı.
     """
     from qgis.core import QgsProject
     from .nip_birlesik import SINIF_PROPERTY, _LEJANT_DURUM, lejant_daralt
@@ -378,4 +449,30 @@ def plan_olcegini_uygula(olcek: int, project=None) -> int:
             lyr.setCustomProperty(KATMAN_OLCEK_OZELLIGI, yeni)
             lyr.triggerRepaint()
         guncellenen += 1
+    if veritabanina_yaz:
+        for gpkg in _proje_plan_gpkgleri(project):
+            gpkg_olcegi_yaz(gpkg, yeni)
     return guncellenen
+
+
+def veritabani_olcegini_uygula(project=None) -> int | None:
+    """Açık planın GeoPackage'ındaki kayıtlı ölçeği proje ve katmanlarla eşitler.
+
+    Farklı GeoPackage'lar farklı ölçekteyse ilk plan katmanınınki esas alınır. Kayıtlı ölçek
+    katman ya da proje ölçeğinden farklıysa ``plan_olcegini_uygula`` çağrılır ve düzeltilen ölçek
+    döndürülür; kayıt yoksa ya da zaten uyumluysa None döner.
+    """
+    from qgis.core import QgsProject
+
+    project = project or QgsProject.instance()
+    katmanlar = _plan_katmanlari(project)
+    if not katmanlar:
+        return None
+    kayitli = proje_veritabani_olcegi(project)
+    if kayitli is None:
+        return None
+    farkli = proje_olcegi(project) != kayitli or any(katman_olcegi(lyr) != kayitli for lyr in katmanlar)
+    if not farkli:
+        return None
+    plan_olcegini_uygula(kayitli, project)
+    return kayitli

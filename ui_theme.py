@@ -9,8 +9,9 @@ window text, and for "Night Mapping", whose window text is 2.9:1 on its window.
 """
 from __future__ import annotations
 
+from qgis.PyQt.QtCore import QEvent, QObject, Qt
 from qgis.PyQt.QtGui import QColor, QPalette
-from qgis.PyQt.QtWidgets import QApplication, QAbstractSpinBox
+from qgis.PyQt.QtWidgets import QAbstractSpinBox, QApplication, QComboBox, QDoubleSpinBox, QSpinBox
 
 AA = 4.5
 # Tokens aim higher than AA: anti-aliased glyph stems draw a little lighter
@@ -533,3 +534,39 @@ def apply_native_editor_theme(root, palette: QPalette | None = None) -> None:
     editor_style = f"background: {_hex(colors['base'])}; color: {_hex(colors['text'])}; border: 0; padding: 2px;"
     for spin in root.findChildren(QAbstractSpinBox):
         spin.lineEdit().setStyleSheet(editor_style)
+
+
+class _TekerlekKoruyucu(QObject):
+    """Odakta olmayan açılır kutu ve sayı kutularında fare tekerleğini panel kaydırmasına bırakır."""
+
+    def eventFilter(self, obj, event):  # noqa: N802 - Qt adı
+        if event.type() == QEvent.Type.Wheel and not obj.hasFocus():
+            event.ignore()
+            return True
+        return super().eventFilter(obj, event)
+
+
+_TEKERLEK_TURLERI = (QComboBox, QSpinBox, QDoubleSpinBox)
+
+
+def tekerlek_korumasi(widget) -> None:
+    """Açılır kutu ve sayı kutularında odaksız fare tekerleğini engeller (StrongFocus).
+
+    Tek bir widget verilirse doğrudan ona, kapsayıcı verilirse içindeki bütün
+    QComboBox / QSpinBox / QDoubleSpinBox çocuklarına uygulanır.
+    """
+    hedefler = [widget] if isinstance(widget, _TEKERLEK_TURLERI) else []
+    for tur in _TEKERLEK_TURLERI:
+        hedefler.extend(widget.findChildren(tur))
+    if not hedefler:
+        return
+    koruyucu = getattr(widget, "_tekerlek_koruyucu", None)
+    if koruyucu is None:
+        koruyucu = _TekerlekKoruyucu(widget)
+        widget._tekerlek_koruyucu = koruyucu
+    for w in hedefler:
+        if getattr(w, "_tekerlek_korumali", False):
+            continue
+        w.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        w.installEventFilter(koruyucu)
+        w._tekerlek_korumali = True

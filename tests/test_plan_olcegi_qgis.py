@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 from pathlib import Path
@@ -269,6 +270,7 @@ def test_resmi_mpyy_ve_panel(tmpdir):
         d.cmb_db_schema.setCurrentIndex(d.cmb_db_schema.findData(SCHEMA_MPYY_117))
         pump(0.05)
         _ok("Resmî/Birleşik şemada ölçek yeniden etkin", d.cmb_db_olcek.isEnabled())
+        d._olcek_degisimi_onayla = lambda _eski, _yeni: True
         d.cmb_plan_olcek.setCurrentIndex(d.cmb_plan_olcek.findData(25000))
         pump(0.05)
         _ok("Plan Çiz ölçek kutusu proje ölçeğini 25000 yapar", po.proje_olcegi(project) == 25000)
@@ -276,10 +278,130 @@ def test_resmi_mpyy_ve_panel(tmpdir):
         rig.close()
 
 
+def test_tekerlek_onay_ve_veritabani(tmpdir):
+    from qgis.PyQt.QtCore import QPoint, QPointF, Qt
+    from qgis.PyQt.QtGui import QWheelEvent
+    from qgis.PyQt.QtWidgets import QApplication
+
+    from pln3113_nip.core import nip_birlesik as nb, plan_olcegi as po
+    from pln3113_nip.core.nip_workspace import SCHEMA_BIRLESIK, create_nip_workspace, load_nip_layers
+    from pln3113_nip.tests.test_dock_qgis import Rig, pump
+
+    print("Tekerlek koruması, ölçek değişimi onayı ve veritabanı ölçeği")
+
+    # Eski (plan_olcegi sütunsuz) metadata tablosunda gpkg_kayitli_olcek ve gpkg_olcegi_yaz
+    eski_gpkg = os.path.join(tmpdir, "eski_metadata.gpkg")
+    con = sqlite3.connect(eski_gpkg)
+    try:
+        con.execute(
+            "CREATE TABLE mpyy_metadata (dataset_id TEXT PRIMARY KEY, schema_version INTEGER NOT NULL, "
+            "workspace_kind TEXT NOT NULL, plan_levels TEXT NOT NULL)"
+        )
+        con.execute("INSERT INTO mpyy_metadata VALUES ('eski-1', 1, 'BIRLESIK', 'NIP')")
+        con.commit()
+    finally:
+        con.close()
+    _ok("plan_olcegi sütunsuz eski metadata'da gpkg_kayitli_olcek None döner",
+        po.gpkg_kayitli_olcek(eski_gpkg) is None)
+    yazildi = po.gpkg_olcegi_yaz(eski_gpkg, 10000)
+    _ok("gpkg_olcegi_yaz eski metadata'da sütunu ekleyip ölçeği yazar",
+        yazildi and po.gpkg_kayitli_olcek(eski_gpkg) == 10000,
+        f"yazildi={yazildi}, kayitli={po.gpkg_kayitli_olcek(eski_gpkg)}")
+
+    # 1/5.000 birleşik plan oluştur ve yükle
+    project = QgsProject.instance()
+    project.clear()
+    gpkg5 = os.path.join(tmpdir, "plan_5000_tekerlek.gpkg")
+    create_nip_workspace(gpkg5, schema_type=SCHEMA_BIRLESIK, olcek=5000)
+    load_nip_layers(gpkg5, project=project)
+    alan = nb.birlesik_katman("alan", project)
+    _ok("1/5.000 planda gpkg_kayitli_olcek 5000", po.gpkg_kayitli_olcek(gpkg5) == 5000)
+
+    rig = Rig()
+    try:
+        d = rig.dock
+        pump(0.05)
+        c = d.cmb_plan_olcek
+        c.clearFocus()
+        _ok("ölçek kutuları StrongFocus odak politikasında",
+            c.focusPolicy() == Qt.FocusPolicy.StrongFocus
+            and d.cmb_db_olcek.focusPolicy() == Qt.FocusPolicy.StrongFocus)
+
+        # Odaksız cmb_plan_olcek'e iki QWheelEvent (angleDelta 0, -120)
+        for _ in range(2):
+            ev = QWheelEvent(
+                QPointF(5, 5),
+                QPointF(c.mapToGlobal(QPoint(5, 5))),
+                QPoint(0, 0),
+                QPoint(0, -120),
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
+                Qt.ScrollPhase.NoScrollPhase,
+                False,
+            )
+            QApplication.sendEvent(c, ev)
+        pump(0.05)
+        _ok("odaksız cmb_plan_olcek'e iki tekerlek olayı ölçeği ve projeyi 5000 tutar",
+            c.currentData() == 5000 and po.proje_olcegi(project) == 5000 and po.katman_olcegi(alan) == 5000,
+            f"kutu={c.currentData()}, proje={po.proje_olcegi(project)}, katman={po.katman_olcegi(alan)}")
+
+        # 5000 planda onay False iken 25000 seçilir -> kutu 5000'e döner, katman 5000 kalır
+        sorulan = []
+
+        def _reddet(eski, yeni):
+            sorulan.append((eski, yeni))
+            return False
+
+        d._olcek_degisimi_onayla = _reddet
+        c.setCurrentIndex(c.findData(25000))
+        pump(0.05)
+        _ok("onay False dönerse kutu 5000'e döner, katman ve veritabanı 5000 kalır",
+            sorulan == [(5000, 25000)]
+            and c.currentData() == 5000
+            and po.katman_olcegi(alan) == 5000
+            and po.gpkg_kayitli_olcek(gpkg5) == 5000,
+            f"sorulan={sorulan}, kutu={c.currentData()}, katman={po.katman_olcegi(alan)}")
+
+        # Onay True iken 25000 -> katman 25000 ve gpkg_kayitli_olcek == 25000
+        d._olcek_degisimi_onayla = lambda _eski, _yeni: True
+        c.setCurrentIndex(c.findData(25000))
+        pump(0.05)
+        _ok("onay True iken 25000 seçilince katman ve veritabanı 25000 olur",
+            c.currentData() == 25000
+            and po.katman_olcegi(alan) == 25000
+            and po.gpkg_kayitli_olcek(gpkg5) == 25000,
+            f"kutu={c.currentData()}, katman={po.katman_olcegi(alan)}, db={po.gpkg_kayitli_olcek(gpkg5)}")
+
+        # Sonra 5000'e geri -> 5000
+        c.setCurrentIndex(c.findData(5000))
+        pump(0.05)
+        _ok("onayla 5000'e geri dönünce katman ve veritabanı 5000 olur",
+            c.currentData() == 5000
+            and po.katman_olcegi(alan) == 5000
+            and po.gpkg_kayitli_olcek(gpkg5) == 5000,
+            f"kutu={c.currentData()}, katman={po.katman_olcegi(alan)}, db={po.gpkg_kayitli_olcek(gpkg5)}")
+    finally:
+        rig.close()
+
+    # Kendiliğinden düzelme: 5000 planda veritabanına yazmadan 25000'e kaydır -> 5000'e düzelir
+    po.plan_olcegini_uygula(25000, project)
+    _ok("veritabanına yazmadan 25000 uygulanınca katman 25000, veritabanı 5000 kalır",
+        po.katman_olcegi(alan) == 25000 and po.proje_olcegi(project) == 25000
+        and po.gpkg_kayitli_olcek(gpkg5) == 5000)
+    duz = po.veritabani_olcegini_uygula(project)
+    _ok("veritabani_olcegini_uygula kaymış planı 5000'e döndürür",
+        duz == 5000 and po.katman_olcegi(alan) == 5000 and po.proje_olcegi(project) == 5000,
+        f"duz={duz}, katman={po.katman_olcegi(alan)}, proje={po.proje_olcegi(project)}")
+    _ok("veritabani_olcegini_uygula ikinci çağrıda None döner",
+        po.veritabani_olcegini_uygula(project) is None)
+    project.clear()
+
+
 def run_all(tmpdir):
     test_saf_yardimcilar()
     test_birlesik_25000_ve_gecis(tmpdir)
     test_resmi_mpyy_ve_panel(tmpdir)
+    test_tekerlek_onay_ve_veritabani(tmpdir)
     QgsProject.instance().clear()
     passed = sum(_RESULTS)
     print("-" * 60)
