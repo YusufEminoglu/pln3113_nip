@@ -301,8 +301,8 @@ def test_tekerlek_onay_ve_veritabani(tmpdir):
         con.commit()
     finally:
         con.close()
-    _ok("plan_olcegi sütunsuz eski metadata'da gpkg_kayitli_olcek None döner",
-        po.gpkg_kayitli_olcek(eski_gpkg) is None)
+    _ok("plan_olcegi sütunsuz eski (1.15.4 öncesi) metadata'da kayıtlı ölçek 1/5.000",
+        po.gpkg_kayitli_olcek(eski_gpkg) == 5000)
     yazildi = po.gpkg_olcegi_yaz(eski_gpkg, 10000)
     _ok("gpkg_olcegi_yaz eski metadata'da sütunu ekleyip ölçeği yazar",
         yazildi and po.gpkg_kayitli_olcek(eski_gpkg) == 10000,
@@ -394,6 +394,27 @@ def test_tekerlek_onay_ve_veritabani(tmpdir):
         f"duz={duz}, katman={po.katman_olcegi(alan)}, proje={po.proje_olcegi(project)}")
     _ok("veritabani_olcegini_uygula ikinci çağrıda None döner",
         po.veritabani_olcegini_uygula(project) is None)
+    project.clear()
+
+    # 1.15.4 öncesi plan: mpyy_metadata'da plan_olcegi sütunu yok; 25000'e kaymış proje 5000'e döner
+    gpkg_eski = os.path.join(tmpdir, "plan_115_oncesi.gpkg")
+    create_nip_workspace(gpkg_eski, schema_type=SCHEMA_BIRLESIK, olcek=5000)
+    con = sqlite3.connect(gpkg_eski)
+    try:
+        con.execute("CREATE TABLE m2 AS SELECT dataset_id, schema_version, workspace_kind, plan_levels "
+                    "FROM mpyy_metadata")
+        con.execute("DROP TABLE mpyy_metadata")
+        con.execute("ALTER TABLE m2 RENAME TO mpyy_metadata")
+        con.commit()
+    finally:
+        con.close()
+    load_nip_layers(gpkg_eski, project=project)
+    alan_eski = nb.birlesik_katman("alan", project)
+    po.plan_olcegini_uygula(25000, project)
+    duz = po.veritabani_olcegini_uygula(project)
+    _ok("1.15.4 öncesi planda 25000'e kaymış ölçek 5000'e döner",
+        duz == 5000 and po.katman_olcegi(alan_eski) == 5000 and po.proje_olcegi(project) == 5000,
+        f"duz={duz}, katman={po.katman_olcegi(alan_eski)}, proje={po.proje_olcegi(project)}")
     project.clear()
 
 

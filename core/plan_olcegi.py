@@ -72,7 +72,9 @@ def varsayilan_dosya_guncelle(mevcut_yol: str, yeni_olcek: int) -> str:
 
 
 def gpkg_kayitli_olcek(path: str) -> int | None:
-    """GeoPackage'ın mpyy_metadata.plan_olcegi sütununa kayıtlı ölçek; sütun ya da satır yoksa None."""
+    """GeoPackage'ın kayıtlı plan ölçeği: mpyy_metadata.plan_olcegi; mpyy_metadata olup bu sütun
+    yoksa dosya ölçek desteğinden (1.15.4) önce kurulmuştur ve kaydedilmiş stildeki ölçek, o da
+    yoksa 1/5.000 geçerlidir (o sürümlerde yalnız 1/5.000 vardı). mpyy_metadata yoksa None."""
     if not path:
         return None
     p = Path(path)
@@ -88,6 +90,14 @@ def gpkg_kayitli_olcek(path: str) -> int | None:
                     deger = olcek_gecerli(satir[0], 0)
                     if deger > 0:
                         return deger
+            elif sutunlar:
+                satir = None
+                with contextlib.suppress(sqlite3.Error):
+                    satir = con.execute(
+                        "SELECT styleQML FROM layer_styles WHERE styleQML LIKE '%nip/plan_olcegi%' LIMIT 1"
+                    ).fetchone()
+                m = _QML_OLCEK.search(satir[0]) if satir and satir[0] else None
+                return olcek_gecerli(m.group(1)) if m else VARSAYILAN_OLCEK
         finally:
             con.close()
     return None
