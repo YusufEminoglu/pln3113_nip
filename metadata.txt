@@ -4,7 +4,7 @@ qgisMinimumVersion=3.22
 plugin_dependencies=MPYY Studio
 qgisMaximumVersion=4.99
 description=Turkish-language studio for 1/5000 master plans (Nazım İmar Planı) in Turkey: population and MPYY amenity standards, DOP land readjustment, urban morphology, space syntax and accessibility.
-version=1.17.1
+version=1.17.2
 author=Geophilo
 email=yusuf.eminoglu@deu.edu.tr
 about=PLN3113 NİP ve Kentsel Analiz Stüdyosu, 1/5000 Nazım İmar Planı çalışmasının analiz ve hesap yükünü tek bir panelde toplar. MPYY normlarına, 3194 sayılı İmar Kanunu 18. maddeye ve PlanX kentsel analitik motoruna dayanır; şehir planlama stüdyoları, öğrenciler ve araştırmacılar için hazırlanmıştır.
@@ -23,6 +23,7 @@ hasProcessingProvider=yes
 license=GPL-2.0-or-later
 icon=icons/icon.png
 changelog=
+    1.17.2 - Düzeltme: 1.17.1'deki kendiliğinden ölçek düzeltmesi, ölçek desteğinden (1.15.4) önce kurulan plan dosyalarında çalışmıyordu; bu dosyalarda ölçek kaydı yoktu. Kaydı olmayan plan dosyaları artık 1/5.000 sayılır (o sürümlerde yalnız bu ölçek vardı): 1/25.000'e kaymış eski planlar açılınca 1/5.000'e döner.
     1.17.1 - Düzeltme: Plan Çiz panelini fare tekerleğiyle kaydırırken imleç Ölçek kutusunun üstünden geçince plan ölçeği 1/25.000'e kayıp bütün plan sembollerini 5 kat büyütüyordu. Paneldeki açılır kutular ve sayı kutuları artık odaklanmadan fare tekerleğiyle değişmez; açık planın ölçeğini değiştirmek onay ister ve onaylanınca veritabanına da yazılır. Daha önce yanlışlıkla 1/25.000'e kaymış planlar açılınca GeoPackage veritabanındaki asıl ölçeğe kendiliğinden döner.
     1.17.0 - Planları birleştir: QGIS ile elle birleştirilmiş tek dosya (layer sütunu) listeye eklenebilir; her parça ayrı dosya gibi taranır ve onarılır. Ada kenarından dönmüş sahte akslar şerit sayısı boş olsa da tanınır. Pencereye yakalama mesafesi kutusu eklendi.
     1.16.1 - Yolsuz ada kenarının üstünden sonradan yol geçerse kenarın yol platformunda kalan kısmı kesilir (yol aracı, canlı ağ kurma ve Yol Ağını Onar); Ctrl+Z yolu ve kesimi birlikte geri alır. Ucu hiçbir kenara değmeyen yolsuz ada kenarı için uyarı: blok kapanmadı.

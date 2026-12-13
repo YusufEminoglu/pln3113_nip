@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.17.2] - 2026-12-13
+
+### Düzeltildi
+- **Ölçek kaydı olmayan eski planlar kendiliğinden düzelmiyordu (`core/plan_olcegi.py`, `gpkg_kayitli_olcek`):** 1.15.4'ten önce kurulan GeoPackage'ların `mpyy_metadata` tablosunda `plan_olcegi` sütunu yoktur; 1.17.1 bu dosyaları "kayıt yok" sayıp 1/25.000'e kaymış projeyi olduğu gibi bırakıyordu. Sütunsuz dosyada kaydedilmiş stildeki ölçek, o da yoksa 1/5.000 esas alınır; kaymış proje açılınca 1/5.000'e döner (`tests/test_plan_olcegi_qgis.py`).
+
 ## [1.17.1] - 2026-12-13
 
 ### Düzeltildi
