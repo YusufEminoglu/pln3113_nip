@@ -34,8 +34,6 @@ from ..core.compat import FIELD_DOUBLE, FIELD_INT, FIELD_STRING
 
 GROUP = "07. Nüfus Projeksiyonu, Dağıtım ve Kırılganlık"
 GROUP_ID = "07_nufus_projeksiyon_kirilganlik"
-ATTRIBUTION = ("Nüfus projeksiyonu, dağıtım ve kırılganlık özellikleri Kent Öngörü v1.0.0 "
-               "(Berkay Memiş, GPL-2.0-or-later) temel alınarak yeniden yazıldı.")
 # Kırılganlık endeksinin (pay/payda) yöntem dayanağı: standart risk/kırılganlık ve
 # bileşik gösterge uygulaması; yöntem için bir kişiye atıf yapılmaz.
 YONTEM_KAYNAKLARI = (
@@ -137,7 +135,7 @@ def push_warnings(feedback, warnings):
         feedback.pushWarning(w)
 
 
-class OngoruBaseAlgorithm(QgsProcessingAlgorithm):
+class NufusBaseAlgorithm(QgsProcessingAlgorithm):
     """07. grup algoritmaları için ortak taban."""
 
     def group(self):
@@ -154,7 +152,7 @@ class OngoruBaseAlgorithm(QgsProcessingAlgorithm):
         return type(self)()
 
 
-class NufusProjeksiyonuAlgorithm(OngoruBaseAlgorithm):
+class NufusProjeksiyonuAlgorithm(NufusBaseAlgorithm):
     YILLAR = "YILLAR"
     NUFUSLAR = "NUFUSLAR"
     TABLO = "TABLO"
@@ -199,7 +197,7 @@ class NufusProjeksiyonuAlgorithm(OngoruBaseAlgorithm):
             "Seri iki yoldan girilebilir: yıllar ve nüfuslar metin olarak (ör. '2007, 2010, 2015' "
             "ve '76327, 78372, 82102') ya da yıl/nüfus alanları olan bir tablo. Yıllar kesin "
             "artan, nüfuslar pozitif olmalıdır. Çıktılar: yöntem özet tablosu ve yıllık seri "
-            "tablosu.\n\n" + ATTRIBUTION
+            "tablosu."
         )
 
     def initAlgorithm(self, config=None):

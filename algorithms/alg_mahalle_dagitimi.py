@@ -16,13 +16,12 @@ from qgis.core import (
 
 from ..core import allocation as al
 from .alg_nufus_projeksiyonu import (
-    ATTRIBUTION,
     FAST_INSERT,
     FIELD_ANY,
     FIELD_NUMERIC,
     NUM_DOUBLE,
     TYPE_VECTOR_ANY,
-    OngoruBaseAlgorithm,
+    NufusBaseAlgorithm,
     as_float,
     as_value,
     check_cancel,
@@ -40,7 +39,7 @@ def _key(value):
     return v
 
 
-class MahalleDagitimiAlgorithm(OngoruBaseAlgorithm):
+class MahalleDagitimiAlgorithm(NufusBaseAlgorithm):
     GIRDI = "GIRDI"
     ANAHTAR = "ANAHTAR"
     NUFUS = "NUFUS"
@@ -70,7 +69,7 @@ class MahalleDagitimiAlgorithm(OngoruBaseAlgorithm):
             "Hedef nüfuslar en büyük kalan yöntemiyle tam sayıya yuvarlanır; toplam hedefe "
             "birebir eşittir. Sonuçlar anahtar alanıyla eşleştirilerek yazılır (anahtar benzersiz "
             "ve dolu olmalı). Boş nüfus 0, boş kapasite 'artış yok' sayılır ve sayıları "
-            "raporlanır.\n\n" + ATTRIBUTION
+            "raporlanır."
         )
 
     def initAlgorithm(self, config=None):

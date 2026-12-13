@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.17.3] - 2026-12-13
+
+### Değişti
+- Nüfus projeksiyonu, dağıtım ve kırılganlık araçlarının yardım metinleri, panel alt yazısı, README, CITATION ve kullanım rehberi sadeleştirildi; yöntem kaynakları (UNDRR, OECD/JRC) korunur. Ortak taban sınıfın adı `NufusBaseAlgorithm`.
+
 ## [1.17.2] - 2026-12-13
 
 ### Düzeltildi
@@ -459,7 +464,7 @@ Bu sürüm Ek-2 donatı bilançosunun sonuçlarını değiştirir. 1.2.x ile ür
 
 ### Değişti
 - Kohort aracının varsayılan değerleri resmî TÜİK tablolarından hesaplandı (Türkiye geneli): Sx ve doğumdan 0-4'e yaşama oranı "Hayat Tabloları, 2023-2025" bülteninin (no. 58232) "Cinsiyete göre Türkiye tek yaş hayat tablosu" tablosundan; yaşa özel doğurganlık hızları "Doğum İstatistikleri, 2025" bülteninin (no. 58018) "Yaşa özel doğurganlık hızları" tablosundan (TDH 1,42); doğumda cinsiyet oranı aynı bültenin "Cinsiyet ve aya göre doğumlar" tablosundan (105,62). Kaynak, tablo adı, yıl ve adres `core/data/kohort_varsayilan.json` içindedir. Göç yaş profili model değeri olarak kaldı.
-- Kırılganlık endeksinin pay/payda yöntemi için kaynak gösterildi: UNDRR terminolojisi (afet riski tehlike, maruziyet, kırılganlık ve kapasitenin fonksiyonu; BM Genel Kurulu A/71/644, 2016; Sendai Çerçevesi 2015-2030) ve OECD/JRC (2008) "Handbook on Constructing Composite Indicators: Methodology and User Guide". Yöntem için kişi ya da stüdyo atfı kaldırıldı; Kent Öngörü v1.0.0 (Berkay Memiş, GPL-2.0-or-later) atfı yeniden yazılan özellikler için sürüyor.
+- Kırılganlık endeksinin pay/payda yöntemi için kaynak gösterildi: UNDRR terminolojisi (afet riski tehlike, maruziyet, kırılganlık ve kapasitenin fonksiyonu; BM Genel Kurulu A/71/644, 2016; Sendai Çerçevesi 2015-2030) ve OECD/JRC (2008) "Handbook on Constructing Composite Indicators: Methodology and User Guide". Yöntem için kişi ya da stüdyo atfı kaldırıldı.
 
 ## [1.2.1] - 2026-11-04
 
@@ -507,7 +512,6 @@ Bu sürüm, Space Syntax ve nüfus hesaplarında sonuçları değiştiren düzel
 - "Üstel" projeksiyon yöntemi kaldırıldı: iki gözlem noktasında geometrik yöntemle aynı sonucu verir.
 - Processing araç sayısı 15'ten 19'a çıktı.
 - Nüfus, DOP, Ek-2, projeksiyon ve Space Syntax değerleri için sayısal sınamalar eklendi.
-- Nüfus projeksiyonu, dağıtım ve kırılganlık özellikleri Kent Öngörü v1.0.0 (Berkay Memiş, GPL-2.0-or-later) temel alınarak yeniden yazıldı.
 
 ## [1.1.6] - 2026-10-28
 

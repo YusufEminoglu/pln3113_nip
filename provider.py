@@ -100,7 +100,7 @@ class NipEklentiProvider(QgsProcessingProvider):
         self.addAlgorithm(FacilityAdequacyAlgorithm())
         self.addAlgorithm(ScenarioCompareAlgorithm())
 
-        # 07. Nüfus Projeksiyonu, Dağıtım ve Kırılganlık (Kent Öngörü temelli)
+        # 07. Nüfus Projeksiyonu, Dağıtım ve Kırılganlık
         self.addAlgorithm(NufusProjeksiyonuAlgorithm())
         self.addAlgorithm(KohortProjeksiyonuAlgorithm())
         self.addAlgorithm(MahalleDagitimiAlgorithm())

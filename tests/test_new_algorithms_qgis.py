@@ -84,8 +84,8 @@ def test_registration():
     missing = [i for i in ids if reg.algorithmById(f"{PROVIDER_ID}:{i}") is None]
     _ok("four new algorithms registered", not missing, f"missing={missing}")
     alg = reg.algorithmById(f"{PROVIDER_ID}:kirilganlik_endeksi")
-    _ok("help text is Turkish and attributes Kent Öngörü",
-        alg is not None and "Kent Öngörü" in alg.shortHelpString()
+    _ok("help text is Turkish and cites the method sources",
+        alg is not None and "UNDRR" in alg.shortHelpString() and "Öngörü" not in alg.shortHelpString()
         and "Kırılganlık" in alg.displayName())
 
 

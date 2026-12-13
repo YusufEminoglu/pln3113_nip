@@ -435,7 +435,7 @@ def test_all_19_processing_algorithms_registered():
         "nip_hizmet_izokron",
         "nip_2sfca_yeterlilik",
         "nip_scenario_compare",
-        # 1.2.0: Kent Öngörü özellikleri (yeniden yazıldı)
+        # 1.2.0: nüfus projeksiyonu, dağıtım ve kırılganlık araçları
         "nufus_projeksiyonu",
         "kohort_projeksiyonu",
         "mahalle_dagitimi",

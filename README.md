@@ -152,12 +152,9 @@ Bu dört araç Processing araç kutusunda "07. Nüfus Projeksiyonu, Dağıtım v
 
 ---
 
-## 🙏 Teşekkür ve Kaynak
-Nüfus projeksiyonu, dağıtım ve kırılganlık özellikleri [Kent Öngörü](https://github.com/berkaymemis/kent_ongoru) v1.0.0 (Berkay Memiş, GPL-2.0-or-later) temel alınarak yeniden yazıldı.
-
+## 📚 Yöntem Kaynakları
 Kırılganlık endeksinin pay/payda yöntemi standart risk/kırılganlık uygulamasıdır: kırılganlığı artıran (maruziyet, hassasiyet) etkenler pay tarafında, azaltıcı (uyum kapasitesi) etkenler payda tarafında yer alır. Dayanakları:
 
 * UNDRR, *Sendai Framework Terminology on Disaster Risk Reduction* — afet riski "tehlike, maruziyet, kırılganlık ve kapasitenin fonksiyonu" olarak tanımlanır (BM Genel Kurulu, A/71/644, 1 Aralık 2016; 71/276 sayılı kararla 2 Şubat 2017'de kabul edildi): https://www.undrr.org/terminology/disaster-risk
 * UNISDR (2015), *Sendai Framework for Disaster Risk Reduction 2015-2030*; UNISDR (2017), *Words into Action Guidelines: National Disaster Risk Assessment*.
 * OECD/JRC (2008), *Handbook on Constructing Composite Indicators: Methodology and User Guide*, OECD Publishing, Paris — normalleştirme (min-max), ağırlıklandırma ve birleştirme adımları: https://doi.org/10.1787/9789264043466-en
-Kent Öngörü'nün kodu kopyalanmamıştır; yöntemler bu eklentinin yapısına göre baştan yazılmış ve sayısal sınamalarla (`tests/test_projection.py`, `tests/test_new_algorithms_qgis.py`) denetlenmiştir.

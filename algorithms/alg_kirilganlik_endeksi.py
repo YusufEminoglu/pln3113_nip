@@ -26,14 +26,13 @@ from qgis.core import (
 from ..core import vulnerability as vu
 from ..core.tire_constants import norm_tr
 from .alg_nufus_projeksiyonu import (
-    ATTRIBUTION,
     YONTEM_KAYNAKLARI,
     FAST_INSERT,
     FIELD_ANY,
     FIELD_NUMERIC,
     FLAG_ADVANCED,
     TYPE_VECTOR_ANY,
-    OngoruBaseAlgorithm,
+    NufusBaseAlgorithm,
     as_float,
     as_value,
     check_cancel,
@@ -511,7 +510,7 @@ class _MeasureEngine:
         return out
 
 
-class KirilganlikEndeksiAlgorithm(OngoruBaseAlgorithm):
+class KirilganlikEndeksiAlgorithm(NufusBaseAlgorithm):
     BOLGE = "BOLGE"
     ANAHTAR = "ANAHTAR"
     TEHLIKELER = "TEHLIKELER"
@@ -553,7 +552,7 @@ class KirilganlikEndeksiAlgorithm(OngoruBaseAlgorithm):
             "'yığma,taş=4; betonarme=2; *=3', 'dilim', 'dilim ters', 'esit', 'yuvarla'.\n\n"
             "Ön ayarlar (Tire örneği eşikleri; başka yerleşimde gözden geçirin, metni "
             "kopyalayıp özel endeks olarak düzenleyebilirsiniz):\n" + presets + "\n"
-            + YONTEM_KAYNAKLARI + "\n\n" + ATTRIBUTION
+            + YONTEM_KAYNAKLARI
         )
 
     def initAlgorithm(self, config=None):
@@ -779,6 +778,6 @@ class KirilganlikEndeksiAlgorithm(OngoruBaseAlgorithm):
             sections.append(("Bileşik endeks ağırlıkları", ["Endeks", "Ağırlık"],
                              [[c, f"{w:.3f}"] for c, w in comp["weights"].items()]))
         text = vu.html_report("Kırılganlık endeksi raporu", sections, warnings,
-                              YONTEM_KAYNAKLARI + " " + ATTRIBUTION)
+                              YONTEM_KAYNAKLARI)
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)

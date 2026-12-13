@@ -11,7 +11,7 @@ No request leaves this computer: a QGIS request preprocessor refuses every
 non-local host and browser opens are only recorded.
 
 Covers item 4 (N5, N8), the dock side of N10/N11/N12 and contract C2 of
-docs/DEVELOPMENT_SET_v1.2.md. Every check fails on 1.1.6 for the reason in
+the 1.2.0 development set. Every check fails on 1.1.6 for the reason in
 its docstring.
 
 Where contract C1 (core/projection.py ``project_trend``) or the new

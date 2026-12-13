@@ -3949,10 +3949,6 @@ class TireNipDockWidget(QDockWidget):
         tools_lay.addWidget(self.lbl_proj_tools_status)
         layout.addWidget(box_tools)
 
-        lbl_credit = QLabel("Nüfus projeksiyonu, dağıtım ve kırılganlık araçları Kent Öngörü v1.0.0 "
-                            "(Berkay Memiş, GPL-2.0-or-later) temel alınarak yeniden yazıldı.")
-        lbl_credit.setStyleSheet(text_css("subtle", "8pt"))
-        layout.addWidget(lbl_credit)
         layout.addStretch(1)
         return tab
 

@@ -17,7 +17,6 @@ from qgis.core import (
 from ..core import cohort as co
 from ..core import projection as pj
 from .alg_nufus_projeksiyonu import (
-    ATTRIBUTION,
     FAST_INSERT,
     FIELD_ANY,
     FIELD_NUMERIC,
@@ -26,7 +25,7 @@ from .alg_nufus_projeksiyonu import (
     NUM_DOUBLE,
     NUM_INT,
     TYPE_VECTOR_ANY,
-    OngoruBaseAlgorithm,
+    NufusBaseAlgorithm,
     as_float,
     as_value,
     check_cancel,
@@ -46,7 +45,7 @@ def _float_list(text, what, allow_thousands=True):
         raise QgsProcessingException(f"{what}: {exc}") from None
 
 
-class KohortProjeksiyonuAlgorithm(OngoruBaseAlgorithm):
+class KohortProjeksiyonuAlgorithm(NufusBaseAlgorithm):
     BAZ_YIL = "BAZ_YIL"
     HEDEF_YIL = "HEDEF_YIL"
     ERKEK = "ERKEK"
@@ -93,7 +92,7 @@ class KohortProjeksiyonuAlgorithm(OngoruBaseAlgorithm):
             f"- Doğumda cinsiyet oranı: {d['sources']['srb']}\n"
             f"- Göç profili: {d['sources']['goc_profili']}\n\n"
             "Çıktılar: yaş piramidi tablosu (her adım ve hedef yıl) ve gösterge tablosu "
-            "(bağımlılık oranları, yaşlanma endeksi, medyan yaş, doğum, net göç).\n\n" + ATTRIBUTION
+            "(bağımlılık oranları, yaşlanma endeksi, medyan yaş, doğum, net göç)."
         )
 
     def initAlgorithm(self, config=None):
