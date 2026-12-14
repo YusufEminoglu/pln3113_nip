@@ -178,6 +178,7 @@ def _parcalar(g):
 def _resmiye(sonuc: TaramaSonucu, bulgular: _Bulgular) -> None:
     """Birleşik -> resmî: her nesne ``mpyy_tur`` tablosuna, yalnız o tablonun XSD alanlarıyla."""
     from .nip_birlesik import TUR, tur_kaydi
+    from .nip_workspace import YOLORTA_EK_ALANLAR
     yeni, belirsiz, parcalanan = {}, {}, 0
     for tablo, liste in sonuc.kayitlar.items():
         if tablo not in BIRLESIK_SINIF:
@@ -192,6 +193,8 @@ def _resmiye(sonuc: TaramaSonucu, bulgular: _Bulgular) -> None:
                 belirsiz.setdefault(tablo, []).append(r)
                 continue
             adlar = {f["name"].lower(): f["name"] for f in ft["fields"]}
+            if ft["name"] == "Yolorta":  # eklentinin kurduğu resmî veritabanında enkesit sütunları da var
+                adlar.update({ad.lower(): ad for ad, _tip, _ in YOLORTA_EK_ALANLAR})
             nitelik = {adlar[a.lower()]: v for a, v in r.nitelik.items() if a.lower() in adlar}
             parcalar = [r.geometri] if ft["geometry"].startswith("Multi") else _parcalar(r.geometri)
             parcalanan += len(parcalar) > 1
@@ -208,14 +211,14 @@ def _resmiye(sonuc: TaramaSonucu, bulgular: _Bulgular) -> None:
     if parcalanan:
         bulgular.ekle(DUZELTILDI, "Çok parçalı nesne", f"{parcalanan} çok parçalı nesne tek parçalı resmî tabloya "
                       "parçalarına ayrılarak alındı.", ad)
-    bulgular.ekle(NOT, "Şema", "Plan fonksiyonu, Kontrol ve Yolorta enkesit alanları resmî şemada yoktur; "
-                  "aktarılmadı (e-Plan teslimiyle aynı).", ad)
+    bulgular.ekle(NOT, "Şema", "Plan fonksiyonu, üst grup ve alt sınıf resmî şemada yoktur; aktarılmadı. "
+                  "Yol enkesiti Yolorta tablosunda korunur.", ad)
 
 
 def _birlesige(sonuc: TaramaSonucu, bulgular: _Bulgular) -> None:
     """Resmî -> birleşik: her MPYY tablosu alan, çizgi ya da nokta katmanına; tür ve fonksiyon yazılır."""
     from .nip_birlesik import ALT, FONK, SINIFLAR, TUR, UST, birlesik_alanlar, fonksiyon_satiri, sinif_of, tur_kaydi
-    yeni, fonksiyonsuz, alinmayan = {}, 0, {}
+    yeni, fonksiyonsuz, alinmayan, seritsiz = {}, 0, {}, 0
     adlar = {s: {f["name"].lower(): f["name"] for f in birlesik_alanlar(s)} for s in SINIFLAR}
     for tablo, liste in sonuc.kayitlar.items():
         ft = tur_kaydi(tablo)
@@ -237,6 +240,8 @@ def _birlesige(sonuc: TaramaSonucu, bulgular: _Bulgular) -> None:
                 nitelik.update({FONK: satir["fonksiyon"], UST: satir["detay_sinifi"], ALT: satir["detay_alt_sinifi"]})
             else:
                 fonksiyonsuz += 1
+            if ft["name"] == "Yolorta" and _bos(nitelik.get("SolSeritSayisi")):
+                seritsiz += 1
             yeni.setdefault(hedef, []).append(Kayit(hedef, r.kaynak, r.fid, nitelik, r.geometri))
     sonuc.kayitlar = yeni
     ad = sonuc.kaynaklar[0].ad
@@ -246,8 +251,10 @@ def _birlesige(sonuc: TaramaSonucu, bulgular: _Bulgular) -> None:
     if fonksiyonsuz:
         bulgular.ekle(UYARI, "Fonksiyon", f"{fonksiyonsuz} nesneye katalogda fonksiyon bulunamadı; türüyle "
                       "aktarıldı, onarılmış planda fonksiyonu seçin.", ad)
-    bulgular.ekle(NOT, "Yol ağı", "Resmî şemada yol enkesiti (şerit, refüj, kaldırım) yoktur; aksların "
-                  "enkesitini denetleyip Yol Ağını Onar'a basın.", ad)
+    if seritsiz:
+        bulgular.ekle(NOT, "Yol ağı", f"{seritsiz} yol aksının enkesiti (şerit, refüj, kaldırım) boş; resmî "
+                      "şemanın XSD tablosunda bu alanlar yoktur. Aksların enkesitini denetleyip Yol Ağını Onar'a "
+                      "basın.", ad, "nip_cizgi")
 
 
 # ---------------------------------------------------------------------------

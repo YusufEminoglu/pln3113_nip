@@ -200,8 +200,9 @@ def run_all(tmp):
     _ok("akslar Yolorta tablosunda", yolorta.isValid() and yolorta.featureCount() >= 2, str(yolorta.featureCount()))
     _ok("konut adaları GelismeKonut tablosunda", konut_t.featureCount() >= 2, str(konut_t.featureCount()))
     _ok("eğitim adası EgitimTesisAlani tablosunda", egitim_t.featureCount() == 1, str(egitim_t.featureCount()))
-    _ok("resmî tabloda birleşik sütunları yok", yolorta.fields().indexOf("fonksiyon") < 0
-        and yolorta.fields().indexOf("SolSeritSayisi") < 0)
+    _ok("resmî tabloda plan fonksiyonu sütunu yok", yolorta.fields().indexOf("fonksiyon") < 0)
+    _ok("yol enkesiti resmî Yolorta'da korundu", yolorta.fields().indexOf("SolSeritSayisi") >= 0
+        and all(f["SolSeritSayisi"] for f in yolorta.getFeatures()))
     del yolorta, konut_t, egitim_t
 
     print("Resmî -> birleşik")
@@ -215,7 +216,9 @@ def run_all(tmp):
     _ok("konut adaları türü ve fonksiyonuyla", len(konutlar) >= 2 and all(f["fonksiyon"] == konut for f in konutlar),
         str({f["fonksiyon"] for f in konutlar}))
     _ok("üst grup dolu", all(f["ust_grup"] for f in konutlar))
-    _ok("akslar nip_cizgi'de", sum(1 for f in c3.getFeatures() if f["mpyy_tur"] == "Yolorta") >= 2)
+    _ok("akslar nip_cizgi'de, enkesitiyle", sum(1 for f in c3.getFeatures() if f["mpyy_tur"] == "Yolorta"
+                                                  and f["SolSeritSayisi"]) >= 2)
+    _ok("enkesiti dolu akslar için 'enkesit boş' notu yok", not any(b["tur"] == "Yol ağı" for b in s3.bulgular))
     del a3, c3
 
     print("Pencere")
