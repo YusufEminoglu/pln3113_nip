@@ -29,8 +29,8 @@ PLUGIN_DIR = Path(__file__).resolve().parent.parent
 if str(PLUGIN_DIR.parent) not in sys.path:
     sys.path.insert(0, str(PLUGIN_DIR.parent))
 
-from qgis.core import (QgsApplication, QgsFeature, QgsGeometry, QgsPointXY, QgsProject,  # noqa: E402
-                       QgsVectorLayer)
+from qgis.core import (QgsApplication, QgsDefaultValue, QgsFeature, QgsGeometry, QgsPointXY,  # noqa: E402
+                       QgsProject, QgsVectorLayer)
 
 _RESULTS = []
 X0, Y0 = 500000.0, 4200000.0
@@ -101,6 +101,10 @@ def run_all(tmp):
     ham = _surukle(project, gpkg)
     alan = next(lyr for lyr in ham if lyr.name() == "nip_alan")
     _ok("sürüklenen katmanın katalog bağı kopuk", not nb.katalog_bagli_mi(alan, project))
+    # Kasım 2026 dosyalarının (sınıfın çoğu) kayıtlı stilindeki tür varsayılanı: katalog yoksa NULL yazar.
+    ti = alan.fields().indexOf("mpyy_tur")
+    alan.setDefaultValueDefinition(ti, QgsDefaultValue(
+        "attribute(get_feature('nip_fonksiyon_katalogu', 'anahtar', \"fonksiyon\" || '|alan'), 'mpyy_tur')", True))
     fid = next(f.id() for f in alan.getFeatures() if not f["fonksiyon"])
     alan.startEditing()
     adalara_fonksiyon_ver("TİCARET ALANI", project, hedefler=[(alan, [fid])])
