@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.17.4] - 2026-12-14
+
+### Düzeltildi
+- **Sürükle-bırakla açılan planda fonksiyon atanmıyor, yol ve yolsuz ada kenarı adayı kapatmıyordu (`core/nip_birlesik.py`, `surukle_birak_izle`, `birlesik_dosyayi_duzenle`):** GeoPackage QGIS'e sürüklenince katmanlar dosyadaki varsayılan stille gelir. Kasım 2026 dosyalarının stilinde tür varsayılanı katalogu adıyla okur (`get_feature('nip_fonksiyon_katalogu', ...)`); katalog projede yoksa her nitelik ve geometri düzenlemesi `mpyy_tur`'u boşaltıyordu. Sürüklenen birleşik plan dosyası artık kaldırılıp `load_birlesik_layers` ile (grup, katman adları, katalog tabloları, kimlikle bağlı varsayılanlar, ada kenarı koruması) yeniden açılır; türü boşalmış nesneler dosyanın kataloğundan onarılır (`katalogdan_tur_onar`). Aynı dosya ikinci kez sürüklenirse yalnız kopya kaldırılır; proje dosyasından açılan düzgün katmanlara dokunulmaz, sürüklenip kaydedilmiş (katalog bağı kopuk) projeler açılınca düzelir; kaydedilmemiş düzenleme varsa katman kaldırılmaz (`tests/test_surukle_birak_qgis.py`).
+
 ## [1.17.3] - 2026-12-13
 
 ### Değişti

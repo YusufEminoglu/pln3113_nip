@@ -1626,7 +1626,10 @@ def katalogdan_tur_onar(katmanlar: dict) -> dict:
         if fi < 0 or ti < 0:
             continue
         degisiklik = {}
-        for f in lyr.getFeatures(QgsFeatureRequest().setFlags(REQ_NO_GEOMETRY)):
+        okunan = [i for i in (fi, ti, alanlar.indexOf(UST), alanlar.indexOf(ALT)) if i >= 0]
+        # Bayrak önce: setFlags(NoGeometry) sonradan verilirse alt kümeyi siler, Kontrol her nesnede hesaplanır.
+        istek = QgsFeatureRequest().setFlags(REQ_NO_GEOMETRY).setSubsetOfAttributes(okunan)
+        for f in lyr.getFeatures(istek):
             if _bos_metin(f[fi]) or not _bos_metin(f[ti]):
                 continue
             s = satirlar.get(f"{f[fi]}|{sinif}")
