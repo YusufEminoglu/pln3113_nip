@@ -1275,7 +1275,23 @@ class TireNipDockWidget(QDockWidget):
         lay_den.addWidget(self.btn_birlesik_aktar)
         layout.addWidget(box_denetim)
 
-        box_birlestir = QGroupBox("3. Planları birleştir")
+        box_onar = QGroupBox("3. Veritabanını onar ve içe aktar")
+        box_onar.setToolTip("Eski, elle birleştirilmiş ya da bozulmuş plan dosyası temiz veritabanına taşınır.")
+        lay_onar = QVBoxLayout(box_onar)
+        lay_onar.setSpacing(6)
+        self.btn_plan_onar = QPushButton("Veritabanını onar ve içe aktar…")
+        self.btn_plan_onar.setToolTip(
+            "Plan dosyasını seçin, veritabanı türünü (birleşik ya da resmî MPYY) belirleyin. Seçilen şemanın boş "
+            "veritabanı Veritabanını oluştur ile aynı biçimde yeniden kurulur, plan verisi onarılarak aktarılır: "
+            "geçersiz ve boş geometri, kopya nesne, çift ve sahte aks, türü boşalmış nesne, eksik ya da artık "
+            "sütun. Kaynak dosyaya dokunulmaz; onarılmış plan boş veritabanındaki grup ve katman adlarıyla yüklenir.")
+        self.btn_plan_onar.setObjectName("SecondaryButton")
+        self.btn_plan_onar.setCursor(_POINTING_HAND)
+        self.btn_plan_onar.clicked.connect(self._on_plan_onar)
+        lay_onar.addWidget(self.btn_plan_onar)
+        layout.addWidget(box_onar)
+
+        box_birlestir = QGroupBox("4. Planları birleştir")
         box_birlestir.setToolTip("Ayrı dosyalarda çizilmiş planlar tek planda toplanır.")
         lay_bir = QVBoxLayout(box_birlestir)
         lay_bir.setSpacing(6)
@@ -3644,6 +3660,16 @@ class TireNipDockWidget(QDockWidget):
         from .core.nip_birlesik import birlesik_katman
         ref = find_mpyy_layer("GelismeKonut") or find_mpyy_layer("PlanSiniri") or birlesik_katman("alan")
         return ref.source().split("|")[0] if ref is not None else self.txt_db_path.text().strip()
+
+    def _on_plan_onar(self, *_):
+        from .maptools.plan_onar_penceresi import PlanOnarPenceresi
+        pencere = getattr(self, "_plan_onar_penceresi", None)
+        if pencere is None:
+            pencere = PlanOnarPenceresi(self.iface, self.iface.mainWindow() if self.iface else self)
+            self._plan_onar_penceresi = pencere
+        pencere.show()
+        pencere.raise_()
+        pencere.activateWindow()
 
     def _on_plan_birlestir(self, *_):
         from .maptools.plan_birlestir_penceresi import PlanBirlestirPenceresi
