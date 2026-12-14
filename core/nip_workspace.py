@@ -423,6 +423,8 @@ def apply_sld_to_layer(layer: QgsVectorLayer, tname: str, olcek: int = 5000) -> 
             if nokta or olcumle_boyutla(layer.renderer(), tname) is None:
                 for hedef in _hedefler(layer.renderer()):
                     sembol_boyutunu_ayarla(hedef.symbol(), nokta=nokta)
+            if tname in SINIR_ISARETI_ORANI:
+                sinir_isaretini_kucult(layer.renderer(), SINIR_ISARETI_ORANI[tname])
             from .plan_olcegi import olcek_gecerli, renderer_olcekle
             hedef_olcek = olcek_gecerli(olcek, PLAN_OLCEGI)
             if hedef_olcek != PLAN_OLCEGI:
@@ -438,6 +440,30 @@ def apply_sld_to_layer(layer: QgsVectorLayer, tname: str, olcek: int = 5000) -> 
 
 
 PLAN_OLCEGI = 5000  # NİP; katalogdaki pafta milimetresi bu ölçekle zemin metresine çevrilir
+# e-Plan SLD'si sınır işaretini öteki NİP sınırlarının (15 m) dört katı (60 m) veriyor: 1/5.000'de 16 mm'lik
+# dişliler komşu adaların üstüne taşar. Bu türlerde sınır işareti ve aralığı öteki sınırlarla aynı boya indirilir.
+SINIR_ISARETI_ORANI = {"IlanEdilenClsmaAlan": 0.25}
+
+
+def sinir_isaretini_kucult(renderer, oran: float) -> int:
+    """Sınır boyunca tekrarlanan işaretlerin (MarkerLine) boyunu ve aralığını ``oran`` ile çarpar."""
+    from qgis.core import QgsMarkerLineSymbolLayer, QgsRenderContext
+    if renderer is None:
+        return 0
+    if isinstance(renderer, QgsRuleBasedRenderer):
+        semboller = [k.symbol() for k in renderer.rootRule().descendants() if k.symbol() is not None]
+    else:
+        semboller = list(renderer.symbols(QgsRenderContext()))
+    n = 0
+    for sembol in semboller:
+        for i in range(sembol.symbolLayerCount()):
+            sl = sembol.symbolLayer(i)
+            if isinstance(sl, QgsMarkerLineSymbolLayer) and sl.subSymbol() is not None:
+                sl.setInterval(sl.interval() * oran)
+                sl.subSymbol().setSize(sl.subSymbol().size() * oran)
+                n += 1
+    return n
+
 SINIR_YAZISI_PROPERTY = "nip/sinir_yazilari"
 SINIR_YAZISI_TEKRAR_MM = 40  # MPYY Studio ile aynı: "uygun aralıklarla sınır üzerine yazılır"
 
