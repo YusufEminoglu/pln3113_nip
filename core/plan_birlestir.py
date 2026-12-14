@@ -1014,14 +1014,14 @@ def _birlestir_yaz(sonuc: TaramaSonucu, cikti: str, krs, ctx) -> dict:
             lyr.updateFields()
             eklenen_sutun[tablo] = [a.name() for a in eklenecek]
         alanlar = lyr.fields()
-        dizinler = {alanlar.at(i).name(): i for i in range(alanlar.count())}
+        dizinler = {alanlar.at(i).name().lower(): i for i in range(alanlar.count())}
         cok = lyr.isSpatial() and QgsWkbTypes.isMultiType(lyr.wkbType())
         nesneler = []
         for r in alinan:
             f = QgsFeature(alanlar)
             degerler = [None] * alanlar.count()
             for ad, v in r.nitelik.items():
-                i = dizinler.get(ad)
+                i = dizinler.get(ad.lower())  # GeoPackage sütun adları büyük/küçük harf duyarsız (Ilkod / IlKod)
                 if i is not None and ad.lower() != "fid":
                     degerler[i] = v
             f.setAttributes(degerler)

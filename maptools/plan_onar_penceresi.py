@@ -30,7 +30,8 @@ from qgis.PyQt.QtWidgets import (
 
 from ..core.plan_denetimi import HATA, UYARI
 from ..core.plan_birlestir import DUZELTILDI
-from ..core.plan_onar import onar, onarilmis_plani_yukle, onarim_cikti_yolu, sema_adi, tara_onar
+from ..core.plan_onar import (kaydedilmemis_var, onar, onarilmis_plani_yukle, onarim_cikti_yolu, sema_adi,
+                              tara_onar)
 from .plan_birlestir_penceresi import PlanBirlestirPenceresi, _proje_planlari
 
 BASLIK = "Veritabanını onar ve içe aktar"
@@ -48,6 +49,7 @@ class PlanOnarPenceresi(PlanBirlestirPenceresi):
         self.sonuc = None
         self._secili = None
         self._otomatik_cikti = ""
+        self._son_kaynak = None
         self.setObjectName("nipRoot")
         self.setStyleSheet(studio_stylesheet())
         self.setWindowTitle(BASLIK)
@@ -173,6 +175,9 @@ class PlanOnarPenceresi(PlanBirlestirPenceresi):
     def _kaynak_degisti(self) -> None:
         from ..core.nip_workspace import detect_nip_schema
         yol = self.kaynak.text().strip()
+        if yol == self._son_kaynak:
+            return  # odak değişti, yol aynı: seçilen şema korunur
+        self._son_kaynak = yol
         self.lbl_kaynak_sema.setText("")
         if yol and os.path.isfile(yol):
             try:
@@ -233,6 +238,16 @@ class PlanOnarPenceresi(PlanBirlestirPenceresi):
             return None
         if not cikti.lower().endswith(".gpkg"):
             cikti += ".gpkg"
+        if os.path.exists(cikti) and cikti == self._otomatik_cikti:
+            # Önerilen ad önceki onarımda kullanıldı: yeni boş ad.
+            self._otomatik_cikti = cikti = onarim_cikti_yolu(self.sonuc.kaynaklar[0].yol)
+            self.cikti.setText(cikti)
+        if kaydedilmemis_var(self.sonuc.kaynaklar[0].yol):
+            # Tara'dan sonra yapılmış düzenlemeler de aktarılsın.
+            self.sonuc = tara_onar(self.sonuc.kaynaklar[0].yol, self.hedef_sema())
+            self._doldur()
+            if not self.sonuc.birlestirilebilir:
+                return None
         zorla = False
         if self.sonuc.hata_var:
             if onayli is None:

@@ -243,7 +243,107 @@ def run_all(tmp):
     _ok("pencere: onarılmış plan yazıldı", out4 is not None and os.path.exists(p.cikti.text()))
     _ok("pencere: rapor panoya kopyalanır", "Plan onarım raporu" in p.panoya_kopyala())
     p.deleteLater()
+    _inceleme_denetimleri(tmp, kaynak, resmi)
     return all(_RESULTS)
+
+
+def _inceleme_denetimleri(tmp, kaynak, resmi):
+    """Bağımsız incelemenin bulguları: kaydedilmemiş düzenleme, şema dönüşümü, çıktı adı, şema seçimi."""
+    from qgis.core import QgsFeature, QgsVectorLayerUtils
+    from pln3113_nip.core import plan_onar as po
+    from pln3113_nip.core.nip_workspace import SCHEMA_BIRLESIK, SCHEMA_MPYY_117, load_nip_layers
+    from pln3113_nip.core import nip_birlesik as nb
+    project = QgsProject.instance()
+
+    print("Tara'dan sonra yapılan düzenleme aktarılır")
+    kopya = os.path.join(tmp, "duzenlenen.gpkg")
+    shutil.copy(kaynak, kopya)
+    load_nip_layers(kopya, project=project)
+    from pln3113_nip.maptools.plan_onar_penceresi import PlanOnarPenceresi
+    p = PlanOnarPenceresi(None)
+    p.kaynak_ayarla(kopya)
+    p.chk_onar.setChecked(False)
+    p.tara()
+    alan = nb.birlesik_katman("alan", project)
+    alan.startEditing()
+    f = QgsVectorLayerUtils.createFeature(alan, _kutu(400, 400, 450, 450),
+                                          {alan.fields().indexOf("fonksiyon"): _fonk("alan", "GelismeKonut"),
+                                           alan.fields().indexOf("AdaNo"): "999"})
+    alan.addFeature(f)
+    out = p.onar(onayli=True)
+    yazilan = p.cikti.text()
+    a2 = QgsVectorLayer(f"{yazilan}|layername=nip_alan", "a", "ogr")
+    _ok("Tara'dan sonraki kaydedilmemiş ada onarılmış planda", out is not None
+        and any(x["AdaNo"] == "999" for x in a2.getFeatures()))
+    _ok("eski dosyanın katmanları kaldırıldı", not po.dosyanin_katmanlari(kopya))
+    del a2
+    p.tara()
+    out2 = p.onar(onayli=True)
+    _ok("ikinci onarımda önerilen ad yenilenir (dosya var hatası yok)", out2 is not None
+        and p.cikti.text() != yazilan and os.path.exists(p.cikti.text()), p.cikti.text())
+    p.kaynak.setText(kopya)
+    p.cmb_sema.setCurrentIndex(p.cmb_sema.findData(SCHEMA_MPYY_117))
+    p._kaynak_degisti()  # odak kaybı: yol aynı
+    _ok("yol değişmeden odak kaybı şema seçimini sıfırlamaz", p.hedef_sema() == SCHEMA_MPYY_117)
+    p.deleteLater()
+    project.clear()
+
+    print("Süzgeçli katmandaki düzenleme kaybolmaz")
+    suz = QgsVectorLayer(f"{kopya}|layername=nip_alan", "Süzgeçli", "ogr")
+    suz.setSubsetString("\"AdaNo\" = '101'")
+    project.addMapLayer(suz)
+    suz.startEditing()
+    suz.addFeature(QgsVectorLayerUtils.createFeature(suz, _kutu(500, 500, 520, 520), {}))
+    s5 = po.tara_onar(kopya)
+    cikti5 = os.path.join(tmp, "suzgecli.gpkg")
+    po.onar(s5, cikti5, zorla=s5.hata_var)
+    r5 = po.onarilmis_plani_yukle(kopya, cikti5, onar_yol=True)
+    _ok("taramaya girmeyen düzenlemeli katman projede kaldı", r5["korunan"] == 1 and suz.id() in project.mapLayers()
+        and suz.isModified())
+    _ok("bu durumda yol ağı onarılmaz, nedeni söylenir", r5["yol_agi"] is None and "kaydedilmemiş" in
+        (r5["onar_atlandi"] or ""), str(r5["onar_atlandi"]))
+    suz.rollBack()
+    project.clear()
+
+    print("Geometrisi türüne uymayan nesne ve PlanNotu")
+    bozuk = os.path.join(tmp, "tur_uyumsuz.gpkg")
+    shutil.copy(kaynak, bozuk)
+    al = QgsVectorLayer(f"{bozuk}|layername=nip_alan", "a", "ogr")
+    i_t, i_f = al.fields().indexOf("mpyy_tur"), al.fields().indexOf("fonksiyon")
+    fid = next(x.id() for x in al.getFeatures() if x["AdaNo"] == "103")
+    al.dataProvider().changeAttributeValues({fid: {i_t: "Yolorta", i_f: None}})
+    del al
+    s6 = po.tara_onar(bozuk, SCHEMA_MPYY_117)
+    cikti6 = os.path.join(tmp, "tur_uyumsuz_resmi.gpkg")
+    try:
+        po.onar(s6, cikti6, zorla=s6.hata_var)
+        yazildi = True
+    except Exception as exc:  # noqa: BLE001
+        yazildi = False
+        print("   ", exc)
+    _ok("çizgi türü yazılmış alan resmî aktarımı durdurmaz", yazildi)
+    _ok("uyumsuz nesne 'türü belirsiz' olarak bildirilir", any(b["tur"] == "Türü belirsiz" for b in s6.bulgular))
+    if yazildi:
+        y6 = QgsVectorLayer(f"{cikti6}|layername=Yolorta", "y", "ogr")
+        _ok("Yolorta tablosuna alan geometrisi girmedi", all(x.geometry().type() == 1 for x in y6.getFeatures()))
+        del y6
+
+    notlu = os.path.join(tmp, "notlu_resmi.gpkg")
+    shutil.copy(resmi, notlu)
+    pn = QgsVectorLayer(f"{notlu}|layername=PlanNotu", "n", "ogr")
+    if pn.isValid():
+        f = QgsFeature(pn.fields())
+        ok, _ = pn.dataProvider().addFeatures([f])
+        del pn
+        s7 = po.tara_onar(notlu, SCHEMA_BIRLESIK)
+        cikti7 = os.path.join(tmp, "notlu_birlesik.gpkg")
+        po.onar(s7, cikti7, zorla=s7.hata_var)
+        n7 = QgsVectorLayer(f"{cikti7}|layername=PlanNotu", "n", "ogr")
+        _ok("PlanNotu resmîden birleşiğe taşındı", ok and n7.isValid() and n7.featureCount() == 1,
+            str(n7.featureCount() if n7.isValid() else "yok"))
+        del n7
+    else:
+        _ok("resmî şemada PlanNotu tablosu var", False)
 
 
 def main():

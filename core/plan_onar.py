@@ -177,19 +177,21 @@ def _parcalar(g):
 
 def _resmiye(sonuc: TaramaSonucu, bulgular: _Bulgular) -> None:
     """Birleşik -> resmî: her nesne ``mpyy_tur`` tablosuna, yalnız o tablonun XSD alanlarıyla."""
-    from .nip_birlesik import TUR, tur_kaydi
+    from .nip_birlesik import ELLE_KENAR, TUR, sinif_of, tur_kaydi
     from .nip_workspace import YOLORTA_EK_ALANLAR
     yeni, belirsiz, parcalanan = {}, {}, 0
+    elle = sum(1 for r in sonuc.kayitlar.get("nip_cizgi", []) if r.alindi and r.nitelik.get(TUR) == "AdaKenari"
+               and str(r.nitelik.get(ELLE_KENAR) or "") in ("1", "True", "true"))
     for tablo, liste in sonuc.kayitlar.items():
         if tablo not in BIRLESIK_SINIF:
-            yeni[tablo] = liste
+            yeni.setdefault(tablo, []).extend(liste)
             continue
         for r in liste:
             if not r.alindi:
                 continue
             tur = r.nitelik.get(TUR)
             ft = tur_kaydi(str(tur)) if not _bos(tur) else None
-            if ft is None:
+            if ft is None or sinif_of(ft["name"]) != BIRLESIK_SINIF[tablo]:
                 belirsiz.setdefault(tablo, []).append(r)
                 continue
             adlar = {f["name"].lower(): f["name"] for f in ft["fields"]}
@@ -204,13 +206,17 @@ def _resmiye(sonuc: TaramaSonucu, bulgular: _Bulgular) -> None:
     ad = sonuc.kaynaklar[0].ad
     for tablo, rs in belirsiz.items():
         from qgis.core import QgsGeometry
-        bulgular.ekle(UYARI, "Türü belirsiz", f"{len(rs)} nesnenin plan fonksiyonu seçilmemiş ya da türü resmî "
-                      "şemada yok; resmî veritabanına alınmadı.", ad, tablo,
+        bulgular.ekle(UYARI, "Türü belirsiz", f"{len(rs)} nesnenin plan fonksiyonu seçilmemiş, türü resmî şemada "
+                      "yok ya da türü katmanın geometrisine uymuyor; resmî veritabanına alınmadı.", ad, tablo,
                       geometri=QgsGeometry.collectGeometry([r.geometri for r in rs[:200] if r.geometri is not None]),
                       fidler=[r.fid for r in rs])
     if parcalanan:
         bulgular.ekle(DUZELTILDI, "Çok parçalı nesne", f"{parcalanan} çok parçalı nesne tek parçalı resmî tabloya "
                       "parçalarına ayrılarak alındı.", ad)
+    if elle:
+        bulgular.ekle(UYARI, "Yolsuz ada kenarı", f"{elle} yolsuz (elle çizilmiş) ada kenarı resmî şemada sıradan "
+                      "ada kenarı olur; yol ağı onarılırsa silinebilir. Resmîye aktarımda yol ağını onarmayın.",
+                      ad, "nip_cizgi")
     bulgular.ekle(NOT, "Şema", "Plan fonksiyonu, üst grup ve alt sınıf resmî şemada yoktur; aktarılmadı. "
                   "Yol enkesiti Yolorta tablosunda korunur.", ad)
 
@@ -218,16 +224,17 @@ def _resmiye(sonuc: TaramaSonucu, bulgular: _Bulgular) -> None:
 def _birlesige(sonuc: TaramaSonucu, bulgular: _Bulgular) -> None:
     """Resmî -> birleşik: her MPYY tablosu alan, çizgi ya da nokta katmanına; tür ve fonksiyon yazılır."""
     from .nip_birlesik import ALT, FONK, SINIFLAR, TUR, UST, birlesik_alanlar, fonksiyon_satiri, sinif_of, tur_kaydi
-    yeni, fonksiyonsuz, alinmayan, seritsiz = {}, 0, {}, 0
+    yeni, fonksiyonsuz, tasinan, seritsiz = {}, 0, {}, 0
     adlar = {s: {f["name"].lower(): f["name"] for f in birlesik_alanlar(s)} for s in SINIFLAR}
     for tablo, liste in sonuc.kayitlar.items():
         ft = tur_kaydi(tablo)
-        if ft is None:
-            yeni[tablo] = liste  # plan araçlarının tabloları (planlama birimi, kavşak ...) olduğu gibi
-            continue
-        sinif = sinif_of(tablo)
+        sinif = sinif_of(tablo) if ft is not None else None
         if sinif is None:
-            alinmayan[tablo] = sum(1 for r in liste if r.alindi)
+            # Plan araçlarının tabloları (planlama birimi, kavşak ...) ve geometrisiz MPYY tabloları (PlanNotu)
+            # olduğu gibi taşınır.
+            yeni.setdefault(tablo, []).extend(liste)
+            if ft is not None:
+                tasinan[tablo] = sum(1 for r in liste if r.alindi)
             continue
         hedef = SINIFLAR[sinif]["tablo"]
         for r in liste:
@@ -245,9 +252,10 @@ def _birlesige(sonuc: TaramaSonucu, bulgular: _Bulgular) -> None:
             yeni.setdefault(hedef, []).append(Kayit(hedef, r.kaynak, r.fid, nitelik, r.geometri))
     sonuc.kayitlar = yeni
     ad = sonuc.kaynaklar[0].ad
-    for tablo, n in alinmayan.items():
+    for tablo, n in tasinan.items():
         if n:
-            bulgular.ekle(UYARI, "Şema", f"{n} nesnenin geometri türü birleşik katmanlarda yok; alınmadı.", ad, tablo)
+            bulgular.ekle(NOT, "Şema", f"{n} kayıt birleşik katmanlara girmeyen (geometrisiz) tablodan; tablo "
+                          "olduğu gibi taşındı.", ad, tablo)
     if fonksiyonsuz:
         bulgular.ekle(UYARI, "Fonksiyon", f"{fonksiyonsuz} nesneye katalogda fonksiyon bulunamadı; türüyle "
                       "aktarıldı, onarılmış planda fonksiyonu seçin.", ad)
@@ -275,26 +283,49 @@ def dosyanin_katmanlari(yol: str, project=None) -> list:
             if k.providerType() == "ogr" and _norm(k.source().split("|")[0]) == _norm(yol)]
 
 
+def okunan_duzenleme(katman) -> bool:
+    """Katmanın kaydedilmemiş düzenlemeleri taramada okunur mu (plan_birlestir._proje_katmani ile aynı kural):
+    süzgeçsiz plan tablosu evet; süzgeçli katman ve sistem tabloları hayır."""
+    from .plan_birlestir import SISTEM_TABLOLARI
+    parca = katman.source().split("|")
+    tablo = next((p.split("=", 1)[1] for p in parca[1:] if p.startswith("layername=")), None)
+    return not katman.subsetString() and tablo is not None and tablo not in SISTEM_TABLOLARI
+
+
+def kaydedilmemis_var(yol: str, project=None) -> bool:
+    return any(isinstance(k, QgsVectorLayer) and k.isModified() for k in dosyanin_katmanlari(yol, project))
+
+
 def onarilmis_plani_yukle(kaynak: str, cikti: str, project=None, eskiyi_kaldir: bool = True,
                           onar_yol: bool = True) -> dict:
     """Onarılmış planı projeye yükler. ``eskiyi_kaldir``: kaynak dosyanın katmanları önce projeden kaldırılır
     (tarama kaydedilmemiş düzenlemeleri de okuduğu için onarılmış planda vardır). Dönüş birlesik_plani_yukle
     sonucu, ek olarak "kaldirilan" (katman sayısı)."""
     project = project or QgsProject.instance()
-    kaldirilan = 0
+    kaldirilan, korunan = 0, []
     if eskiyi_kaldir:
         from .nip_birlesik import _katmanlari_kaldir
-        eski = dosyanin_katmanlari(kaynak, project)
+        eski = []
+        for k in dosyanin_katmanlari(kaynak, project):
+            if isinstance(k, QgsVectorLayer) and k.isModified() and not okunan_duzenleme(k):
+                korunan.append(k)  # düzenlemesi taramaya girmedi: kaybolmasın
+                continue
+            eski.append(k)
         for k in eski:
             if isinstance(k, QgsVectorLayer) and k.isEditable():
                 k.rollBack()
         if eski:
             _katmanlari_kaldir(eski, project)
         kaldirilan = len(eski)
-    sonuc = birlesik_plani_yukle(cikti, project=project, onar=onar_yol, rapor_adi=RAPOR_KATMANI)
+    sonuc = birlesik_plani_yukle(cikti, project=project, onar=onar_yol and not korunan, rapor_adi=RAPOR_KATMANI)
+    if korunan:
+        sonuc["onar_atlandi"] = (f"Eski dosyanın {len(korunan)} katmanında taramaya girmeyen kaydedilmemiş düzenleme "
+                                 f"var ({', '.join(k.name() for k in korunan[:3])}); bu katmanlar projede bırakıldı, "
+                                 "yol ağı onarılmadı. Düzenlemeleri kaydedip yeniden onarın.")
     sonuc["kaldirilan"] = kaldirilan
+    sonuc["korunan"] = len(korunan)
     return sonuc
 
 
-__all__ = ["tara_onar", "onar", "onarilmis_plani_yukle", "onarim_cikti_yolu", "dosyanin_katmanlari", "sema_adi",
+__all__ = ["tara_onar", "onar", "onarilmis_plani_yukle", "kaydedilmemis_var", "okunan_duzenleme", "onarim_cikti_yolu", "dosyanin_katmanlari", "sema_adi",
            "RAPOR_KATMANI"]
