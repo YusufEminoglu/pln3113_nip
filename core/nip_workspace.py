@@ -440,14 +440,16 @@ def apply_sld_to_layer(layer: QgsVectorLayer, tname: str, olcek: int = 5000) -> 
 
 
 PLAN_OLCEGI = 5000  # NİP; katalogdaki pafta milimetresi bu ölçekle zemin metresine çevrilir
-# e-Plan SLD'si sınır işaretini öteki NİP sınırlarının (15 m) dört katı (60 m) veriyor: 1/5.000'de 16 mm'lik
-# dişliler komşu adaların üstüne taşar. Bu türlerde sınır işareti ve aralığı öteki sınırlarla aynı boya indirilir.
+# e-Plan SLD'si bu türlerin sınır glifini öteki NİP sınırlarının (15 m) dört katı (60 m) verir: MPYY Studio'nun
+# Ek-1e kataloğu (6 mm dişli, 0,3 mm kesik çizgi) uygulanamazsa 1/5.000'de 16 mm'lik glifler komşu adaların üstüne
+# taşar. Katalog uygulanmadıysa yazı tipi glifi ve aralığı öteki sınırlarla aynı boya indirilir.
 SINIR_ISARETI_ORANI = {"IlanEdilenClsmaAlan": 0.25}
 
 
 def sinir_isaretini_kucult(renderer, oran: float) -> int:
-    """Sınır boyunca tekrarlanan işaretlerin (MarkerLine) boyunu ve aralığını ``oran`` ile çarpar."""
-    from qgis.core import QgsMarkerLineSymbolLayer, QgsRenderContext
+    """Sınır boyunca tekrarlanan yazı tipi gliflerinin (MarkerLine > FontMarker) boyunu ve aralığını ``oran`` ile
+    çarpar. Katalogdan gelen resimli dişliler (RasterMarker) olduğu gibi kalır."""
+    from qgis.core import QgsFontMarkerSymbolLayer, QgsMarkerLineSymbolLayer, QgsRenderContext
     if renderer is None:
         return 0
     if isinstance(renderer, QgsRuleBasedRenderer):
@@ -458,7 +460,9 @@ def sinir_isaretini_kucult(renderer, oran: float) -> int:
     for sembol in semboller:
         for i in range(sembol.symbolLayerCount()):
             sl = sembol.symbolLayer(i)
-            if isinstance(sl, QgsMarkerLineSymbolLayer) and sl.subSymbol() is not None:
+            alt = sl.subSymbol() if isinstance(sl, QgsMarkerLineSymbolLayer) else None
+            if alt is not None and alt.symbolLayerCount() and all(
+                    isinstance(alt.symbolLayer(j), QgsFontMarkerSymbolLayer) for j in range(alt.symbolLayerCount())):
                 sl.setInterval(sl.interval() * oran)
                 sl.subSymbol().setSize(sl.subSymbol().size() * oran)
                 n += 1
