@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.18.0] - 2026-12-14
+
+### Eklendi
+- **Veritabanını onar ve içe aktar (Veritabanı > 3; `core/plan_onar.py`, `maptools/plan_onar_penceresi.py`):** öğrencilerin gönderdiği eski, elle birleştirilmiş ya da bozulmuş plan GeoPackage'ları artık elle onarılmaz. Seçilen şemanın (birleşik ya da resmî MPYY 1.1.7) boş veritabanı *Veritabanını oluştur* ile aynı biçimde (katalog, formlar, stiller, ölçek kaydı) kurulur ve dosyanın verisi `plan_birlestir.tara` tek dosya kipinde onarılarak yazılır: boş ve geçersiz geometri, çok parçalı nesne, birebir kopya, çift aks, ada kenarından dönmüş sahte aks, türü fonksiyonuyla uyuşmayan nesne, `layer`/`path` kalıntı sütunları, eksik sütunlar ve ölçek kaydı.
+  - Türü boşalmış nesnenin fonksiyonu güncel katalogda yoksa tür dosyanın kendi kataloğundan yazılır; boş üst grup ve alt sınıf katalogdan doldurulur.
+  - Hedef şema seçilebilir; dosyanınkinden farklıysa veri dönüştürülür (birleşik → resmî: her nesne `mpyy_tur` tablosuna; resmî → birleşik: tür, fonksiyon, üst grup ve alt sınıf yazılarak). Yolorta enkesiti iki yönde korunur.
+  - Onarılmış plan boş veritabanıyla aynı grup, hiyerarşi ve katman adlarıyla yüklenir; eski dosyanın katmanları projeden kaldırılır, yol ağı akslardan yeniden kurulur, bulgular *Onarım bulguları* katmanına ve `_onarim_raporu.txt` dosyasına yazılır. Kaynak dosyaya dokunulmaz (`tests/test_plan_onar_qgis.py`, 51 denetim).
+  - Sınıf dosyalarında denendi: Kasım 2026 dosyası (17 çift aks, 5 boş çizgi) ve elle birleştirilmiş sınıf planı (945 sahte aks; elle yapılan onarımla aynı sonuç).
+
+### Düzeltildi
+- **İlan edilen çalışma alanlarının (OSB, TGB, serbest bölge, endüstri bölgesi) sınır işareti 1/5.000'e uymuyordu (`core/nip_workspace.py`, `sinir_isaretini_kucult`):** e-Plan SLD'si bu sınırların glifini öteki NİP sınırlarının dört katı (60 m) verir; MPYY Studio'nun Ek-1e kataloğu (6 mm dişli, 0,3 mm kesik çizgi) uygulanamadığında 1/5.000'de 16 mm'lik glifler komşu adaların üstüne taşıyordu. Katalog uygulanamazsa glif ve aralığı öteki sınırlarla aynı boya iner; katalog dişlilerine dokunulmaz.
+- Birleştirme ve onarımda kaynak sütun adı hedeften yalnız büyük/küçük harfle ayrılıyorsa (`Ilkod` / `IlKod`) değer artık atılmaz.
+
+### Değişti
+- *Planları birleştir* Veritabanı sayfasında 4. kutu oldu; dosya içinde aynı yere iki kez çizilmiş aksı da ayıklar (önceden yalnız aksları birden çok dosyadan gelen planda).
+
+## [1.17.4] - 2026-12-14
+
+### Düzeltildi
+- **Sürükle-bırakla açılan planda fonksiyon atanmıyor, yol ve yolsuz ada kenarı adayı kapatmıyordu (`core/nip_birlesik.py`, `surukle_birak_izle`, `birlesik_dosyayi_duzenle`):** GeoPackage QGIS'e sürüklenince katmanlar dosyadaki varsayılan stille gelir. Kasım 2026 dosyalarının stilinde tür varsayılanı katalogu adıyla okur (`get_feature('nip_fonksiyon_katalogu', ...)`); katalog projede yoksa her nitelik ve geometri düzenlemesi `mpyy_tur`'u boşaltıyordu. Sürüklenen birleşik plan dosyası artık kaldırılıp `load_birlesik_layers` ile (grup, katman adları, katalog tabloları, kimlikle bağlı varsayılanlar, ada kenarı koruması) yeniden açılır; türü boşalmış nesneler dosyanın kataloğundan onarılır (`katalogdan_tur_onar`). Aynı dosya ikinci kez sürüklenirse yalnız kopya kaldırılır; proje dosyasından açılan düzgün katmanlara dokunulmaz, sürüklenip kaydedilmiş (katalog bağı kopuk) projeler açılınca düzelir; kaydedilmemiş düzenleme varsa katman kaldırılmaz (`tests/test_surukle_birak_qgis.py`).
+
 ## [1.17.3] - 2026-12-13
 
 ### Değişti

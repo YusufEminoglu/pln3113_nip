@@ -1663,7 +1663,31 @@
                 <li>Aktarım her zaman tam stille yapılır; hızlı çizim açıksa pencere kapanınca sade görünüme dönülür.</li>
             </ul>
 
-            <h4 id="t-birlestir">3. Planları birleştir: ayrı dosyalarda çizilen planı tek dosyada toplamak</h4>
+            <h4 id="t-onar">3. Veritabanını onar ve içe aktar: plan dosyasını temiz veritabanına taşımak</h4>
+            <p>
+                Eski bir eklenti sürümüyle kurulmuş, QGIS ile elle birleştirilmiş, sürüklenip bırakılarak açılmış ya da düzenlerken bozulmuş
+                bir plan dosyası yerinde yamanmaz. <kbd>Veritabanını onar ve içe aktar…</kbd> seçilen şemanın boş veritabanını
+                <kbd>Veritabanını oluştur</kbd> ile aynı biçimde (katalog, formlar, stiller, ölçek kaydı) yeniden kurar ve planın verisini
+                onararak bu veritabanına aktarır. Kaynak dosyaya dokunulmaz; onarılmış plan yeni bir dosyaya yazılır.
+            </p>
+            <ol class="step-list">
+                <li><em>Plan dosyası</em> kutusuna onarılacak GeoPackage'ı seçin; projede açık plan kendiliğinden gelir. Dosya projede açıksa kaydedilmemiş düzenlemeler de okunur.</li>
+                <li><em>Veritabanı türü</em> listesinde dosyanın kendi şeması seçili gelir. <em>Birleşik MPYY</em> ya da <em>Resmî MPYY 1.1.7</em> seçebilirsiniz; öteki şema seçilirse veri o şemaya dönüştürülür. Birleşikten resmîye her nesne kendi MPYY tablosuna gider, fonksiyonu seçilmemiş nesne alınmaz; resmîden birleşiğe her tablo alan, çizgi ya da nokta katmanına türü ve fonksiyonuyla yazılır. Yol aksının enkesiti iki yönde de korunur.</li>
+                <li><em>Onarılmış plan</em> kutusuna dosyanın yanında <code>&lt;plan&gt;_onarilmis.gpkg</code> önerilir. Bu adla dosya varsa yazılmaz.</li>
+                <li><kbd>Tara</kbd> dosyayı okur ve bulguları listeler (hata, uyarı, düzeltildi, not). Bir satırı seçince harita bulgunun yerine yaklaşır.</li>
+                <li><kbd>Onar ve içe aktar</kbd> onarılmış planı yazar. İşaretler açıkken eski dosyanın katmanları projeden kaldırılır, onarılmış plan boş veritabanındaki grup, hiyerarşi ve katman adlarıyla yüklenir ve yol ağı akslardan yeniden kurulur. Büyük planda yol ağının kurulması birkaç dakika sürebilir.</li>
+            </ol>
+            <p>
+                Tarama <em>Planları birleştir</em> ile aynı onarımları tek dosyada yapar: boş ve geçersiz geometri, tek parçalı tabloya gidecek
+                çok parçalı nesne, birebir kopya nesne, aynı yere iki kez çizilmiş aks, ada kenarından yol ortasına dönmüş sahte aks, türü
+                fonksiyonuyla uyuşmayan nesne, yol fonksiyonu yazılmış ada kenarı. QGIS birleştirmesinin bıraktığı <code>layer</code> ve
+                <code>path</code> sütunları atılır, eski sürümde eksik kalan sütunlar açılır, <code>AdaNo</code> gibi sonradan açılmış sütunlar
+                korunur. Türü boşalmış nesnenin fonksiyonu bu sürümün kataloğunda yoksa tür dosyanın kendi kataloğundan yazılır; boş üst
+                grup ve alt sınıf fonksiyondan doldurulur. Ölçek kaydı olmayan eski dosyalar 1/5.000 sayılır. Bulgular onarılmış planın
+                <em>Onarım bulguları</em> katmanına ve dosyanın yanına <code>&lt;plan&gt;_onarilmis_onarim_raporu.txt</code> metin raporuna yazılır.
+            </p>
+
+            <h4 id="t-birlestir">4. Planları birleştir: ayrı dosyalarda çizilen planı tek dosyada toplamak</h4>
             <p>
                 Büyük bir plan (1/5.000, 1/10.000 ya da 1/25.000) parça parça ayrı GeoPackage dosyalarında çizildiyse
                 <kbd>Planları birleştir…</kbd> bu dosyaları tek planda toplar. Dosyalar aynı veritabanı türünde olmalıdır: hepsi birleşik

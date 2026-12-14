@@ -1085,6 +1085,7 @@ def baglantilari_coz() -> None:
         kayit.clear()
     _LEJANT_IZLENEN.clear()
     _KORUNAN_KATMANLAR.clear()
+    _proje_temizlendi()
 
 
 def _eklenti_gitti() -> bool:
@@ -1442,6 +1443,229 @@ def form_baglantilarini_izle(project: QgsProject | None = None) -> None:
         _katman_eklendi(lyr)
 
 
+# ---------------------------------------------------------------------------
+# Sürükle-bırak: birleşik plan dosyası eklentinin düzeniyle açılır
+# ---------------------------------------------------------------------------
+# GeoPackage QGIS'e sürüklenince katmanlar dosyadaki varsayılan stille gelir. O stilin tür ve kod varsayılanları
+# katalogu adıyla okur (get_feature('nip_fonksiyon_katalogu', ...)); katalog tablosu projede o adla yoksa her
+# değişiklik mpyy_tur'u boşaltır: fonksiyon yazılır ama ada boyanmaz, yol ve ada kenarı yol motoruna görünmez.
+# Sürüklenen dosya bu yüzden kaldırılıp "Birleşik veritabanı" yüklemesiyle (grup, katman adları, katalog
+# tabloları, kimlikle bağlı varsayılanlar, ada kenarı koruması) yeniden açılır.
+YUKLEME_PROPERTY = "nip/birlesik_yukleme"
+_YUKLENIYOR = [0]
+_BEKLEYEN: dict = {}  # layerWasAdded ile gelen, düzene alınacak birleşik katman kimlikleri
+_OKUMADA: dict = {}  # proje dosyası okunurken gelenler: readProject'te süzülür
+_OKUNUYOR = [False]  # layerLoaded(0, n) ile başlar; readProject / cleared ile biter
+
+
+def _birlesik_tablo_mu(layer) -> bool:
+    if not isinstance(layer, QgsVectorLayer) or layer.providerType() != "ogr":
+        return False
+    gpkg, tablo = _gpkg_ve_tablo(layer.source())
+    return gpkg.lower().endswith(".gpkg") and tablo in {s["tablo"] for s in SINIFLAR.values()}
+
+
+def katalog_bagli_mi(layer, project: QgsProject | None = None) -> bool:
+    """Tür varsayılanının okuduğu katalog katmanı projede var mı (kimliğiyle ya da adıyla)."""
+    project = project or QgsProject.instance()
+    i = layer.fields().indexOf(TUR)
+    ifade = layer.defaultValueDefinition(i).expression() if i >= 0 else ""
+    m = re.search(r"get_feature\(\s*'((?:[^']|'')+)'", ifade or "")
+    if m is None:
+        return True
+    ad = m.group(1).replace("''", "'")
+    return project.mapLayer(ad) is not None or bool(project.mapLayersByName(ad))
+
+
+def _eklentinin(layer, project: QgsProject) -> bool:
+    """Eklentinin yüklemesinden gelen katman: işaretli ya da (işaretten önceki sürümler) birleşik grubunda."""
+    if layer.customProperty(YUKLEME_PROPERTY):
+        return True
+    grup = project.layerTreeRoot().findGroup(GROUP_NAME)
+    return grup is not None and grup.findLayer(layer.id()) is not None
+
+
+def _surukle_birak_eklendi(layer) -> None:
+    if _YUKLENIYOR[0] or _eklenti_gitti() or not _birlesik_tablo_mu(layer):
+        return
+    with contextlib.suppress(RuntimeError):
+        if layer.customProperty(YUKLEME_PROPERTY):
+            return
+        if _OKUNUYOR[0]:
+            _OKUMADA[layer.id()] = True
+            return
+        _beklet(layer.id())
+
+
+def _beklet(lid: str) -> None:
+    if not _BEKLEYEN:
+        QTimer.singleShot(0, _bekleyenleri_duzenle)  # QGIS bırakma işini bitirince bir kez
+    _BEKLEYEN[lid] = True
+
+
+def _katman_okunuyor(i: int, n: int) -> None:
+    if n > 0 and i < n:
+        _OKUNUYOR[0] = True
+
+
+def _proje_okundu(*_a) -> None:
+    """Proje dosyasından gelen katmanlar olduğu gibi kalır; yalnız katalog bağı kopuk olanlar (sürüklenip
+    kaydedilmiş proje) düzene alınır."""
+    _OKUNUYOR[0] = False
+    project = QgsProject.instance()
+    kimlikler = list(_OKUMADA)
+    _OKUMADA.clear()
+    for lid in kimlikler:
+        lyr = project.mapLayer(lid)
+        if lyr is not None and not _eklentinin(lyr, project) and not katalog_bagli_mi(lyr, project):
+            _beklet(lid)
+
+
+def _proje_temizlendi() -> None:
+    _OKUNUYOR[0] = False
+    _OKUMADA.clear()
+    _BEKLEYEN.clear()
+
+
+def _bekleyenleri_duzenle() -> None:
+    kimlikler = list(_BEKLEYEN)
+    _BEKLEYEN.clear()
+    if _eklenti_gitti():
+        return
+    project = QgsProject.instance()
+    dosyalar: dict = {}
+    for lid in kimlikler:
+        lyr = project.mapLayer(lid)
+        if lyr is not None:
+            gpkg = _gpkg_ve_tablo(lyr.source())[0]
+            dosyalar.setdefault(os.path.normcase(os.path.realpath(gpkg)), (gpkg, []))[1].append(lid)
+    for gpkg, lidler in dosyalar.values():
+        try:
+            sonuc = birlesik_dosyayi_duzenle(gpkg, project, lidler)
+        except Exception as exc:  # noqa: BLE001 — öğrenci katmanları elle açılmış haliyle çalışmaya devam eder
+            sonuc = {"uyari": f"Plan dosyası eklentinin düzenine alınamadı: {exc}"}
+        with contextlib.suppress(Exception):
+            from qgis.utils import iface
+            if iface is not None and iface.messageBar() is not None and sonuc:
+                if sonuc.get("uyari"):
+                    iface.messageBar().pushWarning("PLN3113", sonuc["uyari"])
+                else:
+                    iface.messageBar().pushSuccess("PLN3113", sonuc["mesaj"])
+
+
+def birlesik_dosyayi_duzenle(gpkg: str, project: QgsProject | None = None, yeni: list | None = None) -> dict | None:
+    """Elle (sürükle-bırak, Katman Ekle) açılmış birleşik plan dosyasını eklentinin düzenine alır: dosyanın
+    elle açılmış plan ve katalog katmanları kaldırılır, dosya load_birlesik_layers ile yeniden açılır, katalog
+    bağı kopukken türü boşalmış nesneler katalogdan onarılır. Dosya zaten eklentiyle açıksa yalnız elle
+    eklenen kopyalar kaldırılır. Kaydedilmemiş düzenleme varsa dokunulmaz.
+
+    Dönüş: None (birleşik plan dosyası değil) ya da {"mesaj"} / {"uyari"}; "onarilan": {sınıf: sayı}.
+    """
+    project = project or QgsProject.instance()
+    gpkg = str(Path(gpkg).resolve())
+    if not QgsVectorLayer(f"{gpkg}|layername={KATALOG}", KATALOG, "ogr").isValid():
+        return None
+    tablolar = {s["tablo"] for s in SINIFLAR.values()} | set(_KATALOG_TABLOLARI)
+    ayni = []
+    for lyr in project.mapLayers().values():
+        if isinstance(lyr, QgsVectorLayer) and lyr.providerType() == "ogr":
+            yol, tablo = _gpkg_ve_tablo(lyr.source())
+            if tablo in tablolar and _ayni_dosya(yol, gpkg):
+                ayni.append(lyr)
+    yeni = set(yeni or ())
+    acik = [lyr for lyr in ayni if lyr.id() not in yeni and _eklentinin(lyr, project)]
+    kaldir = [lyr for lyr in ayni if not _eklentinin(lyr, project)]
+    if any(lyr.isEditable() and lyr.isModified() for lyr in kaldir):
+        return {"uyari": "Planın kaydedilmemiş düzenlemeleri var; katmanlar eklentinin düzenine alınmadı. "
+                         "Düzenlemeleri kaydedin, katmanları projeden kaldırıp dosyayı yeniden sürükleyin."}
+    ad = Path(gpkg).name
+    if acik:
+        _katmanlari_kaldir(kaldir, project)
+        return {"mesaj": f"{ad} zaten eklentinin düzeniyle açık; sürüklenen kopya kaldırıldı."}
+    _katmanlari_kaldir(kaldir, project)
+    yuklenen = load_birlesik_layers(gpkg, project)
+    onarilan = katalogdan_tur_onar(yuklenen)
+    mesaj = f"{ad} eklentinin düzeniyle açıldı (Birleşik veritabanı)."
+    if any(onarilan.values()):
+        mesaj += (f" Türü boşalmış {sum(onarilan.values())} nesne katalogdan onarıldı"
+                  + ("; yol ağı için Plan Çiz > Yol Ağını Onar'a basın." if onarilan.get("cizgi") else "."))
+    return {"mesaj": mesaj, "onarilan": onarilan}
+
+
+def _katmanlari_kaldir(katmanlar: list, project: QgsProject) -> None:
+    """Katmanları kaldırır; bırakmada QGIS'in açtığı, boş kalan grupları da siler."""
+    kok = project.layerTreeRoot()
+    gruplar = []
+    for lyr in katmanlar:
+        dugum = kok.findLayer(lyr.id())
+        ust = dugum.parent() if dugum is not None else None
+        if ust is not None and ust is not kok and ust not in gruplar:
+            gruplar.append(ust)
+    project.removeMapLayers([lyr.id() for lyr in katmanlar])
+    for grup in gruplar:
+        with contextlib.suppress(RuntimeError):
+            if not grup.children() and grup.parent() is not None:
+                grup.parent().removeChildNode(grup)
+
+
+def katalogdan_tur_onar(katmanlar: dict) -> dict:
+    """Fonksiyonu olup türü boş nesnelerin türü, kod alanları ve boş üst grup / alt sınıfı dosyanın kendi
+    katalogundan yazılır (doğrudan veri sağlayıcıya). Dönüş: {sınıf: onarılan sayı}."""
+    katalog = next((k for k in katmanlar.values() if isinstance(k, QgsVectorLayer)
+                    and _gpkg_ve_tablo(k.source())[1] == KATALOG), None)
+    if katalog is None:
+        return {}
+    satirlar = {f["anahtar"]: f for f in katalog.getFeatures()}
+    sonuc = {}
+    for lyr in katmanlar.values():
+        sinif = lyr.customProperty(SINIF_PROPERTY) if isinstance(lyr, QgsVectorLayer) else None
+        if sinif not in SINIFLAR:
+            continue
+        alanlar = lyr.fields()
+        fi, ti = alanlar.indexOf(FONK), alanlar.indexOf(TUR)
+        if fi < 0 or ti < 0:
+            continue
+        degisiklik = {}
+        okunan = [i for i in (fi, ti, alanlar.indexOf(UST), alanlar.indexOf(ALT)) if i >= 0]
+        # Bayrak önce: setFlags(NoGeometry) sonradan verilirse alt kümeyi siler, Kontrol her nesnede hesaplanır.
+        istek = QgsFeatureRequest().setFlags(REQ_NO_GEOMETRY).setSubsetOfAttributes(okunan)
+        for f in lyr.getFeatures(istek):
+            if _bos_metin(f[fi]) or not _bos_metin(f[ti]):
+                continue
+            s = satirlar.get(f"{f[fi]}|{sinif}")
+            if s is None or _bos_metin(s["mpyy_tur"]):
+                continue
+            yaz = {ti: s["mpyy_tur"]}
+            for ad, kaynak in ((UST, "detay_sinifi"), (ALT, "detay_alt_sinifi")):
+                i = alanlar.indexOf(ad)
+                if i >= 0 and _bos_metin(f[i]) and not _bos_metin(s[kaynak]):
+                    yaz[i] = s[kaynak]
+            with contextlib.suppress(ValueError, TypeError):
+                for ad, kod in json.loads(s["kosullar"] or "{}").items():
+                    if alanlar.indexOf(ad) >= 0:
+                        yaz[alanlar.indexOf(ad)] = kod
+            degisiklik[f.id()] = yaz
+        if degisiklik:
+            lyr.dataProvider().changeAttributeValues(degisiklik)
+            lyr.reload()
+            lyr.triggerRepaint()
+        sonuc[sinif] = len(degisiklik)
+    return sonuc
+
+
+def _bos_metin(v) -> bool:
+    return _bos_deger(v) or str(v).strip() == ""
+
+
+def surukle_birak_izle(project: QgsProject | None = None) -> None:
+    """Eklenti açıkken projeye elle eklenen birleşik plan dosyası eklentinin düzenine alınır."""
+    project = project or QgsProject.instance()
+    _bagla(project.layerWasAdded, _surukle_birak_eklendi)
+    _bagla(project.layerLoaded, _katman_okunuyor)
+    _bagla(project.readProject, _proje_okundu)
+    _bagla(project.cleared, _proje_temizlendi)
+
+
 def form_stillerini_yenile(path: str) -> int:
     """Bir birleşik GeoPackage'ın varsayılan form ve stillerini eklentinin güncel tanımıyla yeniden
     yazar (create_birlesik_workspace'teki gibi); tablolar o dosyanın kendisine bağlanır. Kopyalanmış ya
@@ -1496,6 +1720,14 @@ def birlesik_katmanlarini_izle(project: QgsProject | None = None) -> int:
 # Yükleme
 # ---------------------------------------------------------------------------
 def load_birlesik_layers(path: str, project: QgsProject | None = None, olcek: int | None = None, **kwargs) -> dict:
+    _YUKLENIYOR[0] += 1  # kendi eklediği katmanlar sürükle-bırak düzenine girmez
+    try:
+        return _load_birlesik_layers(path, project, olcek)
+    finally:
+        _YUKLENIYOR[0] -= 1
+
+
+def _load_birlesik_layers(path: str, project: QgsProject | None, olcek: int | None) -> dict:
     from .plan_olcegi import VARSAYILAN_OLCEK, gpkg_olcegi, olcek_gecerli, proje_olcegi_yaz
     project = project or QgsProject.instance()
     gpkg = str(Path(path).resolve())
@@ -1537,6 +1769,8 @@ def load_birlesik_layers(path: str, project: QgsProject | None = None, olcek: in
     if secili_olcek != VARSAYILAN_OLCEK or olcek is not None:
         proje_olcegi_yaz(secili_olcek, project, kirli_koru=True)
     loaded.update(tablolar_k)
+    for lyr in loaded.values():
+        lyr.setCustomProperty(YUKLEME_PROPERTY, "eklenti")
     return {lyr.name(): lyr for lyr in loaded.values()}
 
 

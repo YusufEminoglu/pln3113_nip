@@ -136,6 +136,7 @@ class TaramaSonucu:
     krs: QgsCoordinateReferenceSystem | None
     sablonlar: dict         # tablo -> (QgsFields, wkbType) MPYY dışı tabloların ilk kaynaktaki şeması
     ayarlar: Ayarlar
+    islem: str = "birlestirme"  # "onarim": tek dosya yeni veritabanına onarılarak aktarılır (plan_onar)
 
     def sayilar(self) -> dict:
         out = {s: 0 for s in SEVIYE_SIRASI}
@@ -633,9 +634,9 @@ def _dizin(rs: list):
 
 
 def _aks_denetimi(kayitlar: dict, sema: str, kaynaklar: list, bulgular: _Bulgular, oran: float, ayar: Ayarlar):
-    """Dosyalar arasında aynı yere çizilmiş akslar ve dikişte açık kalan aks uçları."""
+    """Aynı yere iki kez çizilmiş akslar (dosyada ve dosyalar arasında) ve dikişte açık kalan aks uçları."""
     akslar = _akslar(kayitlar, sema)
-    if len({r.kaynak for r in akslar}) < 2:
+    if not akslar:
         return
     tablo = "nip_cizgi" if any(r.tablo == "nip_cizgi" for r in akslar) else "Yolorta"
     ayni, ortusen = AYNI_AKS * oran, ORTUSME_BOYU * oran
@@ -850,10 +851,11 @@ def _birim_denetimi(kayitlar: dict, kaynaklar: list, bulgular: _Bulgular):
                       "birleşik planda birimleri yeniden numaralandırın.", "", "pln_planlama_birimi")
 
 
-def tara(yollar: list, ayar: Ayarlar | None = None, project=None) -> TaramaSonucu:
+def tara(yollar: list, ayar: Ayarlar | None = None, project=None, onarim: bool = False) -> TaramaSonucu:
     """Seçilen plan dosyalarını tarar; düzeltilebilenleri bellekte düzeltir. Kaynak dosyalara yazılmaz.
 
-    Listede üstteki dosya önceliklidir: ölçü şema, ölçek ve KRS ondan alınır; çakışmada onun nesnesi kalır."""
+    Listede üstteki dosya önceliklidir: ölçü şema, ölçek ve KRS ondan alınır; çakışmada onun nesnesi kalır.
+    ``onarim``: tek dosya onarılır (plan_onar); "en az iki dosya" uyarısı verilmez."""
     from .nip_workspace import SCHEMA_BIRLESIK
     ayar = ayar or Ayarlar()
     project = project or QgsProject.instance()
@@ -886,14 +888,15 @@ def tara(yollar: list, ayar: Ayarlar | None = None, project=None) -> TaramaSonuc
         _plan_siniri(kayitlar, sema, kaynaklar, bulgular, oran, ayar)
         _birim_denetimi(kayitlar, kaynaklar, bulgular)
     acik = [k for k in kaynaklar if not k.disarida]
-    if len(acik) < 2:
+    if len(acik) < (1 if onarim else 2):
         bulgular.ekle(UYARI if acik else HATA, "Dosya", "Birleştirmek için aynı şemada en az iki plan dosyası "
                       "(ya da QGIS ile elle birleştirilmiş, layer sütunlu tek dosya) gerekir; taranabilen dosya "
                       f"sayısı {len(acik)}.", "")
     bulgular.sort(key=lambda b: (SEVIYE_SIRASI.get(b["seviye"], 9)))
     for k in kaynaklar:
         k.tablolar = {}  # katmanlar bırakılır: kaynak GeoPackage'lar açık kalmaz (Windows dosyayı kilitler)
-    return TaramaSonucu(kaynaklar, list(bulgular), kayitlar, sema, olcek, krs, sablonlar, ayar)
+    return TaramaSonucu(kaynaklar, list(bulgular), kayitlar, sema, olcek, krs, sablonlar, ayar,
+                        "onarim" if onarim else "birlestirme")
 
 
 # ---------------------------------------------------------------------------
@@ -932,10 +935,11 @@ def _rapor_yaz(yol: str, sonuc: TaramaSonucu, ctx) -> None:
 
 def rapor_metni(sonuc: TaramaSonucu, cikti: str | None = None) -> str:
     s = sonuc.sayilar()
-    satirlar = [f"Plan birleştirme raporu - {datetime.now():%d.%m.%Y %H:%M}"]
+    onarim = sonuc.islem == "onarim"
+    satirlar = [f"Plan {'onarım' if onarim else 'birleştirme'} raporu - {datetime.now():%d.%m.%Y %H:%M}"]
     if cikti:
-        satirlar.append(f"Birleşik plan: {cikti}")
-    satirlar.append("Kaynak dosyalar (öncelik sırasıyla):")
+        satirlar.append(f"{'Onarılmış' if onarim else 'Birleşik'} plan: {cikti}")
+    satirlar.append("Kaynak dosya:" if onarim else "Kaynak dosyalar (öncelik sırasıyla):")
     for i, k in enumerate(sonuc.kaynaklar, 1):
         durum = "alınmadı" if k.disarida else f"{sum(k.sayilar.values())} kayıt"
         satirlar.append(f"  {i}. {k.yol}" + (f" [{k.ad.rsplit(' / ', 1)[-1]}]" if k.parca is not None else "")
@@ -1010,14 +1014,14 @@ def _birlestir_yaz(sonuc: TaramaSonucu, cikti: str, krs, ctx) -> dict:
             lyr.updateFields()
             eklenen_sutun[tablo] = [a.name() for a in eklenecek]
         alanlar = lyr.fields()
-        dizinler = {alanlar.at(i).name(): i for i in range(alanlar.count())}
+        dizinler = {alanlar.at(i).name().lower(): i for i in range(alanlar.count())}
         cok = lyr.isSpatial() and QgsWkbTypes.isMultiType(lyr.wkbType())
         nesneler = []
         for r in alinan:
             f = QgsFeature(alanlar)
             degerler = [None] * alanlar.count()
             for ad, v in r.nitelik.items():
-                i = dizinler.get(ad)
+                i = dizinler.get(ad.lower())  # GeoPackage sütun adları büyük/küçük harf duyarsız (Ilkod / IlKod)
                 if i is not None and ad.lower() != "fid":
                     degerler[i] = v
             f.setAttributes(degerler)
@@ -1035,7 +1039,7 @@ def _birlestir_yaz(sonuc: TaramaSonucu, cikti: str, krs, ctx) -> dict:
     bulgular = _Bulgular(sonuc.krs)
     turetilmis = sum(1 for t, rs in sonuc.kayitlar.items() for r in rs if r.alindi and (
         t in ("DigerYolNesneleri", "AdaKenari") or r.nitelik.get("mpyy_tur") in ("DigerYolNesneleri", "AdaKenari")))
-    if turetilmis:
+    if turetilmis and sonuc.islem != "onarim":
         bulgular.ekle(NOT, "Yol platformu", f"Yol platformu ve ada kenarları ({turetilmis} nesne) her dosyadan olduğu "
                       "gibi alındı; dikişlerde üst üste binebilir. Yol Ağını Onar bunları akslardan yeniden kurar.", "")
     for t, adlar_ in eklenen_sutun.items():
@@ -1043,7 +1047,8 @@ def _birlestir_yaz(sonuc: TaramaSonucu, cikti: str, krs, ctx) -> dict:
                       f"({', '.join(adlar_[:6])}).", "", t)
     sonuc.bulgular.extend(bulgular)
     _rapor_yaz(cikti, sonuc, ctx)
-    rapor = os.path.splitext(cikti)[0] + "_birlestirme_raporu.txt"
+    rapor = os.path.splitext(cikti)[0] + ("_onarim_raporu.txt" if sonuc.islem == "onarim"
+                                          else "_birlestirme_raporu.txt")
     with open(rapor, "w", encoding="utf-8") as fh:
         fh.write(rapor_metni(sonuc, cikti))
     return {"cikti": cikti, "rapor": rapor, "tablolar": yazilan}
@@ -1063,7 +1068,8 @@ def projedeki_oteki_planlar(cikti: str, project=None) -> list:
     return sorted(out)
 
 
-def birlesik_plani_yukle(cikti: str, project=None, onar: bool = True) -> dict:
+def birlesik_plani_yukle(cikti: str, project=None, onar: bool = True,
+                         rapor_adi: str = "Birleştirme bulguları") -> dict:
     """Birleşik planı projeye yükler; ``onar`` ise yol ağını akslardan baştan kurar (Yol Ağını Onar): dikişlerde
     platform, kavşak ve ada kenarları yeniden üretilir.
 
@@ -1073,7 +1079,7 @@ def birlesik_plani_yukle(cikti: str, project=None, onar: bool = True) -> dict:
     from .nip_workspace import load_nip_layers
     project = project or QgsProject.instance()
     katmanlar = load_nip_layers(cikti, project=project)
-    rapor = _stilsiz(f"{cikti}|layername={RAPOR_TABLOSU}", "Birleştirme bulguları")
+    rapor = _stilsiz(f"{cikti}|layername={RAPOR_TABLOSU}", rapor_adi)
     if rapor.isValid() and rapor.featureCount():
         project.addMapLayer(rapor)
     sonuc, atlandi = None, None
