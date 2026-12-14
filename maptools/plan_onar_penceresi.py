@@ -175,9 +175,10 @@ class PlanOnarPenceresi(PlanBirlestirPenceresi):
     def _kaynak_degisti(self) -> None:
         from ..core.nip_workspace import detect_nip_schema
         yol = self.kaynak.text().strip()
-        if yol == self._son_kaynak:
+        norm = os.path.normcase(os.path.abspath(yol)) if yol else ""
+        if norm == self._son_kaynak:
             return  # odak değişti, yol aynı: seçilen şema korunur
-        self._son_kaynak = yol
+        self._son_kaynak = norm
         self.lbl_kaynak_sema.setText("")
         if yol and os.path.isfile(yol):
             try:
