@@ -4,7 +4,7 @@ qgisMinimumVersion=3.22
 plugin_dependencies=MPYY Studio
 qgisMaximumVersion=4.99
 description=Turkish-language studio for 1/5000 master plans (Nazım İmar Planı) in Turkey: population and MPYY amenity standards, DOP land readjustment, urban morphology, space syntax and accessibility.
-version=1.17.4
+version=1.18.0
 author=Geophilo
 email=yusuf.eminoglu@deu.edu.tr
 about=PLN3113 NİP ve Kentsel Analiz Stüdyosu, 1/5000 Nazım İmar Planı çalışmasının analiz ve hesap yükünü tek bir panelde toplar. MPYY normlarına, 3194 sayılı İmar Kanunu 18. maddeye ve PlanX kentsel analitik motoruna dayanır; şehir planlama stüdyoları, öğrenciler ve araştırmacılar için hazırlanmıştır.
@@ -23,6 +23,7 @@ hasProcessingProvider=yes
 license=GPL-2.0-or-later
 icon=icons/icon.png
 changelog=
+    1.18.0 - Veritabanını onar ve içe aktar (Veritabanı > 3): öğrencinin plan GeoPackage'ı yerinde yamanmaz; seçilen şemanın (birleşik ya da resmî MPYY) boş veritabanı Veritabanını oluştur ile aynı biçimde yeniden kurulur, plan verisi onarılarak aktarılır (geçersiz ve boş geometri, kopya nesne, çift ve sahte aks, türü boşalmış nesne, eski katalog adları, QGIS birleştirme kalıntısı sütunlar, eksik sütun ve ölçek kaydı). Şema değiştirilebilir: birleşikten resmîye, resmîden birleşiğe. Onarılmış plan boş veritabanındaki grup ve katman adlarıyla yüklenir, eski dosyanın katmanları kaldırılır, yol ağı akslardan yeniden kurulur; kaynak dosyaya dokunulmaz. Planları birleştir artık dosya içinde aynı yere iki kez çizilmiş aksı da ayıklar.
     1.17.4 - Düzeltme: plan GeoPackage dosyası QGIS'e sürüklenip bırakılınca katmanlar eski kayıtlı stille açılıyor, fonksiyon kataloğu projede olmadığından her düzenleme MPYY nesne türünü siliyordu: fonksiyon "verildi" ama ada boyanmıyor, yeniden çizilen yol ve yolsuz ada kenarı adayı kapatmıyordu. Sürüklenen birleşik plan dosyası artık Birleşik veritabanı yüklemesinin düzeniyle (grup, katman adları, katalog tabloları) yeniden açılır; türü silinmiş nesneler katalogdan onarılır. Sürüklenip kaydedilmiş projeler de açılınca düzelir.
     1.17.3 - Nüfus projeksiyonu, dağıtım ve kırılganlık araçlarının yardım metinleri, panel alt yazısı ve belgeleri sadeleştirildi; yöntem kaynakları (UNDRR, OECD/JRC) korunur.
     1.17.2 - Düzeltme: 1.17.1'deki kendiliğinden ölçek düzeltmesi, ölçek desteğinden (1.15.4) önce kurulan plan dosyalarında çalışmıyordu; bu dosyalarda ölçek kaydı yoktu. Kaydı olmayan plan dosyaları artık 1/5.000 sayılır (o sürümlerde yalnız bu ölçek vardı): 1/25.000'e kaymış eski planlar açılınca 1/5.000'e döner.
