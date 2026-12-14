@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Onarılmış plan boş veritabanıyla aynı grup, hiyerarşi ve katman adlarıyla yüklenir; eski dosyanın katmanları projeden kaldırılır, yol ağı akslardan yeniden kurulur, bulgular *Onarım bulguları* katmanına ve `_onarim_raporu.txt` dosyasına yazılır. Kaynak dosyaya dokunulmaz (`tests/test_plan_onar_qgis.py`, 51 denetim).
   - Sınıf dosyalarında denendi: Kasım 2026 dosyası (17 çift aks, 5 boş çizgi) ve elle birleştirilmiş sınıf planı (945 sahte aks; elle yapılan onarımla aynı sonuç).
 
+### Düzeltildi
+- **İlan edilen çalışma alanlarının (OSB, TGB, serbest bölge, endüstri bölgesi) sınır işareti 1/5.000'e uymuyordu (`core/nip_workspace.py`, `sinir_isaretini_kucult`):** e-Plan SLD'si bu sınırların glifini öteki NİP sınırlarının dört katı (60 m) verir; MPYY Studio'nun Ek-1e kataloğu (6 mm dişli, 0,3 mm kesik çizgi) uygulanamadığında 1/5.000'de 16 mm'lik glifler komşu adaların üstüne taşıyordu. Katalog uygulanamazsa glif ve aralığı öteki sınırlarla aynı boya iner; katalog dişlilerine dokunulmaz.
+- Birleştirme ve onarımda kaynak sütun adı hedeften yalnız büyük/küçük harfle ayrılıyorsa (`Ilkod` / `IlKod`) değer artık atılmaz.
+
 ### Değişti
 - *Planları birleştir* Veritabanı sayfasında 4. kutu oldu; dosya içinde aynı yere iki kez çizilmiş aksı da ayıklar (önceden yalnız aksları birden çok dosyadan gelen planda).
 

@@ -109,14 +109,13 @@ def _kaynak_katalogu(yol: str) -> dict:
     """Dosyanın kendi fonksiyon kataloğu: "fonksiyon|sınıf" -> satır (eski sürümün adlarıyla)."""
     import sqlite3
     from pathlib import Path
-    from .nip_birlesik import KATALOG
     try:
         con = sqlite3.connect(f"{Path(yol).resolve().as_uri()}?mode=ro", uri=True, timeout=5)
     except sqlite3.Error:
         return {}
     try:
         con.row_factory = sqlite3.Row
-        return {r["anahtar"]: dict(r) for r in con.execute(f'SELECT * FROM "{KATALOG}"')}
+        return {r["anahtar"]: dict(r) for r in con.execute('SELECT * FROM "nip_fonksiyon_katalogu"')}
     except sqlite3.Error:
         return {}
     finally:
