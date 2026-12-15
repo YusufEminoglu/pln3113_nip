@@ -986,7 +986,7 @@
       </ul>
 
       <h3>Panel ve Processing</h3>
-      <p>Eklenti iki arayüz sunar. Panel (dock), solda on bir sayfalık bir gezinme çubuğuyla adım adım bir stüdyo akışı verir: planı çizmek için <em>Plan Çiz</em> sayfası (bkz. <a href="#t-plan-ciz">Bölüm 0.4</a>), üç senaryonun donatı kıyası için <em>Ek-2 Kıyas</em> sayfası (bkz. <a href="#t-ek2">Bölüm 0.9</a>) kullanılır; her sayfanın adım adım anlatımı <a href="#t-bolum0">Bölüm 0</a>'dadır. Processing araç kutusu aynı hesapları parametrik algoritmalar olarak açar; işlemler bir model içinde zincirlenebilir ve aynı parametrelerle yeniden çalıştırılabilir.</p>
+      <p>Eklenti iki arayüz sunar. Panel (dock), solda on bir sayfalık bir gezinme çubuğuyla adım adım bir stüdyo akışı verir: planı çizmek için <em>Plan Çiz</em> sayfası (bkz. <a href="#t-plan-ciz">Bölüm 0.4</a>), mevcut durum, meri plan ve revizyonun donatı kıyası için <em>Ek-2 Kıyas</em> sayfası (bkz. <a href="#t-ek2">Bölüm 0.9</a>) kullanılır; her sayfanın adım adım anlatımı <a href="#t-bolum0">Bölüm 0</a>'dadır. Processing araç kutusu aynı hesapları parametrik algoritmalar olarak açar; işlemler bir model içinde zincirlenebilir ve aynı parametrelerle yeniden çalıştırılabilir.</p>
 
       <div class="callout good">
         <p>Panel araçlarının çoğu, aynı katmanla yeniden çalıştırılınca aynı adlı önceki çıktının yerine yenisini koyar. Bir sonucu saklamak istiyorsanız katmanı yeniden adlandırın ya da dosyaya kaydedin.</p>
@@ -3085,21 +3085,21 @@
             <span id="t-ek2-kiyas"></span>
             <h3 id="t-ek2">0.9. Ek-2 Kıyas sayfası: mevcut durum, meri plan ve revizyon planının donatı kıyası</h3>
             <p>
-                Bu sayfa sosyal ve teknik altyapı alanlarını üç senaryoda yan yana koyar ve Mekânsal Planlar Yapım Yönetmeliği EK-2 (Değişik: RG 17.05.2017/30069)
+                Bu sayfa sosyal ve teknik altyapı alanlarını üç planda yan yana koyar ve Mekânsal Planlar Yapım Yönetmeliği EK-2 (Değişik: RG 17.05.2017/30069)
                 standartlarıyla kıyaslar: <strong>fiziki mevcut durum</strong>, <strong>meri plan</strong> ve <strong>revizyon planı</strong>.
                 Plan raporundaki "mevcut durum, yürürlükteki plan ve öneri" donatı tablosu buradan çıkar.
             </p>
 
-            <h4>Senaryoları tanımlayın</h4>
+            <h4>Kıyaslanacak planları tanımlayın</h4>
             <p>
-                Sayfa dört kutudur: <em>1. Senaryolar</em>, <em>2. İlçe projeksiyon nüfusu</em>, <em>3. Kullanım eşleştirmesi</em> ve
-                <em>4. Meri ve revizyon farkı</em>. <em>1. Senaryolar</em> kutusunda her senaryonun bir sekmesi vardır: <em>Mevcut durum</em>,
-                <em>Meri plan</em> ve <em>Revizyon</em>; imleci sekmenin üzerinde tutunca senaryonun tam adı görünür. Her senaryo kendi katmanı,
+                Sayfa dört kutudur: <em>1. Mevcut, meri ve revizyon</em>, <em>2. İlçe projeksiyon nüfusu</em>, <em>3. Kullanım eşleştirmesi</em> ve
+                <em>4. Meri ve revizyon farkı</em>. İlk kutuda her durumun bir sekmesi vardır: <em>Mevcut durum</em>,
+                <em>Meri plan</em> ve <em>Revizyon</em>; imleci sekmenin üzerinde tutunca tam adı görünür. Her sekme kendi katmanı,
                 kendi sınırı ve o sınırdaki nüfusla hesaplanır:
             </p>
             <table class="ref-table">
                 <thead>
-                    <tr><th>Senaryo (sekme)</th><th>Katman</th><th>Esas sınır</th><th>Nüfus</th></tr>
+                    <tr><th>Durum (sekme)</th><th>Katman</th><th>Esas sınır</th><th>Nüfus</th></tr>
                 </thead>
                 <tbody>
                     <tr><td><strong>Fiziki mevcut durum</strong> (Mevcut durum)</td><td>Mevcut arazi kullanımı poligonları</td><td>Çalışma alanı sınırı</td><td>Çalışma alanındaki bugünkü nüfus</td></tr>
@@ -3108,17 +3108,17 @@
                 </tbody>
             </table>
             <ol class="step-list">
-                <li>Senaryonun sekmesinde <em>Katman</em> kutusundan poligon katmanını seçin. Kullanmadığınız senaryonun katmanını boş bırakın; en az bir senaryo gerekir.</li>
+                <li>Sekmede <em>Katman</em> kutusundan poligon katmanını seçin. Kullanmadığınız sekmenin katmanını boş bırakın; o sekme hesaba girmez. En az bir sekme gerekir.</li>
                 <li><em>Kullanım sütunu</em> kullanım adını taşıyan sütundur. Katman seçilince <code>fonksiyon</code>, <code>Ort_Detay</code>, <code>nipfonksiyon</code>, <code>kullanim</code> gibi adlardan tahmin edilir; uygun sütun yoksa kutu boş kalır ve hesap sütunu seçmenizi ister. Kullanımı boş alanlar sayılmaz ve uyarılır.</li>
-                <li><em>Sınır</em> kutusu senaryonun esas sınırıdır. Verilirse yalnız sınırın içinde kalan kısımlar ölçülür; boş bırakılırsa katmanın bütünü sayılır. Üç sınırın yüzölçümü aynı olmak zorunda değildir. Alanlar elipsoit üzerinde ölçülür.</li>
-                <li><em>Nüfus</em> o sınırdaki nüfustur; kullanılan her senaryoda girilmelidir. Ek-2 ihtiyacı (nüfus ile standardın çarpımı) ve kişi başı alan bu nüfusla hesaplanır. Nüfus kutusunun yanındaki <kbd>Plandan</kbd> düğmesi projede yüklü MPYY planının <strong>üst nüfusunu</strong> kutuya yazar; hesap Plan Çiz &gt; <a href="#t-plan-bilancosu">6. Plan bilançosu</a> ile aynıdır (brüt yapı alanı ile yoğunluk kademesinin çarpımı). İleti çubuğu alt ve üst nüfusu birlikte gösterir; alt sınırla kıyaslamak isterseniz değeri elle değiştirin. Düğme çoğunlukla revizyon planı senaryosunda kullanılır.</li>
-                <li><em>2. İlçe projeksiyon nüfusu</em> kutusu standartların nüfus grubunu seçer (Ek-2 açıklama 1); altındaki satır seçilen grubu yazar. Kutu NİP &amp; DOP sayfasındakiyle aynı değeri gösterir ve projeyle saklanır; Nüfus sayfasındaki <kbd>Hedef nüfusa aktar</kbd> da bu değeri yazar. Üç senaryo aynı grupla değerlendirilir. Kutu boşsa ("Girilmedi") her senaryonun grubu kendi nüfusundan seçilir ve sayfa bunu yazar.</li>
-                <li><kbd>Kıyas tablosunu hesapla</kbd> düğmesine basın. Düğmenin altında her senaryonun eşleşme özeti ve kullanılan nüfus grubu yazılır; sonuç sekmeleri ilk hesaptan sonra açılır.</li>
+                <li><em>Sınır</em> kutusu o planın esas sınırıdır. Sınır seçilirse yalnız sınırın içinde kalan kısımlar ölçülür; <em>Sınır yok (katmanın tamamı)</em> seçilirse katmanın bütünü sayılır. Üç sınırın yüzölçümü aynı olmak zorunda değildir. Alanlar elipsoit üzerinde ölçülür. Kutuda önce <em>Plan onama sınırı (plandan)</em> bulunur (yalnız planda PlanSiniri nesnesi varsa); öğrenci planında onama sınırı plan veritabanının içindedir ve ayrı katman olarak seçilemez, bu seçenek onu doğrudan alır. Ardından <em>Sınır yok</em> ve projedeki poligon katmanları gelir. Sayfa açılınca sınır kendiliğinden seçilir: <em>Revizyon</em> ve <em>Meri plan</em> sekmelerinde plan onama sınırı, <em>Mevcut durum</em> sekmesinde adında "çalışma alanı" geçen katman (ör. "Çalışma alanı sınırı"; <code>pln3113_nip/calisma_alani</code> özelliği işaretli katman öne alınır). Çalışma alanı katmanı yoksa mevcut durum da plan onama sınırını kullanır ve sekmede bunu söyleyen bir not görünür. Sınırı siz değiştirirseniz seçiminiz korunur, projeyle saklanır ve kendiliğinden seçim onu ezmez.</li>
+                <li><em>Nüfus</em> o sınırdaki nüfustur; kullanılan her sekmede girilmelidir. Ek-2 ihtiyacı (nüfus ile standardın çarpımı) ve kişi başı alan bu nüfusla hesaplanır. Nüfus kutusunun yanındaki <kbd>Plandan</kbd> düğmesi projede yüklü MPYY planının <strong>üst nüfusunu</strong> kutuya yazar; hesap Plan Çiz &gt; <a href="#t-plan-bilancosu">6. Plan bilançosu</a> ile aynıdır (brüt yapı alanı ile yoğunluk kademesinin çarpımı). İleti çubuğu alt ve üst nüfusu birlikte gösterir; alt sınırla kıyaslamak isterseniz değeri elle değiştirin. Düğme çoğunlukla revizyon planı sekmesinde kullanılır.</li>
+                <li><em>2. İlçe projeksiyon nüfusu</em> kutusu standartların nüfus grubunu seçer (Ek-2 açıklama 1); altındaki satır seçilen grubu yazar. Kutu NİP &amp; DOP sayfasındakiyle aynı değeri gösterir ve projeyle saklanır; Nüfus sayfasındaki <kbd>Hedef nüfusa aktar</kbd> da bu değeri yazar. Üç sekme aynı grupla değerlendirilir. Kutu boşsa ("Girilmedi") her sekmenin grubu kendi nüfusundan seçilir ve sayfa bunu yazar.</li>
+                <li><kbd>Kıyas tablosunu hesapla</kbd> düğmesine basın. Düğmenin altında her planın eşleşme özeti ve kullanılan nüfus grubu yazılır; sonuç sekmeleri ilk hesaptan sonra açılır.</li>
             </ol>
 
             <h4>İki tablo ve eşleşmeler</h4>
             <ul class="bullet-list">
-                <li><span class="ui-tag">Ayrıntılı (UİP)</span> &rarr; Uygulama imar planı kademesinde EK-2'nin alt kullanımları: anaokulu, ilkokul, ortaokul, liseler, park, çocuk bahçesi, aile sağlık merkezi, ibadet yerleri ve diğerleri. Her senaryo için alan (m²), adet, asgari birim alanı sağlayan ve sağlamayan adet, kişi başı alan (m²/kişi) ve fark (m²). Alt türü adından anlaşılamayan alanlar (ör. NİP'teki "EĞİTİM ALANI") kategorinin "Alt türü belirtilmemiş" satırına girer.</li>
+                <li><span class="ui-tag">Ayrıntılı (UİP)</span> &rarr; Uygulama imar planı kademesinde EK-2'nin alt kullanımları: anaokulu, ilkokul, ortaokul, liseler, park, çocuk bahçesi, aile sağlık merkezi, ibadet yerleri ve diğerleri. Her plan için alan (m²), adet, asgari birim alanı sağlayan ve sağlamayan adet, kişi başı alan (m²/kişi) ve fark (m²). Alt türü adından anlaşılamayan alanlar (ör. NİP'teki "EĞİTİM ALANI") kategorinin "Alt türü belirtilmemiş" satırına girer.</li>
                 <li><span class="ui-tag">NİP kademesi</span> &rarr; Altı ana kullanım (eğitim, açık ve yeşil alanlar, sağlık, sosyal ve kültürel tesisler, ibadet yeri, teknik altyapı) ve toplam: alan, kişi başı alan, ihtiyaç (nüfusun kategori standardıyla çarpımı), fark, asgariyi sağlayan ve sağlamayan adet.</li>
                 <li><span class="ui-tag">Eşleşmeler</span> &rarr; Katmanlardaki her kullanım adının hangi EK-2 satırına sayıldığı. Bu sekme yalnız elle eşleştirme açıkken görünür (bkz. <a href="#t-ek2-gelismis">Elle eşleştirme</a>).</li>
             </ul>
@@ -3128,7 +3128,7 @@
                 Asgarisi ünit ya da yatak başına tanımlı kullanımlar (kapasiteye bağlı olanlar) denetlenmez.
             </p>
             <p>
-                Statüler (müdahale sınırları, sit alanları, koruma kuşakları, afet alanları ...) hiçbir senaryoda kıyasa girmez; katmanda statü varsa
+                Statüler (müdahale sınırları, sit alanları, koruma kuşakları, afet alanları ...) hiçbir sekmede kıyasa girmez; katmanda statü varsa
                 kaç nesnenin katılmadığı uyarı olarak yazılır (bkz. <a href="#t-statu">Statü (sınır)</a>).
             </p>
 
@@ -3139,8 +3139,8 @@
                 "Mahalle parkı" gibi serbest yazımlar) ya da otomatik eşleşme yanlışsa eşleştirmeyi elle yaparsınız.
             </p>
             <ol class="step-list">
-                <li>Senaryoların katmanlarını ve kullanım sütunlarını seçin.</li>
-                <li><em>3. Kullanım eşleştirmesi</em> kutusundaki <em>Elle eşleştirme</em> işaretini koyun. <span class="ui-tag">Eşleşmeler</span> sekmesi açılır ve seçili sütunlardaki <strong>benzersiz kullanım değerleri</strong>, hesaplamadan önce listelenir. Tablonun sütunları <em>Kullanım değeri</em>, senaryo başına kaç nesnede geçtiği (<em>Fiziki</em>, <em>Meri</em>, <em>Revizyon</em>) ve <em>Ek-2 satırı</em>'dır. Kutuda dört düğme belirir: <kbd>Değerleri oku</kbd>, <kbd>Otomatiğe dön</kbd>, <kbd>Dışa aktar…</kbd> ve <kbd>İçe aktar…</kbd>. Katmanı ya da sütunu değiştirdikten sonra listeyi <kbd>Değerleri oku</kbd> ile yenileyin.</li>
+                <li>Sekmelerin katmanlarını ve kullanım sütunlarını seçin.</li>
+                <li><em>3. Kullanım eşleştirmesi</em> kutusundaki <em>Elle eşleştirme</em> işaretini koyun. <span class="ui-tag">Eşleşmeler</span> sekmesi açılır ve seçili sütunlardaki <strong>benzersiz kullanım değerleri</strong>, hesaplamadan önce listelenir. Tablonun sütunları <em>Kullanım değeri</em>, her planda kaç nesnede geçtiği (<em>Fiziki</em>, <em>Meri</em>, <em>Revizyon</em>) ve <em>Ek-2 satırı</em>'dır. Kutuda dört düğme belirir: <kbd>Değerleri oku</kbd>, <kbd>Otomatiğe dön</kbd>, <kbd>Dışa aktar…</kbd> ve <kbd>İçe aktar…</kbd>. Katmanı ya da sütunu değiştirdikten sonra listeyi <kbd>Değerleri oku</kbd> ile yenileyin.</li>
                 <li>Her satırın <em>Ek-2 satırı</em> sütunundaki listeden değerin sayılacağı Ek-2 satırını (ör. eğitim tesisleri alanı / ilkokul) ya da <em>Ek-2 dışı (sayılmaz)</em> seçeneğini seçin.</li>
                 <li>İlk seçenek <em>Otomatik: …</em> otomatik eşleşmenin ne olduğunu gösterir. Bu seçeneği seçmek o değerin elle seçimini kaldırır, değer otomatik eşleşmeye döner. Elle eşlenen değerler kalın yazılır.</li>
                 <li><kbd>Kıyas tablosunu hesapla</kbd> düğmesine basın. Hesaptan sonra bir eşleşmeyi değiştirirseniz tablolar hemen yenilenir.</li>
@@ -3154,15 +3154,15 @@
 
             <h4>Excel çıktısı</h4>
             <p>
-                <kbd>Excel'e kaydet…</kbd> hesaptan sonra açılır. Çalışma kitabında senaryoların künyesi (esas sınır, sınır alanı, nüfus, Ek-2 nüfus grubu ve grubu seçen ilçe projeksiyon nüfusu)
-                ile ayrıntılı ve NİP kademesi tabloları ayrı sayfalardadır; senaryo sütunları renkle ayrılır. QGIS'in Python ortamında <code>openpyxl</code> yoksa
+                <kbd>Excel'e kaydet…</kbd> hesaptan sonra açılır. Çalışma kitabında <em>Künye</em> sayfası (her planın esas sınırı, sınır alanı, nüfus, Ek-2 nüfus grubu ve grubu seçen ilçe projeksiyon nüfusu)
+                ile ayrıntılı ve NİP kademesi tabloları ayrı sayfalardadır; her planın sütunları renkle ayrılır. QGIS'in Python ortamında <code>openpyxl</code> yoksa
                 aynı tablolar noktalı virgülle ayrılmış bir CSV dosyasına yazılır.
             </p>
 
             <h4 id="t-plan-farki">4. Meri ve revizyon farkı</h4>
             <p>
                 <kbd>Meri → revizyon farkı…</kbd> düğmesi meri plan ile revizyon planını çakıştırır ve kullanımı değişen alanları bulur. Plan değişikliğinin
-                gerekçe tablosu ve haritası buradan çıkar. Düğme, <em>1. Senaryolar</em> kutusunun <em>Meri plan</em> ve <em>Revizyon</em> sekmelerinde seçtiğiniz katmanları ve kullanım sütunlarını kullanır;
+                gerekçe tablosu ve haritası buradan çıkar. Düğme, <em>1. Mevcut, meri ve revizyon</em> kutusunun <em>Meri plan</em> ve <em>Revizyon</em> sekmelerinde seçtiğiniz katmanları ve kullanım sütunlarını kullanır;
                 revizyon planının sınırı seçiliyse yalnız sınırın içi karşılaştırılır. Alanlar elipsoit üzerinde ölçülür.
             </p>
             <ol class="step-list">
@@ -3257,6 +3257,22 @@
                 <li>Her araç İptal düğmeli bir ilerleme penceresiyle çalışır; iptal edilen koşu katman eklemez. Çıktılar katman ağacında <em>Ulaşım ve ağ analizleri</em> grubunun araç adlı alt grubuna konur. Aynı girdiyle yeniden çalıştırınca aynı adlı önceki katmanın yerine yenisi gelir.</li>
                 <li>Bir aracı kendi çıktısı üzerinde yeniden çalıştırırsanız (ör. Space Syntax sonucunu girdi yaparsanız) önceki koşunun sonuç sütunları düşer ve yeni değerler aynı adla yazılır; sütunlar çoğalmaz.</li>
                 <li>Space Syntax ve merkezilikte yol ağı 5.000 parçadan büyükse hesap başlamadan yaklaşık süre söylenir ve onay istenir. Tahmin katmanın nesne sayısından ve kapsamından bir saniyenin altında yapılır.</li>
+            </ul>
+
+            <h4>Plandan yol ağı hazırla</h4>
+            <p>
+                Sayfanın başındaki <kbd>Plandan yol ağı hazırla</kbd> düğmesi planın Yolorta akslarını ağ analizlerine hazır hale getirir. Yol
+                akslarındaki geçersiz çizgiler PlanX'in ağ hazırlama aracını ve eklentinin ağ araçlarını durdurabilir ya da ağı kopuk kurabilir. Bu
+                adım plan veritabanına dokunmaz; sonucu <em>Hazır yol ağı</em> adlı geçici katman olarak <em>Ulaşım ve ağ analizleri</em> grubunun
+                <em>Ağ</em> alt grubuna ekler ve sayfadaki yol ağı kutularında seçer (A/B sekmesinde yalnız mevcut ağ kutusu).
+            </p>
+            <ul class="bullet-list">
+                <li>Eğri parçalı çizgiler (yay ile yol, köşesi yuvarlatılmış yol) düz parçalara çevrilir; çok parçalı çizgiler ayrılır; Z ve M değerleri atılır.</li>
+                <li>Geçersiz ve kendine değen çizgiler onarılır (değme noktasından bölünür); yinelenen köşeler, boş ve sıfır uzunluklu çizgiler atılır.</li>
+                <li>Uçları 0,5 m'den yakın aksların uçları birleştirilir; başka bir aksın içine 0,5 m'den yakın kalan uç o aksa oturtulur. Aynı yeri çizen kopya aksların yol sınıfı yüksek olanı kalır.</li>
+                <li>Akslar kesiştikleri yerde bölünür. Otoyol (erişme kontrollü karayolu) bir yolu ortak köşesiz keserse katlı geçiş sayılır ve hazır katmanda orada düğüm açılmaz; kesişimleri kendileri düğümleyen araçlar (PlanX'in ağ hazırlama aracı gibi) o geçişi yine bağlar. Yaya ağı için otoyolu hiç almayan <em>Plan yol ağını hazırla</em> algoritmasındaki seçeneği kullanın.</li>
+                <li>Çıktı tek parçalı çizgilerdir ve <code>kaynak_fid</code>, <code>YolTip</code>, <code>YolGenisligi</code>, <code>mpyy_tur</code>, <code>fonksiyon</code>, <code>uzunluk_m</code>, <code>bilesen</code> sütunlarını taşır. Günlük ve ileti çubuğundaki özet, kaç eğrinin düzleştirildiğini, kaç çizginin onarıldığını ve ağın kaç ayrık bileşenden oluştuğunu söyler; birden çok bileşen aradaki boşlukların kapatılması gerektiğini gösterir.</li>
+                <li>Aynı adım Processing araç kutusunda <em>Plan yol ağını hazırla</em> adıyla vardır (girdiler: Yolorta katmanı, boşsa plan; tolerans; otoyolu alma). İrdeleme sayfasındaki bütün ağ irdelemeleri yol akslarını bu adımdan geçirir ve yapılan düzeltmeleri sonuç uyarılarında bildirir.</li>
             </ul>
 
             <h4>1. Space Syntax</h4>
@@ -3750,7 +3766,7 @@
             <p>
                 Plan Çiz sayfasında bu hesap <a href="#t-plan-bilancosu">6. Plan bilançosu</a> kutusunda, plan poligon katmanında NİP &amp; DOP sayfasındadır
                 (<a href="#t-nip-dop">Bölüm 0.7</a>); aynı girdilerle iki sayfa aynı toplamı verir. Bulunan üst nüfus Ek-2 Kıyas sayfasında
-                <kbd>Plandan</kbd> düğmesiyle revizyon senaryosunun nüfusu yapılabilir; bilanço da aynı nüfusla Ek-2 açığını gösterir.
+                <kbd>Plandan</kbd> düğmesiyle revizyon sekmesinin nüfusu yapılabilir; bilanço da aynı nüfusla Ek-2 açığını gösterir.
             </p>
         </section>
 

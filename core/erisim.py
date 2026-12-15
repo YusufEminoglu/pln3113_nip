@@ -236,20 +236,20 @@ def _yol_tipi(f) -> str:
     return ""
 
 
-def yurunebilir_akslar(yolorta) -> list:
-    """Otoyol dışındaki Yolorta aksları (eğriler parçalı), tek parçalı çizgiler."""
-    from qgis.core import QgsGeometry
-    out = []
-    for f in yolorta.getFeatures(_istek(yolorta, ("YolTip", "fonksiyon", "mpyy_tur"))):
-        if not f.hasGeometry() or _yol_tipi(f) == OTOYOL:
-            continue
-        g = QgsGeometry(f.geometry())
-        if g.constGet().hasCurvedSegments():
-            g = QgsGeometry(g.constGet().segmentize())
-        for parca in g.asGeometryCollection() if g.isMultipart() else [g]:
-            if parca.length() > 0:
-                out.append(parca)
-    return out
+def yurunebilir_akslar(yolorta, project=None, rapor: dict | None = None) -> list:
+    """Otoyol dışındaki Yolorta aksları, tek parçalı çizgiler. Akslar "plan yol ağını hazırla" adımından
+    geçer (yol_agi_hazirla; İrdeleme sayfasıyla aynı ağ): eğriler düzleşir, çok parçalılar ayrılır, sıfır
+    uzunluklu ve kopya çizgiler atılır, açık uçlar birleşir. ``rapor`` verilirse adımın raporu yazılır."""
+    from qgis.core import QgsGeometry, QgsPointXY
+
+    from . import yol_agi_hazirla as yah
+    try:
+        parcalar, r, _krs, _olcek = yah._yol_agi_parcalari(project, yolorta, otoyol_haric=True)
+    except yah.YolAgiHatasi as hata:
+        raise ErisimHatasi(str(hata)) from hata
+    if rapor is not None:
+        rapor.update(r)
+    return [QgsGeometry.fromPolylineXY([QgsPointXY(float(x), float(y)) for x, y in p.koord]) for p in parcalar]
 
 
 def _her_iki_yon():
@@ -522,7 +522,12 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
             for p in sinir_noktalari(t["geometri"], ERISIM_ADIMI * olcek):
                 t["noktalar"].append(len(noktalar))
                 noktalar.append(p)
-    ag = YayaAgi(yurunebilir_akslar(yolorta), crs, noktalar, olcek)
+    yol_raporu = {}
+    ag = YayaAgi(yurunebilir_akslar(yolorta, project, yol_raporu), crs, noktalar, olcek)
+    from .yol_agi_hazirla import onarim_ozeti
+    duzeltme = onarim_ozeti(yol_raporu)
+    if duzeltme:
+        sonuc.uyarilar.append("Yol ağı hesaptan önce hazırlandı (plan veritabanı değişmedi): " + duzeltme + ".")
     sonuc.dugum, sonuc.kenar = len(ag.xy), ag.kenar_sayisi
     for a in adalar:
         v, a.kapi_m = ag.dugum(a._nokta)

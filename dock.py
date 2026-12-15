@@ -468,6 +468,7 @@ class TireNipDockWidget(QDockWidget):
         self.nip_page_index = sayfalar.index(self._create_tab_nip)
         self.irdeleme_page_index = sayfalar.index(self._create_tab_irdeleme)
         self.field_page_index = sayfalar.index(self._create_tab_field)
+        self.ek2_page_index = sayfalar.index(self._create_tab_ek2)
         self.network_page_index = sayfalar.index(self._create_tab_network)
 
         body_layout.addWidget(self.nav_list)
@@ -6570,7 +6571,7 @@ class TireNipDockWidget(QDockWidget):
     EK2_SEKME_ADLARI = {"fiziki": "Mevcut durum", "meri": "Meri plan", "revizyon": "Revizyon"}
 
     def _create_tab_ek2(self) -> QWidget:
-        """Ek-2 standartlarına göre üç senaryonun kıyası (ayrıntılı ve NİP kademesi)."""
+        """Ek-2 standartlarına göre mevcut durum, meri plan ve revizyon planının kıyası (ayrıntılı ve NİP kademesi)."""
         tab = QWidget()
         layout = QVBoxLayout(tab)
         layout.setContentsMargins(4, 4, 4, 4)
@@ -6581,9 +6582,10 @@ class TireNipDockWidget(QDockWidget):
             "Mevcut durum, meri plan ve revizyon planındaki donatı alanlarını Ek-2 standartlarıyla kıyaslar.",
             "t-ek2")
 
-        box_sen = QGroupBox("1. Senaryolar")
-        box_sen.setToolTip("Her senaryonun ihtiyacı kendi sınırındaki nüfusla hesaplanır. Kullanmadığınız "
-                           "senaryonun katmanını boş bırakın; o senaryo hesaba girmez.")
+        box_sen = QGroupBox("1. Mevcut, meri ve revizyon")
+        box_sen.setToolTip("Mevcut durum, meri plan ve revizyon planı. Her planın ihtiyacı kendi sınırındaki "
+                           "nüfusla hesaplanır. Kullanmadığınız sekmenin katmanını boş bırakın; o sekme hesaba "
+                           "girmez.")
         lay_sen = QVBoxLayout(box_sen)
         lay_sen.setContentsMargins(4, 6, 4, 4)
         self.tabs_ek2_senaryo = QTabWidget()
@@ -6597,16 +6599,17 @@ class TireNipDockWidget(QDockWidget):
             katman.setFilters(katman_suzgeci("poligon"))
             katman.setAllowEmptyLayer(True)
             katman.setLayer(None)
-            katman.setToolTip(f"{ad}: kullanım poligonları. Boş bırakılırsa bu senaryo hesaba girmez.")
+            katman.setToolTip(f"{ad}: kullanım poligonları. Boş bırakılırsa bu sekme hesaba girmez.")
             sutun = QgsFieldComboBox()
             sutun.setToolTip("Kullanımı yazan metin sütunu; katman seçilince tahmin edilir.")
             katman.layerChanged.connect(self._ek2_katman_degisti)
             sutun.fieldChanged.connect(self._ek2_katman_degisti)  # gelişmiş kipte değer listesi yenilenir
-            sinir = QgsMapLayerComboBox()
-            sinir.setFilters(katman_suzgeci("poligon"))
-            sinir.setAllowEmptyLayer(True)
-            sinir.setLayer(None)
-            sinir.setToolTip(f"{sinir_adi}. Boş bırakılırsa katmanın bütünü sayılır.")
+            sinir = QComboBox()  # plan onama sınırı (plandan), sınır yok ya da bir poligon katmanı
+            sinir.setToolTip(f"{sinir_adi}. 'Plan onama sınırı (plandan)' plan veritabanındaki PlanSiniri "
+                             "nesnesini kullanır; 'Sınır yok' katmanın bütününü sayar.")
+            sinir.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            sinir.setMinimumContentsLength(8)  # dar panelde (258 px) uzun adlar sığmayı bozmasın
+            sinir.activated.connect(self._ek2_sinir_secildi)
             nufus = QSpinBox()
             nufus.setRange(0, 20000000)
             nufus.setSingleStep(1000)
@@ -6617,6 +6620,11 @@ class TireNipDockWidget(QDockWidget):
             form.addRow("Katman:", katman)
             form.addRow("Kullanım sütunu:", sutun)
             form.addRow("Sınır:", sinir)
+            ipucu = QLabel("")
+            ipucu.setWordWrap(True)
+            ipucu.setStyleSheet(text_css("subtle", "8.5pt"))
+            ipucu.setVisible(False)
+            form.addRow(ipucu)
             nufus_satiri = QHBoxLayout()
             nufus_satiri.addWidget(nufus, 1)
             plandan = QPushButton("Plandan")
@@ -6630,9 +6638,18 @@ class TireNipDockWidget(QDockWidget):
             form.addRow("Nüfus:", nufus_satiri)
             self.tabs_ek2_senaryo.addTab(sayfa, self.EK2_SEKME_ADLARI.get(kimlik, ad))
             self.tabs_ek2_senaryo.setTabToolTip(self.tabs_ek2_senaryo.count() - 1, ad)
-            self._ek2_girdiler[kimlik] = {"ad": ad, "katman": katman, "sutun": sutun, "sinir": sinir, "nufus": nufus}
+            self._ek2_girdiler[kimlik] = {"ad": ad, "katman": katman, "sutun": sutun, "sinir": sinir, "nufus": nufus,
+                                        "ipucu": ipucu}
         lay_sen.addWidget(self.tabs_ek2_senaryo)
         layout.addWidget(box_sen)
+        self._ek2_sinir_acik = {}  # sekme -> kullanıcının elle seçtiği sınır (yoksa otomatik varsayılan)
+        self._ek2_sinir_yukle()
+        self._ek2_sinir_eski = True
+        QgsProject.instance().readProject.connect(self._ek2_sinir_proje_degisti)
+        QgsProject.instance().cleared.connect(self._ek2_sinir_proje_degisti)
+        QgsProject.instance().layersAdded.connect(self._ek2_sinir_proje_degisti)
+        QgsProject.instance().layersRemoved.connect(self._ek2_sinir_proje_degisti)
+        self.main_stack.currentChanged.connect(self._ek2_sayfa_degisti)
 
         # Ek-2 nüfus grubu (karar K4): NİP & DOP sayfasındaki kutuyla aynı değer, projeyle saklanır.
         kutu_grup = QGroupBox("2. İlçe projeksiyon nüfusu")
@@ -6646,7 +6663,7 @@ class TireNipDockWidget(QDockWidget):
         layout.addWidget(kutu_grup)
 
         self.btn_ek2_hesapla = QPushButton("Kıyas tablosunu hesapla")
-        self.btn_ek2_hesapla.setToolTip("Katmanı seçili senaryoların Ek-2 kıyasını ayrıntılı (UİP) ve NİP kademesi "
+        self.btn_ek2_hesapla.setToolTip("Katmanı seçili sekmelerin Ek-2 kıyasını ayrıntılı (UİP) ve NİP kademesi "
                                         "tablolarına yazar.")
         self.btn_ek2_hesapla.setObjectName("PrimaryButton")
         self.btn_ek2_hesapla.setCursor(_POINTING_HAND)
@@ -6673,7 +6690,7 @@ class TireNipDockWidget(QDockWidget):
             "Eşleşmeler sekmesinde katmanlardaki her kullanım adının hangi Ek-2 satırına sayıldığını "
             "görür ve değiştirirsiniz; değişiklik tabloları hemen yeniler ve projeyle saklanır.")
         self.btn_ek2_excel = QPushButton("Excel'e kaydet…")
-        self.btn_ek2_excel.setToolTip("Ayrıntılı ve NİP kademesi tablolarını ve senaryo künyesini Excel "
+        self.btn_ek2_excel.setToolTip("Ayrıntılı ve NİP kademesi tablolarını ve künyeyi Excel "
                                       "dosyasına yazar.")
         self.btn_ek2_excel.setObjectName("SecondaryButton")
         self.btn_ek2_excel.setCursor(_POINTING_HAND)
@@ -6736,6 +6753,125 @@ class TireNipDockWidget(QDockWidget):
         self._ek2_senaryolar = []
         self._ek2_gelismis_goster()
         return tab
+
+    EK2_SINIR_OZELLIGI = ("pln3113", "ek2_sinir")  # proje girdisi: elle seçilen sınırlar {sekme: seçim}
+    EK2_SINIR_PLANDAN = "__plandan__"
+    EK2_SINIR_YOK = "__yok__"
+    EK2_SINIR_PLANDAN_METNI = "Plan onama sınırı (plandan)"
+    EK2_SINIR_YOK_METNI = "Sınır yok (katmanın tamamı)"
+
+    @staticmethod
+    def _ek2_poligon_katmanlari() -> list:
+        return [k for k in QgsProject.instance().mapLayers().values()
+                if isinstance(k, QgsVectorLayer) and k.geometryType() == QgsWkbTypes.GeometryType.PolygonGeometry]
+
+    def _ek2_plan_siniri_var_mi(self) -> bool:
+        """Yüklü planda plan onama sınırı (PlanSiniri) nesnesi var mı."""
+        from .core.plan_bilancosu import _onama_siniri
+        proje = QgsProject.instance()
+        try:
+            return _onama_siniri(proje, proje.crs()) is not None
+        except Exception:  # yarım yüklenmiş plan: sınır yok sayılır
+            return False
+
+    def _ek2_calisma_alani_katmani(self):
+        """Çalışma alanı sınırı katmanı: pln3113_nip/calisma_alani özelliği işaretli poligon katmanı, yoksa
+        adında 'çalışma alanı' geçen (plan veritabanı katmanı olmayan) poligon katmanı; adında 'sınır' geçen öne
+        alınır."""
+        from .core.nip_birlesik import SINIF_PROPERTY
+        from .core.nip_workspace import MPYY_TYPE_PROPERTY
+        from .core.tire_constants import norm_tr
+        poligonlar = self._ek2_poligon_katmanlari()
+        for k in poligonlar:
+            if str(k.customProperty("pln3113_nip/calisma_alani") or "").lower() in ("1", "true"):
+                return k
+        adaylar = [k for k in poligonlar if "CALISMA ALANI" in norm_tr(k.name()).replace("_", " ")
+                   and not k.customProperty(SINIF_PROPERTY) and not k.customProperty(MPYY_TYPE_PROPERTY)]
+        adaylar.sort(key=lambda k: "SINIR" not in norm_tr(k.name()))
+        return adaylar[0] if adaylar else None
+
+    def _ek2_sinir_yukle(self) -> None:
+        import json
+        ham = QgsProject.instance().readEntry(*self.EK2_SINIR_OZELLIGI, "")[0] or "{}"
+        try:
+            kayit = json.loads(ham)
+        except (ValueError, TypeError):
+            kayit = {}
+        self._ek2_sinir_acik = {k: v for k, v in kayit.items()
+                                if k in self._ek2_girdiler and isinstance(v, str)}
+
+    def _ek2_sinir_kaydet(self) -> None:
+        import json
+        QgsProject.instance().writeEntry(*self.EK2_SINIR_OZELLIGI, json.dumps(self._ek2_sinir_acik))
+
+    def _ek2_sinir_yenile(self) -> None:
+        """Sınır kutularını doldurur; elle seçilmemiş sekmelere otomatik varsayılanı yazar. Revizyon ve meri
+        plan: plan onama sınırı. Fiziki mevcut durum: çalışma alanı sınırı katmanı, yoksa plan onama sınırı."""
+        self._ek2_sinir_eski = False
+        plan_var = self._ek2_plan_siniri_var_mi()
+        calisma = self._ek2_calisma_alani_katmani()
+        katmanlar = self._ek2_poligon_katmanlari()
+        for kimlik, g in self._ek2_girdiler.items():
+            kutu = g["sinir"]
+            kutu.blockSignals(True)
+            kutu.clear()
+            if plan_var:
+                kutu.addItem(self.EK2_SINIR_PLANDAN_METNI, self.EK2_SINIR_PLANDAN)
+            kutu.addItem(self.EK2_SINIR_YOK_METNI, self.EK2_SINIR_YOK)
+            for k in katmanlar:
+                kutu.addItem(k.name(), k.id())
+            secim = self._ek2_sinir_acik.get(kimlik)
+            if secim is not None and kutu.findData(secim) < 0:
+                secim = None  # seçilen katman ya da plan sınırı artık yok: otomatik varsayılana dönülür
+            ipucu = False
+            if secim is None:
+                if kimlik == "fiziki":
+                    if calisma is not None:
+                        secim = calisma.id()
+                    elif plan_var:
+                        secim, ipucu = self.EK2_SINIR_PLANDAN, True
+                elif plan_var:
+                    secim = self.EK2_SINIR_PLANDAN
+            kutu.setCurrentIndex(max(0, kutu.findData(secim if secim is not None else self.EK2_SINIR_YOK)))
+            kutu.blockSignals(False)
+            g["ipucu"].setText("Çalışma alanı sınırı bulunamadı; plan onama sınırı kullanıldı, isterseniz "
+                               "değiştirin." if ipucu else "")
+            g["ipucu"].setVisible(ipucu)
+
+    def _ek2_sinir_secildi(self, _indeks=None) -> None:
+        """Kullanıcı bir sınır seçti: seçim bu sekme için sabitlenir (otomatik varsayılan artık ezmez)."""
+        for kimlik, g in self._ek2_girdiler.items():
+            if g["sinir"] is self.sender():
+                self._ek2_sinir_acik[kimlik] = g["sinir"].currentData()
+                g["ipucu"].setVisible(False)
+        self._ek2_sinir_kaydet()
+
+    def _ek2_sinir_proje_degisti(self, *_) -> None:
+        from qgis.PyQt import sip
+        if sip.isdeleted(self):  # panel kapandı: proje sinyallerinden çıkılır
+            for sinyal in (QgsProject.instance().readProject, QgsProject.instance().cleared,
+                           QgsProject.instance().layersAdded, QgsProject.instance().layersRemoved):
+                with contextlib.suppress(TypeError, RuntimeError):
+                    sinyal.disconnect(self._ek2_sinir_proje_degisti)
+            return
+        self._ek2_sinir_yukle()
+        self._ek2_sinir_eski = True
+        if self.main_stack.currentIndex() == self.ek2_page_index:
+            self._deferred(self._ek2_sinir_yenile)
+
+    def _ek2_sayfa_degisti(self, indeks: int) -> None:
+        if indeks == self.ek2_page_index and self._ek2_sinir_eski:
+            self._ek2_sinir_yenile()
+
+    def _ek2_sinir_degeri(self, g, katman):
+        """Hesap için sınır: (plan onama sınırı geometrisi, poligon katmanı ya da None; künyedeki ad)."""
+        veri = g["sinir"].currentData()
+        if veri == self.EK2_SINIR_PLANDAN:
+            from .core.plan_bilancosu import _onama_siniri
+            return _onama_siniri(QgsProject.instance(), katman.crs()), "Plan onama sınırı"
+        if veri in (None, self.EK2_SINIR_YOK):
+            return None, None
+        return QgsProject.instance().mapLayer(veri), None
 
     def _ek2_katman_degisti(self, _layer=None) -> None:
         self._deferred(self._ek2_sutunlari_yenile)
@@ -6905,26 +7041,27 @@ class TireNipDockWidget(QDockWidget):
                 QMessageBox.warning(self, "Ek-2 kıyası", f"{ad}: nüfusu girin; Ek-2 ihtiyacı ve kişi başı alan "
                                                         "bu nüfusla hesaplanır.")
                 return
+            sinir, sinir_adi = self._ek2_sinir_degeri(g, katman)
             try:
-                s, u = senaryo_olustur(kimlik, ad, katman, g["sutun"].currentField(), g["sinir"].currentLayer(),
-                                       g["nufus"].value(), grup_nufusu=grup_nufusu)
+                s, u = senaryo_olustur(kimlik, ad, katman, g["sutun"].currentField(), sinir,
+                                       g["nufus"].value(), grup_nufusu=grup_nufusu, sinir_adi=sinir_adi)
             except ValueError as exc:
                 QMessageBox.warning(self, "Ek-2 kıyası", str(exc))
                 return
             senaryolar.append(s)
             uyarilar += u
         if not senaryolar:
-            QMessageBox.information(self, "Ek-2 kıyası", "En az bir senaryonun katmanını seçin.")
+            QMessageBox.information(self, "Ek-2 kıyası", "En az bir sekmenin katmanını seçin.")
             return
         self._ek2_senaryolar = senaryolar
         self._ek2_tablolari_doldur()
         self.btn_ek2_excel.setEnabled(True)
         self.wdg_ek2_sonuc.setVisible(True)
         if grup_nufusu:
-            grup = (f"Ek-2 nüfus grubu {ek2_nufus_grubu_etiketi(grup_nufusu)} (ilçe projeksiyon nüfusu, üç "
-                    "senaryoda aynı).")
+            grup = (f"Ek-2 nüfus grubu {ek2_nufus_grubu_etiketi(grup_nufusu)} (ilçe projeksiyon nüfusu, "
+                    "bütün sekmelerde aynı).")
         else:
-            grup = ("İlçe projeksiyon nüfusu girilmedi: Ek-2 nüfus grubu her senaryonun kendi nüfusundan "
+            grup = ("İlçe projeksiyon nüfusu girilmedi: Ek-2 nüfus grubu her sekmenin kendi nüfusundan "
                     "seçildi.")
         self.lbl_ek2_durum.setText(" ".join([self._ek2_eslesme_ozeti(s) for s in senaryolar] + [grup] + uyarilar))
 
@@ -7449,15 +7586,34 @@ class TireNipDockWidget(QDockWidget):
         tab = QWidget()
         layout = QVBoxLayout(tab)
         layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(8)
+        layout.setSpacing(4)
 
         self._tanim_karti(
             layout, "🌐 Ulaşım ağı ve erişim",
-            "Yol ağı üzerinde erişim ve ağ analizleri; her sekme kendi aracını çalıştırır.", "t-ag")
+            "Yol ağında erişim ve ağ analizleri.", "t-ag")
         ters_ipucu = QLabel("Dış katmanlar (mevcut durum, OSM) içindir; plan dosyanız: İrdeleme.")
         ters_ipucu.setStyleSheet(text_css("subtle", "8pt", italic=True))
         ters_ipucu.setToolTip("Bu sayfadaki araçlar dış katmanlar içindir; plan dosyanız için İrdeleme sayfasını kullanın.")
-        layout.addWidget(ters_ipucu)
+
+        # Plan yol ağını hazırla: Yolorta'yı onarıp düğümler; sonuç aşağıdaki yol ağı kutularında seçilir.
+        hazirla_satiri = QHBoxLayout()
+        self.btn_yol_agi_hazirla = QPushButton("Plandan yol ağı hazırla")
+        self.btn_yol_agi_hazirla.setCursor(_POINTING_HAND)
+        self.btn_yol_agi_hazirla.setToolTip(
+            "Plan veritabanındaki Yolorta akslarını onarır (eğri, çok parçalı, geçersiz, kopya, açık uç, "
+            "düğümlenmemiş kesişme) ve 'Hazır yol ağı' katmanı olarak ekler; veritabanı değişmez. Katman bu "
+            "sayfadaki yol ağı kutularında seçilir.")
+        self.btn_yol_agi_hazirla.clicked.connect(self._on_yol_agi_hazirla)
+        hazirla_satiri.addWidget(self.btn_yol_agi_hazirla)
+        ters_ipucu.setText("Dış katmanlar içindir; planınız: İrdeleme.")
+        ters_ipucu.setWordWrap(True)
+        hazirla_satiri.addWidget(ters_ipucu, 1)
+        layout.addLayout(hazirla_satiri)
+        self.lbl_yol_agi_ozet = QLabel("")
+        self.lbl_yol_agi_ozet.setWordWrap(True)
+        self.lbl_yol_agi_ozet.setStyleSheet(text_css("subtle", "8pt", italic=True))
+        self.lbl_yol_agi_ozet.setVisible(False)
+        layout.addWidget(self.lbl_yol_agi_ozet)
 
         sub_tabs = QTabWidget()
         sub_tabs.setObjectName("nipNetworkSubTabs")
@@ -8213,6 +8369,43 @@ class TireNipDockWidget(QDockWidget):
             f"Değişmeyen: {sayi(say.get('Mevcut Karakter Korunacak', 0))} aks\n"
             f"B'de yeni: {sayi(yeni)} aks; A'dan kaldırılan: {sayi(say.get('Yayalaştırma / Yol Kapatma', 0))} aks"
             + uyari_metni(uyarilar))
+
+    #: "Plandan yol ağı hazırla" sonucunun seçileceği Ağ sayfası yol ağı kutuları (A/B'nin B'si hariç:
+    #: öneri ağı ayrı seçilir).
+    _YOL_AGI_KUTULARI = ("cmb_syntax_roads", "cmb_cent_roads", "cmb_od_road", "cmb_iso_roads", "cmb_fca_roads",
+                         "cmb_scen_road_a", "cmb_cephe_road")
+
+    def _on_yol_agi_hazirla(self):
+        """Plan Yolorta'sından hazır yol ağı: İptal düğmeli ilerleme, "Ulaşım ve ağ analizleri / Ağ" grubu,
+        sayfadaki yol ağı kutularında seçim."""
+        from .core.arayuz import uyari_metni
+        from .core.yol_agi_hazirla import KATMAN_ADI, YolAgiHatasi, varsayilan_yolorta
+        baslik = "Plan yol ağını hazırla"
+        try:
+            varsayilan_yolorta()
+        except YolAgiHatasi as hata:
+            QMessageBox.warning(self, baslik, str(hata))
+            return
+        params = {"INPUT": None, "TOLERANCE": 0.5, "OTOYOL_HARIC": False, "OUTPUT": "TEMPORARY_OUTPUT"}
+        self.btn_yol_agi_hazirla.setEnabled(False)
+        try:
+            ok, sonuc, uyarilar = self._ag_calistir("pln3113:nip_yol_agi_hazirla", params, baslik,
+                                                    {"OUTPUT": KATMAN_ADI}, alt_grup="Ağ")
+        finally:
+            self.btn_yol_agi_hazirla.setEnabled(True)
+        if not ok:
+            return
+        katman = sonuc.get("OUTPUT")
+        if isinstance(katman, QgsVectorLayer):
+            for ad in self._YOL_AGI_KUTULARI:
+                kutu = getattr(self, ad, None)
+                if kutu is not None:
+                    kutu.setLayer(katman)
+        ozet = str(sonuc.get("RAPOR") or "")
+        self.lbl_yol_agi_ozet.setText(ozet + uyari_metni(uyarilar))
+        self.lbl_yol_agi_ozet.setVisible(True)
+        if self.iface:
+            self.iface.messageBar().pushSuccess(baslik, ozet)
 
     def _on_run_on_cephe(self):
         from .core.arayuz import sayi, uyari_metni

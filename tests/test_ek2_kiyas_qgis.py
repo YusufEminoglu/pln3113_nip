@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""QGIS değer testleri: Ek-2 kıyas tablosu (katmandan senaryo alanları, sınır, Excel çıktısı).
+"""QGIS değer testleri: Ek-2 kıyas tablosu (katmandan kıyaslanan alanlar, sınır, Excel çıktısı).
 
 Çalıştırma (monorepo kökünden, offscreen):
     python-qgis-ltr.bat -m pln3113_nip.tests.test_ek2_kiyas_qgis
@@ -49,7 +49,7 @@ def test_senaryo_ve_excel(tmpdir):
     from pln3113_nip.core.ek2_kiyas import nip_tablosu
     from pln3113_nip.core.ek2_kiyas_qgis import excel_yaz, senaryo_olustur
 
-    print("Ek-2 kıyas: katmandan senaryo, sınır, Excel")
+    print("Ek-2 kıyas: katmandan alanlar, sınır, Excel")
     plan = _katman([(_kare(0, 0, 100, 40), "İLKOKUL ALANI"),           # 4.000 m² < 5.000
                     (_kare(200, 0, 100, 80), "İLKOKUL ALANI"),         # 8.000 m²
                     (_kare(400, 0, 50, 40), "ANAOKULU"),               # 2.000 m²; sınırdan taşan yarısı
@@ -78,11 +78,11 @@ def test_senaryo_ve_excel(tmpdir):
     satirlar = {str(r[0].value).strip(): r for r in ayr.iter_rows(min_row=3) if r[0].value}
     ilkokul = satirlar["İlkokul"]
     _ok("Excel: üç sayfa; ayrıntılı sayfada ilkokul 12.000 m², 2 adet, 1 sağlayan, 1 sağlamayan",
-        wb.sheetnames == ["Senaryolar", "Ayrıntılı (UİP kademesi)", "NİP kademesi"]
+        wb.sheetnames == ["Künye", "Ayrıntılı (UİP kademesi)", "NİP kademesi"]
         and round(ilkokul[3].value) == 12000 and ilkokul[4].value == 2 and ilkokul[5].value == 1
         and ilkokul[6].value == 1, str([c.value for c in ilkokul[:9]]))
-    _ok("Excel künyesi: nüfus grubu 0-75.000", wb["Senaryolar"]["E4"].value == "0-75.000",
-        str(wb["Senaryolar"]["E4"].value))
+    _ok("Excel künyesi: nüfus grubu 0-75.000", wb["Künye"]["E4"].value == "0-75.000",
+        str(wb["Künye"]["E4"].value))
 
 
 def test_panel(tmpdir):
@@ -113,7 +113,7 @@ def test_panel(tmpdir):
         son = es.columnCount() - 1
         satirlar_es = {es.item(i, 0).text(): i for i in range(es.rowCount())}
         secim = es.cellWidget(satirlar_es["ORTAOKUL"], son)
-        _ok("gelişmiş kip: sütundaki iki benzersiz değer, senaryodaki adetleriyle; ilk seçenek 'Otomatik: ...'",
+        _ok("gelişmiş kip: sütundaki iki benzersiz değer, sekmedeki adetleriyle; ilk seçenek 'Otomatik: ...'",
             set(satirlar_es) == {"ORTAOKUL", "SAĞLIK ALANI"} and secim.itemText(0).startswith("Otomatik:")
             and es.item(satirlar_es["ORTAOKUL"], 2).text() == "1", str(satirlar_es))
         secim.setCurrentIndex(1)  # Ek-2 dışı (elle)
@@ -146,9 +146,107 @@ def test_panel(tmpdir):
         rig.close()
 
 
+def _sinir_katmani(ad, g, tur=None):
+    lyr = QgsVectorLayer("Polygon?crs=EPSG:5253&field=fonksiyon:string", ad, "memory")
+    f = QgsFeature(lyr.fields())
+    f.setGeometry(g)
+    f.setAttributes([ad])
+    lyr.dataProvider().addFeature(f)
+    if tur:
+        lyr.setCustomProperty("nip/mpyy_type", tur)
+    return lyr
+
+
+def test_sinir_otomatik(tmpdir):
+    """Sınır kutuları: plan onama sınırı plandan, çalışma alanı katmanı, elle seçim, sınır yok."""
+    import json
+    from pln3113_nip.core.ek2_kiyas_qgis import senaryo_olustur
+    from pln3113_nip.tests.test_dock_qgis import Rig, pump
+    from qgis.core import QgsProject
+    print("Ek-2 kıyas: sınırın kendiliğinden bulunması")
+    proje = QgsProject.instance()
+    rig = Rig()
+    ekler = []
+
+    def ekle(lyr):
+        proje.addMapLayer(lyr)
+        ekler.append(lyr)
+        return lyr
+    try:
+        dock = rig.dock
+        dock.main_stack.setCurrentIndex(dock.ek2_page_index)
+        g = dock._ek2_girdiler
+        pump(0.2)
+        _ok("planda sınır yok: üç sekmede de 'Sınır yok', plandan seçeneği listede yok",
+            all(g[k]["sinir"].currentData() == dock.EK2_SINIR_YOK for k in g)
+            and g["meri"]["sinir"].findData(dock.EK2_SINIR_PLANDAN) < 0,
+            str([g[k]["sinir"].currentText() for k in g]))
+        plan = ekle(_katman([(_kare(0, 0, 100, 40), "İLKOKUL ALANI"), (_kare(400, 0, 50, 40), "ANAOKULU"),
+                             (_kare(0, 100, 300, 100), "PARK VE YEŞİL ALAN")]))
+        ekle(_sinir_katmani("PLAN ONAMA SINIRI", _kare(-10, -10, 435, 500), "PlanSiniri"))
+        pump(0.3)
+        plandan = dock.EK2_SINIR_PLANDAN
+        _ok("plan onama sınırı eklenince revizyon ve meri 'Plan onama sınırı (plandan)' olur",
+            g["revizyon"]["sinir"].currentData() == plandan and g["meri"]["sinir"].currentData() == plandan
+            and g["revizyon"]["sinir"].itemText(0) == "Plan onama sınırı (plandan)",
+            str([g[k]["sinir"].currentText() for k in g]))
+        _ok("çalışma alanı katmanı yokken fiziki de plandan sınırına düşer ve ipucu görünür",
+            g["fiziki"]["sinir"].currentData() == plandan and not g["fiziki"]["ipucu"].isHidden()
+            and "Çalışma alanı sınırı bulunamadı" in g["fiziki"]["ipucu"].text(), g["fiziki"]["ipucu"].text())
+        g["revizyon"]["katman"].setLayer(plan)
+        pump(0.2)
+        g["revizyon"]["nufus"].setValue(52000)
+        dock._on_ek2_hesapla()
+        beklenen, _u = senaryo_olustur("revizyon", "Revizyon planı", plan, "fonksiyon",
+                                       proje.mapLayersByName("PLAN ONAMA SINIRI")[0], 52000)
+        s = dock._ek2_senaryolar[0]
+        _ok("revizyon alanları plan onama sınırıyla kırpmaya eşit (anaokulu sınırda yarıya iner), künye adı 'Plan onama sınırı'",
+            sorted(s.alanlar) == sorted(beklenen.alanlar) and s.sinir_adi == "Plan onama sınırı"
+            and abs(s.sinir_alani_m2 - beklenen.sinir_alani_m2) < 1.0
+            and abs(dict(s.alanlar)["ANAOKULU"] - 1000.0) < 15.0,
+            str(s.alanlar))
+        calisma = ekle(_sinir_katmani("Çalışma alanı sınırı", _kare(-200, -200, 900, 900)))
+        pump(0.3)
+        _ok("'Çalışma alanı sınırı' katmanı eklenince fiziki onu seçer, ipucu kalkar; revizyon ve meri değişmez",
+            g["fiziki"]["sinir"].currentData() == calisma.id() and g["fiziki"]["ipucu"].isHidden()
+            and g["revizyon"]["sinir"].currentData() == plandan and g["meri"]["sinir"].currentData() == plandan,
+            g["fiziki"]["sinir"].currentText())
+        # elle seçim: otomatik varsayılan ezmez, projeyle saklanır
+        meri = g["meri"]["sinir"]
+        meri.setCurrentIndex(meri.findData(dock.EK2_SINIR_YOK))
+        meri.activated.emit(meri.currentIndex())
+        ekle(_sinir_katmani("Başka katman", _kare(0, 0, 10, 10)))
+        pump(0.3)
+        kayit = json.loads(proje.readEntry(*dock.EK2_SINIR_OZELLIGI, "")[0] or "{}")
+        _ok("elle seçilen 'Sınır yok' yeni katman eklenince korunur ve projeye yazılır; öbür sekmeler otomatik kalır",
+            meri.currentData() == dock.EK2_SINIR_YOK and kayit == {"meri": dock.EK2_SINIR_YOK}
+            and g["revizyon"]["sinir"].currentData() == plandan, str(kayit))
+        dock.chk_ek2_gelismis.setChecked(False)
+        for lyr in ekler:
+            proje.removeMapLayer(lyr.id())
+        ekler.clear()
+        pump(0.3)
+        _ok("sınırlar kalkınca sınır kutuları 'Sınır yok'a döner (elle seçim de geçersiz)",
+            all(g[k]["sinir"].currentData() == dock.EK2_SINIR_YOK for k in g),
+            str([g[k]["sinir"].currentText() for k in g]))
+        # çalışma alanı: özellikle işaretli, adı farklı katman
+        isaretli = ekle(_sinir_katmani("kapsam", _kare(0, 0, 50, 50)))
+        isaretli.setCustomProperty("pln3113_nip/calisma_alani", True)
+        ekle(_sinir_katmani("calisma_alani_siniri", _kare(0, 0, 60, 60)))
+        pump(0.3)
+        _ok("pln3113_nip/calisma_alani işaretli katman ad eşleşmesinden önce gelir",
+            g["fiziki"]["sinir"].currentData() == isaretli.id(), g["fiziki"]["sinir"].currentText())
+    finally:
+        for lyr in ekler:
+            proje.removeMapLayer(lyr.id())
+        proje.removeEntry(*dock.EK2_SINIR_OZELLIGI)
+        rig.close()
+
+
 def run_all(tmpdir):
     test_senaryo_ve_excel(tmpdir)
     test_panel(tmpdir)
+    test_sinir_otomatik(tmpdir)
     passed = sum(_RESULTS)
     print("-" * 60)
     print(f"  {passed}/{len(_RESULTS)} passed")

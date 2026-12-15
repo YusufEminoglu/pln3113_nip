@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Ek-2 kıyas tablosunun QGIS tarafı: katmandan senaryo alanları ve Excel çıktısı."""
+"""Ek-2 kıyas tablosunun QGIS tarafı: katmandan kıyaslanan alanlar ve Excel çıktısı."""
 from __future__ import annotations
 
 import csv
@@ -17,7 +17,7 @@ def _bos(deger) -> bool:
 
 def senaryo_alanlari(layer, sutun: str, sinir_layer=None, project=None, turler: dict | None = None):
     """Katmandaki her alanın (kullanım adı, alan m²) listesi; sınır verilirse sınır içinde kalan
-    kısmı. Alan elipsoit üzerinde ölçülür. Dönüş: (alanlar, sınır alanı m² ya da None, uyarılar).
+    kısmı. Sınır bir poligon katmanı ya da (katmanın koordinat sisteminde) bir QgsGeometry olabilir. Alan elipsoit üzerinde ölçülür. Dönüş: (alanlar, sınır alanı m² ya da None, uyarılar).
     ``turler`` verilirse kullanım adı -> MPYY türü (mpyy_tur ya da resmî şemada katmanın türü) yazılır:
     Ek-2 eşleşmesi NİP & DOP'taki gibi türle yapılır."""
     project = project or QgsProject.instance()
@@ -27,7 +27,13 @@ def senaryo_alanlari(layer, sutun: str, sinir_layer=None, project=None, turler: 
     da.setEllipsoid(project.ellipsoid() if project.ellipsoid() not in ("", "NONE") else "GRS80")
     sinir = None
     sinir_alani = None
-    if sinir_layer is not None:
+    if isinstance(sinir_layer, QgsGeometry):  # plandan alınan sınır: katman koordinat sisteminde
+        if not sinir_layer.isEmpty():
+            sinir = sinir_layer.makeValid()
+            sinir_alani = da.measureArea(sinir)
+        else:
+            uyarilar.append("Sınır boş; bütün katman sayıldı.")
+    elif sinir_layer is not None:
         donusum = QgsCoordinateTransform(sinir_layer.crs(), layer.crs(), project)
         parcalar = []
         for f in sinir_layer.getFeatures(QgsFeatureRequest().setNoAttributes()):
@@ -140,11 +146,11 @@ def excel_yaz(yol: str, senaryolar: list, eslesmeler: dict | None = None) -> str
     kalin = Font(bold=True)
 
     kunye = wb.active
-    kunye.title = "Senaryolar"
+    kunye.title = "Künye"
     kunye.append(["Ek-2 kıyas tablosu (Mekânsal Planlar Yapım Yönetmeliği EK-2, RG 17.05.2017/30069)"])
     kunye["A1"].font = Font(bold=True, size=13)
     kunye.append([])
-    kunye.append(["Senaryo", "Esas sınır", "Sınır alanı (ha)", "Nüfus", "Ek-2 nüfus grubu",
+    kunye.append(["Plan / durum", "Esas sınır", "Sınır alanı (ha)", "Nüfus", "Ek-2 nüfus grubu",
                   "Grubu seçen nüfus"])
     for c in kunye[3]:
         c.font = kalin
@@ -153,7 +159,7 @@ def excel_yaz(yol: str, senaryolar: list, eslesmeler: dict | None = None) -> str
                       round(s.sinir_alani_m2 / 10000.0, 2) if s.sinir_alani_m2 else None,
                       s.nufus, EK2_NUFUS_GRUPLARI[s.grup][1],
                       f"{sayi(s.grup_nufusu)} (ilçe projeksiyon nüfusu)" if s.grup_nufusu
-                      else f"{sayi(s.nufus)} (senaryo nüfusu)"])
+                      else f"{sayi(s.nufus)} (kendi nüfusu)"])
     for i, w in enumerate((26, 34, 16, 12, 18, 30), 1):
         kunye.column_dimensions[get_column_letter(i)].width = w
 
@@ -232,13 +238,19 @@ def _csv_yaz(yol, senaryolar, ayr, nip):
     return yol
 
 
-def senaryo_olustur(kimlik, ad, layer, sutun, sinir_layer, nufus, project=None, grup_nufusu=None):
+def senaryo_olustur(kimlik, ad, layer, sutun, sinir_layer, nufus, project=None, grup_nufusu=None,
+                    sinir_adi=None):
     """Panelden: katmanı okuyup Senaryo üretir. Dönüş: (Senaryo, uyarılar).
+
+    ``sinir_layer``: poligon katmanı, katmanın koordinat sisteminde bir QgsGeometry (ör. plan onama sınırı;
+    künyedeki adı ``sinir_adi``) ya da None (katmanın bütünü).
 
     ``grup_nufusu``: Ek-2 nüfus grubunu seçen ilçe projeksiyon nüfusu (karar K4; üç senaryo aynı grubu
     kullanır). Verilmezse grup senaryonun nüfusundan seçilir."""
     turler = {}
     alanlar, sinir_alani, uyarilar = senaryo_alanlari(layer, sutun, sinir_layer, project, turler=turler)
-    sinir_adi = sinir_layer.name() if sinir_layer is not None else f"{layer.name()} (bütün katman)"
+    if sinir_adi is None:
+        sinir_adi = (f"{layer.name()} (bütün katman)" if sinir_layer is None
+                     else "Plan onama sınırı" if isinstance(sinir_layer, QgsGeometry) else sinir_layer.name())
     return Senaryo(kimlik, ad, int(nufus), alanlar, sinir_adi, sinir_alani,
                    grup_nufusu=int(grup_nufusu) if grup_nufusu else None, turler=turler), uyarilar

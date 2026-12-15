@@ -29,6 +29,7 @@ from .algorithms.alg_nufus_projeksiyonu import NufusProjeksiyonuAlgorithm
 from .algorithms.alg_kohort_projeksiyonu import KohortProjeksiyonuAlgorithm
 from .algorithms.alg_mahalle_dagitimi import MahalleDagitimiAlgorithm
 from .algorithms.alg_kirilganlik_endeksi import KirilganlikEndeksiAlgorithm
+from .algorithms.alg_yol_agi_hazirla import YolAgiHazirlaAlgorithm
 
 PLUGIN_DIR = os.path.dirname(__file__)
 
@@ -89,6 +90,7 @@ class NipEklentiProvider(QgsProcessingProvider):
         self.addAlgorithm(SahaBinaAnalysisAlgorithm())
 
         # 05. Ulaşım ve Ağ Analizleri
+        self.addAlgorithm(YolAgiHazirlaAlgorithm())
         self.addAlgorithm(OnCepheBulucuAlgorithm())
         self.addAlgorithm(ErismeHavzasiAlgorithm())
 

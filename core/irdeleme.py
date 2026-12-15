@@ -197,6 +197,8 @@ class _Baglam:
         self._ag = None
         self._aks = None
         self._esikler = None
+        self.yol_agi_raporu = None
+        self._ag_istendi = False
 
     # -- iptal ve ilerleme ------------------------------------------------
     def kontrol(self) -> None:
@@ -369,27 +371,30 @@ class _Baglam:
 
     # -- ağ ---------------------------------------------------------------
     def aks_listesi(self) -> list:
-        """Yolorta'nın bütün akslarından [(YolTip, tek parçalı çizgi)] (otoyol dahil; eğriler parçalı)."""
+        """Yolorta'nın bütün akslarından [(YolTip, tek parçalı çizgi)] (otoyol dahil). Akslar "plan yol ağını
+        hazırla" adımından geçer (yol_agi_hazirla): eğriler düzleşir, çok parçalılar ayrılır, geçersiz ve kopya
+        çizgiler onarılır, açık uçlar birleşir, kesişimler düğümlenir. Yapılan düzeltmeler ``yol_agi_raporu``nda
+        ve analizin uyarılarındadır; plan veritabanı değişmez."""
+        self._ag_istendi = True
         if self._aks is not None:
             return self._aks
-        from qgis.core import QgsGeometry
+        from qgis.core import QgsGeometry, QgsPointXY
 
-        from . import erisim as er
+        from . import yol_agi_hazirla as yah
         self.hazirla()
-        out = []
-        for f in self.yolorta.getFeatures(er._istek(self.yolorta, ("YolTip", "fonksiyon", "mpyy_tur"))):
-            if not f.hasGeometry():
-                continue
-            g = QgsGeometry(f.geometry())
-            if g.constGet().hasCurvedSegments():
-                g = QgsGeometry(g.constGet().segmentize())
-            tip = er._yol_tipi(f) or "2DereceYol"
-            for parca in g.asGeometryCollection() if g.isMultipart() else [g]:
-                if parca.length() > 0:
-                    out.append((tip, parca))
+        try:
+            parcalar, rapor, _krs, _olcek = yah._yol_agi_parcalari(
+                self.project, self.yolorta, otoyol_haric=False, geri_bildirim=self.gb)
+        except yah.YolAgiIptal as hata:
+            raise IrdelemeIptal("İrdeleme iptal edildi.") from hata
+        except yah.YolAgiHatasi as hata:
+            raise IrdelemeHatasi(str(hata)) from hata
+        self.yol_agi_raporu = rapor
+        self._aks = [(p.tip or "2DereceYol",
+                      QgsGeometry.fromPolylineXY([QgsPointXY(float(x), float(y)) for x, y in p.koord]))
+                     for p in parcalar]
         self.kontrol()
-        self._aks = out
-        return out
+        return self._aks
 
     @property
     def ag(self):
@@ -1197,6 +1202,27 @@ _BIRIM_KATEGORILERI = (("EGITIM", "egitim", "Eğitim"), ("YESIL_ALAN", "yesil", 
                        ("IBADET", "ibadet", "İbadet"), ("TEKNIK_ALTYAPI", "teknik", "Teknik altyapı"))
 
 
+def _sinir_birimi(c: _Baglam):
+    """Plan onama sınırından tek birimli geçici planlama birimi katmanı (projeye eklenmez)."""
+    from qgis.core import QgsFeature, QgsField, QgsVectorLayer
+
+    from .compat import FIELD_STRING
+    from .plan_bilancosu import _onama_siniri
+    sinir = _onama_siniri(c.project, c.krs)
+    if sinir is None or sinir.isEmpty():
+        raise IrdelemeHatasi("Planlama birimi ve plan onama sınırı yok: plan onama sınırını çizin ya da "
+                             "Plan Çiz sayfasında planlama birimlerini çizin.")
+    katman = QgsVectorLayer(f"MultiPolygon?crs={c.krs.authid()}", "Plan onama sınırı (tek birim)", "memory")
+    katman.dataProvider().addAttributes([QgsField("BirimNo", FIELD_STRING), QgsField("Adi", FIELD_STRING),
+                                         QgsField("Turu", FIELD_STRING)])
+    katman.updateFields()
+    f = QgsFeature(katman.fields())
+    f.setGeometry(_geo(sinir))
+    f.setAttributes(["1", "Plan onama sınırı", "Plan"])
+    katman.dataProvider().addFeature(f)
+    return katman
+
+
 def _birim_ek2(c: _Baglam) -> IrdelemeSonucu:
     from qgis.core import QgsCoordinateTransform
 
@@ -1206,8 +1232,10 @@ def _birim_ek2(c: _Baglam) -> IrdelemeSonucu:
     c.hazirla()
     bk = pb.birim_katmani(c.project, olustur=False)
     if bk is None or bk.featureCount() == 0:
-        raise IrdelemeHatasi("Planlama birimi yok: önce Planlama birimleri katmanına birim çizin "
-                             "(Plan sayfasındaki Planlama birimi aracı).")
+        # Birim çizilmemişse plan onama sınırı tek birimdir (plan bilançosunun "plan geneli" havuzuyla aynı)
+        bk = _sinir_birimi(c)
+        sonuc.uyarilar.append("Planlama birimi çizilmemiş: plan onama sınırı tek birim sayıldı. Mahalle "
+                              "düzeyinde karşılaştırma için Plan Çiz sayfasında planlama birimlerini çizin.")
     c.ilerle(0.1)
     try:
         satirlar = pb.birim_bilancosu(c.project, bk)
@@ -1528,6 +1556,7 @@ def _kos(c: _Baglam, kod: str, lo: float, hi: float) -> IrdelemeSonucu:
         raise IrdelemeHatasi(f"Bilinmeyen irdeleme: {kod!r}")
     c.aralik = (lo, hi)
     c.ilerle(0.0)
+    c._ag_istendi = False
     t0 = time.perf_counter()
     try:
         sonuc = _ISLEVLER[kod](c)
@@ -1540,6 +1569,11 @@ def _kos(c: _Baglam, kod: str, lo: float, hi: float) -> IrdelemeSonucu:
     c.aralik = (lo, hi)
     c.ilerle(1.0)
     sonuc.sure_s = time.perf_counter() - t0
+    if c._ag_istendi and c.yol_agi_raporu:
+        from .yol_agi_hazirla import onarim_ozeti
+        duzeltme = onarim_ozeti(c.yol_agi_raporu)
+        if duzeltme:
+            sonuc.uyarilar.append("Yol ağı hesaptan önce hazırlandı (plan veritabanı değişmedi): " + duzeltme + ".")
     return _bitir(sonuc)
 
 

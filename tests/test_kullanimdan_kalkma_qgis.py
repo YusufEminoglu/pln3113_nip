@@ -226,7 +226,7 @@ def test_tanimlar():
         except Exception as exc:
             hatalar.append(f"{kimlik}: {type(exc).__name__}: {exc}")
     _ok(f"{len(kimlikler)} algoritmanın parametre ve çıktı tanımları uyarısız",
-        len(kimlikler) == 23 and not hatalar, "; ".join(hatalar[:3]) or f"{len(kimlikler)} algoritma")
+        len(kimlikler) == 24 and not hatalar, "; ".join(hatalar[:3]) or f"{len(kimlikler)} algoritma")
     return kimlikler
 
 
@@ -304,6 +304,8 @@ def test_kosular(tmpdir):
         "OUTPUT_SERVICE_ROADS": hafiza, "OUTPUT_SERVICE_POLYGONS": hafiza,
         "OUTPUT_DISSOLVED_POLYGONS": hafiza, "OUTPUT_MPYY_BUFFER": hafiza,
         "OUTPUT_MPYY_INDIVIDUAL": hafiza}))
+    _dene("nip_yol_agi_hazirla koşar", lambda: _kos("nip_yol_agi_hazirla", {
+        "INPUT": izgara, "TOLERANCE": 0.5, "OTOYOL_HARIC": False, "OUTPUT": hafiza}))
     _dene("nip_space_syntax koşar", lambda: _kos("nip_space_syntax", {
         "NETWORK": izgara, "RADII": "200, n", "OUTPUT": hafiza}))
     _dene("nip_network_centrality koşar", lambda: _kos("nip_network_centrality", {

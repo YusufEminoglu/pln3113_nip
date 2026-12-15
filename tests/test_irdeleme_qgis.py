@@ -334,6 +334,17 @@ def test_el_hesabi(tmpdir):
     _ok("tumunu_calistir: dokuz sonuç, birim yok için uyarı satırı (boş katman), diğerleri katmanlı",
         len(hepsi) == 9 and not hepsi[-1].katmanlar and "Çalıştırılamadı" in hepsi[-1].uyarilar[0]
         and all(s.katmanlar for s in hepsi[:-1]), str([(s.kod, len(s.katmanlar)) for s in hepsi]))
+    # Birim yok ama plan onama sınırı var: sınır tek birim sayılır, uyarılır
+    from pln3113_nip.core import plan_bilancosu as pbl
+    asil_sinir = pbl._onama_siniri
+    pbl._onama_siniri = lambda project, krs: _kare(-50, -300, 1300, 700)
+    try:
+        tek = ir.calistir("birim_ek2")
+    finally:
+        pbl._onama_siniri = asil_sinir
+    _ok("birim yok, sınır var: sınır tek birim, uyarılır",
+        tek.katmanlar and tek.katmanlar[0].featureCount() == 1
+        and any("tek birim" in u for u in tek.uyarilar), str(tek.uyarilar))
     from pln3113_nip.core import planlama_birimi as pb
     bk = pb.birim_katmani(QgsProject.instance())
     pb.birim_ekle(bk, _kare(-50, -300, 1300, 700), "Tüm plan", "Mahalle")

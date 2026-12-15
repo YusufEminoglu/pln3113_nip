@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Yayımlanmadı]
+
+### Eklendi
+- **Plan yol ağını hazırla (`core/yol_agi_hazirla.py`):** öğrencilerin yol akslarındaki geçersiz geometriler ağ araçlarını (PlanX Prepare Network dahil) durduruyordu. Tek adım Yolorta akslarını onarır, temizler ve düğümler; plan veritabanına dokunmaz, sonuç "Hazır yol ağı" bellek katmanıdır. Eğri parçalı çizgi (CompoundCurve, CircularString) en çok 2 cm sapmayla düzleştirilir, çok parçalı çizgi ayrılır, Z ve M atılır, geçersiz ve kendine değen çizgi değme noktasından bölünür, yinelenen köşe ile boş ve sıfır uzunluklu çizgi atılır; toleranstan (varsayılan 0,5 m) yakın uçlar birleştirilir, başka bir aksın içine toleranstan yakın kalan uç o aksa oturtulur; iki ucu aynı kopya akslardan yol sınıfı yüksek olanı kalır; akslar kesişimlerde düğümlenir. Otoyolun bir yolu ortak köşesiz kestiği katlı geçişte düğüm açılmaz (otoyol uçtan değiyorsa kavşak kalır); `otoyol_haric` otoyolu hiç almaz. Rapor: düzleştirilen eğri, onarılan geçersiz, ayrılan çok parçalı, atılan, ayıklanan kopya, birleştirilen uç, bölünen çizgi, sonuç parça ve bileşen sayısı ile Türkçe özet. Çıktı `kaynak_fid`, `YolTip`, `YolGenisligi`, `mpyy_tur`, `fonksiyon`, `uzunluk_m` ve `bilesen` sütunlarını taşır.
+- **Ağ sayfası, "Plandan yol ağı hazırla" düğmesi:** sayfanın başında; İptal düğmeli ilerleme penceresiyle çalışır, katmanı "Ulaşım ve ağ analizleri" grubunun "Ağ" alt grubuna ekler ve sayfadaki yol ağı kutularında seçer (A/B sekmesinde mevcut ağ kutusu).
+- **Processing algoritması "Plan yol ağını hazırla" (`pln3113:nip_yol_agi_hazirla`):** girdi Yolorta katmanı (boşsa plan), tolerans ve otoyolu alma seçeneği; çıktı katman, özet metni, parça ve bileşen sayısı.
+
+### Değişti
+- **Ek-2 Kıyas, "senaryo" sözü kalktı:** fiziki mevcut durum ve meri plan senaryo değildir. Kutu başlığı "1. Mevcut, meri ve revizyon" (ipucunda tam adı); ipuçları, iletiler, durum satırları ve Excel'deki "Senaryolar" sayfası ("Künye", sütun başlığı "Plan / durum") buna göre yeniden yazıldı. Kullanım rehberinin Ek-2 Kıyas bölümü de.
+- **Ek-2 Kıyas, sınır kutuları:** her sekmenin sınır kutusu artık "Plan onama sınırı (plandan)" (planda PlanSiniri varsa; `core/plan_bilancosu._onama_siniri`), "Sınır yok (katmanın tamamı)" ve projedeki poligon katmanlarını sunar. Öğrenci planında onama sınırı plan veritabanının içindedir ve ayrı katman olarak seçilemiyordu. Sayfa açılınca, proje okununca ve katman eklenince varsayılan seçilir: revizyon ve meri plan sekmelerinde plan onama sınırı; mevcut durum sekmesinde adında "çalışma alanı" geçen (ya da `pln3113_nip/calisma_alani` özelliği işaretli) katman, yoksa plan onama sınırı ve "Çalışma alanı sınırı bulunamadı; plan onama sınırı kullanıldı, isterseniz değiştirin." notu. Elle seçilen sınır projeyle saklanır ve kendiliğinden seçimle ezilmez. `senaryo_olustur` sınır olarak katmanın koordinat sisteminde bir `QgsGeometry` de alır (`sinir_adi` ile künye adı).
+- **İrdeleme, Birim Ek-2:** planlama birimi çizilmemişse plan onama sınırı tek birim sayılır ve uyarılır (önceden çalışmıyordu). Plan bilançosu ve NİP & DOP birimsiz planı zaten tek havuz olarak hesaplar.
+- **Donatı erişimi (Plan Çiz) ve İrdeleme'nin sosyal donatı erişimi (`erisim.yurunebilir_akslar`):** yaya ağı artık aynı hazırlık adımından geçer (otoyol hariç); bozuk akslı planlarda da çalışır ve yapılan düzeltmeler sonuç uyarılarında yazılır. Temiz planda sonuçlar değişmez (`test_erisim_qgis` aynı).
+- **İrdeleme:** bütün ağ irdelemeleri (ulaşım ağı, erişim, E2SFCA, ticaret, kişi başı yeşil, okul kapasitesi) yol akslarını önce bu adımdan geçirir; düzeltme yapıldıysa sonuç uyarılarına "Yol ağı hesaptan önce hazırlandı" satırı eklenir. Plan veritabanı değişmez.
+
 ## [1.20.0] - 2026-12-15
 
 ### Düzeltildi
