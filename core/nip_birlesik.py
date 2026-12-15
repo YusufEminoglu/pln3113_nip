@@ -62,10 +62,16 @@ from .nip_checks import (
     _q,
     apply_check_expression,
 )
+from .plan_bilancosu import YOGUNLUK_KADEMELERI
 from .nip_workspace import (
     ELLE_KENAR,
     ELLE_KENAR_ETIKETI,
     HIERARCHY_PATH,
+    KARMA_ALANLARI,
+    KARMA_KADEME,
+    KARMA_KADEME_ETIKETI,
+    KONUT_PAYI,
+    KONUT_PAYI_ETIKETI,
     YOLORTA_EK_ADLAR,
     YOLORTA_EK_ALANLAR,
     YOLORTA_VARSAYILAN,
@@ -215,6 +221,10 @@ def birlesik_alanlar(sinif: str) -> list[dict]:
             out.append({"name": ad, "type": tip, "required": False, "ek": True})
         seen.add(ELLE_KENAR.lower())
         out.append({"name": ELLE_KENAR, "type": "int", "required": False, "ek": True})
+    if sinif == "alan":  # karma alanın yoğunluk kademesi ve konut payı (karar K6b)
+        for ad, tip in KARMA_ALANLARI:
+            seen.add(ad.lower())
+            out.append({"name": ad, "type": tip, "required": False, "ek": True})
     for ft in turler(sinif):
         for f in ft["fields"]:
             if f["name"].lower() not in seen:
@@ -514,6 +524,9 @@ def configure_birlesik_layer(layer: QgsVectorLayer, sinif: str, tablolar: dict, 
         yolorta_alanlarini_tamamla(layer)
         from .nip_workspace import elle_kenar_alani_tamamla
         elle_kenar_alani_tamamla(layer)
+    elif sinif == "alan":
+        from .nip_workspace import karma_alanlari_tamamla
+        karma_alanlari_tamamla(layer)
     fields = layer.fields()
     codelists = _schema()["codelists"]
     alanlar = birlesik_alanlar(sinif)
@@ -596,6 +609,16 @@ def configure_birlesik_layer(layer: QgsVectorLayer, sinif: str, tablolar: dict, 
             layer.setDefaultValueDefinition(idx, QgsDefaultValue(
                 f"with_variable('nip_kod', map_get(json_to_map(attribute({satir}, 'kosullar')), '{f['name']}'), "
                 f"if(@nip_kod IS NULL, \"{f['name']}\", @nip_kod))", True))
+    if sinif == "alan":
+        ki, pi = fields.indexFromName(KARMA_KADEME), fields.indexFromName(KONUT_PAYI)
+        if ki >= 0:
+            layer.setFieldAlias(ki, KARMA_KADEME_ETIKETI)
+            layer.setEditorWidgetSetup(ki, QgsEditorWidgetSetup("ValueMap", {"map": [
+                {"(boş)": "{2839923C-8B7D-419E-B84B-CA2FE9B80EC7}"}] + [{k: k} for k in YOGUNLUK_KADEMELERI]}))
+        if pi >= 0:
+            layer.setFieldAlias(pi, KONUT_PAYI_ETIKETI)
+            layer.setEditorWidgetSetup(pi, QgsEditorWidgetSetup("Range", {
+                "Min": 1.0, "Max": 100.0, "Step": 5.0, "Precision": 0, "Style": "SpinBox", "AllowNull": True}))
     if sinif == "cizgi":
         yi = fields.indexFromName("YolGenisligi")
         # Enkesit alanları yalnız Yolorta'da doldurulur; diğer türlerde ifade mevcut değeri korur.

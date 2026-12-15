@@ -399,9 +399,11 @@ def test_plan_bilancosu(tmpdir):
     yol = rapor_yaz(os.path.join(tmpdir, "plan_raporu"), b, ozet)
     import openpyxl
     wb = openpyxl.load_workbook(yol)
+    nufus = wb["Nüfus"]
+    sutun = [c.value for c in nufus[1]].index("Üst nüfus") + 1  # sütun sırası değişebilir (Konut payı eklendi)
     _ok("plan raporu Excel: arazi kullanımı, nüfus, Ek-2 sayfaları; nüfus toplamı bilançoyla aynı",
         wb.sheetnames == ["Arazi kullanımı", "Nüfus", "Ek-2 (NİP)"]
-        and wb["Nüfus"].cell(wb["Nüfus"].max_row, 7).value == round(b.ust_nufus), str(wb.sheetnames))
+        and nufus.cell(nufus.max_row, sutun).value == round(b.ust_nufus), str(wb.sheetnames))
 
 
 def test_panel_bilanco():

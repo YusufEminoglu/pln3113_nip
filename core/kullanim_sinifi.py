@@ -124,7 +124,7 @@ _TUR_DOP = {
 _CALISMA_TURLERI = ("KentselCalisma",)
 
 
-def _dop_addan(ad) -> str:
+def _dop_addan(ad, taninmayan=KAMU):
     sinif = _oncelikli(ad)
     if sinif is not None:
         return sinif
@@ -136,14 +136,29 @@ def _dop_addan(ad) -> str:
         return DISI
     if any(k in fn for k in OZEL_TAHSIS_ANAHTARLAR):
         return OZEL
-    return KAMU
+    return taninmayan
 
 
 def dop_turu(ad, tur=None) -> str:
     """Kullanımın DOP sınıfı: KAMU (kesinti), OZEL (tahsis, kesinti dışı) ya da DISI (harice ayrılan).
 
-    Statü (arazi kullanımı değil) DISI döner; hesaplarda statüler zaten ayrıca elenir.
+    Statü (arazi kullanımı değil) DISI döner; hesaplarda statüler zaten ayrıca elenir. Hiçbir kurala
+    uymayan ad KAMU sayılır (bkz. ``dop_taninmadi_mi``).
     """
+    return _dop_turu(ad, tur, KAMU)
+
+
+def dop_taninmadi_mi(ad, tur=None) -> bool:
+    """Ad ve tür hiçbir DOP kuralına uymadı mı? ``dop_turu`` böyle adı varsayılan olarak KAMU sayar;
+    hesaplar bu adları kullanıcıya sınıfını denetlemesi için bildirir."""
+    if not ad:
+        return False
+    if tur_bul(ad, tur) in _TUR_DOP:  # katalog adı ya da türü bilinen kullanım (ör. TEKNİK ALTYAPI ALANI)
+        return False
+    return _dop_turu(ad, tur, None) is None
+
+
+def _dop_turu(ad, tur, taninmayan):
     t = tur_bul(ad, tur)
     if t and statu_turu_mu(t):
         return DISI
@@ -162,7 +177,7 @@ def dop_turu(ad, tur=None) -> str:
         if "OZEL" in norm_tr(str(ad)) and _TUR_DOP[t] == KAMU:
             return OZEL  # adında ÖZEL geçen eğitim/sağlık/sosyal tesis tahsistir (Ek-2 Açıklama 8)
         return _TUR_DOP[t]
-    return _dop_addan(ad)
+    return _dop_addan(ad, taninmayan)
 
 
 def dop_sinifi(ad, tur=None) -> tuple:

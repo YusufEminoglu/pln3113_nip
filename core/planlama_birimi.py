@@ -464,7 +464,7 @@ def birim_bilancosu(project=None, birim_katmani=None) -> list:
             ada_birimi[(_alt(katman).id(), f.id())] = satir
     for k in bilanco.konut:
         satir = ada_birimi.get(k.anahtar, disari)
-        satir["konut_m2"] += k.alan_m2
+        satir["konut_m2"] += k.konut_alani_m2
         satir["alt_nufus"] += k.alt_nufus
         satir["ust_nufus"] += k.ust_nufus
         satir["_konut"].append(k)

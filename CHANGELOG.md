@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.19.0] - 2026-12-15
+
+### Eklendi
+- **Karma alanda konut payı (karar K6b):** ticaret-konut gibi karma adanın yalnız konut payı kadarı konut sayılır. Yeni `KonutPayi` alanı (yüzde) boşsa MPYY md. 21 onuncu fıkraya göre %30 varsayılır ve varsayılan adalar tek uyarıda listelenir. Konut kısmı donatı ve iç yol payını konut gibi alır (eski K6'da karma alan pay almazdı): nüfus = brüt konut alanı x yoğunluk. Plan bilançosu ve NİP & DOP aynı kuralı kullanır; Excel Nüfus sayfasında "Konut payı (%)" sütunu vardır. Sayılar değişir: 1 ha karma ada, YogunlukDeger 300 artık %30 payla ve pay alarak yaklaşık 159 kişidir (eskiden 300).
+- **KarmaKademe alanı ve "Karma adalara yoğunluk ata":** karma alanın yoğunluğu YogunlukDeger'den, o da yoksa yeni `KarmaKademe` alanındaki konut kademesinden alınır. Plan Çiz sayfasındaki düğme her karma adaya en yakın beş konut adasının (en çok 500 m) en sık kademesini yazar; Shift dolu olanların üzerine yazar; tek adımda geri alınır. İki alan işleyiş alanıdır (ElleKenar gibi): eski veritabanına eklenir, e-Plan'a gitmez.
+- **Yoğunluk şeridi (hızlı fonksiyon paleti):** konut kademesi seçiliyken iki satırlık simgeli şerit açılır: kademe aralığına sınırlı yoğunluk kaydırıcısı ve değer kutusu, kalem (tıklanan adaya YogunlukDeger de yaz), damla (yalnız yoğunluk kipi), karma konut payı düğmesi (%30); hedef nüfus ve planın üst nüfusuyla farkı (aralıktaysa yeşil); ampul (Öner) ve onay (Öneriyi uygula). Öneri, YogunlukDeger'i boş konut adalarına hedefi tutturacak ortak kademe noktasını hesaplar, ulaşılamıyorsa en yakın sınırı ve farkı söyler; özeti tek satır, ayrıntısı ipucundadır. Hepsi istek üzerine çalışır, yazma tek adımda geri alınır.
+
+### Düzeltildi
+- **DOP, fonksiyonsuz ada:** fonksiyonu seçilmemiş ada ne kamu kesintisi ne özel tahsis sayıldığı halde DOP esas alanında kalıyor, paydaya girip paya girmediği için oranı düşürüyordu. Artık esas alandan düşülür, DOP tablosunda "Fonksiyonsuz Adalar (Hesap Dışı)" satırı olarak gösterilir ve uyarılır (panel, Excel ve `pln3113:nip_nufus`).
+- **DOP, tanınmayan fonksiyon:** hiçbir sınıflandırma kuralına uymayan fonksiyon adı varsayılan olarak kamu kesintisi sayılır; bu artık adlarıyla uyarılır ve Hesap kuralları tablosunun DOP sınıfı sütunu gösterilir (`kullanim_sinifi.dop_taninmadi_mi`).
+- **Plan bilançosu:** yol katmanları bulunamazsa iç yol payı sessizce 0 alınıyordu; artık uyarılır. Yoğunluk kodu sütunu olmayan konut katmanında kademe NİP & DOP'taki gibi adından, yoksa orta kademeden alınır (karar K8); iki hesap aynı nüfusu verir.
+- **Plan bilançosu, plan sınırı dışına uzayan yol platformu (`core/plan_bilancosu.py`, `_onama_siniri`, `_sinirda_alan`):** "Yolları plan sınırında kes" kapalıyken (varsayılan) platform sınırın ~70 m ötesine uzar; bilanço bütün platformu sayıp planı ve iç yol payını şişiriyor, NİP & DOP ise sınırda kestiği için iki sayfanın nüfusu ayrışıyordu. Bilanço artık plan onama sınırı (PlanSiniri) varsa platformu sınırda keser; ölçü sınır imzasıyla önbelleğe alınır, sınır yoksa eskisi gibi. Çizim motorunun ayarına dokunulmadı.
+- **Yolsuz ada kenarı adayı bölmüyordu (`core/plan_araclari.py`, `ada_bol`, `elle_ada_kenari_ekle`):** yol platformunda kırpılan çizginin ucu ada sınırından ~1e-7 m ayrık kalıyor, düğümleme bunu değme saymıyor, uç sarkık kalıyor ve ada sessizce bölünmeden kenar katmanda kalıyordu. Uçlar artık ada sınırına yaslanır (`_uclari_sinira_yasla`, 1 cm). Çizgi adanın içinden geçip uçları bir kenara değdiği halde ada yine bölünemezse hata yutulmaz: kenar katmandan kaldırılır ve neden araç iletisinde gösterilir; sonuç sözlüğüne `bolunemeyen` eklendi.
+
 ## [1.18.0] - 2026-12-14
 
 ### Eklendi

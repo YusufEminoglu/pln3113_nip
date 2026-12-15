@@ -26,7 +26,7 @@ DONEL_KAVSAK = "Dönel kavşak orta adası"
 KAVSAK_ADASI = "Kavşak adası"
 # Stil boyacısının aktarmadığı, adanın kendine ait alanlar.
 AKTARILMAZ = {"fid", "Kontrol", "alan_ha", "uzunluk_m", "cizen", "ilk_tarih", "son_tarih", "Adi", "AlanAdi",
-              KAVSAK_ALANI, "symbolizer", "AdaNo"}
+              KAVSAK_ALANI, "symbolizer", "AdaNo", "KarmaKademe", "KonutPayi"}
 
 
 # ---------------------------------------------------------------------------
@@ -560,12 +560,43 @@ def yol_sil(yolorta, fid) -> None:
 # ---------------------------------------------------------------------------
 # Ada araçları
 # ---------------------------------------------------------------------------
+def _uclari_sinira_yasla(g: QgsGeometry, cizgi: QgsGeometry, tol: float = 0.01):
+    """Çizgi uçlarından ada sınırına ``tol``'den yakın ama tam değmeyenleri sınırdaki en yakın noktaya taşır ve o
+    noktayı adanın sınırına köşe olarak ekler. Çizgi yol platformunda kırpılınca ucu, adanın sınırından
+    ~1e-7 m ayrık kalabilir (iki sınır ayrı işlemlerle üretilmiştir); düğümleme bunu değme saymaz, uç sarkık
+    kalır ve ada bölünmez. Dönüş: (ada, çizgi) kopyaları."""
+    g, cizgi = QgsGeometry(g), QgsGeometry(cizgi)
+    sinir = QgsGeometry(g.constGet().boundary())
+    yeni_parcalar = []
+    for parca in cizgi.asGeometryCollection():
+        noktalar = [QgsPointXY(n) for n in (parca.asPolyline() if not parca.isMultipart() else parca.asMultiPolyline()[0])]
+        if len(noktalar) < 2:
+            yeni_parcalar.append(parca)
+            continue
+        for i in (0, len(noktalar) - 1):
+            nokta = QgsGeometry.fromPointXY(noktalar[i])
+            uzaklik = sinir.distance(nokta)
+            if uzaklik <= 0.0 or uzaklik > tol:
+                continue
+            _kare, en_yakin, sonraki, _taraf = g.closestSegmentWithContext(noktalar[i])
+            if sonraki < 0:
+                continue
+            if QgsGeometry.fromPointXY(en_yakin).distance(nokta) > tol:
+                continue
+            if not any(abs(v.x() - en_yakin.x()) < 1e-12 and abs(v.y() - en_yakin.y()) < 1e-12 for v in g.vertices()):
+                g.insertVertex(en_yakin.x(), en_yakin.y(), sonraki)
+            noktalar[i] = en_yakin
+        yeni_parcalar.append(QgsGeometry.fromPolylineXY(noktalar))
+    return g, (QgsGeometry.collectGeometry(yeni_parcalar) if len(yeni_parcalar) > 1 else yeni_parcalar[0])
+
+
 def ada_bol(katman, fid, cizgi: QgsGeometry) -> int:
     """Adayı çizgiyle böler; parçalar aynı niteliklerle ayrı ada olur. Dönüş: parça sayısı."""
     from ..maptools.mpyy_road_tool import _duzenle
     from .mpyy_road import _alt, _parcalara_yaz
     alt = _alt(katman)
     g = _geometri(alt, fid)
+    g, cizgi = _uclari_sinira_yasla(g, cizgi)
     # Ada sınırı ve kesme çizgisi düğümlenip poligonlaştırılır: parçalar adayı tam olarak bölüşür.
     halkalar = [QgsGeometry(p.constGet().boundary()) for p in g.asGeometryCollection()]
     yuzler = QgsGeometry.polygonize([QgsGeometry.unaryUnion(halkalar + [cizgi])]).asGeometryCollection()
@@ -921,13 +952,37 @@ def elle_ada_kenari_ekle(geom: QgsGeometry, project=None, adalari_kur: bool = Tr
         for n in nesneler:
             if not cizgi.addFeature(n):
                 raise ValueError(f"{cizgi.name()} katmanına yazılamadı.")
+    onceki = _elle_kenar_fidleri(cizgi)
     _duzenle(cizgi, "Yolsuz ada kenarı", ekle)
     sonuc = {"katman": cizgi, "uzunluk_m": round(sum(p.length() for p in parcalar), 1), "parca": len(parcalar),
              "bolunen_ada": 0, "yeni_ada": 0, "acik_uc": acik_uc}
     if adalari_kur:
         sonuc.update(_elle_kenar_adalari(alan, parcalar, project))
+        if sonuc["bolunemeyen"] and not acik_uc:
+            # Çizgi adanın içinden geçiyor, uçları da bir kenara değiyor ama ada bölünemedi: kenar bırakılırsa
+            # ada sessizce bütün kalır. Kenarı kaldır, nedenini söyle.
+            _elle_kenarlari_sil(cizgi, _elle_kenar_fidleri(cizgi) - onceki)
+            fid, neden = sonuc["bolunemeyen"][0]
+            raise ValueError(f"Yolsuz ada kenarı {fid} numaralı adayı bölemedi ({neden}); kenar eklenmedi. "
+                             "Uçlarını adanın kenarına ya da yolun ada kenarına yakalayıp yeniden çizin.")
     cizgi.triggerRepaint()
     return sonuc
+
+
+def _elle_kenar_fidleri(cizgi) -> set:
+    from .mpyy_road import _alt
+    alt = _alt(cizgi)
+    if alt.fields().indexOf("ElleKenar") < 0:
+        return set()
+    istek = QgsFeatureRequest().setFlags(QgsFeatureRequest.Flag.NoGeometry).setSubsetOfAttributes(["ElleKenar"], alt.fields())
+    return {f.id() for f in alt.getFeatures(istek) if f["ElleKenar"] == 1}
+
+
+def _elle_kenarlari_sil(cizgi, fidler) -> None:
+    from ..maptools.mpyy_road_tool import _duzenle
+    from .mpyy_road import _alt
+    alt = _alt(cizgi)
+    _duzenle(alt, "Yolsuz ada kenarı geri al", lambda: alt.deleteFeatures(list(fidler)))
 
 
 def _acik_uclar(cizgi, platform, parcalar, project, tol: float = 1e-3) -> int:
@@ -970,6 +1025,7 @@ def _elle_kenar_adalari(alan, parcalar, project) -> dict:
     from ..maptools.mpyy_road_tool import adalari_uret
     from .mpyy_turleri import MOSAIC_TYPES
     bolunen = 0
+    basarisiz = []  # çizginin içinden geçtiği ama bölemediği adalar [(fid, neden)]
     cizgi = QgsGeometry.unaryUnion(parcalar)
     mozaik = ", ".join(f"'{t}'" for t in MOSAIC_TYPES if t != "DigerYolNesneleri")
     istek = QgsFeatureRequest().setFilterRect(cizgi.boundingBox()).setFilterExpression(
@@ -981,15 +1037,18 @@ def _elle_kenar_adalari(alan, parcalar, project) -> dict:
         try:
             if ada_bol(alan, f.id(), cizgi) > 1:
                 bolunen += 1
-        except ValueError:
-            pass  # çizgi bu adayı baştan sona kesmiyor (yalnız kenarına değiyor)
+        except ValueError as exc:
+            # Çizgi adanın kenarına değiyorsa sorun yok; adanın içinden geçip bölemediyse bu bir hatadır.
+            g = f.geometry()
+            if cizgi.difference(QgsGeometry(g.constGet().boundary())).intersection(g).length() >= 0.5:
+                basarisiz.append((f.id(), str(exc)))
     yeni = 0
     try:
         yeni = int((adalari_uret(project, secimle=False, yerel=cizgi.boundingBox().buffered(5.0)) or {})
                    .get("eklenen", 0) or 0)
     except ValueError:
         pass
-    return {"bolunen_ada": bolunen, "yeni_ada": yeni}
+    return {"bolunen_ada": bolunen, "yeni_ada": yeni, "bolunemeyen": basarisiz}
 
 
 # ---------------------------------------------------------------------------

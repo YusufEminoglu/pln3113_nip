@@ -186,6 +186,15 @@ class TestNipValuesPure(unittest.TestCase):
         self.assertNotIn("AŞIYOR", tahmini)
         self.assertNotIn("UYGUN", tahmini)
 
+    def test_dop_taninmayan_ad(self):
+        # Hiçbir kurala uymayan ad kamu sayılır ve tanınmamış olarak işaretlenir; türü bilinen ad işaretlenmez
+        from pln3113_nip.core.kullanim_sinifi import dop_taninmadi_mi, dop_turu
+        self.assertIn("KAMU", dop_turu("Zıpzıp Alanı"))
+        self.assertTrue(dop_taninmadi_mi("Zıpzıp Alanı"))
+        self.assertFalse(dop_taninmadi_mi("Zıpzıp Alanı", "EgitimTesisAlani"))
+        for ad in ("PARK ALANI", "KONUT ALANI", "ORMAN ALANI", "MERKEZİ İŞ ALANI", "TEKNİK ALTYAPI ALANI", ""):
+            self.assertFalse(dop_taninmadi_mi(ad), ad)
+
     def test_ek2_standartlari_ve_alanlar(self):
         from pln3113_nip.core.tire_constants import MPYY_DONATI_STANDARTLARI as S, ek2_degerlendir, ek2_standart
         # MPYY EK-2 (RG 17.05.2017/30069) nüfus gruplarına göre m²/kişi:

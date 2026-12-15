@@ -440,6 +440,10 @@ class TestNullsAndCancel(unittest.TestCase):
         d = s["dop_ozet"]
         self.assertAlmostEqual(d["kamu_poligonlar_m2"], 0.0, delta=0.5)
         self.assertAlmostEqual(d["toplam_ozel_tahsis_m2"], 10000.0, delta=1.0)
+        # Esas alandan düşülür: sınır 80000 - fonksiyonsuz 10000 = 70000 m² (paydada kalıp DOP'u düşürmez)
+        self.assertAlmostEqual(d["fonksiyonsuz_alan_m2"], 10000.0, delta=1.0)
+        self.assertAlmostEqual(d["dop_esas_alan_m2"], 70000.0, delta=2.0)
+        self.assertIn("esas alanından düşüldü", text)
 
     def test_facility_null_population_and_capacity_warned(self):
         road = QgsVectorLayer("LineString?crs=EPSG:5253", "yol", "memory")

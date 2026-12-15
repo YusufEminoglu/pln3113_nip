@@ -2605,7 +2605,7 @@
                 <li>Konut adası, Gelişme Konut ya da Mevcut Konut adasıdır. Alt ve üst yoğunluk adanın kademesinden alınır (<code>GelismeKonutAlaniYogunluk</code>, <code>MevcutKonutYogunluk</code>); adaya <code>YogunlukDeger</code> girilmişse alt ve üst sınırın ikisi de o değerdir. Değer kademenin Ek-1e aralığının dışındaysa yine o kullanılır ve uyarılır.</li>
                 <li>Seyrek kademenin alt sınırı yoktur: alt nüfus 0 sayılır. Çok yüksek kademenin üst sınırı yoktur: üst nüfus alt sınırla hesaplanır. İki durumda da uyarı verilir; bu adalara <code>YogunlukDeger</code> girin.</li>
                 <li>Kademesi seçilmemiş konut adası nüfusa sayılmaz ve uyarılır.</li>
-                <li>Ticaret-konut gibi karma alanın nüfusu alanı ile <code>YogunlukDeger</code>'in çarpımıdır; karma alan donatı ve iç yol payı almaz. <code>YogunlukDeger</code> girilmemiş karma alanın nüfusu 0 sayılır ve uyarılır (bkz. <a href="#t-bolum2">Bölüm 2.4</a>).</li>
+                <li>Ticaret-konut gibi karma alanda yalnız konut payı kadarı konut sayılır: <code>KonutPayi</code> (yüzde) girilmemişse yüzde 30 varsayılır (MPYY md. 21, onuncu fıkra) ve uyarılır. Bu konut kısmı donatı ve iç yol payını konut gibi alır; nüfusu brüt konut alanı ile yoğunluğun çarpımıdır. Yoğunluk <code>YogunlukDeger</code>'den, o da yoksa <code>KarmaKademe</code> kademesinden gelir. İkisi de boşsa karma alanın nüfusu 0 sayılır ve uyarılır (bkz. <a href="#t-bolum2">Bölüm 2.4</a>).</li>
                 <li>Uyarılar adaları adlarıyla verir: <code>AdaNo</code> doluysa "ada 12", boşsa "nesne 7". Aynı fonksiyon ve aynı uyarı tek satırdadır; en çok altı ada yazılır, fazlası "ve N ada daha" diye sayılır.</li>
                 <li>Yerel donatı, Ek-2 kategorilerindeki alanlardır (eğitim, sağlık, sosyal-kültürel, ibadet, açık ve yeşil alan, teknik altyapı). Bölge ölçekli kullanımlar bunun dışındadır: rekreasyon, mesire, millet bahçesi, atıksu arıtma ve içme suyu tesisleri, yüksek öğretim ve fuar alanları brüt yapı alanına girmez.</li>
                 <li>İç yollar ikinci derece yollar ve kavşak adalarıdır. Yol platformunun alanı, aksların uzunluğu ile genişliğinin çarpımıyla ağırlıklandırılarak yol tiplerine bölünür; birinci derece ve erişme kontrollü yolların payı girmez. Tipi boş akslar ikinci derece sayılır ve uyarılır.</li>
@@ -3005,7 +3005,7 @@
                 <li>Adaya <code>YogunlukDeger</code> girilmişse alt ve üst sınırın ikisi de o değerdir. Değer kademenin Ek-1e aralığının dışındaysa yine o kullanılır; uyarı girilen değeri ve kademenin aralığını yazar.</li>
                 <li>Seyrek kademenin alt sınırı yoktur: alt nüfus 0 sayılır. Çok yüksek kademenin üst sınırı yoktur: üst nüfus alt sınırla (gelişme konutta 401, mevcut konutta 601 kişi/ha) hesaplanır. İki durumda da uyarı verilir; bu adalara <code>YogunlukDeger</code> girin.</li>
                 <li>Kod alanı olan şemalarda (birleşik ve resmî) kademesi seçilmemiş konut adası nüfusa sayılmaz ve uyarılır. Kod alanı olmayan katmanlarda kademe adın içindeki düzeyden okunur: sözcükle (seyrek, düşük, orta, yüksek, çok yüksek) ya da kademe sınırı olan bir sayıyla (51, 121, 251, 401 gibi). Adında düzey yazmayan konut alanı <code>YogunlukDeger</code>'le, o da yoksa orta kademeyle hesaplanır ve uyarılır.</li>
-                <li>Ticaret-konut gibi karma kullanımlara MPYY yoğunluk kademesi vermez. Karma alanın nüfusu alanı ile <code>YogunlukDeger</code>'in çarpımıdır; karma alan donatı ve iç yol payı almaz. <code>YogunlukDeger</code> girilmemiş karma alanın nüfusu 0 sayılır ve uyarıda adlarıyla listelenir (bkz. <a href="#t-bolum2">Bölüm 2.4</a>).</li>
+                <li>Ticaret-konut gibi karma kullanımlara MPYY yoğunluk kademesi vermez. Karma alanın yalnız konut payı kadarı (<code>KonutPayi</code>, boşsa yüzde 30) konut sayılır ve donatı ile iç yol payını konut gibi alır; nüfusu brüt konut alanı ile yoğunluğun (<code>YogunlukDeger</code>, o da yoksa <code>KarmaKademe</code>) çarpımıdır. İkisi de boş karma alanın nüfusu 0 sayılır ve uyarıda adlarıyla listelenir (bkz. <a href="#t-bolum2">Bölüm 2.4</a>).</li>
                 <li>Yol aksları verilmez ve analiz katmanı projedeki planın ada katmanı değilse çizilmiş yolların iç yol payı brüt yapı alanına girmez; nüfus plan bilançosundakinden az çıkabilir ve bu uyarılır.</li>
                 <li>Uyarılar adaları adlarıyla verir: <code>AdaNo</code> doluysa "ada 12", boşsa "nesne 7". Aynı fonksiyon ve aynı uyarı tek satırdadır; en çok altı ada yazılır, fazlası "ve N ada daha" diye sayılır.</li>
             </ul>
@@ -3642,11 +3642,29 @@
             <h3>2.4. Karma Kullanımlar (Ticaret-Konut)</h3>
             <p>
                 Ticaret-konut gibi karma kullanımlarda zemin katlar dükkân ve işyeri, üst katlar konut ya da bürodur. MPYY Ek-1e bu alanlara yoğunluk
-                kademesi vermez. Planda karma alana bir konut yoğunluğu öngörüyorsanız bunu adanın <code>YogunlukDeger</code> alanına girin: NİP &amp; DOP
-                ve plan bilançosu karma alanın nüfusunu alanı ile <code>YogunlukDeger</code>'in çarpımı olarak hesaplar. Karma alan donatı ve iç yol payı
-                almaz; nüfusu yalnız kendi alanından gelir. <code>YogunlukDeger</code> girilmemiş karma alanın nüfusu 0 sayılır ve uyarıda ada adlarıyla
-                listelenir. Plan raporunda karma alanların konut payını ayrıca gerekçelendirin. Mevcut durumu ölçen Saha/Yapı sayfasında ise karma
+                kademesi vermez. Planda karma alana bir konut yoğunluğu öngörüyorsanız bunu adanın <code>YogunlukDeger</code> alanına girin. Girmezseniz
+                komşu konutun kademesini <code>KarmaKademe</code> alanına atayabilirsiniz: Plan Çiz sayfasındaki "Karma adalara yoğunluk ata" düğmesi
+                her karma adaya en yakın beş konut adasının (en çok 500 m içinde) en sık kademesini yazar; Shift ile basarsanız dolu kademelerin
+                üzerine yazılır, işlem tek adımda geri alınır. <code>YogunlukDeger</code> doluysa o, <code>KarmaKademe</code>'den önce gelir.
+            </p>
+            <p>
+                Karma alanın tamamı konut sayılmaz. Konut payını adanın <code>KonutPayi</code> alanına yüzde olarak girin; boş bırakılırsa MPYY md. 21'in
+                onuncu fıkrasına göre en çok yüzde 30 konut varsayılır ve uyarıda varsayılan adalar listelenir. Konut payı kadar alan konut gibi donatı
+                ve iç yol payı alır; NİP &amp; DOP ve plan bilançosu nüfusu brüt konut alanı ile yoğunluğun çarpımı olarak hesaplar. Yoğunluğu hiç
+                belirlenmemiş karma alanın nüfusu 0 sayılır ve uyarıda ada adlarıyla listelenir. Plan raporunda karma alanların konut payını ayrıca
+                gerekçelendirin. Mevcut durumu ölçen Saha/Yapı sayfasında ise karma
                 adada zemin kat istihdama, üst katlar konuta sayılır (bkz. <a href="#t-saha">Bölüm 0.9</a>).
+            </p>
+            <p>
+                Hızlı fonksiyon paletinde bir konut kademesi seçiliyken açılan yoğunluk şeridi iki sıralı ve simge düğmelidir (ayrıntı düğmelerin ipucundadır).
+                İlk sıra kademenin aralığını (örneğin Orta 121–250), kaydırıcıyı ve yoğunluk kutusunu gösterir. Kalem simgeli düğme açıkken tıkladığınız
+                ya da boyadığınız adaya fonksiyonla birlikte bu yoğunluk da <code>YogunlukDeger</code> olarak yazılır. Damla simgeli düğme "Yalnız yoğunluk"
+                kipini açar: konut ya da karma adaya tıklamak fonksiyona dokunmadan yalnız <code>YogunlukDeger</code>'i yazar. Yüzde işaretli düğme karma
+                adaya yazılacak konut payını açar (0 konut payına dokunmaz). İkinci sıra hedef nüfusu (varsayılan: ilçe projeksiyon nüfusu) ve son bilançoyla
+                farkını gösterir; fark yeşilse hedef planın alt-üst nüfus aralığındadır, kırmızıysa dışındadır, ipucu alt ve üst nüfusu tam yazar. Ampul
+                simgeli "Öner" düğmesi <code>YogunlukDeger</code>'i boş konut adalarına hedefe ulaştıracak ortak bir oranı kademelerinin içinde önerir, onay
+                işaretli "Öneriyi uygula" düğmesi bunu tam sayıya yuvarlayarak yazar. Öneri şeridin altındaki tek satırda özetlenir, tamamı ipucundadır.
+                Hedef kademelerle ulaşılamıyorsa en yakın sınırı ve eksik ya da fazla kişi sayısını söyler. Hiçbiri kendiliğinden çalışmaz.
             </p>
 
             <h3 id="t-bilanco-teori">2.5. Brüt Yapı Alanı ve Plandan Nüfus (Plan Bilançosu)</h3>
@@ -3668,7 +3686,7 @@
                 <li>İç yollar ikinci derece yollar ve kavşak adalarıdır. Birinci derece yollar ve erişme kontrollü karayolları kenti bağlar, konut alanının iç yolu sayılmaz.</li>
                 <li>Pay konut adalarına alanlarıyla orantılı dağıtılır. Plan bilançosunda planlama birimi katmanı verilirse her birimin payı yalnız o birimdeki konut adalarına gider; bir mahallenin parkı öbür mahallenin nüfusunu büyütmez. İçinde konut olmayan bir birimin payı dağıtılamaz ve uyarılır. NİP &amp; DOP sayfası payı plan geneline dağıtır.</li>
                 <li>Alt ve üst yoğunluk adanın yoğunluk kademesinden alınır; adaya <code>YogunlukDeger</code> girilmişse ikisi de o değerdir. Seyrek kademenin (50 kişi/ha altı) alt sınırı yoktur, alt nüfus 0 sayılır; çok yüksek kademenin (401 ya da 601 kişi/ha üstü) üst sınırı yoktur, üst nüfus alt sınırla hesaplanır. İki durumda da eklenti uyarır ve <code>YogunlukDeger</code> girilmesini önerir.</li>
-                <li>Karma alan (ticaret-konut) pay almaz ve pay dağıtımına girmez: nüfusu alanı ile <code>YogunlukDeger</code>'in çarpımıdır (bkz. Bölüm 2.4).</li>
+                <li>Karma alanın (ticaret-konut) konut payı kadarı (<code>KonutPayi</code>, boşsa yüzde 30) konut gibi pay dağıtımına girer ve pay alır; nüfusu brüt konut alanı ile yoğunluğun çarpımıdır (bkz. Bölüm 2.4).</li>
             </ul>
             <p>
                 Karşılaştırma için aynı yoğunluklar yalnız konut adasının alanıyla da çarpılır ("yalnız konut alanı" nüfusu). İki sonuç arasındaki fark, donatı ve

@@ -329,6 +329,41 @@ def test_tek_nufus_hesabi(tmpdir):
         register_functions()
 
 
+def test_platform_sinirda_kesilir(tmpdir):
+    print("Yol platformu plan sınırının dışına uzar: bilanço da NİP & DOP gibi sınırda keser")
+    from qgis.core import QgsVectorLayerUtils
+
+    from pln3113_nip.core.nip_calculator import NipCalculatorEngine, build_distance_area, ic_yol_orani, measure_road_polygons
+    from pln3113_nip.core.plan_bilancosu import _OLCULER, plan_bilancosu
+    alan, cizgi, adalar = _izgara_plani(tmpdir, "sinirda", [(ORTA, None)] * 9)
+    project = QgsProject.instance()
+    da, _e, _s = build_distance_area(alan.crs(), project.transformContext(), project.ellipsoid())
+    ham = sum(da.measureArea(f.geometry()) for f in alan.getFeatures() if f["mpyy_tur"] == "DigerYolNesneleri")
+    ada_birlesim = QgsGeometry.unaryUnion([f.geometry() for f in adalar])
+    sinir = QgsGeometry.fromRect(ada_birlesim.boundingBox())  # dış yol yarıları sınırın dışında kalır
+    b0 = plan_bilancosu()  # sınır yok: bütün platform
+    _ok("sınırsız plan: bilanço bütün platformu sayar", abs(b0.yol_m2 - ham) < 1.0, f"{b0.yol_m2:.0f} / {ham:.0f}")
+    alan.startEditing()
+    alan.addFeature(QgsVectorLayerUtils.createFeature(alan, sinir, {alan.fields().indexOf("mpyy_tur"): "PlanSiniri",
+                                                                    alan.fields().indexOf("fonksiyon"): "PLAN ONAMA SINIRI"}))
+    alan.commitChanges()
+    b = plan_bilancosu()
+    kes, _n, _u = measure_road_polygons(alan, alan.crs(), project.transformContext(), da, sinir)
+    _ok("platform sınırın dışına uzuyor (düzenek)", kes < ham - 100.0, f"{kes:.0f} < {ham:.0f}")
+    _ok("sınır eklenince bilanço platformu sınırda keser (NİP & DOP'un measure_road_polygons'u ile aynı)",
+        abs(b.yol_m2 - kes) < 1.0 and abs(b.yol_m2 - ham) > 100.0, f"bilanço {b.yol_m2:.0f} / NİP {kes:.0f} / ham {ham:.0f}")
+    oran = ic_yol_orani(cizgi)[0]
+    _i, s = NipCalculatorEngine.calculate(list(alan.getFeatures()), alan.fields(), "fonksiyon", 65000, da,
+                                          sinir_geom=sinir, sinir_modu="clip", ic_yol_orani=oran)
+    _ok("sınır dışı platformda bilanço ve NİP & DOP nüfusu aynı",
+        (s["toplam_alt_nufus"], s["toplam_ust_nufus"]) == (round(b.alt_nufus), round(b.ust_nufus)),
+        f"NİP {s['toplam_alt_nufus']}-{s['toplam_ust_nufus']} / bilanço {round(b.alt_nufus)}-{round(b.ust_nufus)}"
+        f"")
+    b2 = plan_bilancosu()
+    _ok("ikinci hesap önbellekten aynı sonucu verir", abs(b2.yol_m2 - b.yol_m2) < 1e-6 and b2.ust_nufus == b.ust_nufus)
+    _OLCULER.bosalt()
+
+
 def test_k3_acik_uclu_kademe():
     print("K3: açık uçlu kademeler (seyrek, çok yüksek) ve YogunlukDeger")
     lyr = _katman([(_kare(0, 0, 100, 100), [COK_YUKSEK])])
@@ -930,7 +965,8 @@ def test_ilce_nufusu_projeyle(tmpdir):
 
 
 def test_k6_karma(tmpdir):
-    print("K6: karma alanda nüfus = alan x YogunlukDeger; boşsa 0, adlarıyla uyarılır (NİP & DOP ve bilanço)")
+    print("K6b: karma alanda nüfus = brüt konut kısmı (alan x %30) x YogunlukDeger; boşsa 0, adlarıyla uyarılır "
+          "(NİP & DOP ve bilanço)")
     from pln3113_nip.core.plan_bilancosu import KARMA_UYARISI, plan_bilancosu
     karma = "TİCARET-KONUT ALANI"
     lyr = _katman([(_kare(0, 0, 100, 100), [ORTA, None, "1"]), (_kare(100, 0, 100, 100), [PARK, None, "2"]),
@@ -938,10 +974,13 @@ def test_k6_karma(tmpdir):
                   "karma", alanlar=("fonk:string", "YogunlukDeger:double", "AdaNo:string"))
     items, s = _hesap(lyr)
     by = {it["ada"]: it for it in items}
-    _ok("1 ha karma ada YogunlukDeger 300 ile 300 kişi (pay almaz); boş karma ada 0; konut 1 ha + park 1 ha "
-        "brüt = 242-500; toplam 542-800",
-        abs(by["ada 7"]["ust_nufus"] - 300.0) < 0.5 and abs(by["ada 7"]["alt_nufus"] - 300.0) < 0.5
-        and by["ada 8"]["ust_nufus"] == 0.0 and (s["toplam_alt_nufus"], s["toplam_ust_nufus"]) == (542, 800),
+    # K6b (eski K6: karma pay almazdı, 300 kişi, toplam 542-800): konut payı %30 = 0,3 ha; konut havuzu 1 + 0,3 = 1,3 ha,
+    # pay (park) 1 ha, çarpan 1 + 1/1,3. Konut brüt 1,76923 ha: 214,08-442,31; karma brüt 0,53077 ha x 300 = 159,23;
+    # toplam 373,31-601,54 -> 373-602.
+    _ok("1 ha karma ada YogunlukDeger 300 ile %30 konut payı ve pay alarak 159,2 kişi; boş karma ada 0; konut 1 ha + park "
+        "1 ha; toplam 373-602",
+        abs(by["ada 7"]["ust_nufus"] - 159.2) < 0.06 and abs(by["ada 7"]["alt_nufus"] - 159.2) < 0.06
+        and by["ada 8"]["ust_nufus"] == 0.0 and (s["toplam_alt_nufus"], s["toplam_ust_nufus"]) == (373, 602),
         f"{by['ada 7']['ust_nufus']} / {by['ada 8']['ust_nufus']} / {s['toplam_alt_nufus']}-{s['toplam_ust_nufus']}")
     uyari = next((u for u in s["uyarilar"] if u.startswith(KARMA_UYARISI)), "")
     _ok("uyarı adayı adıyla söyler: 'Karma alanda YogunlukDeger girilmedi; nüfus 0 sayıldı: ... (ada 8)'",
@@ -953,9 +992,11 @@ def test_k6_karma(tmpdir):
     b_uyari = next((u for u in b.uyarilar if u.startswith(KARMA_UYARISI)), "")
     n_uyari = next((u for u in s2["uyarilar"] if u.startswith(KARMA_UYARISI)), "")
     karma_b = [k for k in b.konut if k.karma]
-    _ok("plan bilançosu da aynı: karma ada alanı x 300 (pay yok), boş karma adası aynı uyarıda; NİP & DOP toplamı eşit",
-        len(karma_b) == 1 and abs(karma_b[0].ust_nufus - karma_b[0].alan_m2 / 10000.0 * 300.0) < 0.5
-        and abs(karma_b[0].brut_m2 - karma_b[0].alan_m2) < 0.01 and b_uyari and b_uyari == n_uyari
+    _ok("plan bilançosu da aynı: karma ada brüt konut kısmı x 300 (pay alır, %30 varsayılan), boş karma adası aynı "
+        "uyarıda; NİP & DOP toplamı eşit",
+        len(karma_b) == 1 and abs(karma_b[0].ust_nufus - karma_b[0].brut_m2 / 10000.0 * 300.0) < 0.5
+        and abs(karma_b[0].konut_alani_m2 - 0.3 * karma_b[0].alan_m2) < 0.01
+        and karma_b[0].brut_m2 > karma_b[0].konut_alani_m2 and b_uyari and b_uyari == n_uyari
         and (s2["toplam_alt_nufus"], s2["toplam_ust_nufus"]) == (round(b.alt_nufus), round(b.ust_nufus)),
         f"{b_uyari!r} / NİP {s2['toplam_ust_nufus']} bilanço {round(b.ust_nufus)}")
 
@@ -1138,6 +1179,7 @@ def run_all(tmpdir):
     test_fonksiyon_sutunu()
     test_krs_bagimsiz_nufus()
     test_eski_kod_ve_ic_yol(tmpdir)
+    test_platform_sinirda_kesilir(tmpdir)
     test_ilce_nufusu_projeyle(tmpdir)
     test_k6_karma(tmpdir)
     test_k7_dop()

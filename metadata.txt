@@ -4,7 +4,7 @@ qgisMinimumVersion=3.22
 plugin_dependencies=MPYY Studio
 qgisMaximumVersion=4.99
 description=Turkish-language studio for 1/5000 master plans (Nazım İmar Planı) in Turkey: population and MPYY amenity standards, DOP land readjustment, urban morphology, space syntax and accessibility.
-version=1.18.0
+version=1.19.0
 author=Geophilo
 email=yusuf.eminoglu@deu.edu.tr
 about=PLN3113 NİP ve Kentsel Analiz Stüdyosu, 1/5000 Nazım İmar Planı çalışmasının analiz ve hesap yükünü tek bir panelde toplar. MPYY normlarına, 3194 sayılı İmar Kanunu 18. maddeye ve PlanX kentsel analitik motoruna dayanır; şehir planlama stüdyoları, öğrenciler ve araştırmacılar için hazırlanmıştır.
@@ -23,6 +23,7 @@ hasProcessingProvider=yes
 license=GPL-2.0-or-later
 icon=icons/icon.png
 changelog=
+    1.19.0 - Karma alanda konut payı: ticaret-konut gibi karma adanın yalnız konut payı kadarı konut sayılır, KonutPayi boşsa MPYY md. 21/10'a göre %30; konut kısmı donatı ve iç yol payı alır. KarmaKademe alanı ve "Karma adalara yoğunluk ata" (en yakın beş konut adasının en sık kademesi, istek üzerine, geri alınabilir). Hızlı palette simgeli yoğunluk şeridi: kademe aralığında YogunlukDeger yazma, yalnız yoğunluk kipi, hedef nüfus farkı ve öneri. Düzeltmeler: fonksiyonsuz ada DOP esas alanından düşülür; tanınmayan fonksiyon adları uyarılır; plan bilançosu yol platformunu plan onama sınırında keser (NİP & DOP ile aynı nüfus); yolsuz ada kenarı adayı bölemediğinde kenar kalmıyor ve nedeni söyleniyor, uçlar ada sınırına yaslanıyor.
     1.18.0 - Veritabanını onar ve içe aktar (Veritabanı > 3): öğrencinin plan GeoPackage'ı yerinde yamanmaz; seçilen şemanın (birleşik ya da resmî MPYY) boş veritabanı Veritabanını oluştur ile aynı biçimde yeniden kurulur, plan verisi onarılarak aktarılır (geçersiz ve boş geometri, kopya nesne, çift ve sahte aks, türü boşalmış nesne, eski katalog adları, QGIS birleştirme kalıntısı sütunlar, eksik sütun ve ölçek kaydı). Şema değiştirilebilir: birleşikten resmîye, resmîden birleşiğe. Onarılmış plan boş veritabanındaki grup ve katman adlarıyla yüklenir, eski dosyanın katmanları kaldırılır, yol ağı akslardan yeniden kurulur; kaynak dosyaya dokunulmaz. Planları birleştir artık dosya içinde aynı yere iki kez çizilmiş aksı da ayıklar. Düzeltme: OSB, TGB, serbest bölge ve endüstri bölgesi sınır işaretleri MPYY Studio kataloğu uygulanamadığında 1/5.000'de komşu adaların üstüne taşıyordu; artık öteki NİP sınırlarıyla aynı boyda.
     1.17.4 - Düzeltme: plan GeoPackage dosyası QGIS'e sürüklenip bırakılınca katmanlar eski kayıtlı stille açılıyor, fonksiyon kataloğu projede olmadığından her düzenleme MPYY nesne türünü siliyordu: fonksiyon "verildi" ama ada boyanmıyor, yeniden çizilen yol ve yolsuz ada kenarı adayı kapatmıyordu. Sürüklenen birleşik plan dosyası artık Birleşik veritabanı yüklemesinin düzeniyle (grup, katman adları, katalog tabloları) yeniden açılır; türü silinmiş nesneler katalogdan onarılır. Sürüklenip kaydedilmiş projeler de açılınca düzelir.
     1.17.3 - Nüfus projeksiyonu, dağıtım ve kırılganlık araçlarının yardım metinleri, panel alt yazısı ve belgeleri sadeleştirildi; yöntem kaynakları (UNDRR, OECD/JRC) korunur.

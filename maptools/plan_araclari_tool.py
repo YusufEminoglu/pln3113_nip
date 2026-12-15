@@ -57,6 +57,8 @@ ARACLAR = {
     "sinir_otele": ("Sınırı ötele", "Plan onama sınırının içine tıklarsanız sınır verilen mesafede içe, dışına "
                     "tıklarsanız dışa ötelenir. Sonuç 'Ötelenmiş sınır' geçici çizgi katmanına yazılır (koruma "
                     "kuşağı ya da statü sınırı için kılavuz); plan sınırı değişmez.", "tikla", "Mesafe", 10.0),
+    "yogunluk": ("Yalnız yoğunluk", "Konut ya da karma (ticaret-konut ...) adaya tıklayın: yalnız YogunlukDeger "
+                 "(karma adada ayrıca konut payı) yazılır, fonksiyona dokunulmaz. Esc: kapat.", "tikla", None, 0.0),
     "boyaci": ("Stil boyacısı", "Önce kullanımını almak istediğiniz adaya, sonra boyanacak adalara tıklayın; "
                "istediğiniz kadar. Fonksiyon, tür kodları ve plan nitelikleri (emsal, yükseklik, yoğunluk) aktarılır, "
                "adanın adı aktarılmaz. Sağ tık: yeni kaynak.", "tikla", None, 0.0),
@@ -285,7 +287,7 @@ class PlanAraci(QgsMapTool):
     mesaj = pyqtSignal(str)
 
     def __init__(self, iface, kod: str, olcu=lambda: 0.0, palet: str | None = None,
-                 statu: str | None = None, hat: str | None = None):
+                 statu: str | None = None, hat: str | None = None, yogunluk=None):
         super().__init__(iface.mapCanvas())
         self.iface = iface
         self.canvas = iface.mapCanvas()
@@ -299,6 +301,9 @@ class PlanAraci(QgsMapTool):
         self.palet = palet  # hızlı palet: kaynak adası yerine bu fonksiyon boyanır
         self.statu = statu  # çizilecek statü (Ek-1e adı)
         self.hat = hat  # çizilecek çizgisel kullanım (demiryolu, raylı hat, altyapı ...)
+        # Yoğunluk şeridi: () -> {"yaz": palet boyarken YogunlukDeger de yazılsın mı, "deger": kişi/ha,
+        # "karma_pay": karma adada konut payı % ya da None}; yoksa araç yalnız fonksiyon boyar.
+        self.yogunluk = yogunluk
         self._cift_tik_yut = False  # sol çift tıkla bitirince ardından gelen 2. release yutulur
         if statu:
             self.ad = statu
@@ -613,6 +618,8 @@ class PlanAraci(QgsMapTool):
             return self._yol_tikla(p)
         if self.kod == "boyaci":
             return self._boya(p)
+        if self.kod == "yogunluk":
+            return self._yogunluk_yaz(p)
         if self.kod == "sinir_otele":
             sinir = pa.plan_siniri(crs=self._plan_krs())
             if sinir is None:
@@ -725,14 +732,41 @@ class PlanAraci(QgsMapTool):
                           "kirpildi": f"Yolun ucu kesişimde kırpıldı ({metre:.2f} m).",
                           "silindi": f"Kavşağı geçen {metre:.2f} m'lik taşma parçası kaldırıldı."}[islem])
 
+    def _yogunluk_yaz(self, p):
+        """Yalnız yoğunluk kipi: tıklanan konut ya da karma adaya YogunlukDeger (karmada KonutPayi da) yazılır."""
+        from ..core import plan_araclari as pa
+        from ..core.yogunluk_araclari import ada_sinifi, yogunluk_yaz
+        katman, f = pa.ada_bul(p, crs=self._plan_krs())
+        if f is None:
+            raise ValueError("Tıklanan yerde ada yok.")
+        sinif = ada_sinifi(katman, f)
+        if sinif is None:
+            raise ValueError("Tıklanan ada konut ya da karma (ticaret-konut ...) değil; yoğunluk yalnız onlara yazılır.")
+        ayar = self.yogunluk() if self.yogunluk else {}
+        deger = float(ayar.get("deger", 0.0)) or None
+        pay = ayar.get("karma_pay") if sinif == "karma" else None
+        if deger is None and pay is None:
+            raise ValueError("Yazılacak yoğunluk değeri yok.")
+        yogunluk_yaz([(katman, f.id(), sinif)], deger, pay)
+        self._vurgula([f.geometry()])
+        parca = [f"YogunlukDeger = {deger:g}"] if deger else []
+        if pay is not None:
+            parca.append(f"konut payı %{pay:g}")
+        self._bildir(f"{pa.ada_fonksiyonu(katman, f) or 'Ada'}: " + ", ".join(parca) + ".")
+
     def _boya(self, p):
         from ..core import plan_araclari as pa
         katman, f = pa.ada_bul(p, crs=self._plan_krs())
         if f is None:
             raise ValueError("Tıklanan yerde ada yok.")
         if self.palet:
-            pa.stil_uygula(pa.fonksiyon_stili(self.palet, katman), katman, f.id())
-            self._bildir(f"Ada: {self.ad.removeprefix('Palet: ')}.")
+            stil = pa.fonksiyon_stili(self.palet, katman)
+            ayar = self.yogunluk() if self.yogunluk else None
+            if ayar and ayar.get("yaz") and katman.fields().indexOf("YogunlukDeger") >= 0:
+                stil["nitelik"]["YogunlukDeger"] = float(ayar["deger"])  # fonksiyonla aynı geri alma adımında
+            pa.stil_uygula(stil, katman, f.id())
+            yazilan = f", YogunlukDeger = {float(ayar['deger']):g}" if ayar and ayar.get("yaz") else ""
+            self._bildir(f"Ada: {self.ad.removeprefix('Palet: ')}{yazilan}.")
             return
         if self.kaynak is None:
             self.kaynak = pa.stil_al(katman, f)
@@ -907,6 +941,66 @@ def statu_simgesi(harf: str | None, renk: str = "#1f2937") -> QIcon:
         p.drawLine(QPointF(17, 12), QPointF(17, 36))
         p.setBrush(QColor(renk))
         p.drawPolygon(QPolygonF([QPointF(17, 12), QPointF(33, 17), QPointF(17, 23)]))
+    p.end()
+    return QIcon(pm)
+
+
+def yogunluk_simgesi(kod: str, renk: str = "#1f2937") -> QIcon:
+    """Yoğunluk şeridi düğmeleri (48 piksel, tema rengiyle): yaz (kalem ve sayı), yalniz (damla), oner (ampul),
+    uygula (onay işareti)."""
+    from qgis.PyQt.QtGui import QFont
+    pm = QPixmap(48, 48)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    kalem = QPen(QColor(renk))
+    kalem.setWidthF(3.5)
+    kalem.setCapStyle(Qt.PenCapStyle.RoundCap)
+    kalem.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.setPen(kalem)
+    mavi = QColor(37, 99, 235)
+    if kod == "yaz":  # eğik kalem (sağ üst) ve altta sayı
+        gov = QPolygonF([QPointF(26, 22), QPointF(36, 4), QPointF(44, 9), QPointF(34, 27)])
+        p.setBrush(QColor(renk))
+        p.drawPolygon(gov)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawLine(QPointF(26, 22), QPointF(22, 30))
+        p.drawLine(QPointF(22, 30), QPointF(34, 27))
+        yazi = QFont("Arial")
+        yazi.setPixelSize(22)
+        yazi.setBold(True)
+        p.setFont(yazi)
+        p.drawText(QRectF(2, 24, 26, 22), Qt.AlignmentFlag.AlignCenter, "12")
+    elif kod == "yalniz":  # damla: alt yarısı dolu
+        damla = QPainterPath()
+        damla.moveTo(24, 4)
+        damla.cubicTo(24, 4, 8, 22, 8, 31)
+        damla.cubicTo(8, 40, 15, 45, 24, 45)
+        damla.cubicTo(33, 45, 40, 40, 40, 31)
+        damla.cubicTo(40, 22, 24, 4, 24, 4)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(damla)
+        p.save()
+        p.setClipRect(QRectF(0, 28, 48, 20))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(mavi)
+        p.drawPath(damla)
+        p.restore()
+    elif kod == "oner":  # ampul
+        p.setBrush(QColor(234, 179, 8, 150))
+        p.drawEllipse(QRectF(10, 4, 28, 28))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawLine(QPointF(17, 38), QPointF(31, 38))
+        p.drawLine(QPointF(19, 44), QPointF(29, 44))
+        p.drawLine(QPointF(18, 31), QPointF(18, 38))
+        p.drawLine(QPointF(30, 31), QPointF(30, 38))
+    elif kod == "uygula":  # onay işareti
+        k = QPen(QColor(22, 163, 74))
+        k.setWidthF(6)
+        k.setCapStyle(Qt.PenCapStyle.RoundCap)
+        k.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        p.setPen(k)
+        p.drawPolyline(QPolygonF([QPointF(8, 25), QPointF(19, 36), QPointF(40, 11)]))
     p.end()
     return QIcon(pm)
 

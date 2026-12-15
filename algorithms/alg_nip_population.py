@@ -450,6 +450,10 @@ class NipPopulationAlgorithm(QgsProcessingAlgorithm):
                     ("Kamu / Özel Mülkiyet Oranı", 0.0, 0.0, dop["kamu_ozel_orani"], "Kamu Kesintisi / Özel Tahsis Oranı"),
                     (dop_satir, 0.0, 0.0, dop["dop_orani"], dop["dop_uygunluk"])
                 ]
+                f_m2 = dop.get("fonksiyonsuz_alan_m2") or 0.0
+                if f_m2 > 0:  # DOP Dışı satırının altında: esas alandan düşülen ikinci kalem
+                    rows_dop.insert(4, ("Fonksiyonsuz Adalar (Hesap Dışı)", f_m2, round(f_m2/10000.0, 2),
+                                        round(f_m2/max(1, p_m2)*100.0, 2), "Fonksiyon verilmedi; DOP esas alanından düşüldü"))
                 # Çizilmiş platformun parçaları (taşıt yolu, refüj, kaldırım) yol satırının altında
                 rows_dop[3:3] = yol_kirilim_satirlari(dop, dop.get("nufus_ust") or 0)
                 elenen = summary.get("elenen_ada", {})

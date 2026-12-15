@@ -15,15 +15,20 @@ from qgis.core import (
     QgsWkbTypes
 )
 
+from .kullanim_sinifi import dop_taninmadi_mi
 from .kullanim_sinifi import dop_turu as kullanim_dop_turu
 from .kullanim_sinifi import ek2_kategorisi, karma_mi, konut_kademesi, taninir_mi, tur_bul
 from .plan_bilancosu import (
     IC_YOL_SINIFLARI,
+    KARMA_KADEME_ALANI,
+    KARMA_PAY_ALANI,
     KONUT_TURLERI,
     KonutAdasi,
     ada_etiketi,
     ada_uyarilari,
     dagit,
+    karma_konut_adasi,
+    karma_pay_uyarisi,
     karma_uyarisi,
     yerel_donati_mi,
 )
@@ -52,6 +57,7 @@ ELIPSOIT_YER_TUTUCULARI = ("", "NONE", "UNDEFINED")
 VARSAYILAN_ELIPSOIT = "EPSG:7030"  # WGS 84 elipsoidi
 VARSAYILAN_TAHMINI_YOL_PAYI = 0.18
 DOP_YASAL_SINIR = DOP_YASAL_SINIR_YUZDE
+FONKSIYONSUZ_DOP_TURU = "FONKSİYONSUZ (HESAP DIŞI)"
 
 #: Plan onama sınırını kesen adaların sayılma kipleri (sinir_modu -> ad), Processing aracındaki sırayla. Panel,
 #: Processing aracı, uyarılar ve raporlar adı buradan alır.
@@ -475,6 +481,7 @@ class NipCalculatorEngine:
 
         # 1. Alan ve Fonksiyon Ön Taraması
         parsed_items = []
+        taninmayan_dop = []  # hiçbir DOP kuralına uymayan, varsayılan olarak kamu sayılan fonksiyonlar
 
         sinir_kullanildi = (sinir_geom is not None and not sinir_geom.isEmpty())
         sinir_stats = {
@@ -501,6 +508,8 @@ class NipCalculatorEngine:
         idx_grup = source_fields.indexOf("grup_no") if "grup_no" in source_fields.names() else -1
         idx_tur = source_fields.indexOf("mpyy_tur")  # birleşik şema: tür statüyü kesin söyler
         idx_deger = source_fields.indexOf("YogunlukDeger")
+        idx_karma_kod = source_fields.indexOf(KARMA_KADEME_ALANI)  # karma alanın kademesi (K6b)
+        idx_karma_pay = source_fields.indexOf(KARMA_PAY_ALANI)  # karma alanda konut payı, yüzde
         idx_kod = {ad: source_fields.indexOf(ad) for ad in KONUT_KOD_ALANLARI if source_fields.indexOf(ad) >= 0}
         idx_kavsak = source_fields.indexOf(KAVSAK_ALANI)
         katman_turu = None if _bos(katman_turu) else str(katman_turu)
@@ -619,7 +628,7 @@ class NipCalculatorEngine:
             if not fonk_val:
                 # Fonksiyonu seçilmemiş ada ne kamu ne özeldir: DOP kesintisine ve tahsise girmez.
                 dop_durumu = "DOP İÇİ"
-                dop_turu = "FONKSİYONSUZ (HESAP DIŞI)"
+                dop_turu = FONKSIYONSUZ_DOP_TURU
             elif dop_rule is not None:
                 inc_dop = dop_rule.get("include", True)
                 if not inc_dop:
@@ -636,6 +645,8 @@ class NipCalculatorEngine:
             else:
                 dop_turu = kullanim_dop_turu(fonk_val, tur_val)
                 dop_durumu = "DOP DIŞI" if dop_turu == "DOP DIŞI (HARİÇ)" else "DOP İÇİ"
+                if fonk_val not in taninmayan_dop and dop_taninmadi_mi(fonk_val, tur_val):
+                    taninmayan_dop.append(fonk_val)
 
             item = {
                 "feat": feat,
@@ -650,6 +661,8 @@ class NipCalculatorEngine:
                 "kategori": kategori,
                 "kademe": kademe,
                 "deger": deger,
+                "karma_kod": None if idx_karma_kod == -1 or _bos(feat[idx_karma_kod]) else str(feat[idx_karma_kod]),
+                "karma_pay": None if idx_karma_pay == -1 or _bos(feat[idx_karma_pay]) else feat[idx_karma_pay],
                 "dop_durumu": dop_durumu,
                 "dop_turu": dop_turu,
                 "is_konut": kademe is not None,
@@ -701,11 +714,13 @@ class NipCalculatorEngine:
                                            item["alan_m2"], duzeysiz=item["kademe"].duzeysiz, ada=item["ada"])
                 konutlar.append(item["konut"])
             elif item["is_mixed"]:
-                # K6: karma alanın nüfusu alanı x YogunlukDeger (donatı ve iç yol payı almaz); boşsa 0
-                if _pozitif(item["deger"]):
-                    item["konut"] = KonutAdasi(item["fid"], item["fonk_raw"], None, item["deger"], item["alan_m2"],
-                                               karma=True, ada=item["ada"])
-                    konutlar.append(item["konut"])
+                # K6b: karma alanın konut payı (KonutPayi, boşsa %30) konut gibi pay alır; yoğunluk YogunlukDeger,
+                # o da yoksa KarmaKademe (plan bilançosuyla aynı karma_konut_adasi); ikisi de boşsa nüfus 0
+                ka = karma_konut_adasi(item["fid"], item["fonk_raw"], item["karma_kod"], item["deger"],
+                                       item["karma_pay"], item["alan_m2"], ada=item["ada"])
+                if ka is not None:
+                    item["konut"] = ka
+                    konutlar.append(ka)
                 else:
                     karma_eksik.append((item["fonk_raw"], item["ada"]))
             elif item["kavsak"]:
@@ -726,12 +741,14 @@ class NipCalculatorEngine:
             item["brut_m2"] = k.brut_m2
         toplam_alt_nufus = int(round(sum(k.alt_nufus for k in konutlar)))
         toplam_ust_nufus = int(round(sum(k.ust_nufus for k in konutlar)))
-        toplam_konut_alani_ha = sum(k.alan_m2 for k in konutlar) / 10000.0
+        toplam_konut_alani_ha = sum(k.konut_alani_m2 for k in konutlar) / 10000.0
         toplam_brut_m2 = sum(k.brut_m2 for k in konutlar)
         # Plan bilançosuyla aynı metinler: aynı fonksiyon ve aynı uyarı bir satırda, adalar adlarıyla
         uyarilar.extend(ada_uyarilari(konutlar))
         if karma_eksik:
             uyarilar.append(karma_uyarisi(karma_eksik))
+        if karma_pay_uyarisi(konutlar):
+            uyarilar.append(karma_pay_uyarisi(konutlar))
         if yol_olculdu and ic_yol_orani is None and konutlar:
             uyarilar.append(
                 "Yol aksları (YolTip ve YolGenisligi) verilmediği için çizilmiş yolların iç yol payı brüt "
@@ -874,7 +891,21 @@ class NipCalculatorEngine:
             ortalama_yol_genisligi_m = None
             yol_agi_uzunlugu_km = round(yol_uzunlugu_m / 1000.0, 2) if yol_uzunlugu_m > 0 else None
 
-        dop_esas_alan_m2 = max(0.0, (toplam_plan_alani_m2 if sinir_kullanildi else (adalar_toplam_m2 + hesaplanan_yol_m2)) - toplam_dop_disi_m2)
+        # Fonksiyonsuz ada ne kesinti ne tahsistir: esas alanda kalırsa paydaya girip paya girmez ve DOP'u
+        # düşürür. Sınıfı bilinene kadar esas alandan düşülür ve uyarılır.
+        fonksiyonsuz_m2 = sum(it["alan_m2"] for it in parsed_items if it["dop_turu"] == FONKSIYONSUZ_DOP_TURU)
+        dop_esas_alan_m2 = max(0.0, (toplam_plan_alani_m2 if sinir_kullanildi else (adalar_toplam_m2 + hesaplanan_yol_m2))
+                               - toplam_dop_disi_m2 - fonksiyonsuz_m2)
+        if taninmayan_dop:
+            liste = ", ".join(sorted(taninmayan_dop)[:8]) + (" ..." if len(taninmayan_dop) > 8 else "")
+            uyarilar.append(
+                f"{len(taninmayan_dop)} fonksiyon tanınmadı ve kamu kesintisi sayıldı: {liste}. "
+                "Sınıflarını Hesap kuralları tablosunun DOP sınıfı sütununda denetleyin.")
+        if fonksiyonsuz_m2 > 0:
+            from .arayuz import sayi
+            uyarilar.append(
+                f"Fonksiyonu seçilmemiş {sayi(fonksiyonsuz_m2 / 10000.0, 2)} ha ada DOP esas alanından düşüldü: "
+                "ne kamu kesintisi ne özel tahsis sayılabilir. Bu adalara fonksiyon verince DOP oranı değişir.")
 
         toplam_ozel_tahsis_m2 = sum(it["alan_m2"] for it in parsed_items if "ÖZEL" in it["dop_turu"])
         toplam_kamu_poligon_m2 = sum(it["alan_m2"] for it in parsed_items if "KAMU" in it["dop_turu"])
@@ -896,6 +927,7 @@ class NipCalculatorEngine:
             "adalar_toplam_ha": round(adalar_toplam_ha, 2),
             "dop_disi_alan_m2": round(toplam_dop_disi_m2, 2),
             "dop_esas_alan_m2": round(dop_esas_alan_m2, 2),
+            "fonksiyonsuz_alan_m2": round(fonksiyonsuz_m2, 2),
             "toplam_ozel_tahsis_m2": round(toplam_ozel_tahsis_m2, 2),
             "toplam_kamu_kesinti_m2": round(toplam_kamu_kesinti_m2, 2),
             "kamu_poligonlar_m2": round(toplam_kamu_poligon_m2, 2),

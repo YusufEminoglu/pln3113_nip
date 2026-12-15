@@ -39,6 +39,7 @@ from qgis.PyQt.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QSlider,
     QSpinBox,
     QStackedWidget,
     QStyledItemDelegate,
@@ -48,7 +49,8 @@ from qgis.PyQt.QtWidgets import (
     QTableWidgetItem,
     QTextEdit,
     QVBoxLayout,
-    QWidget
+    QWidget,
+    QWidgetAction
 )
 from qgis.core import (
     NULL,
@@ -156,6 +158,42 @@ _SCROLL_OFF = Qt.ScrollBarPolicy.ScrollBarAlwaysOff
 _NO_FRAME = QFrame.Shape.NoFrame
 _VIEW_MODE_ICON = QListView.ViewMode.IconMode
 _MOVEMENT_STATIC = QListView.Movement.Static
+
+class _KisaEtiket(QLabel):
+    """Tek satırlık, genişliğe göre kısaltılan etiket: text() tam metni verir, ipucu (belirtilmedikçe) tam metindir."""
+
+    def __init__(self, metin="", gizle_bos=False, parent=None):
+        super().__init__(parent)
+        self._gizle_bos = gizle_bos
+        self._tam = ""
+        self._ozel_ipucu = False
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setMinimumWidth(8)
+        self.setText(metin)
+
+    def text(self):
+        return self._tam
+
+    def setText(self, metin):
+        self._tam = metin
+        if self._gizle_bos:
+            self.setVisible(bool(metin))
+        self._kisalt()
+
+    def setOzelIpucu(self, ipucu):
+        """Tam metinden farklı bir ipucu (boş: tam metin)."""
+        self._ozel_ipucu = bool(ipucu)
+        self.setToolTip(ipucu or self._tam)
+
+    def resizeEvent(self, olay):
+        super().resizeEvent(olay)
+        self._kisalt()
+
+    def _kisalt(self):
+        QLabel.setText(self, self.fontMetrics().elidedText(self._tam, Qt.TextElideMode.ElideRight, max(self.width(), 8)))
+        if not self._ozel_ipucu:
+            self.setToolTip(self._tam)
+
 
 PLUGIN_DIR = os.path.dirname(__file__)
 
@@ -1759,6 +1797,7 @@ class TireNipDockWidget(QDockWidget):
         self._palet_icerik.setSpacing(2)
         self._lay_palet.addLayout(self._palet_icerik)
         self._paleti_doldur()
+        self._yogunluk_seridi_kur(self._lay_palet)
 
         # Statüler: arazi kullanımı değil, adaların üstünde sınır. DOP'a, Ek-2'ye, bilançoya girmez.
         from .core.statu import MUDAHALE
@@ -1931,7 +1970,17 @@ class TireNipDockWidget(QDockWidget):
             "değiştirilebilir). Otoyol yürünmez. Sonuç: erişen nüfus ve alan "
             "payı, 2SFCA sunum endeksi (1 = Ek-2 standardı karşılanıyor), erişim alanı ve erişemeyen adalar katmanları.")
         self.btn_erisim.clicked.connect(self._on_erisim)
+        self.btn_karma_ata = QPushButton("Karma adalara yoğunluk ata")
+        self.btn_karma_ata.setObjectName("SecondaryButton")
+        self.btn_karma_ata.setCursor(_POINTING_HAND)
+        self.btn_karma_ata.setToolTip(
+            "Ticaret-konut gibi karma adaların nüfusu için yoğunluk kademesi atar: her karma adaya çevresindeki "
+            "en yakın 5 konut adasından (en çok 500 m) en sık kademe KarmaKademe olarak yazılır. YogunlukDeger "
+            "girilmiş adada o değer geçerlidir. KarmaKademe'si dolu adalara dokunulmaz; Shift ile basarsanız "
+            "üzerine yazılır. Tek adımda geri alınır.")
+        self.btn_karma_ata.clicked.connect(self._on_karma_ata)
         lay_bil.addWidget(self.btn_bilanco)
+        lay_bil.addWidget(self.btn_karma_ata)
         lay_bil.addWidget(self.btn_bilanco_rapor)
         lay_bil.addWidget(self.btn_erisim)
 
@@ -2769,10 +2818,11 @@ class TireNipDockWidget(QDockWidget):
         for d in getattr(self, "_hat_dugmeleri", {}).values():
             d.setChecked(False)
         self._plan_olcu_goster(kod)
-        self._plan_araci = PlanAraci(self.iface, kod, self._plan_olcusu, palet)
+        self._plan_araci = PlanAraci(self.iface, kod, self._plan_olcusu, palet, yogunluk=self._yogunluk_ayari)
         self._plan_araci.mesaj.connect(self._sembol_mesaji)
         self._plan_araci.deactivated.connect(self._plan_araci_kapandi)
         canvas.setMapTool(self._plan_araci)
+        self._yogunluk_seridi_guncelle()
 
     def _paleti_doldur(self):
         """Hızlı fonksiyon paletinin düğmelerini etkin (varsayılan ya da özel) seçimden kurar."""
@@ -2850,6 +2900,308 @@ class TireNipDockWidget(QDockWidget):
         for d in getattr(self, "_hat_dugmeleri", {}).values():
             d.setChecked(False)
         self._plan_olcu_goster(None)
+        self._yogunluk_seridi_guncelle()
+
+    # -- Yoğunluk şeridi (hızlı fonksiyon paleti): kademe sınırlı yoğunluk, yalnız yoğunluk kipi, hedef nüfus ----
+    def _yogunluk_seridi_kur(self, lay):
+        """Palet kutusunun altındaki şerit: konut kademesi simgesi seçiliyken ya da Yalnız yoğunluk kipinde görünür.
+        Hiçbir hesap canlı değildir: durum satırı son bilançodan, öneri Öner düğmesiyle üretilir."""
+        self._yog_kod = None  # şeridin sınırlarını belirleyen konut kademesi kodu
+        self._yog_oneri = None
+        self._yog_konut = False  # etkin palet simgesi bir konut kademesi mi (YogunlukDeger yalnız konuta yazılır)
+        self.kutu_yogunluk = QFrame()
+        self.kutu_yogunluk.setVisible(False)
+        v = QVBoxLayout(self.kutu_yogunluk)
+        v.setContentsMargins(0, 4, 0, 0)
+        v.setSpacing(3)
+        from .maptools.plan_araclari_tool import yogunluk_simgesi
+        renk = self.palette().color(self.foregroundRole()).name()  # simge rengi temaya uyar
+
+        def simge_dugmesi(ad, ipucu, kod, checkable=False):
+            d = QToolButton()
+            d.setIcon(yogunluk_simgesi(kod, renk))
+            d.setIconSize(QSize(16, 16))
+            d.setAutoRaise(True)
+            d.setCheckable(checkable)
+            d.setCursor(_POINTING_HAND)
+            d.setFixedSize(22, 22)
+            d.setToolTip(ipucu)
+            d.setAccessibleName(ad)
+            return d
+
+        # Satır 1: kademe, kaydırıcı, değer, [adaya yaz] [yalnız yoğunluk] [karma payı]
+        satir = QHBoxLayout()
+        satir.setSpacing(2)
+        self.lbl_yog_kademe = QLabel("Yoğunluk")
+        self.lbl_yog_kademe.setStyleSheet(text_css("subtle", "8pt"))
+        self.lbl_yog_kademe.setToolTip("Yoğunluk (kişi/ha): seçili konut kademesi.")
+        self.lbl_yog_kademe.setWordWrap(False)
+        self.lbl_yog_kademe.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
+        self.sld_yog = QSlider(Qt.Orientation.Horizontal)
+        self.sld_yog.setMinimumWidth(24)
+        self.sld_yog.setToolTip("Seçili konut kademesinin Ek-1e aralığında yoğunluk (kişi/ha). Seyrek 1-50; çok yüksek "
+                                "kademede alt sınırın iki katına dek, kutuya daha yüksek değer de yazılabilir.")
+        self.spn_yog = QDoubleSpinBox()
+        self.spn_yog.setDecimals(0)
+        self.spn_yog.setRange(1, 5000)
+        self.spn_yog.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
+        self.spn_yog.setFixedWidth(40)
+        self.spn_yog.setToolTip("Yoğunluk, kişi/ha. " + self.sld_yog.toolTip())
+        satir.addWidget(self.lbl_yog_kademe)
+        satir.addWidget(self.sld_yog, 1)
+        satir.addWidget(self.spn_yog)
+        self.sld_yog.valueChanged.connect(self._yog_slider_degisti)
+        self.spn_yog.valueChanged.connect(self._yog_spin_degisti)
+        self.chk_yog_yaz = simge_dugmesi(
+            "Adaya YogunlukDeger de yaz",
+            "Adaya YogunlukDeger de yaz: açıkken paletle tıklanan ya da boyanan adaya, fonksiyonla aynı geri alma "
+            "adımında, buradaki yoğunluk YogunlukDeger olarak da yazılır. Kapalıyken yalnız fonksiyon verilir "
+            "(kademe aralığı bilançoda kullanılır).", "yaz", True)
+        self.btn_yog_yalniz = simge_dugmesi(
+            "Yalnız yoğunluk",
+            "Yalnız yoğunluk: açıkken haritada konut ya da karma adaya tıklayınca yalnız YogunlukDeger (karma "
+            "adada ayrıca konut payı) yazılır; fonksiyona dokunulmaz. Esc ya da yeniden basmak kapatır.",
+            "yalniz", True)
+        self.btn_yog_yalniz.clicked.connect(self._on_yogunluk_yalniz)
+        self.spn_yog_pay = QSpinBox()
+        self.spn_yog_pay.setRange(0, 100)
+        self.spn_yog_pay.setValue(30)
+        self.spn_yog_pay.setSpecialValueText("yazma")
+        self.spn_yog_pay.setSuffix(" %")
+        self.lbl_yog_pay = QLabel("Karma konut payı")
+        self.lbl_yog_pay.setStyleSheet(text_css("subtle", "8pt"))
+        self.btn_yog_pay = QToolButton()
+        self.btn_yog_pay.setAutoRaise(True)
+        self.btn_yog_pay.setCursor(_POINTING_HAND)
+        self.btn_yog_pay.setFixedSize(32, 22)
+        self.btn_yog_pay.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        yazi = self.btn_yog_pay.font()
+        yazi.setPointSize(8)
+        yazi.setBold(True)
+        self.btn_yog_pay.setFont(yazi)
+        self.btn_yog_pay.setToolTip(
+            "Karma konut payı (%): Yalnız yoğunluk kipinde karma adaya yazılacak konut payı. Boş bırakılırsa "
+            "%30 varsayılır (MPYY md. 21/10); 0 (yazma) konut payına dokunmaz. Değiştirmek için tıklayın.")
+        self.mnu_yog_pay = QMenu(self.btn_yog_pay)
+        pay_kutusu = QWidget()
+        pay_lay = QHBoxLayout(pay_kutusu)
+        pay_lay.setContentsMargins(8, 4, 8, 4)
+        pay_lay.addWidget(self.lbl_yog_pay)
+        pay_lay.addWidget(self.spn_yog_pay)
+        pay_eylem = QWidgetAction(self.mnu_yog_pay)
+        pay_eylem.setDefaultWidget(pay_kutusu)
+        self.mnu_yog_pay.addAction(pay_eylem)
+        self.btn_yog_pay.setMenu(self.mnu_yog_pay)
+        self.spn_yog_pay.valueChanged.connect(self._yog_pay_etiketi)
+        self._yog_pay_etiketi()
+        for d in (self.chk_yog_yaz, self.btn_yog_yalniz, self.btn_yog_pay):
+            satir.addWidget(d)
+        v.addLayout(satir)
+
+        # Satır 2: hedef nüfus, fark, [öner] [öneriyi uygula]
+        satir = QHBoxLayout()
+        satir.setSpacing(2)
+        lbl_hedef = QLabel("Hedef")
+        lbl_hedef.setStyleSheet(text_css("subtle", "8pt"))
+        self.spn_yog_hedef = QSpinBox()
+        self.spn_yog_hedef.setRange(0, self.NUFUS_UST_SINIRI)
+        self.spn_yog_hedef.setSpecialValueText("Girilmedi")
+        self.spn_yog_hedef.setSingleStep(1000)
+        self.spn_yog_hedef.setGroupSeparatorShown(True)
+        self.spn_yog_hedef.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+        self.spn_yog_hedef.setToolTip("Hedef nüfus (kişi): plan için istenen nüfus. Varsayılan: projede saklanan ilçe "
+                                      "projeksiyon nüfusu.")
+        self.spn_yog_hedef.valueChanged.connect(self._yogunluk_durumu_guncelle)
+        self.lbl_yog_durum = _KisaEtiket("")
+        self.lbl_yog_durum.setStyleSheet(text_css("subtle", "8pt"))
+        self.btn_yog_oner = simge_dugmesi(
+            "Öner",
+            "Öner: son bilançodaki konut adalarından, YogunlukDeger'i boş olanlara hedef nüfusu tutturacak tek bir "
+            "oranla kademeleri içinde yoğunluk önerir. Dolu YogunlukDeger sabit kalır. Hiçbir şey yazmaz.", "oner")
+        self.btn_yog_oner.clicked.connect(self._on_yogunluk_oner)
+        self.btn_yog_uygula = simge_dugmesi(
+            "Öneriyi uygula",
+            "Öneriyi uygula: önerilen yoğunlukları (tam sayıya yuvarlı) adaların YogunlukDeger alanına yazar; tek "
+            "adımda geri alınır. Önce Öner'e basın.", "uygula")
+        self.btn_yog_uygula.setEnabled(False)
+        self.btn_yog_uygula.clicked.connect(self._on_yogunluk_uygula)
+        satir.addWidget(lbl_hedef)
+        satir.addWidget(self.spn_yog_hedef, 3)
+        satir.addWidget(self.lbl_yog_durum, 2)
+        satir.addWidget(self.btn_yog_oner)
+        satir.addWidget(self.btn_yog_uygula)
+        v.addLayout(satir)
+
+        # Satır 3: öneri özeti (tek satır, tam metin ipucunda)
+        self.lbl_yog_oneri = _KisaEtiket("", gizle_bos=True)
+        self.lbl_yog_oneri.setStyleSheet(text_css("subtle", "8pt"))
+        v.addWidget(self.lbl_yog_oneri)
+        lay.addWidget(self.kutu_yogunluk)
+
+    def _yog_pay_etiketi(self, *_):
+        """Karma payı düğmesinin yazısı: %30; 0 (yazma) ise %-."""
+        p = self.spn_yog_pay.value()
+        self.btn_yog_pay.setText(f"%{p}" if p else "%-")
+
+    def _yog_slider_degisti(self, x):
+        self.spn_yog.blockSignals(True)
+        self.spn_yog.setValue(x)
+        self.spn_yog.blockSignals(False)
+
+    def _yog_spin_degisti(self, x):
+        self.sld_yog.blockSignals(True)
+        self.sld_yog.setValue(int(x))  # kademe aralığının dışındaysa kaydırıcı ucunda durur
+        self.sld_yog.blockSignals(False)
+
+    def _yogunluk_ayari(self) -> dict:
+        """Palet ve Yalnız yoğunluk araçlarının okuduğu şerit ayarı."""
+        return {"yaz": self.chk_yog_yaz.isChecked() and self._yog_konut, "deger": self.spn_yog.value(),
+                "karma_pay": float(self.spn_yog_pay.value()) if self.spn_yog_pay.value() > 0 else None}
+
+    def _yogunluk_seridi_guncelle(self):
+        """Etkin araca göre şeridi gösterir/gizler ve kademe sınırlarını kurar."""
+        from .core.kullanim_sinifi import konut_kademesi
+        from .core.plan_araclari import palet_coz
+        from .core.plan_bilancosu import kademe_adi, kademe_araligi, kademe_slider_araligi
+        from .maptools.plan_araclari_tool import PlanAraci
+        arac = getattr(self, "_plan_araci", None)
+        etkin = (arac is not None and isinstance(arac, PlanAraci) and self.iface
+                 and self.iface.mapCanvas().mapTool() is arac)
+        kod = None
+        if etkin and arac.palet:
+            kk = konut_kademesi(palet_coz(arac.palet)[0])
+            kod = kk.kod if kk is not None and not kk.duzeysiz else None
+        yalniz = bool(etkin and arac.kod == "yogunluk")
+        self._yog_konut = kod is not None
+        self.btn_yog_yalniz.blockSignals(True)
+        self.btn_yog_yalniz.setChecked(yalniz)
+        self.btn_yog_yalniz.blockSignals(False)
+        if kod is not None and kod != self._yog_kod:
+            self._yog_kod = kod
+            en_az, en_cok = kademe_slider_araligi(kod)
+            self.sld_yog.blockSignals(True)
+            self.sld_yog.setRange(int(en_az), int(en_cok))
+            self.sld_yog.blockSignals(False)
+            self.spn_yog.setValue(round((en_az + en_cok) / 2))  # orta nokta
+            aralik = kademe_araligi(kod).replace(" kişi/ha", "").replace("-", "–")
+            self.lbl_yog_kademe.setText(f"{kademe_adi(kod)} {aralik}")
+            self.lbl_yog_kademe.setToolTip(f"Yoğunluk (kişi/ha): {kademe_adi(kod)} kademe, {kademe_araligi(kod)}.")
+        gorunur = kod is not None or yalniz
+        if gorunur and not self.spn_yog_hedef.value():
+            from .core.ek2_kiyas import ilce_projeksiyon_nufusu
+            self.spn_yog_hedef.setValue(int(ilce_projeksiyon_nufusu() or 0))
+        self.kutu_yogunluk.setVisible(gorunur)
+        if gorunur:
+            self._yogunluk_durumu_guncelle()
+
+    def _on_yogunluk_yalniz(self, acik):
+        """Yalnız yoğunluk kipini açar ya da kapatır (palet seçimi kapanır; şerit kalır)."""
+        from .maptools.plan_araclari_tool import PlanAraci
+        if not self.iface:
+            self.btn_yog_yalniz.setChecked(False)
+            return
+        canvas = self.iface.mapCanvas()
+        mevcut = getattr(self, "_plan_araci", None)
+        if not acik:
+            if isinstance(mevcut, PlanAraci) and canvas.mapTool() is mevcut and mevcut.kod == "yogunluk":
+                canvas.unsetMapTool(mevcut)
+            return
+        for d in self._plan_dugmeleri.values():
+            d.setChecked(False)
+        for d in getattr(self, "_hat_dugmeleri", {}).values():
+            d.setChecked(False)
+        self._plan_olcu_goster("yogunluk")
+        self._plan_araci = PlanAraci(self.iface, "yogunluk", self._plan_olcusu, None, yogunluk=self._yogunluk_ayari)
+        self._plan_araci.mesaj.connect(self._sembol_mesaji)
+        self._plan_araci.deactivated.connect(self._plan_araci_kapandi)
+        canvas.setMapTool(self._plan_araci)
+        self.kutu_yogunluk.setVisible(True)  # setMapTool önceki araç kapanırken şeridi gizlemiş olabilir
+        self._yogunluk_seridi_guncelle()
+
+    def _yogunluk_durumu_guncelle(self, *_):
+        """Plan nüfusu ile hedefin farkı: yalnız son bilançodan okunur (yeni hesap yok)."""
+        b = getattr(self, "_son_bilanco", None)
+        hedef = self.spn_yog_hedef.value()
+        if b is None or not b.konut:
+            self.lbl_yog_durum.setText("–")
+            self.lbl_yog_durum.setOzelIpucu("Plan nüfusu için önce Plan bilançosunda Hesapla'ya basın.")
+            self.lbl_yog_durum.setStyleSheet(text_css("subtle", "8pt"))
+            return
+
+        def fark(nufus):
+            if not hedef:
+                return ""
+            d = nufus - hedef
+            return f", hedefe {'+' if d >= 0 else '-'}{self._sayi(abs(d))} kişi (%{sayi(abs(d) / hedef * 100, 1)})"
+        tam = f"Plan nüfusu: üst {self._sayi(b.ust_nufus)}{fark(b.ust_nufus)}; alt {self._sayi(b.alt_nufus)}{fark(b.alt_nufus)}."
+        if not hedef:
+            self.lbl_yog_durum.setText(self._sayi(b.ust_nufus))
+            self.lbl_yog_durum.setStyleSheet(text_css("subtle", "8pt"))
+        else:
+            d = b.ust_nufus - hedef
+            self.lbl_yog_durum.setText(f"{'+' if d >= 0 else '-'}{self._sayi(abs(d))} · %{sayi(abs(d) / hedef * 100, 1)}")
+            # hedef planın alt-üst nüfus aralığındaysa iyi, dışındaysa kötü
+            rol = "ok" if b.alt_nufus <= hedef <= b.ust_nufus else "bad"
+            self.lbl_yog_durum.setStyleSheet(text_css(rol, "8pt", bold=True))
+        self.lbl_yog_durum.setOzelIpucu(tam + " Yeşil: hedef alt-üst aralığında; kırmızı: dışında.")
+
+    def _on_yogunluk_oner(self, *_):
+        from .core.plan_bilancosu import hedef_yogunluk_onerisi, oneri_metni
+        b = getattr(self, "_son_bilanco", None)
+        hedef = self.spn_yog_hedef.value()
+        self._yog_oneri = None
+        self.btn_yog_uygula.setEnabled(False)
+        if b is None or not b.konut:
+            self.lbl_yog_oneri.setText("Önce Plan bilançosunda Hesapla'ya basın: öneri son bilançodaki konut adalarından "
+                                       "hesaplanır.")
+            return
+        if not hedef:
+            self.lbl_yog_oneri.setText("Hedef nüfusu girin.")
+            return
+        sonuc = hedef_yogunluk_onerisi(b.konut, hedef)
+        self.lbl_yog_oneri.setText(oneri_metni(sonuc))
+        if sonuc["yogunluk"]:
+            self._yog_oneri = sonuc
+            self.btn_yog_uygula.setEnabled(True)
+            self.btn_yog_uygula.setToolTip(
+                f"{len(sonuc['yogunluk'])} adanın YogunlukDeger alanına yazar (yuvarlı toplam "
+                f"{self._sayi(sonuc['yuvarlanmis_nufus'])} kişi); tek adımda geri alınır.")
+
+    def _on_yogunluk_uygula(self, *_):
+        from .core.yogunluk_araclari import oneriyi_uygula
+        sonuc = getattr(self, "_yog_oneri", None)
+        if not sonuc or not sonuc["yogunluk"]:
+            return
+        try:
+            n = oneriyi_uygula(sonuc["yogunluk"])
+        except Exception as exc:  # öğrenciye açık mesaj
+            QMessageBox.warning(self, "Yoğunluk önerisi", str(exc))
+            return
+        self._yog_oneri = None
+        self.btn_yog_uygula.setEnabled(False)
+        self.lbl_yog_oneri.setText("")
+        if self.iface:
+            self.iface.messageBar().pushSuccess("Yoğunluk önerisi", f"{n} adanın YogunlukDeger alanı yazıldı (Ctrl+Z geri alır).")
+        self._on_bilanco()
+
+    def _on_karma_ata(self, *_):
+        from qgis.PyQt.QtWidgets import QApplication
+
+        from .core.yogunluk_araclari import ata_metni, karma_kademesi_ata
+        uzerine = bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier)
+        try:
+            sonuc = karma_kademesi_ata(uzerine_yaz=uzerine)
+        except Exception as exc:  # öğrenciye açık mesaj
+            QMessageBox.warning(self, "Karma adalar", str(exc))
+            return
+        if self.iface:
+            mesaj = ata_metni(sonuc)
+            if sonuc["komsusuz"] or not sonuc["karma"]:
+                self.iface.messageBar().pushWarning("Karma adalar", mesaj)
+            else:
+                self.iface.messageBar().pushSuccess("Karma adalar", mesaj)
+        if sonuc["atanan"]:
+            self._on_bilanco()  # nüfus değişti: özet bir kez yenilenir
 
     def _bilanco(self):
         from .core.plan_bilancosu import plan_bilancosu
@@ -2883,6 +3235,11 @@ class TireNipDockWidget(QDockWidget):
         if b.uyarilar:
             metin += YENI_SATIR + "⚠ " + " | ".join(b.uyarilar)
         self.lbl_bilanco.setText(metin)
+        if hasattr(self, "lbl_yog_durum"):  # önceki öneri yeni bilançonun ada anahtarlarına uymayabilir
+            self._yog_oneri = None
+            self.btn_yog_uygula.setEnabled(False)
+            self.lbl_yog_oneri.setText("")
+            self._yogunluk_durumu_guncelle()
         return b
 
     # Son kayıttan sonra bekleme: çizim sürerken (kayıtlar art arda) bilanço hesaplanmaz.
@@ -5091,6 +5448,10 @@ class TireNipDockWidget(QDockWidget):
             ("TAHMİNİ DOP ORANI (%)" if tahmini else "HESAPLANAN DOP ORANI (%)", 0.0, 0.0,
              dop["dop_orani"], dop.get("dop_uygunluk", "")),
         ]
+        f_m2 = dop.get("fonksiyonsuz_alan_m2") or 0.0
+        if f_m2 > 0:  # DOP Dışı satırının altında: esas alandan düşülen ikinci kalem
+            rows.insert(4, ("Fonksiyonsuz Adalar (Hesap Dışı)", f_m2, round(f_m2 / 10000.0, 2),
+                            round(f_m2 / max(1, p_m2) * 100.0, 2), "Fonksiyon verilmedi; DOP esas alanından düşüldü"))
         if dop.get("ortalama_yol_genisligi_m"):
             rows.insert(3, ("Ortalama Fiili Yol Genişliği (m)", 0.0, 0.0, dop["ortalama_yol_genisligi_m"],
                             f"{sayi(dop.get('yol_agi_uzunlugu_km') or 0, 2)} km Yol Ağı / Yol Alanı"))

@@ -378,6 +378,7 @@ def resolve_nip_density(fonk_str: str, yogunluk_deger=None) -> tuple[float | Non
 # "ÖZEL" geçen kreş+anaokulu, eğitim, sağlık, kültürel ve sosyal tesis alanları kişi
 # başı asgari standardın içinde sayılır (Açıklama 8); otopark teknik altyapı
 # standardına sayılmaz (tablo satırı "Yol ve Otopark hariç").
+# Son etiket EK-2 tablosunun yazımıdır ("501.000+"); 500.001-501.000 arası da bu gruba girer (eşik 500.000).
 EK2_NUFUS_GRUPLARI = (
     (75000, "0-75.000"),
     (150000, "75.001-150.000"),

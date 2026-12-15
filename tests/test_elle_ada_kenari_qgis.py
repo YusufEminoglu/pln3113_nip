@@ -110,6 +110,43 @@ def run_all(tmp):
     _ok("e-Plan ön denetimi ElleKenar'ı XSD dışı saymaz", not any("ElleKenar" in str(b.get("aciklama", ""))
                                                                for b in bulgular))
 
+    # Regresyon: çizginin uçları ada sınırından ~1e-7 m ayrık (yol platformunda kırpılan çizgide olur): düğümleme
+    # değme saymaz, uç sarkık kalır ve ada sessizce bölünmezdi.
+    sol = [f for f in _adalar(alan) if f.geometry().boundingBox().xMaximum() <= X0 + 150.5
+           and f.geometry().boundingBox().xMinimum() >= X0 - 0.5 and f.geometry().area() > 5000]
+    _ok("yakın ucu sınaması için sol ada var", len(sol) == 1, str(len(sol)))
+    if sol:
+        kutu = sol[0].geometry().boundingBox()
+        kenar_once = len(_elle(cizgi))
+        hat = QgsGeometry.fromPolylineXY([QgsPointXY(X0 + 75.0, kutu.yMinimum() + 3e-7),
+                                          QgsPointXY(X0 + 75.0, kutu.yMaximum() - 3e-7)])
+        s4 = pa.elle_ada_kenari_ekle(hat)
+        _ok("uçları sınırdan 3e-7 m ayrık elle kenar adayı böler", s4["bolunen_ada"] == 1 and not s4["bolunemeyen"],
+            str(s4))
+        cizgi.startEditing()
+        cizgi.deleteFeatures([f.id() for f in _elle(cizgi) if f.geometry().boundingBox().xMaximum() < X0 + 100])
+        cizgi.commitChanges()
+        _ok("sınama kenarı temizlendi", len(_elle(cizgi)) == kenar_once, str(len(_elle(cizgi))))
+
+    # Bölme yine de başarısız olursa kenar kalmaz ve kullanıcıya nedeni söylenir (eskiden sessizce yutulurdu).
+    once_fid = {f.id() for f in _elle(cizgi)}
+    ada_once = len(_adalar(alan))
+    asil_bol = pa.ada_bol
+
+    def bozuk(*_a, **_k):
+        raise ValueError("deneme hatası")
+    pa.ada_bol = bozuk
+    try:
+        try:
+            pa.elle_ada_kenari_ekle(_line([(225, -20), (225, 220)]))
+            mesaj = None
+        except ValueError as exc:
+            mesaj = str(exc)
+    finally:
+        pa.ada_bol = asil_bol
+    _ok("bölünemeyen elle kenar reddedilir, neden söylenir", mesaj is not None and "deneme hatası" in mesaj, str(mesaj))
+    _ok("bölünemeyen elle kenar katmanda kalmaz", {f.id() for f in _elle(cizgi)} == once_fid and len(_adalar(alan)) == ada_once)
+
     # Açık uç: kenar yolun ada kenarına ya da plan sınırına yakalanmazsa blok kapanmaz, araç uyarır.
     _ok("yakalanmış elle kenarlar açık uç saymaz", s["acik_uc"] == 0 and s2["acik_uc"] == 0,
         f"{s['acik_uc']} {s2['acik_uc']}")

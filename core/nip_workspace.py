@@ -36,6 +36,7 @@ from qgis.PyQt.QtXml import QDomDocument
 
 from .compat import FIELD_DOUBLE, FIELD_INT, FIELD_STRING
 from .nip_checks import apply_checks
+from .plan_bilancosu import KARMA_KADEME_ALANI, KARMA_PAY_ALANI
 from .secim_vurgusu import vurgu_uygula
 
 gdal.UseExceptions()
@@ -160,6 +161,36 @@ def elle_kenar_alani_tamamla(layer) -> bool:
             layer.updateFields()
             return True
     return False
+
+
+# Karma alanın (ticaret + konut ...) yoğunluk kademesi ve konut payı: nüfus hesabının işleyiş alanları (karar K6b).
+# Birleşik şemada alan katmanında, resmî şemada ada tablolarında durur; e-Plan'a gitmez.
+KARMA_KADEME = KARMA_KADEME_ALANI
+KONUT_PAYI = KARMA_PAY_ALANI
+KARMA_KADEME_ETIKETI = "Karma alanın yoğunluk kademesi (komşu konuttan atanır)"
+KONUT_PAYI_ETIKETI = "Karma alanda konut payı (%, boşsa %30: MPYY md. 21/10)"
+KARMA_ALANLARI = ((KARMA_KADEME, "string"), (KONUT_PAYI, "double"))
+
+
+def karma_alanlari_tamamla(layer) -> list:
+    """Ada katmanında KarmaKademe (metin) ve KonutPayi (ondalık) alanları yoksa ekler (eski sürümde kurulmuş
+    veritabanı ya da resmî şemanın ada tabloları). Katman düzenlemedeyse alanlar düzenleme tamponuna eklenir
+    (kayıtla yazılır). Eklenen alan adları döner; salt okunur dosyada boş."""
+    from qgis.core import QgsField
+    if layer is None:
+        return []
+    tur = {"string": FIELD_STRING, "double": FIELD_DOUBLE}
+    eksik = [(ad, tip) for ad, tip in KARMA_ALANLARI if layer.fields().indexFromName(ad) < 0]
+    if not eksik:
+        return []
+    eklenen = []
+    with contextlib.suppress(Exception):  # salt okunur dosya: alan eklenemez
+        if layer.isEditable():
+            eklenen = [ad for ad, tip in eksik if layer.addAttribute(QgsField(ad, tur[tip]))]
+        elif layer.dataProvider().addAttributes([QgsField(ad, tur[tip]) for ad, tip in eksik]):
+            layer.updateFields()
+            eklenen = [ad for ad, _ in eksik]
+    return eklenen
 
 
 def enkesit_duzenleyici(ad: str) -> QgsEditorWidgetSetup:
