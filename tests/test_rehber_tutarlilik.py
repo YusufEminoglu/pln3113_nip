@@ -32,6 +32,7 @@ SAYFA_CAPALARI = {
     "Yollar": "t-yollar",
     "Nüfus": "t-nufus",
     "NİP & DOP": "t-nip-dop",
+    "İrdeleme": "t-irdeleme",
     "Ek-2 Kıyas": "t-ek2",
     "Saha/Yapı": "t-saha",
     "Network": "t-ag",

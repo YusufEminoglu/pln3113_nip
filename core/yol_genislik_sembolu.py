@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """Ek-1e NİP yol genişlik sembolü.
 
-Sembol yol aksının üzerinde, gerçek ölçüdedir: çapı yol genişliğinin 1,40 katıdır (12 m yolda
-16,8 m). Dairenin içinde yol "röntgenlenir": taşıt yolunun siyah dolgusu beyaz görünür, yalnız
+Sembol yol aksının üzerinde, gerçek ölçüdedir: çapı yol genişliğinin 1,50 katıdır (12 m yolda
+18 m). Dairenin içinde yol "röntgenlenir": taşıt yolunun siyah dolgusu beyaz görünür, yalnız
 yolun çizgileri kalır (Ek-1e çizimindeki gibi hepsi ince, 0,3 mm; dışarıda cephe çizgisi 0,8 mm sürer). Genişliğin
 tam kısmı dairenin sol ortasında, küsurat sağ üstte kısa bir çizginin üzerinde yazılır; tam sayıda
 küsurat 00'dır (12,50 m: "12" ve "50"; 12 m: "12" ve "00").
@@ -26,7 +26,7 @@ from qgis.core import (
 
 SEMBOL_ETIKETI = "YOL GENİŞLİK SEMBOLÜ"
 GORUNUR_DEGISKENI = "nip_yol_genislik_sembolu"
-CAP_ORANI = 1.40  # sembol çapı / yol genişliği
+CAP_ORANI = 1.50  # sembol çapı / yol genişliği
 YAZI_AILESI = "Arial"
 YAZI_HALESI_MM = 0.5
 CIZGI_MM = 0.3  # dairenin içinde bütün çizgiler ince (Ek-1e çizimi)
@@ -132,6 +132,37 @@ def sembol_kurali_ekle(layer, tur_suzgeci: str = "", olcek: int = 5000) -> None:
             kok.removeChild(kural)
     kok.appendChild(sembol_kurali(tur_suzgeci, olcek=olcek))
     en_uste_al(renderer)
+
+
+def _uretec_ifadeleri(sembol) -> str:
+    if sembol is None:
+        return ""
+    return " ".join(sembol.symbolLayer(i).geometryExpression() for i in range(sembol.symbolLayerCount())
+                    if hasattr(sembol.symbolLayer(i), "geometryExpression"))
+
+
+def eski_orani_yenile(layer, tur_suzgeci: str = "", olcek: int = 5000) -> bool:
+    """Projeye kaydedilmiş stilde sembol eski çap oranıyla (ör. 1,40) kuruluysa sembol kuralını ve yazıları
+    güncel CAP_ORANI ile yeniden kurar. Stil güncelse dokunmaz. Yenilendi mi?"""
+    renderer = layer.renderer()
+    if not isinstance(renderer, QgsRuleBasedRenderer):
+        return False
+    guncel = f"* {CAP_ORANI})"
+    kok = renderer.rootRule()
+    degisti = False
+    for i, kural in enumerate(list(kok.children())):
+        if kural.label() != SEMBOL_ETIKETI:
+            continue
+        ifade = _uretec_ifadeleri(kural.symbol())
+        if ifade and guncel not in ifade:
+            kok.removeChild(kural)
+            kok.insertChild(i, sembol_kurali(tur_suzgeci, olcek=olcek))
+            degisti = True
+    if degisti:
+        en_uste_al(renderer)
+        etiketleri_kur(layer, tur_suzgeci, olcek=olcek)
+        layer.triggerRepaint()
+    return degisti
 
 
 def gorunur_mu(project) -> bool:

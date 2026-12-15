@@ -860,6 +860,29 @@ def test_dugumden_dugume(tmpdir):
     return alan, cizgi
 
 
+def test_eski_sembol_orani(tmpdir):
+    """Eski sürümün kaydettiği stilde (çap 1,40) yol genişlik sembolü güncel orana döner; güncel stile dokunulmaz."""
+    from pln3113_nip.core.yol_genislik_sembolu import CAP_ORANI, SEMBOL_ETIKETI, eski_orani_yenile, sembol_kurali_ekle
+    _alan, cizgi, _ = _izgara(tmpdir, "eski_oran", 2)
+    suzgec = "\"mpyy_tur\" = 'Yolorta'"
+    sembol_kurali_ekle(cizgi, suzgec)
+
+    def ifadeler():
+        kural = next(k for k in cizgi.renderer().rootRule().children() if k.label() == SEMBOL_ETIKETI)
+        sym = kural.symbol()
+        return [sym.symbolLayer(i) for i in range(sym.symbolLayerCount())
+                if hasattr(sym.symbolLayer(i), "geometryExpression")]
+    guncel, eski = f"* {CAP_ORANI})", "* 1.4)"
+    _ok("güncel stil yenilenmez", not eski_orani_yenile(cizgi, suzgec))
+    for sl in ifadeler():
+        sl.setGeometryExpression(sl.geometryExpression().replace(guncel, eski))
+    _ok("düzenek: sembol eski oranda", all(eski in sl.geometryExpression() for sl in ifadeler()))
+    _ok("eski oran güncel orana çevrilir, tek kural kalır",
+        eski_orani_yenile(cizgi, suzgec)
+        and all(guncel in sl.geometryExpression() and eski not in sl.geometryExpression() for sl in ifadeler())
+        and len([k for k in cizgi.renderer().rootRule().children() if k.label() == SEMBOL_ETIKETI]) == 1)
+
+
 def test_genislik_sembolu(tmpdir):
     from qgis.core import QgsExpression, QgsExpressionContext, QgsExpressionContextUtils
     from pln3113_nip.core import mpyy_road as mr
@@ -1755,6 +1778,7 @@ def run_all(tmpdir):
     test_buyuk_ag(tmpdir)
     test_dugumden_dugume(tmpdir)
     test_genislik_sembolu(tmpdir)
+    test_eski_sembol_orani(tmpdir)
     test_ada_birlesmesi(tmpdir)
     test_ada_birlesmesi_paylasilan_blok(tmpdir)
     QgsProject.instance().clear()

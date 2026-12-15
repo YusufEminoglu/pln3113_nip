@@ -52,7 +52,7 @@ ACILIS = "Plan Çiz"
 #: Sayfa -> kullanım rehberindeki çapa (docs/kullanim_rehberi.html).
 REHBER_BOLUMLERI = {
     "Geometri": "t-geometri", "Veritabanı": "t-veritabani", "Plan Çiz": "t-plan-ciz", "Yollar": "t-yollar",
-    "Nüfus": "t-nufus", "NİP & DOP": "t-nip-dop", "Ek-2 Kıyas": "t-ek2", "Saha/Yapı": "t-saha", "Ağ": "t-ag",
+    "Nüfus": "t-nufus", "NİP & DOP": "t-nip-dop", "İrdeleme": "t-irdeleme", "Ek-2 Kıyas": "t-ek2", "Saha/Yapı": "t-saha", "Ağ": "t-ag",
     "Rehber": "teorik",
 }
 #: Sayfa -> ana düğmeler (Ağ sayfasında her sekmenin kendi düğmesi).
@@ -63,6 +63,7 @@ ANA_DUGMELER = {
     "Yollar": ("btn_mpyy_platform",),
     "Nüfus": ("btn_proj_run",),
     "NİP & DOP": ("btn_run_nip",),
+    "İrdeleme": ("btn_irdeleme_tumu",),
     "Ek-2 Kıyas": ("btn_ek2_hesapla",),
     "Saha/Yapı": ("btn_run_field",),
     "Ağ": ("btn_run_syntax", "btn_run_cent", "btn_run_od", "btn_run_iso", "btn_run_fca", "btn_run_scen",
@@ -70,7 +71,7 @@ ANA_DUGMELER = {
     "Rehber": ("btn_rehber_ac",),
 }
 #: İlk koşuya kadar kapalı sonuç alanları.
-SONUC_ALANLARI = ("wdg_clean_denetim", "wdg_clean_sonuc", "wdg_proj_sonuc", "wdg_nip_sonuc", "wdg_ek2_sonuc",
+SONUC_ALANLARI = ("wdg_clean_denetim", "wdg_clean_sonuc", "wdg_proj_sonuc", "wdg_nip_sonuc", "wdg_irdeleme_sonuc", "wdg_ek2_sonuc",
                   "wdg_saha_sonuc")
 DAR_PANEL = 340  # test_dock_qgis.MAX_DOCK_WIDTH: panelin desteklenen en dar hali
 ABARTI = ("tebrik", "kesinlikle", "1 mm bile", "başarıyla", "mükemmel", "harika", "muhteşem", "süper")

@@ -771,8 +771,8 @@ def ada_kenarini_koru(layer: QgsVectorLayer) -> None:
         if not bekleyen:
             QTimer.singleShot(0, geri_yaz)  # alan hesaplayıcı döngüsü bitince bir kez
         bekleyen[fid] = True
-    _bagla(layer.attributeValueChanged, nitelik)
-    _bagla(layer.willBeDeleted, lambda lid=lid: _KORUNAN_KATMANLAR.discard(lid))
+    _bagla(layer.attributeValueChanged, nitelik, layer)
+    _bagla(layer.willBeDeleted, lambda lid=lid: _KORUNAN_KATMANLAR.discard(lid), layer)
 
 
 def _olcu_alani(layer: QgsVectorLayer, sinif: str) -> None:
@@ -1085,20 +1085,25 @@ _LEJANT_DURUM: dict = {}
 _LEJANT_IZLENEN: set = set()
 _TASLAK_DURUM: dict = {}  # katman kimliği -> (imza, saklanan stilin sağlaması): hızlı çizimde saklanan stil
 _LEJANT_ZAMANLAYICI: dict = {}
-_BAGLAR: list = []  # (sinyal, yuva): eklenti kaldırılırken baglantilari_coz() çözer
+_BAGLAR: list = []  # (sinyal, yuva, sahip): eklenti kaldırılırken baglantilari_coz() çözer
 _BU_MODUL = sys.modules.get(__name__)
 
 
-def _bagla(sinyal, yuva) -> None:
+def _bagla(sinyal, yuva, sahip=None) -> None:
+    """``sahip``: sinyalin nesnesi (katman, zamanlayıcı). Çözerken silinmişse dokunulmaz: silinmiş Qt
+    nesnesinin sinyalini çözmek QGIS'i çökertebilir, bağlantı nesneyle zaten düşmüştür."""
     sinyal.connect(yuva)
-    _BAGLAR.append((sinyal, yuva))
+    _BAGLAR.append((sinyal, yuva, sahip))
 
 
 def baglantilari_coz() -> None:
     """Eklenti kaldırılırken: lejant izlemenin katman sinyallerine bağlantıları çözülür, zamanlayıcılar
     durur, durumlar silinir (katmanlar eklentiden sonra da yaşar)."""
+    from qgis.PyQt import sip
     while _BAGLAR:
-        sinyal, yuva = _BAGLAR.pop()
+        sinyal, yuva, sahip = _BAGLAR.pop()
+        if sahip is not None and sip.isdeleted(sahip):
+            continue
         with contextlib.suppress(TypeError, RuntimeError):
             sinyal.disconnect(yuva)
     for zamanlayici in list(_LEJANT_ZAMANLAYICI.values()):
@@ -1126,9 +1131,9 @@ def _lejant_durumunu_izle(layer) -> None:
         return
     _LEJANT_IZLENEN.add(lid)
     for sinyal in (layer.rendererChanged, layer.styleChanged):
-        _bagla(sinyal, lambda *_a, lid=lid: _LEJANT_DURUM.pop(lid, None))
+        _bagla(sinyal, lambda *_a, lid=lid: _LEJANT_DURUM.pop(lid, None), layer)
     _bagla(layer.willBeDeleted, lambda lid=lid: (_LEJANT_DURUM.pop(lid, None), _TASLAK_DURUM.pop(lid, None),
-                                                 _LEJANT_IZLENEN.discard(lid)))
+                                                 _LEJANT_IZLENEN.discard(lid)), layer)
 
 
 def _stil_adresi(layer):
@@ -1372,7 +1377,7 @@ def lejanti_izle(layer: QgsVectorLayer) -> None:
         if _ultra_etkin():  # ultra taslak kipinde lejant daraltma ertelenir; mod kapanınca bir kez çalışır
             return
         lejant_daralt(lyr)
-    _bagla(timer.timeout, calis)
+    _bagla(timer.timeout, calis, timer)
     _LEJANT_ZAMANLAYICI[lid] = timer
     sinif = layer.customProperty(SINIF_PROPERTY)
     ilgili = _lejant_alanlari(sinif) if sinif else set()
@@ -1381,14 +1386,14 @@ def lejanti_izle(layer: QgsVectorLayer) -> None:
         alanlar = layer.fields()
         if not ilgili or (0 <= alan_no < alanlar.count() and alanlar.at(alan_no).name() in ilgili):
             timer.start()
-    _bagla(layer.attributeValueChanged, nitelik)
+    _bagla(layer.attributeValueChanged, nitelik, layer)
     sinyaller = [layer.featureAdded, layer.featureDeleted, layer.afterCommitChanges, layer.afterRollBack,
                  layer.dataChanged]
     if sinif and _suzgec_plani(sinif)["geometri"]:
         sinyaller.append(layer.geometryChanged)
     for sig in sinyaller:
-        _bagla(sig, lambda *_a, t=timer: t.start())
-    _bagla(layer.willBeDeleted, lambda lid=lid: _LEJANT_ZAMANLAYICI.pop(lid, None))
+        _bagla(sig, lambda *_a, t=timer: t.start(), layer)
+    _bagla(layer.willBeDeleted, lambda lid=lid: _LEJANT_ZAMANLAYICI.pop(lid, None), layer)
 
 
 # ---------------------------------------------------------------------------
@@ -1726,6 +1731,9 @@ def birlesik_katmanlarini_izle(project: QgsProject | None = None) -> int:
         if not sinif:
             continue
         lejanti_izle(lyr)
+        if sinif == "cizgi":  # eski sürümün kaydettiği stilde yol genişlik sembolü eski çap oranında olabilir
+            from .yol_genislik_sembolu import eski_orani_yenile
+            eski_orani_yenile(lyr, f"\"{TUR}\" = '{ROAD_CENTER_TYPE}'", olcek=katman_olcegi(lyr))
         if not hizli_cizimde(lyr):
             durum = _LEJANT_DURUM.get(lyr.id())
             if durum is None or durum[0] != _stil_adresi(lyr):

@@ -1,0 +1,483 @@
+# -*- coding: utf-8 -*-
+"""QGIS değer testleri: İrdeleme motoru (core/irdeleme.py).
+
+El hesabı planı (birleşik şema, test_erisim_qgis ile aynı, koordinatlar X0, Y0'a göre, adalar 100 x 100 m):
+- S1: y = 0, x 0..1200 (ikinci derece); x = 600'de güneye çıkmaz yol; S2: y = 500, x 0..250; S2 yalnız
+  x = 250'deki otoyolla S1'e bağlı (otoyol yürünmez). Konut K1 x 0..100 (200 kişi/ha), K2 x 700..800
+  (300 kişi/ha), K3 x 50..150, y 510..610 (100 kişi/ha); park P x 300..400; eğitim E x 1100..1200;
+  ticaret T x 400..500 (hepsi y 10..110).
+- Brüt yapı alanı çarpanı 5/3: nüfus K1 333,3, K2 500, K3 166,7. Ağ mesafeleri: K1 -> park 310 m,
+  K2 -> park 410 m, K2 -> eğitim 410 m, K1 -> ticaret 410 m, K2 -> ticaret 310 m, K3 hiçbirine (otoyol yürünmez).
+- Ulaşım ağı (otoyol dahil): 2.150 m; kavşak (derece >= 3) 2; çıkmaz uç 4; tek bileşen; kavşaklar arası tek zincir 350 m.
+- Park 800 m: K1 ve K2 erişir (5/6), park arzı 10.000 m² / 10 = 1.000 kişi, A = 1.000 / 833,3 = 1,2 (W ne olursa).
+- Yalıtılmış çift: konut 100 x 100 (200 kişi/ha) ve park 50 x 50: brüt 12.500 m², nüfus 250, arz 2.500 / 10 = 250, A = 1.
+
+Çalıştırma (monorepo kökünden, offscreen):
+    python-qgis-ltr.bat -m pln3113_nip.tests.test_irdeleme_qgis
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+PLUGIN_DIR = Path(__file__).resolve().parent.parent
+if str(PLUGIN_DIR.parent) not in sys.path:
+    sys.path.insert(0, str(PLUGIN_DIR.parent))
+
+from qgis.core import QgsApplication, QgsFeedback, QgsGeometry, QgsPointXY, QgsProject, QgsVectorLayerUtils  # noqa: E402
+
+_RESULTS = []
+X0, Y0 = 500000.0, 4200000.0
+ORTA = "GELİŞME KONUT ALANI (BRÜT YOĞUNLUĞUNA GÖRE) ORTA (121-250 KİŞİ/HA)"
+PARK = "PARK VE YEŞİL ALAN"
+EGITIM = "EĞİTİM ALANI"
+TICARET = "TİCARET ALANI"
+OTOYOL_FONK = "ERİŞME KONTROLLÜ KARAYOLU (OTOYOL)"
+
+
+def _ok(name, condition, detail=""):
+    tag = "PASS" if condition else "FAIL"
+    print(f"  [{tag}] {name}" + (f" - {detail}" if detail else ""))
+    _RESULTS.append(bool(condition))
+    return bool(condition)
+
+
+def _cizgi(pts):
+    return QgsGeometry.fromPolylineXY([QgsPointXY(X0 + x, Y0 + y) for x, y in pts])
+
+
+def _kare(x1, y1, x2, y2):
+    return QgsGeometry.fromPolygonXY([[QgsPointXY(X0 + x, Y0 + y) for x, y in
+                                       ((x1, y1), (x2, y1), (x2, y2), (x1, y2), (x1, y1))]])
+
+
+def _yakin(a, b, tol):
+    return a is not None and b is not None and abs(a - b) <= tol
+
+
+def _plan(tmpdir, ad, yollar, kutular, atama):
+    """Birleşik plan: ``yollar`` [(noktalar, fonksiyon, YolTip)], ``kutular`` {ad: (x1, y1, x2, y2)},
+    ``atama`` [(ad, fonksiyon, ek_nitelik)]. Dönüş (alan, cizgi, {ad: fid})."""
+    from pln3113_nip.core import nip_birlesik as nb
+    from pln3113_nip.core.nip_workspace import create_nip_workspace, load_nip_layers
+    from pln3113_nip.maptools.mpyy_road_tool import adalara_fonksiyon_ver
+
+    project = QgsProject.instance()
+    project.clear()
+    QgsApplication.processEvents()
+    gpkg = os.path.join(tmpdir, f"{ad}.gpkg")
+    create_nip_workspace(gpkg, crs="EPSG:5253", schema_type="mpyy_birlesik")
+    load_nip_layers(gpkg, project=project)
+    alan, cizgi = nb.birlesik_katman("alan", project), nb.birlesik_katman("cizgi", project)
+    ca = cizgi.fields()
+    cizgi.startEditing()
+    for pts, fonk, tip in yollar:
+        cizgi.addFeature(QgsVectorLayerUtils.createFeature(
+            cizgi, _cizgi(pts), {ca.indexOf("fonksiyon"): fonk, ca.indexOf("YolTip"): tip}))
+    cizgi.commitChanges()
+    alan.startEditing()
+    for _ad, kutu in kutular.items():
+        alan.addFeature(QgsVectorLayerUtils.createFeature(alan, _kare(*kutu), {}))
+    alan.commitChanges()
+    fid = {}
+    for f in alan.getFeatures():
+        m = f.geometry().centroid().asPoint()
+        for ad_, kutu in kutular.items():
+            if abs(m.x() - X0 - (kutu[0] + kutu[2]) / 2) < 1 and abs(m.y() - Y0 - (kutu[1] + kutu[3]) / 2) < 1:
+                fid[ad_] = f.id()
+    for ad_, fonk, ek in atama:
+        adalara_fonksiyon_ver(fonk, project, hedefler=[(alan, [fid[ad_]])], ek_nitelik=ek)
+    return alan, cizgi, fid
+
+
+def _el_plani(tmpdir, ad="el"):
+    yollar = [([(0, 0), (1200, 0)], "İKİNCİ DERECE YOL", "2DereceYol"),
+              ([(600, 0), (600, -200)], "İKİNCİ DERECE YOL", "2DereceYol"),
+              ([(0, 500), (250, 500)], "İKİNCİ DERECE YOL", "2DereceYol"),
+              ([(250, 0), (250, 500)], OTOYOL_FONK, "ErismeKontrolluKarayoluOtoyol")]
+    kutular = {"K1": (0, 10, 100, 110), "K2": (700, 10, 800, 110), "K3": (50, 510, 150, 610),
+               "P": (300, 10, 400, 110), "E": (1100, 10, 1200, 110), "T": (400, 10, 500, 110)}
+    atama = [("K1", ORTA, {"YogunlukDeger": 200.0}), ("K2", ORTA, {"YogunlukDeger": 300.0}),
+             ("K3", ORTA, {"YogunlukDeger": 100.0}), ("P", PARK, None), ("E", EGITIM, None), ("T", TICARET, None)]
+    return _plan(tmpdir, ad, yollar, kutular, atama)
+
+
+def _yalitilmis_plan(tmpdir):
+    yollar = [([(0, 0), (400, 0)], "İKİNCİ DERECE YOL", "2DereceYol")]
+    kutular = {"K": (0, 10, 100, 110), "P": (150, 10, 200, 60)}
+    atama = [("K", ORTA, {"YogunlukDeger": 200.0}), ("P", PARK, None)]
+    return _plan(tmpdir, "cift", yollar, kutular, atama)
+
+
+def _bos(v):
+    return v is None or (hasattr(v, "isNull") and v.isNull())
+
+
+def _ozet(s):
+    return dict(s.ozet)
+
+
+def _katman(s, parca):
+    return next((k for k in s.katmanlar if parca in k.name()), None)
+
+
+def _degerler(katman, alan):
+    return [f[alan] for f in katman.getFeatures()]
+
+
+def _satir(katman, **ara):
+    """Alan değerleri eşleşen ilk nesne."""
+    for f in katman.getFeatures():
+        if all(f[k] == v for k, v in ara.items()):
+            return f
+    return None
+
+
+def test_hazir_degil(tmpdir):
+    from pln3113_nip.core import irdeleme as ir
+
+    print("Plan hazır mı: boş proje")
+    QgsProject.instance().clear()
+    ok, neden = ir.plan_hazir_mi()
+    _ok("boş projede hazır değil, neden Türkçe", not ok and "Plan veritabanı açık değil" in neden, neden)
+    try:
+        ir.calistir("konut")
+        _ok("boş projede calistir IrdelemeHatasi", False, "hata yok")
+    except ir.IrdelemeHatasi as e:
+        _ok("boş projede calistir IrdelemeHatasi", "Plan veritabanı açık değil" in str(e), str(e))
+    try:
+        ir.tumunu_calistir()
+        _ok("boş projede tumunu_calistir IrdelemeHatasi", False)
+    except ir.IrdelemeHatasi:
+        _ok("boş projede tumunu_calistir IrdelemeHatasi", True)
+    # yalnız ada katmanı olan, Yolorta'sız (aksız) plan
+    from pln3113_nip.core import nip_birlesik as nb
+    from pln3113_nip.core.nip_workspace import create_nip_workspace, load_nip_layers
+    gpkg = os.path.join(tmpdir, "aksiz.gpkg")
+    create_nip_workspace(gpkg, crs="EPSG:5253", schema_type="mpyy_birlesik")
+    load_nip_layers(gpkg, project=QgsProject.instance())
+    ok, neden = ir.plan_hazir_mi()
+    _ok("aksı olmayan planda hazır değil, 'yol aksı' denir", not ok and "yol aksı" in neden, neden)
+    QgsProject.instance().clear()
+    del nb
+
+
+def test_el_hesabi(tmpdir):
+    import time
+
+    from pln3113_nip.core import irdeleme as ir
+
+    print("El hesabı planı: her irdeleme, anahtar sayılar")
+    alan, cizgi, fid = _el_plani(tmpdir)
+    ok, neden = ir.plan_hazir_mi()
+    _ok("plan hazır", ok, neden)
+    _ok("IRDELEMELER: dokuz kod, grup adları", [k for k, *_ in ir.IRDELEMELER] ==
+        ["ulasim", "yesil", "sosyal", "e2sfca", "yesil_kisibasi", "konut", "okul_kapasite", "ticaret", "birim_ek2"]
+        and {g for *_, g in ir.IRDELEMELER} == {"Ağ", "Erişim", "Konut", "İlişkiler"})
+    esik = {"e2sfca_esik_m": {"acik_yesil": 800.0}}
+
+    # --- ulaşım -----------------------------------------------------------
+    t0 = time.perf_counter()
+    u = ir.calistir("ulasim")
+    sure = time.perf_counter() - t0
+    oz = _ozet(u)
+    _ok("ulaşım: katmanlar (noktalar, NACH/NAIN, ağ), adlar 'İrdeleme · ' ile", len(u.katmanlar) == 3
+        and all(k.name().startswith("İrdeleme · ") and k.featureCount() > 0 for k in u.katmanlar),
+        ", ".join(k.name() for k in u.katmanlar))
+    ag = _katman(u, "Yol ağı")
+    _ok("ağ: 2.150 m aks, yol tipine göre kategorili",
+        _yakin(sum(_degerler(ag, "uzunluk_m")), 2150.0, 0.5) and ag.renderer().classAttribute() == "yol_tipi"
+        and {c.value() for c in ag.renderer().categories()} == {"2DereceYol", "ErismeKontrolluKarayoluOtoyol"},
+        f"{sum(_degerler(ag, 'uzunluk_m')):.1f} m")
+    _ok("kavşak 2, çıkmaz 4 (sınır yok: hepsi çıkmaz), tek bileşen, kavşaklar arası aks 350 m",
+        oz["Kavşak sayısı (derece ≥ 3)"] == "2" and oz["Çıkmaz uç sayısı"] == "4"
+        and oz["Ağ bileşeni sayısı"] == "1" and oz["Ortalama ada kenarı (kavşaklar arası aks)"] == "350 m",
+        str({k: oz[k] for k in ("Kavşak sayısı (derece ≥ 3)", "Çıkmaz uç sayısı", "Ağ bileşeni sayısı")}))
+    _ok("sınır yoksa uyarı; kopuk parça yok", any("PlanSiniri" in w for w in u.uyarilar)
+        and _katman(u, "Kopuk") is None, str(u.uyarilar))
+    nach = _katman(u, "NACH")
+    stiller = set(nach.styleManager().styles())
+    _ok("NACH/NAIN: n ve 800 m yarıçaplı dört adlı stil, değerler sonlu ve >= 0",
+        stiller == {"NACH (n)", "NAIN (n)", "NACH (800 m)", "NAIN (800 m)"}
+        and all(v is not None and 0 <= v < 100 for a in ("NACH_n", "NAIN_n", "NACH_800", "NAIN_800")
+                for v in _degerler(nach, a)), str(stiller))
+    _ok("ulaşım tablosu: yol tipi başına bir satır; küçük plan < 2 s", len(u.tablo) == 2 and sure < 2.0,
+        f"{sure:.2f} s")
+
+    # --- yeşil ------------------------------------------------------------
+    y = ir.calistir("yesil", ayarlar=esik)
+    oz = _ozet(y)
+    ada = _katman(y, "Konut adaları")
+    erisim = {f["ada_no"] or f.id(): f["erisim"] for f in ada.getFeatures()}
+    _ok("yeşil 800 m: erişen nüfus %83,3, erişemeyen 167 (K3), 1 / 3 ada",
+        oz["Erişen nüfus payı"] == "%83,3" and oz["Erişemeyen nüfus"] == "167" and oz["Erişemeyen konut adası"] == "1 / 3",
+        str(oz))
+    _ok("yeşil: iki konut erişir, K3 erişemez (otoyol yürünmez); hizmet alanı katmanı park için bir poligon",
+        sorted(erisim.values()) == ["Erişemez", "Erişir", "Erişir"] and _katman(y, "hizmet alanı").featureCount() == 1,
+        str(erisim))
+    _ok("yeşil: tablo ve MPYY md. 12 varsayılan 500 m (ayar verilmeyince)",
+        len(y.tablo) == 3 and ir.calistir("yesil").ozet[2][1] == "500 m")
+
+    # --- sosyal -----------------------------------------------------------
+    so = ir.calistir("sosyal")
+    oz = _ozet(so)
+    _ok("sosyal: erisim_hesapla sarmalandı, eğitim erişen nüfus %50,0, sağlık 0; açık-yeşil dışarıda",
+        oz["Eğitim tesisi: erişen nüfus"] == "%50,0" and oz["Sağlık tesisi: erişen nüfus"] == "%0,0"
+        and not any("Açık-yeşil" in k for k in oz) and len(so.tablo) == 4 and len(so.katmanlar) == 2
+        and so.katmanlar[0].name().startswith("İrdeleme · "), str(oz)[:200])
+
+    # --- E2SFCA -----------------------------------------------------------
+    for yontem in ("bant", "klasik", "gauss"):
+        e = ir.calistir("e2sfca", ayarlar={**esik, "azalma": yontem})
+        ada = _katman(e, "erişilebilirlik")
+        k1 = next(f for f in ada.getFeatures() if f["nufus"] and _yakin(f["nufus"], 333.3, 0.2))
+        k2 = next(f for f in ada.getFeatures() if _yakin(f["nufus"], 500.0, 0.2))
+        k3 = next(f for f in ada.getFeatures() if _yakin(f["nufus"], 166.7, 0.2))
+        # park: iki konut aynı bantta (310 ve 410 m, 800 m eşiği): W aynı; A = arz / nüfus = 1000 / 833,3 = 1,2
+        # Gauss'ta iki mesafe farklı W verse de A_i R_j W_i = W_i S / sum(P W): 1,2 olmaz; yalnız bant ve klasik
+        if yontem != "gauss":
+            _ok(f"E2SFCA ({yontem}): park A = 1,2 (K1, K2), K3 = 0",
+                _yakin(k1["A_acik_yesil"], 1.2, 2e-3) and _yakin(k2["A_acik_yesil"], 1.2, 2e-3)
+                and k3["A_acik_yesil"] == 0.0, f"{k1['A_acik_yesil']} {k2['A_acik_yesil']} {k3['A_acik_yesil']}")
+            _ok(f"E2SFCA ({yontem}): eğitim A(K2) = (10.000 / 6,5) / 500 = 3,077 (tek talep, W ne olursa)",
+                _yakin(k2["A_egitim"], 10000 / 6.5 / 500.0, 5e-3), f"{k2['A_egitim']}")
+        else:
+            g1, g2 = k1["A_acik_yesil"], k2["A_acik_yesil"]
+            _ok("E2SFCA (gauss): K1 (310 m) K2'den (410 m) daha yüksek; arz korunur: sum P A = 1.000",
+                g1 > g2 > 0 and _yakin(g1 * 333.33 + g2 * 500, 1000.0, 1.0), f"{g1} {g2}")
+    don = _katman(e, "donatı yükü")
+    _ok("E2SFCA donatı yükü katmanı: park + eğitim (+ boş kategori yok), yük oranı ağırlıklı talep/arz",
+        don.featureCount() == 2 and all(f["yuk_orani"] > 0 for f in don.getFeatures()),
+        str([(f["fonksiyon"], f["yuk_orani"]) for f in don.getFeatures()]))
+    e = ir.calistir("e2sfca", ayarlar={**esik, "azalma": "klasik"})
+    park_yuk = _satir(_katman(e, "donatı yükü"), kategori="Açık-yeşil alan (park, çocuk bahçesi)")
+    _ok("klasik 2SFCA: park yükü L = 833,3 / 1.000 = 0,833; hizmet nüfusu 833,3",
+        park_yuk is not None and _yakin(park_yuk["yuk_orani"], 0.8333, 2e-3) and _yakin(park_yuk["hizmet_nufusu"], 833.3, 0.2),
+        f"{park_yuk['yuk_orani'] if park_yuk else None}")
+    ada = _katman(e, "erişilebilirlik")
+    _ok("E2SFCA konut katmanı: kategori adına göre adlı stiller (+ En düşük kategori), tablo satırları",
+        "En düşük kategori" in ada.styleManager().styles() and "Eğitim tesisi" in ada.styleManager().styles()
+        and len(e.tablo) == 3 * 2 + 2, f"{sorted(ada.styleManager().styles())} {len(e.tablo)}")
+    try:
+        ir.calistir("e2sfca", ayarlar={"azalma": "yok"})
+        _ok("geçersiz azalma yöntemi reddedilir", False)
+    except ir.IrdelemeHatasi:
+        _ok("geçersiz azalma yöntemi reddedilir", True)
+
+    # --- konut ------------------------------------------------------------
+    k = ir.calistir("konut")
+    kl = k.katmanlar[0]
+    f1 = next(f for f in kl.getFeatures() if _yakin(f["ust_nufus"], 333.3, 0.2))
+    _ok("konut: üç ada, kademe Orta, brüt yoğunluk 200 = YogunlukDeger, net yoğunluk 333,3, üst nüfus 333,3",
+        kl.featureCount() == 3 and f1["kademe"] == "Orta" and f1["tur"] == "Konut"
+        and _yakin(f1["brut_yogunluk"], 200.0, 0.2) and _yakin(f1["net_yogunluk"], 333.3, 0.2)
+        and _yakin(f1["konut_alani_ha"], 1.0, 1e-3) and _yakin(f1["brut_alan_ha"], 1.667, 2e-3),
+        f"{f1['kademe']} {f1['brut_yogunluk']} {f1['net_yogunluk']} {f1['brut_alan_ha']}")
+    yonetici = kl.styleManager()
+    _ok("konut: adlı stiller Kademe (varsayılan), Net yoğunluk, Üst nüfus; etiketler 'ada no / üst nüfus'",
+        yonetici.currentStyle() == "Kademe" and {"Kademe", "Net yoğunluk", "Üst nüfus", "Brüt yoğunluk"}
+        <= set(yonetici.styles()) and kl.renderer().classAttribute() == "kademe" and kl.labelsEnabled()
+        and "ust_nufus" in kl.labeling().settings().fieldName, str(yonetici.styles()))
+    yonetici.setCurrentStyle("Net yoğunluk")
+    ad1 = kl.renderer().classAttribute()
+    yonetici.setCurrentStyle("Üst nüfus")
+    ad2 = kl.renderer().classAttribute()
+    yonetici.setCurrentStyle("Kademe")
+    _ok("konut: stil değişince çizim alanı değişir", ad1 == "net_yogunluk" and ad2 == "ust_nufus"
+        and kl.renderer().classAttribute() == "kademe", f"{ad1} {ad2}")
+    _ok("konut özeti: üst nüfus 1.000, tablo 3 satır", _ozet(k)["Üst nüfus"] == "1.000" and len(k.tablo) == 3,
+        str(_ozet(k)["Üst nüfus"]))
+
+    # --- kişi başı yeşil ---------------------------------------------------
+    yk = ir.calistir("yesil_kisibasi")
+    kl = yk.katmanlar[0]
+    f1 = next(f for f in kl.getFeatures() if _yakin(f["nufus"], 333.3, 0.2))
+    f3 = next(f for f in kl.getFeatures() if _yakin(f["nufus"], 166.7, 0.2))
+    _ok("kişi başı yeşil (500 m): K1 ve K2 12 m²/kişi (10.000 / 833,3), K3 0; nüfus ağırlıklı 10,0",
+        _yakin(f1["kisi_basi_m2"], 12.0, 0.02) and f1["yesil_ada_sayisi"] == 1 and _yakin(f1["erisilebilir_yesil_m2"], 10000, 1)
+        and f3["kisi_basi_m2"] == 0.0 and _ozet(yk)["Kişi başı erişilebilir yeşil (nüfus ağırlıklı)"] == "10,0 m²/kişi"
+        and _ozet(yk)["Yeşile yürüyerek erişemeyen nüfus"] == "167", str(_ozet(yk)))
+
+    # --- okul kapasitesi ----------------------------------------------------
+    ok_ = ir.calistir("okul_kapasite")
+    okl = ok_.katmanlar[0]
+    o = next(okl.getFeatures())
+    _ok("okul: alt türü belirsiz eğitim alanı 10.000 m² / 6,5 = 1.538 kişi; eşik içi nüfus 500 (K2); yük 0,325; asgari sağlıyor",
+        okl.featureCount() == 1 and _yakin(o["kapasite_kisi"], 1538.5, 0.2) and _yakin(o["talep_nufus"], 500.0, 0.2)
+        and _yakin(o["yuk_orani"], 0.325, 1e-3) and o["asgari"] == "Sağlıyor"
+        and "Asgari alan" in okl.styleManager().styles(), f"{o['kapasite_kisi']} {o['talep_nufus']} {o['yuk_orani']}")
+
+    # --- ticaret ------------------------------------------------------------
+    ti = ir.calistir("ticaret")
+    tl = _katman(ti, "Ticarete")
+    k1 = next(f for f in tl.getFeatures() if _yakin(f["nufus"], 333.3, 0.2))
+    k2 = next(f for f in tl.getFeatures() if _yakin(f["nufus"], 500.0, 0.2))
+    k3 = next(f for f in tl.getFeatures() if _yakin(f["nufus"], 166.7, 0.2))
+    _ok("ticaret: K1 410 m (400-800), K2 310 m (0-400), K3 bağlantısız (800 m üstü); nüfus payı K2 %50,0",
+        _yakin(k1["mesafe_m"], 410.0, 2.0) and _yakin(k2["mesafe_m"], 310.0, 2.0) and _bos(k3["mesafe_m"])
+        and k1["sinif"] == "400 - 800 m" and k2["sinif"] == "0 - 400 m" and k3["sinif"] == "800 m üstü"
+        and _ozet(ti)["0 - 400 m: nüfus payı"].startswith("%50,0"),
+        f"{k1['mesafe_m']} {k2['mesafe_m']} {k3['mesafe_m']} {_ozet(ti)}")
+
+    # --- birim Ek-2 ---------------------------------------------------------
+    try:
+        ir.calistir("birim_ek2")
+        _ok("birim yokken birim_ek2 IrdelemeHatasi", False)
+    except ir.IrdelemeHatasi as hata:
+        _ok("birim yokken birim_ek2 IrdelemeHatasi", "birim" in str(hata).lower(), str(hata))
+    hepsi = ir.tumunu_calistir()
+    _ok("tumunu_calistir: dokuz sonuç, birim yok için uyarı satırı (boş katman), diğerleri katmanlı",
+        len(hepsi) == 9 and not hepsi[-1].katmanlar and "Çalıştırılamadı" in hepsi[-1].uyarilar[0]
+        and all(s.katmanlar for s in hepsi[:-1]), str([(s.kod, len(s.katmanlar)) for s in hepsi]))
+    from pln3113_nip.core import planlama_birimi as pb
+    bk = pb.birim_katmani(QgsProject.instance())
+    pb.birim_ekle(bk, _kare(-50, -300, 1300, 700), "Tüm plan", "Mahalle")
+    be = ir.calistir("birim_ek2")
+    bl = be.katmanlar[0]
+    b = next(bl.getFeatures())
+    _ok("birim Ek-2: tek birim; eğitim 10.000 / (1.000 x 6,5) = 1,538, açık-yeşil 10.000 / 10.000 = 1,0, sağlık 0",
+        bl.featureCount() == 1 and _yakin(b["oran_egitim"], 1.538, 2e-3) and _yakin(b["oran_yesil"], 1.0, 2e-3)
+        and b["oran_saglik"] == 0.0 and b["en_dusuk_oran"] == 0.0 and b["en_dusuk_kategori"] == "Sağlık"
+        and "En düşük karşılama" in bl.styleManager().styles(), f"{b['oran_egitim']} {b['oran_yesil']} {b['en_dusuk_kategori']}")
+    _ok("birim Ek-2: özet açığı olan birim 1 / 1, tablo birim + birim dışı",
+        _ozet(be)["Ek-2 açığı olan birim"] == "1 / 1" and len(be.tablo) == 2, str(_ozet(be)))
+    return hepsi
+
+
+def test_yalitilmis_cift(tmpdir):
+    from pln3113_nip.core import irdeleme as ir
+
+    print("Yalıtılmış konut-park çifti: arz = talep -> A = 1")
+    _yalitilmis_plan(tmpdir)
+    for yontem in ir.AZALMA_YONTEMLERI:
+        e = ir.calistir("e2sfca", ayarlar={"azalma": yontem})
+        f = next(_katman(e, "erişilebilirlik").getFeatures())
+        _ok(f"E2SFCA ({yontem}): nüfus 250, A(park) = 1,000", _yakin(f["nufus"], 250.0, 0.1)
+            and _yakin(f["A_acik_yesil"], 1.0, 1e-3), f"{f['nufus']} {f['A_acik_yesil']}")
+    d = next(_katman(e, "donatı yükü").getFeatures())
+    _ok("donatı: kapasite 250 kişi (2.500 m² / 10)", _yakin(d["kapasite_kisi"], 250.0, 0.1), f"{d['kapasite_kisi']}")
+    yk = ir.calistir("yesil_kisibasi")
+    f = next(yk.katmanlar[0].getFeatures())
+    _ok("kişi başı yeşil: 2.500 m² / 250 kişi = 10 m²/kişi = Ek-2 standardı", _yakin(f["kisi_basi_m2"], 10.0, 0.01)
+        and _yakin(f["standarda_oran"], 1.0, 1e-3), f"{f['kisi_basi_m2']}")
+
+
+def test_kopuk_ve_iptal(tmpdir):
+    from pln3113_nip.core import irdeleme as ir
+
+    print("Kopuk ağ parçası, iptal, projeye ekleme, Excel")
+    alan, cizgi, fid = _el_plani(tmpdir, "el2")
+    ca = cizgi.fields()
+    cizgi.startEditing()
+    cizgi.addFeature(QgsVectorLayerUtils.createFeature(
+        cizgi, _cizgi([(3000, 3000), (3200, 3000)]), {ca.indexOf("fonksiyon"): "İKİNCİ DERECE YOL",
+                                                      ca.indexOf("YolTip"): "2DereceYol"}))
+    cizgi.commitChanges()
+    u = ir.calistir("ulasim")
+    kopuk = _katman(u, "Kopuk")
+    _ok("ayrık aks: iki bileşen, uyarı, kopuk parçalar katmanı tek aks",
+        _ozet(u)["Ağ bileşeni sayısı"] == "2" and kopuk is not None and kopuk.featureCount() == 1
+        and any("2 ayrı parça" in w for w in u.uyarilar), str(u.uyarilar))
+
+    fb = QgsFeedback()
+    fb.cancel()
+    for kod in ("ulasim", "e2sfca", "konut"):
+        try:
+            ir.calistir(kod, geri_bildirim=fb)
+            _ok(f"iptal edilmiş geri bildirimle {kod} IrdelemeIptal", False, "iptal edilmedi")
+        except ir.IrdelemeIptal:
+            _ok(f"iptal edilmiş geri bildirimle {kod} IrdelemeIptal", True)
+    # çalışırken iptal: ilerleme %5'i geçince iptal
+    fb = QgsFeedback()
+    ilerleme = []
+    fb.progressChanged.connect(lambda p: (ilerleme.append(p), fb.cancel() if p >= 5 else None))
+    try:
+        ir.calistir("e2sfca", geri_bildirim=fb)
+        _ok("hesap sırasında iptal IrdelemeIptal", False)
+    except ir.IrdelemeIptal:
+        _ok("hesap sırasında iptal IrdelemeIptal", True, f"son ilerleme {ilerleme[-1] if ilerleme else None}")
+    fb = QgsFeedback()
+    ilerleme = []
+    fb.progressChanged.connect(ilerleme.append)
+    ir.calistir("e2sfca", geri_bildirim=fb)
+    _ok("tamamlanınca ilerleme 100'e ulaşır", bool(ilerleme) and ilerleme[-1] == 100.0, str(ilerleme[-3:]))
+    try:
+        ir.calistir("yok")
+        _ok("bilinmeyen kod IrdelemeHatasi", False)
+    except ir.IrdelemeHatasi:
+        _ok("bilinmeyen kod IrdelemeHatasi", True)
+
+    # projeye ekle: eskiler kalkar
+    project = QgsProject.instance()
+    s1, s2 = ir.calistir("ulasim"), ir.calistir("konut")
+    ir.projeye_ekle([s1, s2])
+    grup = project.layerTreeRoot().findGroup("İrdeleme")
+    ilk = len(grup.findLayers())
+    ir.projeye_ekle([ir.calistir("ulasim")])
+    sonra = len(grup.findLayers())
+    kodlar = sorted(k.layer().customProperty(ir.OZELLIK) for k in grup.findLayers())
+    _ok("projeye ekle: 'İrdeleme' grubu; aynı koddaki eski katmanlar kalkar (sayı değişmez)",
+        grup is not None and ilk == len(s1.katmanlar) + len(s2.katmanlar) == sonra
+        and kodlar.count("ulasim") == len(s1.katmanlar), f"{ilk} {sonra} {kodlar}")
+    nach = next(d for d in grup.findLayers() if "NACH" in d.layer().name())
+    _ok("NACH katmanı varsayılan gizli, konut katmanı açık", not nach.itemVisibilityChecked()
+        and next(d for d in grup.findLayers() if "Konut yoğunluğu" in d.layer().name()).itemVisibilityChecked())
+    n = len(grup.findLayers())
+    ir.projeye_ekle([s2])      # aynı sonuç ikinci kez: katmanlar yinelenmez
+    _ok("aynı sonucu iki kez eklemek katmanı yinelemez, silinmiş katmanla da çökmez",
+        len(grup.findLayers()) == n and len({d.layer().id() for d in grup.findLayers()}) == n)
+    ir.projeye_ekle([ir.calistir("yesil")], grup_adi="Başka")
+    _ok("grup adı verilebilir", project.layerTreeRoot().findGroup("Başka") is not None)
+
+    # Excel
+    yol = os.path.join(tmpdir, "irdeleme.xlsx")
+    yazilan = ir.excel_yaz(yol, [s1, s2])   # katmanları silinmiş sonuçlarda da yazılır (tablo ve özet)
+    ozet_var = os.path.exists(yazilan)
+    if yazilan.endswith(".xlsx"):
+        from openpyxl import load_workbook
+        wb = load_workbook(yazilan)
+        sayfalar = wb.sheetnames
+        _ok("Excel: Özet + sonuç başına sayfa", ozet_var and sayfalar[0] == "Özet" and len(sayfalar) == 3
+            and wb["Özet"].max_row > 5, str(sayfalar))
+    else:
+        _ok("CSV yedeği: özet ve her sonuç için dosya", ozet_var and yazilan.endswith("_ozet.csv")
+            and os.path.exists(yazilan.replace("_ozet.csv", "_ulasim.csv"))
+            and os.path.exists(yazilan.replace("_ozet.csv", "_konut.csv")), yazilan)
+
+
+def run_all(tmpdir):
+    test_hazir_degil(tmpdir)
+    test_el_hesabi(tmpdir)
+    test_yalitilmis_cift(tmpdir)
+    test_kopuk_ve_iptal(tmpdir)
+    passed = sum(_RESULTS)
+    print("-" * 60)
+    print(f"  {passed}/{len(_RESULTS)} passed")
+    return passed == len(_RESULTS)
+
+
+def main():
+    app = QgsApplication.instance()
+    owns = app is None
+    profile = tempfile.TemporaryDirectory(prefix="pln3113_nip-irdeleme-")
+    if owns:
+        app = QgsApplication([], True, profile.name, "external")
+        app.initQgis()
+    tmpdir = tempfile.mkdtemp(prefix="nip-irdeleme-")
+    try:
+        return run_all(tmpdir)
+    finally:
+        QgsProject.instance().clear()
+        shutil.rmtree(tmpdir, ignore_errors=True)
+        if owns:
+            app.exitQgis()
+        profile.cleanup()
+
+
+if __name__ == "__main__":
+    sys.exit(0 if main() else 1)

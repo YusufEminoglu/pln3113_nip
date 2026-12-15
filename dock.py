@@ -441,12 +441,14 @@ class TireNipDockWidget(QDockWidget):
             ("nav_population.png", "Nüfus", "5. Nüfus projeksiyonu, kohort, mahalle dağıtımı ve kırılganlık",
              self._create_tab_projection),
             ("nav_nip.png", "NİP & DOP", "6. NİP nüfusu, Ek-2 donatı yeterliliği ve DOP", self._create_tab_nip),
-            ("nav_ek2.png", "Ek-2 Kıyas", "7. Ek-2 kıyası: fiziki mevcut durum, meri plan ve revizyon planı",
+            ("nav_irdeleme.png", "İrdeleme", "7. İrdeleme: plan veritabanından tek tıkla ağ, erişim, konut ve "
+                                             "ilişki irdelemeleri", self._create_tab_irdeleme),
+            ("nav_ek2.png", "Ek-2 Kıyas", "8. Ek-2 kıyası: fiziki mevcut durum, meri plan ve revizyon planı",
              self._create_tab_ek2),
-            ("nav_building.png", "Saha/Yapı", "8. Saha ve yapı: fiili nüfus, istihdam ve yapılaşma", self._create_tab_field),
-            ("nav_network.png", "Ağ", "9. Ulaşım ağı: Space Syntax, merkezilik, OD, izokron, 2SFCA, A/B ve ön cephe",
+            ("nav_building.png", "Saha/Yapı", "9. Saha ve yapı: fiili nüfus, istihdam ve yapılaşma", self._create_tab_field),
+            ("nav_network.png", "Ağ", "10. Ulaşım ağı: Space Syntax, merkezilik, OD, izokron, 2SFCA, A/B ve ön cephe",
              self._create_tab_network),
-            ("nav_guide.png", "Rehber", "10. Kullanım rehberi, Ek-2 standartları ve mevzuat", self._create_tab_guide),
+            ("nav_guide.png", "Rehber", "11. Kullanım rehberi, Ek-2 standartları ve mevzuat", self._create_tab_guide),
         ]
 
         self.main_stack = _SayfaYigini()
@@ -464,6 +466,7 @@ class TireNipDockWidget(QDockWidget):
         self.roads_page_index = sayfalar.index(self._create_tab_roads)
         self.projection_page_index = sayfalar.index(self._create_tab_projection)
         self.nip_page_index = sayfalar.index(self._create_tab_nip)
+        self.irdeleme_page_index = sayfalar.index(self._create_tab_irdeleme)
         self.field_page_index = sayfalar.index(self._create_tab_field)
         self.network_page_index = sayfalar.index(self._create_tab_network)
 
@@ -1689,7 +1692,7 @@ class TireNipDockWidget(QDockWidget):
         # Ek-1e NİP yol genişlik sembolü: genişliğin değiştiği yollara kendiliğinden, elle ekle/kaldır.
         box_sembol = QGroupBox("Yol genişlik sembolü")
         box_sembol.setToolTip(
-            "Ek-1e NİP: aksın üzerinde, çapı yol genişliğinin 1,40 katı olan daire; içinde yol beyaz "
+            "Ek-1e NİP: aksın üzerinde, çapı yol genişliğinin 1,50 katı olan daire; içinde yol beyaz "
             "görünür, genişliğin tam kısmı sol ortada, küsurat sağ üstte altı çizili yazılır (12,50 m: 12 ve 50; 12 m: 12 ve 00).")
         lay_sembol = QHBoxLayout(box_sembol)
         lay_sembol.setSpacing(6)
@@ -6118,6 +6121,444 @@ class TireNipDockWidget(QDockWidget):
     # SEKME 3: SAHA & BİNA BAZLI FİİLİ NÜFUS
     # -----------------------------------------------------------------
     # -----------------------------------------------------------------
+    # İRDELEME: plan veritabanından tek tıkla irdelemeler (motor: core/irdeleme.py)
+    # -----------------------------------------------------------------
+    IRDELEME_ONEK = "irdeleme/"  # proje girdileri: pln3113/irdeleme/...
+    IRDELEME_AZALMA = (("bant", "Bant (E2SFCA, Luo ve Qi 2009)"), ("gauss", "Gauss"), ("klasik", "Klasik 2SFCA"))
+    IRDELEME_NUFUS = (("ust", "Üst nüfus"), ("alt", "Alt nüfus"), ("orta", "Orta nüfus"))
+    # Düğmede kısa ad (iki düğme yan yana sığsın); tam başlık ve açıklama ipucunda.
+    IRDELEME_KISA_ADLAR = {"ulasim": "Ulaşım ağı", "yesil": "Yeşil erişim", "sosyal": "Sosyal donatı",
+                           "e2sfca": "E2SFCA", "yesil_kisibasi": "Kişi başı yeşil", "konut": "Konut yoğunluğu",
+                           "okul_kapasite": "Okul kapasitesi", "ticaret": "Ticaret erişimi", "birim_ek2": "Birim Ek-2"}
+    IRDELEME_GRUP_IKONLARI = {"Ağ": "nav_network.png", "Erişim": "nav_roads.png", "Konut": "nav_building.png",
+                              "İlişkiler": "nav_nip.png"}
+
+    @staticmethod
+    def _irdeleme_modulu():
+        """İrdeleme motoru; yoksa None (sayfa yine açılır, düğmeler kapalı kalır)."""
+        try:
+            from .core import irdeleme
+        except ImportError:
+            return None
+        return irdeleme
+
+    def _create_tab_irdeleme(self) -> QWidget:
+        from qgis.gui import QgsCollapsibleGroupBox
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setSpacing(8)
+        self._irdeleme_sonuclari = {}  # kod -> IrdelemeSonucu (bu oturumda üretilenler, çalışma sırasıyla)
+        ird = self._irdeleme_modulu()
+
+        self._tanim_karti(
+            layout, "🔎 İrdeleme",
+            "Plan veritabanından tek tıkla irdeleme: ağ, erişim, konut ve ilişkiler.", "t-irdeleme")
+
+        self.lbl_irdeleme_durum = QLabel("")
+        self.lbl_irdeleme_durum.setWordWrap(True)
+        layout.addWidget(self.lbl_irdeleme_durum)
+
+        # 1. Tek tıkla irdelemeler
+        box = QGroupBox("1. Tek tıkla irdelemeler")
+        box.setToolTip("Her düğme bir irdelemeyi plan veritabanından çalıştırır; katmanlar İrdeleme grubuna eklenir.")
+        lay = QVBoxLayout(box)
+        lay.setSpacing(4)
+        self.btn_irdeleme_tumu = QPushButton("Tümünü çalıştır")
+        self.btn_irdeleme_tumu.setObjectName("PrimaryButton")
+        self.btn_irdeleme_tumu.setCursor(_POINTING_HAND)
+        self.btn_irdeleme_tumu.setToolTip("Bütün irdelemeleri sırayla çalıştırır; İptal ile yarıda kesilebilir.")
+        self.btn_irdeleme_tumu.clicked.connect(self._on_irdeleme_tumu)
+        lay.addWidget(self.btn_irdeleme_tumu)
+        self._irdeleme_dugmeleri = {}
+        if ird is None:
+            self.btn_irdeleme_tumu.setEnabled(False)
+            eksik = QLabel("İrdeleme motoru (core/irdeleme.py) bu kurulumda yok.")
+            eksik.setStyleSheet(text_css("bad", "8.5pt"))
+            lay.addWidget(eksik)
+        else:
+            gruplar = []
+            for kod, baslik, aciklama, grup in ird.IRDELEMELER:
+                if grup not in [g for g, _l in gruplar]:
+                    gruplar.append((grup, []))
+                dict(gruplar)[grup].append((kod, baslik, aciklama))
+            for grup, ogeler in gruplar:
+                etiket = QLabel(grup)
+                etiket.setStyleSheet(text_css("text", "9pt", bold=True))
+                lay.addWidget(etiket)
+                izgara = QGridLayout()
+                izgara.setSpacing(4)
+                ikon = os.path.join(PLUGIN_DIR, "icons", self.IRDELEME_GRUP_IKONLARI.get(grup, "nav_nip.png"))
+                for i, (kod, baslik, aciklama) in enumerate(ogeler):
+                    dugme = QPushButton(self.IRDELEME_KISA_ADLAR.get(kod, baslik))
+                    dugme.setIcon(QIcon(ikon))
+                    dugme.setIconSize(QSize(13, 13))
+                    dugme.setCursor(_POINTING_HAND)
+                    dugme.setToolTip(f"<b>{baslik}</b><br>{aciklama}")
+                    dugme.setStyleSheet("padding: 3px 2px; font-size: 7.5pt; font-weight: 500; text-align: left;")
+                    dugme.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+                    dugme.clicked.connect(lambda _c=False, k=kod: self._on_irdeleme_calistir(k))
+                    izgara.addWidget(dugme, i // 2, i % 2)
+                    self._irdeleme_dugmeleri[kod] = dugme
+                izgara.setColumnStretch(0, 1)
+                izgara.setColumnStretch(1, 1)
+                lay.addLayout(izgara)
+        layout.addWidget(box)
+
+        # 2. Sonuç (ilk koşuya kadar gizli)
+        box_sonuc = QGroupBox("2. Sonuç")
+        box_sonuc.setToolTip("Bu oturumda çalıştırılan irdelemelerin özeti, uyarıları ve tablosu.")
+        lay_s = QVBoxLayout(box_sonuc)
+        lay_s.setSpacing(6)
+        self.cmb_irdeleme_sonuc = QComboBox()
+        self.cmb_irdeleme_sonuc.setToolTip("Bu oturumda üretilen irdelemeler; seçilenin sonucu aşağıda görünür.")
+        self.cmb_irdeleme_sonuc.currentIndexChanged.connect(self._irdeleme_sonucu_goster)
+        lay_s.addWidget(self.cmb_irdeleme_sonuc)
+
+        self.tbl_irdeleme_ozet = QTableWidget(0, 2)
+        self.tbl_irdeleme_ozet.horizontalHeader().setVisible(False)
+        self.tbl_irdeleme_ozet.verticalHeader().setVisible(False)
+        self.tbl_irdeleme_ozet.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.tbl_irdeleme_ozet.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.tbl_irdeleme_ozet.setWordWrap(True)
+        self.tbl_irdeleme_ozet.setVerticalScrollBarPolicy(_SCROLL_OFF)
+        self.tbl_irdeleme_ozet.setHorizontalScrollBarPolicy(_SCROLL_OFF)
+        self.tbl_irdeleme_ozet.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.tbl_irdeleme_ozet.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        lay_s.addWidget(self.tbl_irdeleme_ozet)
+
+        self.lbl_irdeleme_uyari = QLabel("")
+        self.lbl_irdeleme_uyari.setWordWrap(True)
+        self.lbl_irdeleme_uyari.setTextFormat(Qt.TextFormat.RichText)
+        self.lbl_irdeleme_uyari.setStyleSheet(note_css("warn", "8.5pt"))
+        self.lbl_irdeleme_uyari.setVisible(False)
+        lay_s.addWidget(self.lbl_irdeleme_uyari)
+
+        self.tbl_irdeleme_tablo = QTableWidget(0, 0)
+        self.tbl_irdeleme_tablo.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.tbl_irdeleme_tablo.setMinimumHeight(180)
+        self.tbl_irdeleme_tablo.setMaximumHeight(260)
+        self.tbl_irdeleme_tablo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.tbl_irdeleme_tablo.setStyleSheet("font-size: 8pt;")
+        lay_s.addWidget(self.tbl_irdeleme_tablo)
+
+        izgara_d = QGridLayout()
+        izgara_d.setSpacing(4)
+        self.btn_irdeleme_excel = QPushButton("Excel'e kaydet…")
+        self.btn_irdeleme_excel.setCursor(_POINTING_HAND)
+        self.btn_irdeleme_excel.setToolTip("Bu oturumdaki bütün irdeleme sonuçlarını tek Excel dosyasına yazar.")
+        self.btn_irdeleme_excel.clicked.connect(self._on_irdeleme_excel)
+        izgara_d.addWidget(self.btn_irdeleme_excel, 0, 0)
+        self.btn_irdeleme_katmanlar = QPushButton("Katmanları göster")
+        self.btn_irdeleme_katmanlar.setCursor(_POINTING_HAND)
+        self.btn_irdeleme_katmanlar.setToolTip("Seçili sonucun katmanlarını açar ve haritayı onlara yaklaştırır.")
+        self.btn_irdeleme_katmanlar.clicked.connect(self._on_irdeleme_katmanlari_goster)
+        izgara_d.addWidget(self.btn_irdeleme_katmanlar, 0, 1)
+        for dugme in (self.btn_irdeleme_excel, self.btn_irdeleme_katmanlar):
+            dugme.setStyleSheet("padding: 3px 3px; font-size: 8pt;")
+            dugme.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        lay_s.addLayout(izgara_d)
+        self.wdg_irdeleme_sonuc = self._sonuc_alani(box_sonuc)
+        layout.addWidget(self.wdg_irdeleme_sonuc)
+
+        # 3. Ayarlar (kapalı)
+        box_ayar = QgsCollapsibleGroupBox("3. Ayarlar")
+        box_ayar.setToolTip("Nüfus, azalma yöntemi ve erişim yarıçapı; proje dosyasıyla saklanır.")
+        f_ayar = QFormLayout(box_ayar)
+        self.cmb_irdeleme_nufus = QComboBox()
+        for anahtar, ad in self.IRDELEME_NUFUS:
+            self.cmb_irdeleme_nufus.addItem(ad, anahtar)
+        self.cmb_irdeleme_nufus.setToolTip("Kişi başı hesaplarda kullanılacak plan nüfusu: üst, alt ya da orta.")
+        f_ayar.addRow("Nüfus:", self.cmb_irdeleme_nufus)
+        self.cmb_irdeleme_azalma = QComboBox()
+        for anahtar, ad in self.IRDELEME_AZALMA:
+            self.cmb_irdeleme_azalma.addItem(ad, anahtar)
+        self.cmb_irdeleme_azalma.setToolTip("Erişim ağırlığının uzaklıkla azalma yöntemi: bant (E2SFCA, Luo ve Qi "
+                                            "2009), Gauss ya da klasik 2SFCA.")
+        f_ayar.addRow("Azalma yöntemi:", self.cmb_irdeleme_azalma)
+        self.spn_irdeleme_yesil = QSpinBox()
+        self.spn_irdeleme_yesil.setRange(50, 5000)
+        self.spn_irdeleme_yesil.setSingleStep(50)
+        self.spn_irdeleme_yesil.setSuffix(" m")
+        self.spn_irdeleme_yesil.setToolTip("Yeşil alana erişimde yürüme uzaklığı sınırı.")
+        f_ayar.addRow("Yeşil erişim yarıçapı:", self.spn_irdeleme_yesil)
+        self.chk_irdeleme_otoyol = QCheckBox("Yaya ağında otoyolu dışla")
+        self.chk_irdeleme_otoyol.setToolTip("Açıkken otoyol ve benzeri yaya geçişine kapalı yollar yaya ağına "
+                                            "alınmaz.")
+        f_ayar.addRow(self.chk_irdeleme_otoyol)
+        layout.addWidget(box_ayar)
+        box_ayar.setCollapsed(True)
+        self._irdeleme_ayarlari_oku()
+        for sinyal in (self.cmb_irdeleme_nufus.currentIndexChanged, self.cmb_irdeleme_azalma.currentIndexChanged,
+                       self.spn_irdeleme_yesil.valueChanged, self.chk_irdeleme_otoyol.toggled):
+            sinyal.connect(self._irdeleme_ayarlari_yaz)
+        QgsProject.instance().readProject.connect(self._irdeleme_proje_degisti)
+        QgsProject.instance().cleared.connect(self._irdeleme_proje_degisti)
+
+        ipucu = QLabel("Ağ sayfasındaki araçlar dış katmanlar (mevcut durum, OSM) içindir; plan dosyanız için bu "
+                       "sayfayı kullanın.")
+        ipucu.setStyleSheet(text_css("subtle", "8pt", italic=True))
+        layout.addWidget(ipucu)
+        layout.addStretch()
+        self._irdeleme_durumu_guncelle()
+        return tab
+
+    # -- ayarlar ve durum ----------------------------------------------------
+    def _irdeleme_ayarlari_oku(self) -> None:
+        """Ayarları proje girdilerinden (yoksa motorun varsayılanlarından) kutulara yükler."""
+        ird = self._irdeleme_modulu()
+        varsayilan = dict(getattr(ird, "VARSAYILAN_AYARLAR", {}) or {})
+        proje = QgsProject.instance()
+        kutular = (self.cmb_irdeleme_nufus, self.cmb_irdeleme_azalma, self.spn_irdeleme_yesil,
+                   self.chk_irdeleme_otoyol)
+        for k in kutular:
+            k.blockSignals(True)
+        try:
+            def metin(ad, yedek):
+                return proje.readEntry("pln3113", self.IRDELEME_ONEK + ad, "")[0] or str(yedek)
+            for kutu, ad, yedek in ((self.cmb_irdeleme_nufus, "nufus", "ust"),
+                                    (self.cmb_irdeleme_azalma, "azalma", "bant")):
+                i = kutu.findData(metin(ad, varsayilan.get(ad, yedek)))
+                kutu.setCurrentIndex(max(i, 0))
+            self.spn_irdeleme_yesil.setValue(
+                proje.readNumEntry("pln3113", self.IRDELEME_ONEK + "yesil_yaricap_m",
+                                   int(varsayilan.get("yesil_yaricap_m", 500)))[0])
+            self.chk_irdeleme_otoyol.setChecked(
+                proje.readBoolEntry("pln3113", self.IRDELEME_ONEK + "otoyol_haric",
+                                    bool(varsayilan.get("otoyol_haric", True)))[0])
+        finally:
+            for k in kutular:
+                k.blockSignals(False)
+
+    def _irdeleme_ayarlari_yaz(self, *_args) -> None:
+        proje = QgsProject.instance()
+        proje.writeEntry("pln3113", self.IRDELEME_ONEK + "nufus", self.cmb_irdeleme_nufus.currentData())
+        proje.writeEntry("pln3113", self.IRDELEME_ONEK + "azalma", self.cmb_irdeleme_azalma.currentData())
+        proje.writeEntry("pln3113", self.IRDELEME_ONEK + "yesil_yaricap_m", self.spn_irdeleme_yesil.value())
+        proje.writeEntry("pln3113", self.IRDELEME_ONEK + "otoyol_haric", self.chk_irdeleme_otoyol.isChecked())
+
+    def _irdeleme_ayarlari(self) -> dict:
+        """Motora verilen ayar sözlüğü: motorun varsayılanları, üstüne kutulardaki değerler."""
+        ird = self._irdeleme_modulu()
+        ayar = dict(getattr(ird, "VARSAYILAN_AYARLAR", {}) or {})
+        ayar.update(nufus=self.cmb_irdeleme_nufus.currentData(), azalma=self.cmb_irdeleme_azalma.currentData(),
+                    yesil_yaricap_m=self.spn_irdeleme_yesil.value(), otoyol_haric=self.chk_irdeleme_otoyol.isChecked())
+        return ayar
+
+    def _irdeleme_proje_degisti(self, *_args) -> None:
+        """Proje açılınca ya da temizlenince: ayarlar yeniden okunur, önceki projenin sonuçları atılır."""
+        if silindi_mi(self):
+            return
+        self._irdeleme_ayarlari_oku()
+        self._irdeleme_sonuclari = {}
+        self._irdeleme_kutuyu_doldur()
+        self._irdeleme_durumu_guncelle()
+
+    def _irdeleme_durumu_guncelle(self) -> None:
+        """Durum satırı: plan hazırsa dosya adı (soluk), değilse nedeni (kırmızı); hazır değilse düğmeler kapanır."""
+        ird = self._irdeleme_modulu()
+        if ird is None:
+            self.lbl_irdeleme_durum.setText("İrdeleme motoru bu kurulumda yok.")
+            self.lbl_irdeleme_durum.setStyleSheet(text_css("bad", "8.5pt"))
+            return
+        try:
+            hazir, ileti = ird.plan_hazir_mi(QgsProject.instance())
+        except Exception as exc:  # durum satırı sayfayı düşürmesin
+            hazir, ileti = False, f"Plan denetlenemedi ({type(exc).__name__})."
+        if hazir:
+            ad = os.path.basename(str(ileti or "")) or QgsProject.instance().baseName()
+            self.lbl_irdeleme_durum.setText(f"Plan: {ad}" if ad else "Plan hazır.")
+            self.lbl_irdeleme_durum.setStyleSheet(text_css("subtle", "8.5pt"))
+        else:
+            self.lbl_irdeleme_durum.setText(str(ileti))
+            self.lbl_irdeleme_durum.setStyleSheet(text_css("bad", "8.5pt"))
+        for dugme in [self.btn_irdeleme_tumu, *self._irdeleme_dugmeleri.values()]:
+            dugme.setEnabled(bool(hazir))
+
+    # -- çalıştırma ----------------------------------------------------------
+    def _irdeleme_kos(self, baslik: str, islev):
+        """``islev(geri_bildirim)``'i İptal düğmeli ilerleme penceresiyle koşar ve sonucunu döndürür; motorun
+        IrdelemeIptal ve IrdelemeHatasi istisnaları ile öteki hatalar iletiye çevrilir. Başarısızlıkta None."""
+        from qgis.PyQt.QtCore import QCoreApplication
+        from qgis.PyQt.QtWidgets import QProgressDialog
+
+        from .core.arayuz import ToplayanGeriBildirim, hata_goster
+        ird = self._irdeleme_modulu()
+        if getattr(self, "_irdeleme_calisiyor", False):
+            return None
+        bar = self.iface.messageBar() if self.iface else None
+        ok, neden = ird.plan_hazir_mi(QgsProject.instance())
+        if not ok:
+            if bar:
+                bar.pushWarning("İrdeleme", str(neden))
+            return None
+        fb = ToplayanGeriBildirim()
+        pencere = QProgressDialog(f"{baslik} sürüyor…", "İptal", 0, 100, self)
+        pencere.setWindowTitle(baslik)
+        pencere.setWindowModality(Qt.WindowModality.ApplicationModal)
+        pencere.setMinimumDuration(0)
+        pencere.setAutoClose(False)
+        pencere.setAutoReset(False)
+        pencere.setValue(0)
+        pencere.canceled.connect(fb.cancel)
+        fb.progressChanged.connect(lambda v: pencere.setValue(int(max(0.0, min(100.0, float(v))))))
+        fb.metin_dinleyici = pencere.setLabelText
+        pencere.show()
+        QCoreApplication.processEvents()
+        self._irdeleme_calisiyor = True
+        sonuc, hata, iptal = None, None, False
+        try:
+            sonuc = islev(fb)
+        except ird.IrdelemeIptal:
+            iptal = True
+        except Exception as exc:  # IrdelemeHatasi ve beklenmeyenler: aşağıda bildirilir
+            hata = exc
+        finally:
+            self._irdeleme_calisiyor = False
+            iptal = iptal or fb.isCanceled()
+            with contextlib.suppress(TypeError, RuntimeError):
+                pencere.canceled.disconnect(fb.cancel)
+            fb.metin_dinleyici = None
+            pencere.hide()
+            pencere.deleteLater()
+        if iptal:
+            if bar:
+                bar.pushInfo(baslik, "İptal edildi.")
+            return None
+        if hata is not None:
+            if isinstance(hata, ird.IrdelemeHatasi):
+                if bar:
+                    bar.pushWarning(baslik, str(hata))
+                else:
+                    QMessageBox.warning(self, baslik, str(hata))
+            else:
+                hata_goster(self, baslik, hata)
+            return None
+        return sonuc
+
+    def _irdeleme_sonuclari_kaydet(self, sonuclar) -> None:
+        """Sonuçları projeye ekler, oturum listesine koyar ve ilkini gösterir."""
+        ird = self._irdeleme_modulu()
+        ird.projeye_ekle(sonuclar, grup_adi="İrdeleme", project=QgsProject.instance())
+        for s in sonuclar:
+            self._irdeleme_sonuclari.pop(s.kod, None)
+            self._irdeleme_sonuclari[s.kod] = s
+        self._irdeleme_kutuyu_doldur(sonuclar[0].kod if sonuclar else None)
+        if self.iface and sonuclar:
+            adlar = ", ".join(s.baslik for s in sonuclar[:3]) + (" ..." if len(sonuclar) > 3 else "")
+            self.iface.messageBar().pushInfo("İrdeleme", f"{adlar}: katmanlar İrdeleme grubuna eklendi.")
+
+    def _on_irdeleme_calistir(self, kod: str) -> None:
+        ird = self._irdeleme_modulu()
+        if ird is None:
+            return
+        baslik = next((b for k, b, _a, _g in ird.IRDELEMELER if k == kod), kod)
+        sonuc = self._irdeleme_kos(
+            baslik, lambda fb: ird.calistir(kod, QgsProject.instance(), self._irdeleme_ayarlari(), fb))
+        if sonuc is not None:
+            self._irdeleme_sonuclari_kaydet([sonuc])
+
+    def _on_irdeleme_tumu(self) -> None:
+        ird = self._irdeleme_modulu()
+        if ird is None:
+            return
+        sonuclar = self._irdeleme_kos(
+            "İrdeleme (tümü)", lambda fb: ird.tumunu_calistir(QgsProject.instance(), self._irdeleme_ayarlari(), fb))
+        if sonuclar:
+            self._irdeleme_sonuclari_kaydet(list(sonuclar))
+
+    # -- sonuç gösterimi -----------------------------------------------------
+    def _irdeleme_kutuyu_doldur(self, secili: str | None = None) -> None:
+        self.cmb_irdeleme_sonuc.blockSignals(True)
+        self.cmb_irdeleme_sonuc.clear()
+        for kod, s in self._irdeleme_sonuclari.items():
+            self.cmb_irdeleme_sonuc.addItem(s.baslik, kod)
+        i = self.cmb_irdeleme_sonuc.findData(secili) if secili else self.cmb_irdeleme_sonuc.count() - 1
+        self.cmb_irdeleme_sonuc.setCurrentIndex(max(i, 0))
+        self.cmb_irdeleme_sonuc.blockSignals(False)
+        self.wdg_irdeleme_sonuc.setVisible(bool(self._irdeleme_sonuclari))
+        self._irdeleme_sonucu_goster()
+
+    def _irdeleme_secili(self):
+        return self._irdeleme_sonuclari.get(self.cmb_irdeleme_sonuc.currentData())
+
+    @staticmethod
+    def _irdeleme_hucre(deger) -> str:
+        if isinstance(deger, float):
+            return f"{deger:.2f}".replace(".", ",")
+        return "" if deger is None else str(deger)
+
+    def _irdeleme_sonucu_goster(self, *_args) -> None:
+        s = self._irdeleme_secili()
+        ozet = list(s.ozet) if s is not None else []
+        tablo = self.tbl_irdeleme_ozet
+        tablo.setRowCount(len(ozet))
+        for r, (anahtar, deger) in enumerate(ozet):
+            tablo.setItem(r, 0, QTableWidgetItem(str(anahtar)))
+            tablo.setItem(r, 1, QTableWidgetItem(self._irdeleme_hucre(deger)))
+        tablo.resizeRowsToContents()
+        tablo.setFixedHeight(sum(tablo.rowHeight(r) for r in range(tablo.rowCount())) + 4)
+        uyarilar = list(s.uyarilar) if s is not None else []
+        self.lbl_irdeleme_uyari.setText("<br>".join("⚠ " + html.escape(str(u)) for u in uyarilar))
+        self.lbl_irdeleme_uyari.setVisible(bool(uyarilar))
+        if s is not None:
+            self._populate_table(self.tbl_irdeleme_tablo, [str(b) for b in s.tablo_basliklari],
+                                 [[self._irdeleme_hucre(v) for v in satir] for satir in s.tablo])
+        else:
+            self.tbl_irdeleme_tablo.clear()
+            self.tbl_irdeleme_tablo.setRowCount(0)
+
+    def _on_irdeleme_excel(self) -> None:
+        from .core.arayuz import hata_goster
+        ird = self._irdeleme_modulu()
+        if ird is None or not self._irdeleme_sonuclari:
+            QMessageBox.warning(self, "İrdeleme", "Önce bir irdeleme çalıştırın.")
+            return
+        yol, _f = QFileDialog.getSaveFileName(self, "İrdeleme sonuçlarını kaydet", "irdeleme.xlsx", "Excel (*.xlsx)")
+        if not yol:
+            return
+        try:
+            yazilan = ird.excel_yaz(yol, list(self._irdeleme_sonuclari.values()))
+        except OSError as exc:  # ör. dosya Excel'de açık
+            QMessageBox.warning(self, "İrdeleme", f"Dosya yazılamadı: {exc}")
+            return
+        except Exception as exc:
+            hata_goster(self, "İrdeleme", exc)
+            return
+        QMessageBox.information(self, "İrdeleme", f"Sonuçlar kaydedildi:\n{yazilan or yol}")
+
+    def _on_irdeleme_katmanlari_goster(self) -> None:
+        """Seçili sonucun katmanlarını açar ve haritayı onların toplam kapsamına yaklaştırır."""
+        from qgis.core import QgsCoordinateTransform, QgsRectangle
+        s = self._irdeleme_secili()
+        if s is None:
+            return
+        proje = QgsProject.instance()
+        kok = proje.layerTreeRoot()
+        kapsam, tuval = QgsRectangle(), (self.iface.mapCanvas() if self.iface else None)
+        for oge in s.katmanlar:
+            katman = next((x for x in oge if hasattr(x, "extent")), None) if isinstance(oge, (tuple, list)) else oge
+            try:
+                if katman is None or proje.mapLayer(katman.id()) is None:
+                    bulunan = proje.mapLayersByName(katman.name()) if katman is not None else []
+                    katman = bulunan[0] if bulunan else None
+                if katman is None:
+                    continue
+                dugum = kok.findLayer(katman.id())
+                if dugum is not None:
+                    dugum.setItemVisibilityCheckedParentRecursive(True)
+                if tuval is not None and not katman.extent().isEmpty():
+                    kutu = QgsCoordinateTransform(katman.crs(), tuval.mapSettings().destinationCrs(),
+                                                  proje).transformBoundingBox(katman.extent())
+                    kapsam.combineExtentWith(kutu)
+            except RuntimeError:  # katman projeden kalkmış
+                continue
+        if tuval is not None and not kapsam.isEmpty():
+            kapsam.scale(1.1)
+            tuval.setExtent(kapsam)
+            tuval.refresh()
+
+    # -----------------------------------------------------------------
     # EK-2 KIYAS: FİZİKİ MEVCUT DURUM, MERİ PLAN, REVİZYON PLANI
     # -----------------------------------------------------------------
     EK2_SENARYOLAR = (("fiziki", "Fiziki mevcut durum", "Çalışma alanı sınırı"),
@@ -7013,6 +7454,10 @@ class TireNipDockWidget(QDockWidget):
         self._tanim_karti(
             layout, "🌐 Ulaşım ağı ve erişim",
             "Yol ağı üzerinde erişim ve ağ analizleri; her sekme kendi aracını çalıştırır.", "t-ag")
+        ters_ipucu = QLabel("Dış katmanlar (mevcut durum, OSM) içindir; plan dosyanız: İrdeleme.")
+        ters_ipucu.setStyleSheet(text_css("subtle", "8pt", italic=True))
+        ters_ipucu.setToolTip("Bu sayfadaki araçlar dış katmanlar içindir; plan dosyanız için İrdeleme sayfasını kullanın.")
+        layout.addWidget(ters_ipucu)
 
         sub_tabs = QTabWidget()
         sub_tabs.setObjectName("nipNetworkSubTabs")

@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.20.0] - 2026-12-15
+
+### Düzeltildi
+- **Eklenti kaldırılırken ya da proje temizlendikten sonra çökme (`nip_birlesik.baglantilari_coz`):** lejant izlemenin bağlantıları çözülürken silinmiş katmanın ya da zamanlayıcının sinyaline dokunuluyor, bu ara sıra QGIS'i erişim ihlaliyle çökertiyordu. Bağlantı artık sinyalin sahibiyle kaydedilir; sahibi silinmişse çözülmez (bağlantı nesneyle zaten düşmüştür).
+
+### Değişti
+- **Yol genişlik sembolü:** çapı yol genişliğinin 1,50 katı oldu (önceden 1,40; 12 m yolda 18 m). Kayıtlı projelerde stil sembolün eski ifadesini taşıdığı için plan açılınca eski orandaki sembol ve yazıları güncel orana çevrilir (`yol_genislik_sembolu.eski_orani_yenile`; birleşik şema); resmî şemada yükleme sembolü zaten yeniden kurar.
+
+### Eklendi
+- **İrdeleme sayfası (panel, 7. sayfa, NİP & DOP'tan sonra):** plan veritabanından tek tıkla ağ, erişim, konut ve ilişki irdelemeleri. Gruplu düğmeler ve "Tümünü çalıştır" İptal düğmeli ilerleme penceresiyle koşar; katmanlar İrdeleme grubuna eklenir. Sonuç kutusunda oturum sonuçları için açılır kutu, iki sütunlu özet, uyarı listesi, kaydırılabilir tablo, "Excel'e kaydet…" ve "Katmanları göster" vardır. Kapalı başlayan Ayarlar kutusu (nüfus, azalma yöntemi, yeşil erişim yarıçapı, otoyolu dışlama) proje dosyasında `pln3113/irdeleme/` altında saklanır. Sonraki sayfaların gezinme ipucu numaraları ve rehber bölüm numaraları (0.8 İrdeleme; Ek-2 Kıyas 0.9, Saha/Yapı 0.10, Ağ 0.11, sözlük 0.12) bir kayar. Ağ sayfasının başına dış katmanlar için olduğunu söyleyen bir ipucu eklendi.
+
 ## [1.19.1] - 2026-12-15
 
 İlk 1.19.0 etiketi yayımlanmadı: metadata sürüm notundaki yüzde işareti QGIS eklenti yöneticisinin ayrıştırıcısını bozuyordu. 1.19.1 aynı içeriği taşır.
