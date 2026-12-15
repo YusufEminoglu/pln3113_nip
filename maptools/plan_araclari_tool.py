@@ -735,7 +735,7 @@ class PlanAraci(QgsMapTool):
     def _yogunluk_yaz(self, p):
         """Yalnız yoğunluk kipi: tıklanan konut ya da karma adaya YogunlukDeger (karmada KonutPayi da) yazılır."""
         from ..core import plan_araclari as pa
-        from ..core.yogunluk_araclari import ada_sinifi, yogunluk_yaz
+        from ..core.yogunluk_araclari import ada_sinifi, kademe_uyarisi, yogunluk_yaz
         katman, f = pa.ada_bul(p, crs=self._plan_krs())
         if f is None:
             raise ValueError("Tıklanan yerde ada yok.")
@@ -747,6 +747,9 @@ class PlanAraci(QgsMapTool):
         pay = ayar.get("karma_pay") if sinif == "karma" else None
         if deger is None and pay is None:
             raise ValueError("Yazılacak yoğunluk değeri yok.")
+        uyari = kademe_uyarisi(katman, f, sinif, deger)
+        if uyari:  # başka kademedeki adaya değer sessizce yazılmaz
+            raise ValueError(uyari)
         yogunluk_yaz([(katman, f.id(), sinif)], deger, pay)
         self._vurgula([f.geometry()])
         parca = [f"YogunlukDeger = {deger:g}"] if deger else []

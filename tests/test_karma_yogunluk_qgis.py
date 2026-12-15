@@ -224,11 +224,69 @@ def test_oneriyi_uygula(tmpdir):
     alan.rollBack()
 
 
+def test_kademe_kilidi(tmpdir):
+    print("Yalnız yoğunluk: adanın kademesinin dışındaki değer yazılmaz, uyarılır")
+    from pln3113_nip.core.yogunluk_araclari import kademe_uyarisi
+    from pln3113_nip.maptools.plan_araclari_tool import PlanAraci
+    yerlesim = {(0, 0): (ORTA, None), (1, 0): (KARMA, {"KarmaKademe": ORTA_KOD}), (1, 1): (KARMA, None)}
+    alan, _cizgi, m = _plan(tmpdir, "kilit", yerlesim)
+    konut, karma_kademeli, karma_bos = (alan.getFeature(m[k].id()) for k in ((0, 0), (1, 0), (1, 1)))
+    _ok("konut adası orta (121-250) kodunu taşır", konut["GelismeKonutAlaniYogunluk"] == ORTA_KOD,
+        str(konut["GelismeKonutAlaniYogunluk"]))
+    _ok("aralık içindeki değer (227) serbest, uçlar dahil", all(kademe_uyarisi(alan, konut, "konut", d) is None
+                                                               for d in (121, 227, 250)))
+    uyari = kademe_uyarisi(alan, konut, "konut", 80)
+    _ok("aralık dışındaki değer uyarılır: ada, kademe adı, aralık ve değer metinde",
+        uyari is not None and "orta kademede (121–250 kişi/ha)" in uyari and "80 bu aralığın dışında" in uyari
+        and "kaydırıcıyı adanın kademesine getirin" in uyari, str(uyari))
+    _ok("karma ada: KarmaKademe varsa ona göre denetlenir, yoksa kısıt yok",
+        kademe_uyarisi(alan, karma_kademeli, "karma", 300) is not None
+        and kademe_uyarisi(alan, karma_kademeli, "karma", 200) is None
+        and kademe_uyarisi(alan, karma_bos, "karma", 300) is None)
+    _ok("değer yoksa (yalnız konut payı) kısıt yok", kademe_uyarisi(alan, konut, "konut", None) is None)
+
+    # Araç: ada_bul'un bulacağı nokta ve sahte araç; yazma yalnız aralık içinde olur
+    class _Arac:
+        iface = None
+        ayar = {"deger": 227.0}
+        yazilan = []
+
+        def __init__(self):
+            self.yogunluk = lambda: self.ayar
+            self.mesajlar = []
+
+        def _plan_krs(self):
+            return alan.crs()
+
+        def _vurgula(self, g):
+            pass
+
+        def _bildir(self, metin):
+            self.mesajlar.append(metin)
+    arac = _Arac()
+    nokta = alan.getFeature(m[(0, 0)].id()).geometry().pointOnSurface().asPoint()
+    alan.startEditing()
+    arac.ayar = {"deger": 80.0}
+    try:
+        PlanAraci._yogunluk_yaz(arac, nokta)
+        engel = False
+    except ValueError as exc:
+        engel = "bu aralığın dışında" in str(exc)
+    f = alan.getFeature(m[(0, 0)].id())
+    _ok("araç: orta ada + 80 -> ValueError (uyarı çubuğu), YogunlukDeger yazılmaz", engel and not f["YogunlukDeger"])
+    arac.ayar = {"deger": 227.0}
+    PlanAraci._yogunluk_yaz(arac, nokta)
+    f = alan.getFeature(m[(0, 0)].id())
+    _ok("araç: orta ada + 227 -> yazılır", f["YogunlukDeger"] == 227, str(f["YogunlukDeger"]))
+    alan.rollBack()
+
+
 def run_all(tmpdir):
     test_alanlar(tmpdir)
     test_kademe_ata(tmpdir)
     test_nufus(tmpdir)
     test_oneriyi_uygula(tmpdir)
+    test_kademe_kilidi(tmpdir)
     passed = sum(_RESULTS)
     print("-" * 60)
     print(f"  {passed}/{len(_RESULTS)} passed")

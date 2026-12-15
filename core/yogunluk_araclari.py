@@ -19,6 +19,8 @@ from .plan_bilancosu import (
     KONUT_TURLERI,
     ada_etiketi,
     ada_listesi,
+    kademe_adi,
+    kademe_araligi,
     kademe_gecerli,
     kademe_slider_araligi,
 )
@@ -165,6 +167,32 @@ def ata_metni(sonuc: dict, yaricap_m: float = VARSAYILAN_YARICAP_M) -> str:
     if sonuc["yazilamayan"]:
         parcalar.append(f"{sonuc['yazilamayan']} adaya yazılamadı (salt okunur katman)")
     return "; ".join(parcalar) + "."
+
+
+def kademe_uyarisi(katman, f, sinif, deger):
+    """Adaya yazılacak ``deger`` (kişi/ha) adanın kademe aralığının dışındaysa uyarı metni, değilse None.
+
+    Konut adasında kademe konut kodu alanından, karma adada KarmaKademe'den okunur; kod boşsa ya da
+    kademe bilinmiyorsa kısıt yoktur. ``f`` kod sütunlarını taşımalıdır."""
+    from .plan_bilancosu import YOGUNLUK_KADEMELERI
+    if deger is None:
+        return None
+    alanlar = katman.fields()
+    if sinif == "karma":
+        i = alanlar.indexOf(KARMA_KADEME_ALANI)
+    else:
+        i = alanlar.indexOf(KONUT_TURLERI.get(_tur(katman, f), ""))
+    kod = f.attribute(i) if i >= 0 else None
+    if pa._bos(kod) or str(kod) not in YOGUNLUK_KADEMELERI:
+        return None
+    alt, ust = YOGUNLUK_KADEMELERI[str(kod)]
+    d = float(deger)
+    if (alt is None or d >= alt) and (ust is None or d <= ust):
+        return None
+    aralik = kademe_araligi(kod).replace("-", "–")
+    return (f"{ada_etiketi(f).capitalize()} {kademe_adi(kod).lower()} kademede ({aralik}); {d:g} bu aralığın "
+            "dışında. Kademeyi değiştirmek için paletten kademeyi seçip adaya tıklayın ya da kaydırıcıyı "
+            "adanın kademesine getirin.")
 
 
 def yogunluk_yaz(hedefler, deger=None, konut_payi=None) -> int:

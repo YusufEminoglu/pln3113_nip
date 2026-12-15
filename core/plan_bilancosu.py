@@ -59,6 +59,7 @@ def yerel_donati_mi(fonksiyon: str, tur=None) -> bool:
     ad = norm_tr(fonksiyon)
     return not any(norm_tr(k) in ad for k in YEREL_DONATI_DISI)
 IC_YOL_SINIFLARI = ("2DereceYol",)
+SAHIPSIZ_PAY_ESIGI = 0.5  # payın bundan fazlası konutsuz birimlerde kalırsa katman uyarılır
 
 
 def _kisi_ha(v) -> str:
@@ -799,6 +800,15 @@ def plan_bilancosu(project=None, bolge_katmani=None, ic_yol_siniflari=IC_YOL_SIN
         if tipsiz:
             b.uyarilar.append(f"{tipsiz} yol aksının tipi boş; ikinci derece (iç yol) sayıldı")
     sahipsiz = dagit(b.konut, pay)
+    toplam_pay, kayip_pay = sum(v for v in pay.values() if v > 0), sum(sahipsiz.values())
+    if bolge_katmani is not None and toplam_pay > 0 and kayip_pay > toplam_pay * SAHIPSIZ_PAY_ESIGI:
+        # Poligon katmanı planlama birimi değilse (plan katmanı gibi) her nesne ayrı birim sayılır: pay kaybolur.
+        b.uyarilar.append(
+            f"Seçilen '{bolge_katmani.name()}' katmanındaki birimlerin çoğunda konut adası yok: donatı ve yol "
+            f"payının %{kayip_pay / toplam_pay * 100:.0f}'i ({kayip_pay / 10000:.2f} ha) hiçbir konuta dağıtılmadı, "
+            "nüfus eksik çıkar. Birimler konut adalarını kapsamıyor ya da bu katman planlama birimi katmanı değil: "
+            "'Planlama birimleri' katmanını seçin ya da planlama birimi kutusunu boş bırakın (plan geneli).")
+        sahipsiz = {}
     for bolge, m2 in sahipsiz.items():
         yer = "planlama birimlerinin dışında" if bolge is None else f"{bolge} numaralı planlama biriminde"
         b.uyarilar.append(f"{yer} konut adası yok: {m2 / 10000:.2f} ha donatı ve yol payı hiçbir konuta dağıtılmadı")

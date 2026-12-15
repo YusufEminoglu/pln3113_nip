@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Yayımlanmadı]
+## [1.21.0] - 2026-12-15
 
 ### Eklendi
 - **Plan yol ağını hazırla (`core/yol_agi_hazirla.py`):** öğrencilerin yol akslarındaki geçersiz geometriler ağ araçlarını (PlanX Prepare Network dahil) durduruyordu. Tek adım Yolorta akslarını onarır, temizler ve düğümler; plan veritabanına dokunmaz, sonuç "Hazır yol ağı" bellek katmanıdır. Eğri parçalı çizgi (CompoundCurve, CircularString) en çok 2 cm sapmayla düzleştirilir, çok parçalı çizgi ayrılır, Z ve M atılır, geçersiz ve kendine değen çizgi değme noktasından bölünür, yinelenen köşe ile boş ve sıfır uzunluklu çizgi atılır; toleranstan (varsayılan 0,5 m) yakın uçlar birleştirilir, başka bir aksın içine toleranstan yakın kalan uç o aksa oturtulur; iki ucu aynı kopya akslardan yol sınıfı yüksek olanı kalır; akslar kesişimlerde düğümlenir. Otoyolun bir yolu ortak köşesiz kestiği katlı geçişte düğüm açılmaz (otoyol uçtan değiyorsa kavşak kalır); `otoyol_haric` otoyolu hiç almaz. Rapor: düzleştirilen eğri, onarılan geçersiz, ayrılan çok parçalı, atılan, ayıklanan kopya, birleştirilen uç, bölünen çizgi, sonuç parça ve bileşen sayısı ile Türkçe özet. Çıktı `kaynak_fid`, `YolTip`, `YolGenisligi`, `mpyy_tur`, `fonksiyon`, `uzunluk_m` ve `bilesen` sütunlarını taşır.
@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **İrdeleme, Birim Ek-2:** planlama birimi çizilmemişse plan onama sınırı tek birim sayılır ve uyarılır (önceden çalışmıyordu). Plan bilançosu ve NİP & DOP birimsiz planı zaten tek havuz olarak hesaplar.
 - **Donatı erişimi (Plan Çiz) ve İrdeleme'nin sosyal donatı erişimi (`erisim.yurunebilir_akslar`):** yaya ağı artık aynı hazırlık adımından geçer (otoyol hariç); bozuk akslı planlarda da çalışır ve yapılan düzeltmeler sonuç uyarılarında yazılır. Temiz planda sonuçlar değişmez (`test_erisim_qgis` aynı).
 - **İrdeleme:** bütün ağ irdelemeleri (ulaşım ağı, erişim, E2SFCA, ticaret, kişi başı yeşil, okul kapasitesi) yol akslarını önce bu adımdan geçirir; düzeltme yapıldıysa sonuç uyarılarına "Yol ağı hesaptan önce hazırlandı" satırı eklenir. Plan veritabanı değişmez.
+
+### Düzeltildi
+- **Ek-2 Kıyas, "Plandan" düğmesi (`_on_ek2_plandan`, `ek2_kiyas_qgis.katman_nufusu`):** düğme hangi sekmede olursa olsun revizyon planının üst nüfusunu yazıyordu (meri planın kutusuna 12.042). Artık sekmede seçili katmana bakar: planın kendi ada katmanıysa plan bilançosundan, başka katmansa (meri plan, fiziki mevcut durum) katmandaki yoğunluklardan NİP & DOP motoruyla (sekmenin sınırı ve kullanım sütunuyla) hesaplanır. Konutu olmayan katmanda kutu değişmez, "nüfusu elle girin" uyarısı çıkar.
+- **Yoğunluk şeridi, "Yalnız yoğunluk" kipi (`yogunluk_araclari.kademe_uyarisi`):** kaydırıcı değeri (ör. orta kademeden 227) başka kademedeki adaya (ör. Düşük 51-120) sessizce yazılıyordu. Tıklanan adanın kademe aralığı (karma adada KarmaKademe; yoksa kısıt yok) değeri kapsamıyorsa yazılmaz, uyarı çubuğu ada, kademe ve aralığı söyler. Palette fonksiyonla birlikte yazma etkilenmez.
+- **Plan bilançosu, planlama birimi kutusu (`plan_bilancosu`, `_bil_bolge_istisnalari`):** birim olarak planın kendi poligon katmanı (Alanlar, Meri plan ...) seçilirse her nesne ayrı birim sayılıp donatı ve yol payı dağıtılamıyor, üst nüfus sessizce düşüyordu. Payın yarısından fazlası konutsuz birimlerde kalırsa katman adıyla tek uyarı verilir ve Planlama birimleri katmanı önerilir; kutuda planın kendi ada, çizgi ve nokta katmanları artık listelenmez (boş = plan geneli).
 
 ## [1.20.0] - 2026-12-15
 

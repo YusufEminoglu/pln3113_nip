@@ -238,6 +238,43 @@ def _csv_yaz(yol, senaryolar, ayr, nip):
     return yol
 
 
+def katman_nufusu(layer, sutun: str, sinir=None, project=None) -> dict:
+    """Plan dışı bir katmanın nüfusu, NİP & DOP motoruyla (konut alanlarının brüt yapı alanı x yoğunluk).
+
+    Yoğunluk YogunlukDeger sütunundan, yoksa kademe kodundan ya da kullanım adındaki düzeyden gelir;
+    iç yol payı planın yol aksından alınır (yol aksı yoksa yalnız konut, donatı ve yol payı eklenmez).
+    ``sinir``: katmanın koordinat sisteminde bir QgsGeometry, bir poligon katmanı ya da None (bütün katman).
+    Dönüş: {"alt", "ust", "uyarilar"}. Konutu olmayan katmanda ust 0 olur."""
+    from ..maptools.mpyy_road_tool import MpyyYolCizimAraci
+    from .cleaner import GeometryCleanerEngine
+    from .mpyy_road import _alt
+    from .nip_calculator import (
+        NipCalculatorEngine,
+        build_distance_area,
+        ic_yol_orani,
+        prepare_boundary_and_roads,
+    )
+    from .nip_workspace import MPYY_TYPE_PROPERTY
+    project = project or QgsProject.instance()
+    da, _e, _s = build_distance_area(layer.crs(), project.transformContext(), project.ellipsoid())
+    yollar, eksik = MpyyYolCizimAraci.katmanlari_bul()
+    yolorta = _alt(yollar["Yolorta"]) if not eksik and yollar.get("Yolorta") is not None else None
+    sinir_geom, yol_uzunlugu_m, uyarilar = prepare_boundary_and_roads(
+        layer.crs(), project.transformContext(), da,
+        sinir_layer=None if isinstance(sinir, QgsGeometry) else sinir, yol_layer=yolorta)
+    if isinstance(sinir, QgsGeometry) and not sinir.isEmpty():
+        sinir_geom = sinir
+    oran, _tipsiz = ic_yol_orani(yolorta)
+    kayitlar, _t = GeometryCleanerEngine.clean_layer(layer)
+    _it, ozet = NipCalculatorEngine.calculate(
+        kayitlar, layer.fields(), sutun, None, da, sinir_geom=sinir_geom, sinir_modu="clip",
+        yol_uzunlugu_m=yol_uzunlugu_m, rules_config={}, analysis_mode="NIP", yol_alani_m2=0.0, yol_kirilim_m2={},
+        ic_yol_orani=oran, katman_turu=layer.customProperty(MPYY_TYPE_PROPERTY),
+        asgari_taninan_pay=None)  # boş alan gibi tanınmayan adalar çoğunlukta olabilir (fiziki mevcut durum)
+    return {"alt": float(ozet["toplam_alt_nufus"]), "ust": float(ozet["toplam_ust_nufus"]),
+            "uyarilar": list(uyarilar) + [str(u) for u in ozet.get("uyarilar", [])]}
+
+
 def senaryo_olustur(kimlik, ad, layer, sutun, sinir_layer, nufus, project=None, grup_nufusu=None,
                     sinir_adi=None):
     """Panelden: katmanı okuyup Senaryo üretir. Dönüş: (Senaryo, uyarılar).

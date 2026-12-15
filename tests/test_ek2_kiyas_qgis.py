@@ -243,10 +243,89 @@ def test_sinir_otomatik(tmpdir):
         rig.close()
 
 
+def _yogunluklu(nesneler, ad):
+    lyr = QgsVectorLayer("Polygon?crs=EPSG:5253&field=fonksiyon:string&field=YogunlukDeger:double", ad, "memory")
+    for g, fonk, deger in nesneler:
+        f = QgsFeature(lyr.fields())
+        f.setGeometry(g)
+        f.setAttributes([fonk, deger])
+        lyr.dataProvider().addFeature(f)
+    return lyr
+
+
+def test_plandan(tmpdir):
+    """Plandan düğmesi sekmede seçili katmana göre çalışır: plan katmanı -> plan bilançosu, başka katman ->
+    katmandaki yoğunluklardan (NİP & DOP motoru); konutsuz katmanda kutu değişmez ve uyarı verilir."""
+    print("Ek-2 kıyas: Plandan düğmesi sekmeye göre")
+    from pln3113_nip.core import plan_araclari as pa
+    from pln3113_nip.tests.test_dock_qgis import Rig, pump
+    from qgis.core import QgsProject
+    rig = Rig()
+    iletiler = []
+
+    class _Cubuk:
+        def __getattr__(self, ad):
+            return lambda baslik, metin, *a, **k: iletiler.append((ad, metin))
+
+    rig.iface.messageBar = lambda: _Cubuk()
+    eski_katmanlar, eski_bilanco = pa.ada_katmanlari, rig.dock._bilanco
+    plan = _yogunluklu([(_kare(0, 0, 100, 100), "GELİŞME KONUT ALANI", 200.0)], "plan_katmani")
+    meri = _yogunluklu([(_kare(0, 0, 500, 200), "GELİŞME KONUT ALANI", 150.0),   # brüt 11 ha x 150 = 1.650
+                        (_kare(600, 0, 100, 100), "PARK", None)], "meri_katman")
+    fiziki = _yogunluklu([(_kare(0, 0, 100, 100), "PARK", None),
+                          (_kare(200, 0, 100, 100), "CAMİ", None)], "fiziki_katman")
+    proje = QgsProject.instance()
+    for k in (plan, meri, fiziki):
+        proje.addMapLayer(k)
+
+    class _B:
+        alt_nufus, ust_nufus = 5000.0, 12042.0
+
+    try:
+        dock = rig.dock
+        pa.ada_katmanlari = lambda project=None: [plan]
+        dock._bilanco = lambda: _B()
+
+        def bas(kimlik):
+            dock.sender = lambda: type("D", (), {"property": lambda self, ad: kimlik})()
+            dock._on_ek2_plandan()
+
+        for kimlik, katman in (("revizyon", plan), ("meri", meri), ("fiziki", fiziki)):
+            g = dock._ek2_girdiler[kimlik]
+            g["katman"].setLayer(katman)
+            g["sutun"].setLayer(katman)
+            g["sutun"].setField("fonksiyon")
+            g["sinir"].setCurrentIndex(max(0, g["sinir"].findData(dock.EK2_SINIR_YOK)))
+            g["nufus"].setValue(777)
+        pump(0.2)
+        bas("revizyon")
+        _ok("plan katmanı: plan bilançosunun üst nüfusu yazılır", dock._ek2_girdiler["revizyon"]["nufus"].value() == 12042,
+            str(dock._ek2_girdiler["revizyon"]["nufus"].value()))
+        bas("meri")
+        _ok("başka katman (meri): plan bilançosu değil, katmandaki yoğunluklardan 1.650 (10 ha konut + 1 ha park payı) x 150",
+            abs(dock._ek2_girdiler["meri"]["nufus"].value() - 1650) <= 17
+            and any("meri_katman katmanındaki yoğunluklardan" in m for _a, m in iletiler),
+            f"{dock._ek2_girdiler['meri']['nufus'].value()} {iletiler[-1:]}")
+        iletiler.clear()
+        bas("fiziki")
+        _ok("konutsuz katman (fiziki): kutu değişmez, 'yoğunluğu olan konut alanı yok' uyarısı",
+            dock._ek2_girdiler["fiziki"]["nufus"].value() == 777
+            and any(a == "pushWarning" and "yoğunluğu olan konut alanı yok" in m for a, m in iletiler), str(iletiler))
+        _ok("Plandan düğmesinin ipucu fiziki sekmede sayım nüfusunu önerir",
+            any("sayım nüfusunu" in b.toolTip() for b in dock.findChildren(type(dock.btn_ek2_hesapla))
+                if b.text() == "Plandan" and b.property("ek2_senaryo") == "fiziki"))
+    finally:
+        pa.ada_katmanlari, rig.dock._bilanco = eski_katmanlar, eski_bilanco
+        for k in (plan, meri, fiziki):
+            proje.removeMapLayer(k.id())
+        rig.close()
+
+
 def run_all(tmpdir):
     test_senaryo_ve_excel(tmpdir)
     test_panel(tmpdir)
     test_sinir_otomatik(tmpdir)
+    test_plandan(tmpdir)
     passed = sum(_RESULTS)
     print("-" * 60)
     print(f"  {passed}/{len(_RESULTS)} passed")

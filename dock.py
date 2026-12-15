@@ -1907,7 +1907,12 @@ class TireNipDockWidget(QDockWidget):
         self.cmb_bil_bolge.setAllowEmptyLayer(True)
         self.cmb_bil_bolge.setLayer(None)
         self.cmb_bil_bolge.setToolTip("Planlama birimi (mahalle, bölge) katmanı: donatı ve yol payı yalnız aynı "
-                                      "birimdeki konut adalarına dağıtılır. Boşsa plan geneli.")
+                                      "birimdeki konut adalarına dağıtılır. Boşsa plan geneli. Planın kendi "
+                                      "katmanları (Alanlar, Çizgiler, Noktalar) listede yoktur: her nesnesi ayrı "
+                                      "birim sayılır, pay dağıtılamaz.")
+        self._bil_bolge_istisnalari()
+        for sinyal in (QgsProject.instance().readProject, QgsProject.instance().layersAdded):
+            sinyal.connect(self._bil_bolge_istisnalari)
         lay_bil.addWidget(QLabel("Planlama birimi (isteğe bağlı):"))
         lay_bil.addWidget(self.cmb_bil_bolge)
         # Planlama birimleri: plan dosyasında e-Plan'a gitmeyen tablo; seçili adalardan türetilir.
@@ -3207,6 +3212,22 @@ class TireNipDockWidget(QDockWidget):
         if sonuc["atanan"]:
             self._on_bilanco()  # nüfus değişti: özet bir kez yenilenir
 
+    def _bil_bolge_istisnalari(self, *_):
+        """Planlama birimi kutusundan planın kendi katmanları (ada, çizgi, nokta) çıkarılır: her nesnesi ayrı
+        birim sayılır ve donatı ve yol payı hiçbir konuta dağıtılmaz. Planlama birimleri katmanı seçilebilir kalır."""
+        from .core import plan_araclari as pa
+        from .core.nip_birlesik import birlesik_katman
+        if silindi_mi(self):
+            return
+        proje = QgsProject.instance()
+        katmanlar = {}
+        for k in list(pa.ada_katmanlari(proje)) + [birlesik_katman(s, proje) for s in ("alan", "cizgi", "nokta")]:
+            if k is not None:
+                katmanlar[k.id()] = k
+        self.cmb_bil_bolge.setExceptedLayerList(list(katmanlar.values()))
+        if self.cmb_bil_bolge.currentLayer() is not None and self.cmb_bil_bolge.currentLayer().id() in katmanlar:
+            self.cmb_bil_bolge.setLayer(None)
+
     def _bilanco(self):
         from .core.plan_bilancosu import plan_bilancosu
         return plan_bilancosu(bolge_katmani=self.cmb_bil_bolge.currentLayer(),
@@ -3585,19 +3606,51 @@ class TireNipDockWidget(QDockWidget):
                 self.iface.messageBar().pushSuccess("Plan farkı", f"Yazıldı: {yazilan}")
 
     def _on_ek2_plandan(self, *_):
+        """Sekmede seçili katmanın nüfusu: planın kendi ada katmanıysa plan bilançosundan, başka katmansa
+        (meri plan, fiziki mevcut durum) katmandaki yoğunluklardan NİP & DOP motoruyla."""
         dugme = self.sender()
         kimlik = dugme.property("ek2_senaryo") if dugme is not None else None
         if kimlik not in self._ek2_girdiler:
             return
-        try:
-            b = self._bilanco()
-        except Exception as exc:
-            QMessageBox.warning(self, "Ek-2 kıyası", f"Plandan nüfus alınamadı: {exc}")
+        from .core import plan_araclari as pa
+        from .core.mpyy_road import _alt
+        g = self._ek2_girdiler[kimlik]
+        katman = g["katman"].currentLayer()
+        planin = {_alt(k).id() for k in pa.ada_katmanlari()}
+        if katman is None or _alt(katman).id() in planin:
+            try:
+                b = self._bilanco()
+            except Exception as exc:
+                QMessageBox.warning(self, "Ek-2 kıyası", f"Plandan nüfus alınamadı: {exc}")
+                return
+            g["nufus"].setValue(int(round(b.ust_nufus)))
+            if self.iface:
+                self.iface.messageBar().pushInfo(
+                    "Ek-2 Kıyas",
+                    f"Plan nüfusu {self._sayi(b.alt_nufus)} – {self._sayi(b.ust_nufus)}; üst sınır yazıldı.")
             return
-        self._ek2_girdiler[kimlik]["nufus"].setValue(int(round(b.ust_nufus)))
+        from .core.ek2_kiyas_qgis import katman_nufusu
+        sutun = g["sutun"].currentField()
+        if not sutun:
+            QMessageBox.warning(self, "Ek-2 kıyası", "Önce kullanım sütununu seçin.")
+            return
+        try:
+            sinir, _ad = self._ek2_sinir_degeri(g, katman)
+            sonuc = katman_nufusu(katman, sutun, sinir)
+        except Exception as exc:  # öğrenciye açık mesaj
+            QMessageBox.warning(self, "Ek-2 kıyası", f"Katmandan nüfus alınamadı: {exc}")
+            return
+        if sonuc["ust"] <= 0:
+            if self.iface:
+                self.iface.messageBar().pushWarning(
+                    "Ek-2 Kıyas", "Bu katmanda yoğunluğu olan konut alanı yok; nüfusu elle girin "
+                                  "(fiziki mevcut durumda sayım nüfusu).")
+            return
+        g["nufus"].setValue(int(round(sonuc["ust"])))
         if self.iface:
             self.iface.messageBar().pushInfo(
-                "Ek-2 Kıyas", f"Plan nüfusu {self._sayi(b.alt_nufus)} – {self._sayi(b.ust_nufus)}; üst sınır yazıldı.")
+                "Ek-2 Kıyas", f"{katman.name()} katmanındaki yoğunluklardan: üst {self._sayi(sonuc['ust'])} "
+                              f"(alt {self._sayi(sonuc['alt'])}); üst sınır yazıldı.")
 
     def _on_ada_numarala(self, *_):
         from qgis.PyQt.QtWidgets import QApplication
@@ -6629,8 +6682,12 @@ class TireNipDockWidget(QDockWidget):
             plandan = QPushButton("Plandan")
             plandan.setObjectName("SecondaryButton")
             plandan.setCursor(_POINTING_HAND)
-            plandan.setToolTip("Nüfusu yüklü MPYY planından al: konut adalarının brüt yapı alanı x yoğunluk "
-                               "kademesi, üst sınır (Plan Çiz > Plan bilançosu ile aynı hesap).")
+            plandan.setToolTip(
+                "Bu sekmede seçili katmanın nüfusunu yazar (üst sınır). Planın kendi katmanıysa: konut adalarının "
+                "brüt yapı alanı x yoğunluk kademesi (Plan Çiz > Plan bilançosu ile aynı hesap). Başka katmansa: "
+                "katmandaki yoğunluklardan (NİP & DOP hesabı)."
+                + (" Mevcut durum için katmandaki yoğunluklardan tahmin edilir; sayım nüfusunu girmeniz önerilir."
+                   if kimlik == "fiziki" else ""))
             plandan.setProperty("ek2_senaryo", kimlik)
             plandan.clicked.connect(self._on_ek2_plandan)
             nufus_satiri.addWidget(plandan)

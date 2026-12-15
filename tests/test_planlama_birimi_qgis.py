@@ -223,6 +223,31 @@ def test_birlesik(tmpdir):
     alg.run({"INPUT": gpkg, "OUTPUT": out}, QgsProcessingContext(), QgsProcessingFeedback())
     _ok("e-Plan aktarımında birim tablosu yok", os.path.exists(out) and pb.TABLO not in _tablolar(out)
         and "GelismeKonut" in _tablolar(out))
+
+    # Planın kendi katmanı birim diye seçilirse: her nesne ayrı birim, pay dağıtılamaz -> açık uyarı
+    genel = plan_bilancosu()
+    kendi = plan_bilancosu(bolge_katmani=alan)
+    uyari = next((u for u in kendi.uyarilar if "birimlerin çoğunda konut adası yok" in u), "")
+    _ok("plan katmanı birim seçilince: payın çoğu dağıtılamaz, uyarı katmanı adıyla anar ve birim katmanını önerir",
+        kendi.ust_nufus < genel.ust_nufus and f"'{alan.name()}'" in uyari and "Planlama birimleri" in uyari
+        and not any("numaralı planlama biriminde konut adası yok" in u for u in kendi.uyarilar),
+        f"{kendi.ust_nufus:.0f} < {genel.ust_nufus:.0f} {uyari[:60]}")
+    _ok("plan geneli (birim yok) bu uyarıyı vermez",
+        not any("birimlerin çoğunda konut adası yok" in u for u in genel.uyarilar))
+    # Panel: birim kutusunda planın kendi katmanları yok, birim katmanı seçilebilir
+    from pln3113_nip.tests.test_dock_qgis import Rig
+    rig = Rig()
+    try:
+        rig.dock._bil_bolge_istisnalari()
+        kutu = rig.dock.cmb_bil_bolge
+        kutu.setLayer(alan)
+        sunulan = {kutu.layer(i).id() for i in range(kutu.count()) if kutu.layer(i) is not None}
+        kutu.setLayer(katman)
+        _ok("birim kutusu: plan ada/çizgi katmanları listede yok (seçilemez), birim katmanı var",
+            alan.id() not in sunulan and cizgi.id() not in sunulan and katman.id() in sunulan
+            and kutu.currentLayer() is katman, str(sorted(sunulan)))
+    finally:
+        rig.close()
     project.clear()
 
 
