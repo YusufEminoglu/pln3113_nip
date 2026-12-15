@@ -6421,11 +6421,11 @@ class TireNipDockWidget(QDockWidget):
         ayar.update(nufus=self.cmb_irdeleme_nufus.currentData(), azalma=self.cmb_irdeleme_azalma.currentData(),
                     yesil_yaricap_m=self.spn_irdeleme_yesil.value(), otoyol_haric=self.chk_irdeleme_otoyol.isChecked(),
                     hizmet_alani_yontemi=self.cmb_irdeleme_yontem.currentData())
-        try:  # Ağ sayfası izokron aracıyla aynı ayrıştırma; geçersizse motorun varsayılan bantları kalır
-            from .algorithms.alg_service_areas import parse_breaks
+        # Ağ sayfası izokron aracıyla aynı ayrıştırma; geçersizse (QgsProcessingException) motorun varsayılan
+        # bantları kalır
+        from .algorithms.alg_service_areas import parse_breaks
+        with contextlib.suppress(Exception):
             ayar["izokron_bantlari_m"] = tuple(parse_breaks(self.txt_irdeleme_bantlar.text().strip() or "400, 800, 1200"))
-        except Exception:  # noqa: BLE001 - QgsProcessingException: Türkçe ileti, varsayılana dönülür
-            pass
         return ayar
 
     def _irdeleme_proje_degisti(self, *_args) -> None:

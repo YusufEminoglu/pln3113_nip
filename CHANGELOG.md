@@ -5,7 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.22.0] - 2026-12-16
+## [1.22.1] - 2026-12-16
+
+1.22.0 etiketi yayımlanmadı: QGIS Hub güvenlik taraması dock.py içindeki boş bir try/except bloğunu engelliyordu (contextlib.suppress ile değiştirildi, davranış aynı). 1.22.1 aynı içeriği taşır.
 
 ### Eklendi
 - **İrdeleme: "Merkezilik", "İzokron" ve "OD matrisi" düğmeleri (`core/irdeleme.py`, `core/ag_analiz.py`):** Ağ sayfasındaki araçlar plan veritabanından tek tıkla da çalışır, katman seçilmez. Merkezilik yaya ağında (otoyol hariç) aradalık ve yakınlığı 800 m ve bütün ağ için verir (Ağ sayfası 2. araçla aynı değerler; dört adlı stil, en yüksek 15 aks tablosu). İzokron her Ek-2 donatı kategorisinin (eğitim, sağlık, açık-yeşil, ibadet, sosyal-kültürel) birleşik yürüme izokronunu 400, 800 ve 1.200 m bantlarında çizer (bant başına alan, pedshed oranı, erişen nüfus payı; mesafe bandına göre boyalı katman). OD her konut adasından her kategorinin en yakın donatısına ağ rotasını, mesafe matrisini ve sapma oranını verir (rota katmanı, konut adası mesafe katmanı, tablo). Gruplar: merkezilik Ağ, izokron ve OD Erişim; dock düğme adları "Merkezilik", "İzokron", "OD matrisi" (340 px'te iki düğme yan yana).
