@@ -5,7 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.19.0] - 2026-12-15
+## [1.19.1] - 2026-12-15
+
+İlk 1.19.0 etiketi yayımlanmadı: metadata sürüm notundaki yüzde işareti QGIS eklenti yöneticisinin ayrıştırıcısını bozuyordu. 1.19.1 aynı içeriği taşır.
 
 ### Eklendi
 - **Karma alanda konut payı (karar K6b):** ticaret-konut gibi karma adanın yalnız konut payı kadarı konut sayılır. Yeni `KonutPayi` alanı (yüzde) boşsa MPYY md. 21 onuncu fıkraya göre %30 varsayılır ve varsayılan adalar tek uyarıda listelenir. Konut kısmı donatı ve iç yol payını konut gibi alır (eski K6'da karma alan pay almazdı): nüfus = brüt konut alanı x yoğunluk. Plan bilançosu ve NİP & DOP aynı kuralı kullanır; Excel Nüfus sayfasında "Konut payı (%)" sütunu vardır. Sayılar değişir: 1 ha karma ada, YogunlukDeger 300 artık %30 payla ve pay alarak yaklaşık 159 kişidir (eskiden 300).
