@@ -78,11 +78,11 @@ def test_senaryo_ve_excel(tmpdir):
     satirlar = {str(r[0].value).strip(): r for r in ayr.iter_rows(min_row=3) if r[0].value}
     ilkokul = satirlar["İlkokul"]
     _ok("Excel: üç sayfa; ayrıntılı sayfada ilkokul 12.000 m², 2 adet, 1 sağlayan, 1 sağlamayan",
-        wb.sheetnames == ["Künye", "Ayrıntılı (UİP kademesi)", "NİP kademesi"]
+        wb.sheetnames == ["Senaryolar", "Ayrıntılı (UİP kademesi)", "NİP kademesi"]
         and round(ilkokul[3].value) == 12000 and ilkokul[4].value == 2 and ilkokul[5].value == 1
         and ilkokul[6].value == 1, str([c.value for c in ilkokul[:9]]))
-    _ok("Excel künyesi: nüfus grubu 0-75.000", wb["Künye"]["E4"].value == "0-75.000",
-        str(wb["Künye"]["E4"].value))
+    _ok("Excel künyesi: nüfus grubu 0-75.000", wb["Senaryolar"]["E4"].value == "0-75.000",
+        str(wb["Senaryolar"]["E4"].value))
 
 
 def test_panel(tmpdir):
@@ -113,7 +113,7 @@ def test_panel(tmpdir):
         son = es.columnCount() - 1
         satirlar_es = {es.item(i, 0).text(): i for i in range(es.rowCount())}
         secim = es.cellWidget(satirlar_es["ORTAOKUL"], son)
-        _ok("gelişmiş kip: sütundaki iki benzersiz değer, sekmedeki adetleriyle; ilk seçenek 'Otomatik: ...'",
+        _ok("gelişmiş kip: sütundaki iki benzersiz değer, senaryodaki adetleriyle; ilk seçenek 'Otomatik: ...'",
             set(satirlar_es) == {"ORTAOKUL", "SAĞLIK ALANI"} and secim.itemText(0).startswith("Otomatik:")
             and es.item(satirlar_es["ORTAOKUL"], 2).text() == "1", str(satirlar_es))
         secim.setCurrentIndex(1)  # Ek-2 dışı (elle)

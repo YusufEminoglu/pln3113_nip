@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Ek-2 kıyas tablosunun QGIS tarafı: katmandan kıyaslanan alanlar ve Excel çıktısı."""
+"""Ek-2 kıyas tablosunun QGIS tarafı: katmandan senaryo alanları ve Excel çıktısı."""
 from __future__ import annotations
 
 import csv
@@ -146,11 +146,11 @@ def excel_yaz(yol: str, senaryolar: list, eslesmeler: dict | None = None) -> str
     kalin = Font(bold=True)
 
     kunye = wb.active
-    kunye.title = "Künye"
+    kunye.title = "Senaryolar"
     kunye.append(["Ek-2 kıyas tablosu (Mekânsal Planlar Yapım Yönetmeliği EK-2, RG 17.05.2017/30069)"])
     kunye["A1"].font = Font(bold=True, size=13)
     kunye.append([])
-    kunye.append(["Plan / durum", "Esas sınır", "Sınır alanı (ha)", "Nüfus", "Ek-2 nüfus grubu",
+    kunye.append(["Senaryo", "Esas sınır", "Sınır alanı (ha)", "Nüfus", "Ek-2 nüfus grubu",
                   "Grubu seçen nüfus"])
     for c in kunye[3]:
         c.font = kalin
@@ -159,7 +159,7 @@ def excel_yaz(yol: str, senaryolar: list, eslesmeler: dict | None = None) -> str
                       round(s.sinir_alani_m2 / 10000.0, 2) if s.sinir_alani_m2 else None,
                       s.nufus, EK2_NUFUS_GRUPLARI[s.grup][1],
                       f"{sayi(s.grup_nufusu)} (ilçe projeksiyon nüfusu)" if s.grup_nufusu
-                      else f"{sayi(s.nufus)} (kendi nüfusu)"])
+                      else f"{sayi(s.nufus)} (senaryo nüfusu)"])
     for i, w in enumerate((26, 34, 16, 12, 18, 30), 1):
         kunye.column_dimensions[get_column_letter(i)].width = w
 

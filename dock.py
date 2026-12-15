@@ -6571,7 +6571,7 @@ class TireNipDockWidget(QDockWidget):
     EK2_SEKME_ADLARI = {"fiziki": "Mevcut durum", "meri": "Meri plan", "revizyon": "Revizyon"}
 
     def _create_tab_ek2(self) -> QWidget:
-        """Ek-2 standartlarına göre mevcut durum, meri plan ve revizyon planının kıyası (ayrıntılı ve NİP kademesi)."""
+        """Ek-2 standartlarına göre üç senaryonun kıyası (ayrıntılı ve NİP kademesi)."""
         tab = QWidget()
         layout = QVBoxLayout(tab)
         layout.setContentsMargins(4, 4, 4, 4)
@@ -6582,10 +6582,9 @@ class TireNipDockWidget(QDockWidget):
             "Mevcut durum, meri plan ve revizyon planındaki donatı alanlarını Ek-2 standartlarıyla kıyaslar.",
             "t-ek2")
 
-        box_sen = QGroupBox("1. Mevcut, meri ve revizyon")
-        box_sen.setToolTip("Mevcut durum, meri plan ve revizyon planı. Her planın ihtiyacı kendi sınırındaki "
-                           "nüfusla hesaplanır. Kullanmadığınız sekmenin katmanını boş bırakın; o sekme hesaba "
-                           "girmez.")
+        box_sen = QGroupBox("1. Senaryolar")
+        box_sen.setToolTip("Her senaryonun ihtiyacı kendi sınırındaki nüfusla hesaplanır. Kullanmadığınız "
+                           "senaryonun katmanını boş bırakın; o senaryo hesaba girmez.")
         lay_sen = QVBoxLayout(box_sen)
         lay_sen.setContentsMargins(4, 6, 4, 4)
         self.tabs_ek2_senaryo = QTabWidget()
@@ -6599,7 +6598,7 @@ class TireNipDockWidget(QDockWidget):
             katman.setFilters(katman_suzgeci("poligon"))
             katman.setAllowEmptyLayer(True)
             katman.setLayer(None)
-            katman.setToolTip(f"{ad}: kullanım poligonları. Boş bırakılırsa bu sekme hesaba girmez.")
+            katman.setToolTip(f"{ad}: kullanım poligonları. Boş bırakılırsa bu senaryo hesaba girmez.")
             sutun = QgsFieldComboBox()
             sutun.setToolTip("Kullanımı yazan metin sütunu; katman seçilince tahmin edilir.")
             katman.layerChanged.connect(self._ek2_katman_degisti)
@@ -6663,7 +6662,7 @@ class TireNipDockWidget(QDockWidget):
         layout.addWidget(kutu_grup)
 
         self.btn_ek2_hesapla = QPushButton("Kıyas tablosunu hesapla")
-        self.btn_ek2_hesapla.setToolTip("Katmanı seçili sekmelerin Ek-2 kıyasını ayrıntılı (UİP) ve NİP kademesi "
+        self.btn_ek2_hesapla.setToolTip("Katmanı seçili senaryoların Ek-2 kıyasını ayrıntılı (UİP) ve NİP kademesi "
                                         "tablolarına yazar.")
         self.btn_ek2_hesapla.setObjectName("PrimaryButton")
         self.btn_ek2_hesapla.setCursor(_POINTING_HAND)
@@ -6690,7 +6689,7 @@ class TireNipDockWidget(QDockWidget):
             "Eşleşmeler sekmesinde katmanlardaki her kullanım adının hangi Ek-2 satırına sayıldığını "
             "görür ve değiştirirsiniz; değişiklik tabloları hemen yeniler ve projeyle saklanır.")
         self.btn_ek2_excel = QPushButton("Excel'e kaydet…")
-        self.btn_ek2_excel.setToolTip("Ayrıntılı ve NİP kademesi tablolarını ve künyeyi Excel "
+        self.btn_ek2_excel.setToolTip("Ayrıntılı ve NİP kademesi tablolarını ve senaryo künyesini Excel "
                                       "dosyasına yazar.")
         self.btn_ek2_excel.setObjectName("SecondaryButton")
         self.btn_ek2_excel.setCursor(_POINTING_HAND)
@@ -7051,17 +7050,17 @@ class TireNipDockWidget(QDockWidget):
             senaryolar.append(s)
             uyarilar += u
         if not senaryolar:
-            QMessageBox.information(self, "Ek-2 kıyası", "En az bir sekmenin katmanını seçin.")
+            QMessageBox.information(self, "Ek-2 kıyası", "En az bir senaryonun katmanını seçin.")
             return
         self._ek2_senaryolar = senaryolar
         self._ek2_tablolari_doldur()
         self.btn_ek2_excel.setEnabled(True)
         self.wdg_ek2_sonuc.setVisible(True)
         if grup_nufusu:
-            grup = (f"Ek-2 nüfus grubu {ek2_nufus_grubu_etiketi(grup_nufusu)} (ilçe projeksiyon nüfusu, "
-                    "bütün sekmelerde aynı).")
+            grup = (f"Ek-2 nüfus grubu {ek2_nufus_grubu_etiketi(grup_nufusu)} (ilçe projeksiyon nüfusu, üç "
+                    "senaryoda aynı).")
         else:
-            grup = ("İlçe projeksiyon nüfusu girilmedi: Ek-2 nüfus grubu her sekmenin kendi nüfusundan "
+            grup = ("İlçe projeksiyon nüfusu girilmedi: Ek-2 nüfus grubu her senaryonun kendi nüfusundan "
                     "seçildi.")
         self.lbl_ek2_durum.setText(" ".join([self._ek2_eslesme_ozeti(s) for s in senaryolar] + [grup] + uyarilar))
 
