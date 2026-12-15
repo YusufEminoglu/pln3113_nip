@@ -31,6 +31,7 @@ from qgis.core import (
 )
 
 from ..core.erisim import ERISIM_ADIMI
+from ..core.hizmet_alani import havza_geometrisi, hull_geometri, parca_geometrileri
 from ..core.planx_engine import baglanti, isochrone, paths
 from ..core.planx_engine.planx_base import (
     DOUBLE,
@@ -147,42 +148,8 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
 
     @staticmethod
     def _hull(points_xy, method, detail, buffer_w=25.0):
-        if not points_xy:
-            return None
-        if len(points_xy) < 3:
-            mp = QgsGeometry.fromMultiPointXY(points_xy)
-            return mp.buffer(buffer_w, 8)
-        mp = QgsGeometry.fromMultiPointXY(points_xy)
-        hull = None
-        if method == 1:
-            with contextlib.suppress(Exception):
-                h = mp.concaveHull(float(detail), False)
-                if h is not None and not h.isNull() and not h.isEmpty():
-                    hull = h
-        if hull is None or hull.isNull() or hull.isEmpty():
-            with contextlib.suppress(Exception):
-                hull = mp.convexHull()
-
-        if hull is None or hull.isNull() or hull.isEmpty():
-            return mp.buffer(buffer_w, 8)
-
-        # Geometri geçerliliğini onar
-        if not hull.isGeosValid():
-            with contextlib.suppress(Exception):
-                hull = hull.makeValid()
-
-        # Çizgiye veya noktaya dejenere olmuşsa (örneğin tek aks üzerindeki noktalar)
-        # MultiPolygon katmanına yazılabilmesi için tamponla alana çevir
-        if hull.type() != QgsWkbTypes.GeometryType.PolygonGeometry:
-            if hull.isMultipart():
-                with contextlib.suppress(Exception):
-                    parts = [p for p in hull.asGeometryCollection() if p.type() == QgsWkbTypes.GeometryType.PolygonGeometry]
-                    if parts:
-                        hull = QgsGeometry.unaryUnion(parts)
-            if hull.type() != QgsWkbTypes.GeometryType.PolygonGeometry:
-                hull = hull.buffer(buffer_w, 8)
-
-        return None if hull is None or hull.isNull() or hull.isEmpty() else hull
+        # Zarf kurma core/hizmet_alani.py'dedir (İrdeleme ve Plan Çiz ile ortak).
+        return hull_geometri(points_xy, method, detail, buffer_w)
 
     def processAlgorithm(self, parameters, context, feedback):
         network = self.parameterAsSource(parameters, self.NETWORK, context)
@@ -298,13 +265,7 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
                     directions=graph.edge_direction)
 
         def pieces_geoms(lab, brk):
-            out = []
-            for e, iv in reach.get((lab, brk), {}).items():
-                for lo, hi in iv:
-                    arr = isochrone.cut_polyline(polylines[e], lo, hi)
-                    if arr is not None:
-                        out.append(QgsGeometry(QgsLineString(arr[:, 0].tolist(), arr[:, 1].tolist())))
-            return out
+            return parca_geometrileri(polylines, reach.get((lab, brk), {}))
 
         def street_len(lab, brk):
             return float(sum(
@@ -391,33 +352,12 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
             for bi, brk in enumerate(breaks):
                 check_cancel(feedback)
                 pieces = pieces_geoms(lab, brk)
-                geom = None
-                if pieces:
-                    if method == 0:
-                        geom = QgsGeometry.unaryUnion(
-                            [g.buffer(buffer_u, 8) for g in pieces])
-                    else:
-                        pts = list(fac_pts)
-                        step = max(brk * unit / 32.0, unit)
-                        for g in pieces:
-                            dense = g.densifyByDistance(step)
-                            pts.extend(QgsPointXY(v.x(), v.y())
-                                       for v in dense.vertices())
-                        geom = self._hull(pts, method, hull_detail, buffer_u)
-                        # Concave / Convex hull poligon üretemezse yol tamponuna geri dön
-                        if geom is None or geom.isEmpty() or geom.type() != QgsWkbTypes.GeometryType.PolygonGeometry:
-                            geom = QgsGeometry.unaryUnion(
-                                [g.buffer(buffer_u, 8) for g in pieces])
-
-                if geom is None or geom.isEmpty():
+                # Poligon kurma kuralı core/hizmet_alani.py'dedir (İrdeleme ve Plan Çiz ile ortak).
+                geom = havza_geometrisi(pieces, fac_pts, brk * unit, unit, method, buffer_u, hull_detail)
+                if geom is None:
                     cum_area[(lab, brk)] = 0.0
                     prev_geom = None
                     continue
-
-                # Geometri geçerliliğini sağla
-                if not geom.isGeosValid():
-                    with contextlib.suppress(Exception):
-                        geom = geom.makeValid()
 
                 c_a = circle_area.get((lab, brk), 1.0)
                 n_a = float(geom.area()) * area_scale

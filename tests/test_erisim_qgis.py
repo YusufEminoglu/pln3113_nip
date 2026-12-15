@@ -7,14 +7,16 @@ El hesabı planı (birleşik şema, koordinatlar X0, Y0'a göre, adalar 100 x 10
 - K1 konut x 0..100, y 10..110 (200 kişi/ha); K2 konut x 700..800 (300 kişi/ha);
   K3 konut x 50..150, y 510..610 (100 kişi/ha, yalnız S2'ye cephe: otoyol yürünmediği için bağlantısız).
 - P park x 300..400; E eğitim alanı x 1100..1200 (ikisi de y 10..110).
-Konut kapısı iç noktadan (ada ortası) aksa 60 m; donatı cephesi aksa 10 m (cephe payı içinde, 0 m).
-- K1 -> P = 250 + 60 = 310 m, K2 -> P = 350 + 60 = 410 m, K2 -> E = 410 m, K1 -> E = 1050 + 60 = 1110 m.
+Her ada tek ön cephe servis noktası alır (core/on_cephe.py, Ağ sayfası "7. Ön cephe" ile aynı işlev): yola en
+yakın dış kenarın orta noktası, aksa 10 m (v1.22'ye kadar konut iç noktadan 60 m yürürdü, donatı cephe payı 30 m
+kadar bağışlanırdı; şimdi iki uçta da 10 m yürünür). Ağ mesafesi servis noktaları arasında (x = ada ortası).
+- K1 -> P = 10 + 300 + 10 = 320 m, K2 -> P = 10 + 400 + 10 = 420 m, K2 -> E = 420 m, K1 -> E = 10 + 1100 + 10 = 1120 m.
 - Brüt yapı alanı: konut 30.000 m² + yerel donatı 20.000 m² (yol platformu yok) -> çarpan 5/3;
   nüfus K1 333,3, K2 500, K3 166,7, toplam 1.000 (Ek-2 1. grup: yeşil 10, eğitim 6,5 m²/kişi).
 - Park 800 m: K1 ve K2 erişir; R = 10.000 / 833,3 = 12 m²/kişi, endeks 1,2; ortalama 1,0; nüfus payı 5/6.
 - Eğitim 500 m: yalnız K2; R = 10.000 / 500 = 20, endeks 20 / 6,5; ortalama 0,5 x 20 / 6,5; nüfus payı 0,5.
-- Otoyol yürünebilseydi K3 -> P = 60 + 150 + 390 + 20 = 620 m (< 800) olurdu: otoyolda y = 110'a
-  inilir, parkın sol üst köşesi (300, 110) otoyola 50 m, cephe payını (30 m) aşan 20 m yürünür.
+- Otoyol yürünebilseydi K3 -> P = 10 + 150 + 500 + 100 + 10 = 770 m (< 800) olurdu: K3'ün servis noktası (100, 510),
+  S2'de x = 250'ye, otoyolda y = 0'a inilir, S1'de x = 350'ye gidilir.
 
 Ayrıca: KRS metrik değilse anlamlı hata; resmî şemada ve ağ kurulmuş ızgarada duman testi (< 2 s).
 
@@ -121,13 +123,15 @@ def test_el_hesabi(tmpdir):
         len(s.adalar) == 3 and _yakin(k1.nufus, 1000 / 3, 0.5) and _yakin(k2.nufus, 500, 0.5)
         and _yakin(k3.nufus, 500 / 3, 0.5) and _yakin(s.toplam_nufus, 1000, 1.0),
         f"{k1.nufus:.1f} {k2.nufus:.1f} {k3.nufus:.1f}")
-    _ok("konut kapısı: iç noktadan aksa 60 m", _yakin(k1.kapi_m, 60, 1) and _yakin(k3.kapi_m, 60, 1),
-        f"{k1.kapi_m:.2f} {k3.kapi_m:.2f}")
-    _ok("ağ mesafesi ±1 m: K1->park 310, K2->park 410, K2->eğitim 410",
-        _yakin(k1.mesafe["acik_yesil"], 310, 1) and _yakin(k2.mesafe["acik_yesil"], 410, 1)
-        and _yakin(k2.mesafe["egitim"], 410, 1),
+    _ok("konut kapısı: ön cephe servis noktasından aksa 10 m (iç nokta değil), servis noktası ada kenarında",
+        _yakin(k1.kapi_m, 10, 0.5) and _yakin(k3.kapi_m, 10, 0.5) and k1.on_cephe is not None
+        and _yakin(k1.on_cephe.nokta[0], X0 + 50, 0.5) and _yakin(k1.on_cephe.nokta[1], Y0 + 10, 0.5),
+        f"{k1.kapi_m:.2f} {k3.kapi_m:.2f} {k1.on_cephe.nokta}")
+    _ok("ağ mesafesi ±1 m: K1->park 320, K2->park 420, K2->eğitim 420",
+        _yakin(k1.mesafe["acik_yesil"], 320, 1) and _yakin(k2.mesafe["acik_yesil"], 420, 1)
+        and _yakin(k2.mesafe["egitim"], 420, 1),
         f"{k1.mesafe['acik_yesil']} {k2.mesafe['acik_yesil']} {k2.mesafe['egitim']}")
-    _ok("erişim mesafesi dışındaki donatı: K1->eğitim (1.110 m > 500 m) erişilemez, mesafe yok",
+    _ok("erişim mesafesi dışındaki donatı: K1->eğitim (1.120 m > 500 m) erişilemez, mesafe yok",
         not k1.erisir["egitim"] and k1.mesafe["egitim"] is None)
     _ok("otoyol yürünmez: K3 (yalnız otoyolla bağlı) parka 800 m içinde erişemez",
         not k3.erisir["acik_yesil"] and k3.mesafe["acik_yesil"] is None and fid["K3"] in
@@ -152,8 +156,8 @@ def test_el_hesabi(tmpdir):
     s2 = er.erisim_hesapla(mesafeler={"acik_yesil": 800.0, "egitim": 2000.0})
     k1b = next(a for a in s2.adalar if a.anahtar[1] == fid["K1"])
     k3b = next(a for a in s2.adalar if a.anahtar[1] == fid["K3"])
-    _ok("uzun mesafede K1->eğitim 1.110 m ±1; bağlantısız K3 yine erişemez",
-        _yakin(k1b.mesafe["egitim"], 1110, 1) and not k3b.erisir["egitim"], f"{k1b.mesafe['egitim']}")
+    _ok("uzun mesafede K1->eğitim 1.120 m ±1; bağlantısız K3 yine erişemez",
+        _yakin(k1b.mesafe["egitim"], 1120, 1) and not k3b.erisir["egitim"], f"{k1b.mesafe['egitim']}")
     alt = er.erisim_hesapla(mesafeler={"acik_yesil": 800.0}, nufus="orta")
     _ok("nüfus kipi: YogunlukDeger girildiği için alt = üst, 'orta' aynı toplamı verir",
         _yakin(alt.toplam_nufus, s.toplam_nufus, 0.01))
@@ -182,7 +186,7 @@ def test_el_hesabi(tmpdir):
         and next(r for r in satirlar if r[0].startswith("Açık"))[4] == 83.3, str(satirlar[2]))
     _ok("küçük plan < 2 s", s.sure_s < 2.0, f"{s.sure_s:.3f} s, {s.dugum} düğüm {s.kenar} kenar")
 
-    # Otoyol yürünebilir (ikinci derece) olsaydı K3 parka 620 m'de erişirdi: dışlamanın etkisi.
+    # Otoyol yürünebilir (ikinci derece) olsaydı K3 parka 770 m'de erişirdi: dışlamanın etkisi.
     cizgi.startEditing()
     for f in cizgi.getFeatures():
         if f["YolTip"] == "ErismeKontrolluKarayoluOtoyol":
@@ -191,8 +195,8 @@ def test_el_hesabi(tmpdir):
     cizgi.commitChanges()
     s3 = er.erisim_hesapla(mesafeler={"acik_yesil": 800.0})
     k3c = next(a for a in s3.adalar if a.anahtar[1] == fid["K3"])
-    _ok("karşı sınama: aynı aks ikinci derece yol olunca K3 -> park 620 m ±1, erişir",
-        _yakin(k3c.mesafe["acik_yesil"], 620, 1) and k3c.erisir["acik_yesil"], f"{k3c.mesafe['acik_yesil']}")
+    _ok("karşı sınama: aynı aks ikinci derece yol olunca K3 -> park 770 m ±1, erişir",
+        _yakin(k3c.mesafe["acik_yesil"], 770, 1) and k3c.erisir["acik_yesil"], f"{k3c.mesafe['acik_yesil']}")
 
 
 def test_ayarlar():

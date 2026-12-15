@@ -2641,8 +2641,11 @@
             <h4 id="t-erisim">Donatı erişimi</h4>
             <p>
                 <kbd>Donatı erişimi…</kbd> konut adalarından eğitim, sağlık, açık-yeşil, ibadet ve sosyal-kültürel donatılara yol ağı üzerinden yürüme mesafesini
-                hesaplar. Yaya ağı Yolorta akslarıdır; erişme kontrollü karayolu (otoyol) yürünmez. Konut adası iç noktasından en yakın aksa yürüyerek, donatı
-                adası cephesinden ağa bağlanır.
+                hesaplar. Yaya ağı Yolorta akslarıdır; erişme kontrollü karayolu (otoyol) yürünmez. Konut ve donatı adalarının hepsi Ağ sayfasındaki
+                <a href="#t-ag-on-cephe">ön cephe aracının</a> servis noktasından ağa bağlanır: ada başına tek nokta, yola en yakın dış kenarın orta noktası.
+                Mesafeye iki uçta da bu noktanın yola yürüyüşü eklenir; ön cephesi yola 100 m'den uzak ada ağ dışı sayılır ve uyarılır. Erişim alanı
+                Ağ sayfasındaki izokron aracının hizmet alanıdır: erişilen yol parçaları yürüme mesafesinin bittiği noktada kesilir ve poligona çevrilir
+                (varsayılan yol tamponu, 35 m). İrdeleme sayfası aynı işlevleri kullandığı için iki yer aynı sonucu verir.
             </p>
             <p>
                 Varsayılan mesafeler Mekânsal Planlar Yapım Yönetmeliği md. 12'dendir ("takriben"): çocuk bahçesi, oyun alanı, aile sağlık merkezi, anaokulu
@@ -3061,6 +3064,22 @@
                 <li>Bitince katmanlar projede <em>İrdeleme</em> grubuna eklenir ve sonuç <em>2. Sonuç</em> kutusunda görünür.</li>
                 <li>Planda eksik bir şey varsa ileti çubuğunda uyarı çıkar; beklenmeyen bir hata olursa kısa iletinin yanında ayrıntı <em>Mesaj Kayıtları</em> panelinde <em>PLN3113 NİP</em> sekmesine yazılır.</li>
             </ol>
+            <p>
+                Ağ ve erişim irdelemeleri Ağ sayfasındaki araçlarla aynı motoru ve aynı girdiyi kullanır; yalnız katman seçmezsiniz:
+            </p>
+            <ul class="bullet-list">
+                <li><span class="ui-tag">Yol ağı</span> &rarr; Yolorta akslarının "plan yol ağını hazırla" adımından geçmiş hâli; yaya analizlerinde otoyol hariç.</li>
+                <li><span class="ui-tag">Başlangıç ve hedef noktası</span> &rarr; konut, donatı ve ticaret adalarının hepsinde Ağ sayfası 7. adımdaki <em>ön cephe servis noktası</em>. Ada ağırlık merkezi, iç nokta ya da sınır örneklemesi kullanılmaz. Ada başına tek nokta alınır (aracın kendi kuralı: yola en yakın dış kenarın orta noktası, en çok 100 m); konut adasının nüfusu bu noktada toplanır, bölünmez ve iki kez sayılmaz. Mesafe iki servis noktasının yola yürüyüşünü de içerir.</li>
+                <li><span class="ui-tag">Hizmet alanı</span> &rarr; yeşil, sosyal donatı ve izokron irdelemelerinde Ağ sayfası 4. İzokron aracının yapısı: erişilen yol parçaları yürüme mesafesinin bittiği yerde kırpılır, sonra yönteme göre poligon yapılır. İrdeleme'nin varsayılanı içbükey zarftır (keskin uçlar 10 m'lik tamponla yuvarlanır); yol tamponu ve dışbükey zarf Ayarlar'dan seçilir. Her donatı kategorisi için üç katman eklenir: <em>hizmet alanı (birleşik)</em> donatıların bant alanlarını birleştirir, bantlar çakışmayan halkalardır ve katman açık gelir; <em>hizmet alanı (donatı başına)</em> her donatıyı ve bandı ada numarası ve pedshed oranıyla ayrı nesne olarak verir; <em>MPYY etki çapı</em> ön cephe noktası çevresindeki kuş uçuşu dairedir. Son ikisi gizli gelir. Yeşil ve sosyal donatıda bantlar MPYY md. 12 eşiğinin üçte biri, üçte ikisi ve tamamıdır; izokronda 400, 800 ve 1.200 m. Pedshed oranı ağ alanının daire alanına bölümüdür; 0,40 altı izole sayılır. Konut adasının erişir ya da erişemez olması ağ mesafesine bağlıdır, alan poligonundan bağımsızdır.</li>
+            </ul>
+            <p>
+                Düğmeler:
+            </p>
+            <ul class="bullet-list">
+                <li><span class="ui-tag">Merkezilik</span> &rarr; yaya ağında her aksın aradalık ve yakınlık merkeziliği (Ağ sayfası 2. araç), 800 m yarıçapta ve bütün ağda; katmanda dört adlı stil, tabloda en yüksek aradalıklı 15 aks. Çok büyük ağlarda bütün ağ hesabı atlanır ve uyarılır.</li>
+                <li><span class="ui-tag">İzokron</span> &rarr; her donatı kategorisinin (eğitim, sağlık, açık-yeşil, ibadet, sosyal-kültürel) bütün adalarının birleşik yürüme izokronu; varsayılan bantlar 400, 800 ve 1.200 m (5, 10 ve 15 dakika). Her kategori ayrı katmandır ve mesafe bandına göre boyanır (yakın bant koyu); yalnız ilk katman açık gelir. Tabloda her kategori ve bant için hizmet alanı, pedshed oranı ve erişen nüfus payı bulunur.</li>
+                <li><span class="ui-tag">OD matrisi</span> &rarr; her konut adasından her kategorinin en yakın donatısına ağ rotası (Ağ sayfası 3. araç). Katmanlar: rotalar (kategoriye göre renkli), konut adaları (en yakın donatı mesafesi ve eşiğe oranı; adlı stiller) ve gizli ön cephe servis noktaları. Tabloda her çift için ağ mesafesi, kuş uçuşu mesafe, sapma oranı ve MPYY eşiğine göre durum bulunur. Sapma oranı 1,35 ve üstü çift engel sayılır; ızgara düzenli ağlarda köşegen çiftler doğal olarak bu eşiğe yaklaşır.</li>
+            </ul>
             <h4>2. Sonuç</h4>
             <p>
                 Bu kutu ilk irdelemeye kadar gizlidir. Açılır kutuda bu oturumda çalıştırdığınız irdelemeler durur; seçtiğinizin özeti iki sütunlu
@@ -3079,6 +3098,8 @@
                 <li><em>Nüfus</em>: kişi başı hesaplarda plan nüfusunun üst, alt ya da orta değeri.</li>
                 <li><em>Azalma yöntemi</em>: erişim ağırlığının uzaklıkla azalması. Bant yöntemi E2SFCA'dır (Luo ve Qi, 2009); Gauss ve klasik 2SFCA seçenek olarak durur.</li>
                 <li><em>Yeşil erişim yarıçapı</em>: yeşil alana erişimde yürüme uzaklığı sınırı (varsayılan 500 m).</li>
+                <li><em>İzokron bantları (m)</em>: izokron irdelemesinin yürüme bantları, virgülle (varsayılan 400, 800, 1200; Ağ sayfasındaki izokron aracıyla aynı).</li>
+                <li><em>Hizmet alanı</em>: poligon yöntemi. <em>İçbükey zarf</em> (varsayılan) erişilen yolla çevrili blok içlerini de örter; <em>Yol tamponu</em> Ağ sayfasının izokron aracındaki varsayılandır ve yolu izler, blok içini örtmez; <em>Dışbükey zarf</em> en geniş alanı verir.</li>
                 <li><em>Yaya ağında otoyolu dışla</em>: açıkken otoyol yaya ağına alınmaz.</li>
             </ul>
 
@@ -3342,7 +3363,7 @@
                 <li>Sonuç fark haritası ve karşılaştırma karnesidir. Fark haritasında her aksın <code>delta_nach</code>, <code>delta_nain</code>, iki senaryodaki NACH ve NAIN değerleri ve plan karar grubu bulunur: ulaşım kademelenmesi revizyonu (yükü artan aks), yayalaştırma ve trafik sakinleştirme (sakinleşen aks), mevcut karakter korunacak (değişmeyen), B'de yeni bağlantı aksı ya da işlemeyen öneri yol ve A'dan kaldırılan aks.</li>
             </ol>
 
-            <h4>7. Ön cephe</h4>
+            <h4 id="t-ag-on-cephe">7. Ön cephe</h4>
             <ol class="step-list">
                 <li><em>Ada, parsel ya da bina</em> poligon katmanını ve <em>Yol ağı katmanı</em>'nı seçin, <em>Azami arama mesafesi</em>'ni girin (varsayılan 100 m) ve <kbd>Ön cepheleri üret</kbd> düğmesine basın.</li>
                 <li>Her poligon için tek bir sonuç üretilir: yola en yakın dış kenarın orta noktası (servis noktası) ve oradan yola bağlantı çizgisi (<code>servis_mesafe_m</code>). <code>poly_fid</code> poligonun nesne kimliğidir.</li>

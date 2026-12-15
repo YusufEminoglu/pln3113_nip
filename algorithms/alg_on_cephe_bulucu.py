@@ -10,8 +10,6 @@ veriyordu; coğrafi KRS'de mesafeler derece (0,0 m) çıkıyordu.
 """
 from __future__ import annotations
 
-import numpy as np
-
 from qgis.core import (
     QgsFeature,
     QgsFeatureSink,
@@ -26,31 +24,14 @@ from qgis.core import (
 )
 
 from ..core.compat import FIELD_DOUBLE, FIELD_LONG
+from ..core.on_cephe import dis_halka_kenarlari as _dis_halka_kenarlari  # noqa: F401 (eski ad)
+from ..core.on_cephe import on_cephe_bul
 from ..core.planx_engine import baglanti
 from ..core.planx_engine.planx_base import (
     PlanXBaseAlgorithm,
     check_cancel,
     layer_units_per_metre,
 )
-
-
-def _dis_halka_kenarlari(geom):
-    """Poligonun (çok parçalıysa her parçanın) dış halka kenarları: (a, b) uç dizileri."""
-    g = QgsGeometry(geom)
-    if g.constGet() is not None and g.constGet().hasCurvedSegments():
-        g = QgsGeometry(g.constGet().segmentize())
-    parcalar = g.asGeometryCollection() if g.isMultipart() else [g]
-    a, b = [], []
-    for parca in parcalar:
-        halkalar = parca.asPolygon()
-        if not halkalar or len(halkalar[0]) < 2:
-            continue
-        xy = np.asarray([(p.x(), p.y()) for p in halkalar[0]], dtype=np.float64)
-        a.append(xy[:-1])
-        b.append(xy[1:])
-    if not a:
-        return np.zeros((0, 2)), np.zeros((0, 2))
-    return np.concatenate(a), np.concatenate(b)
 
 
 class OnCepheBulucuAlgorithm(PlanXBaseAlgorithm):
@@ -143,32 +124,14 @@ class OnCepheBulucuAlgorithm(PlanXBaseAlgorithm):
         check_cancel(feedback)
 
         feedback.setProgressText("Poligon kenarları yollara ölçülüyor")
-        feats, mids, owner = [], [], []
-        for f in source_poly.getFeatures():
-            g = f.geometry()
-            if g is None or g.isEmpty():
-                continue
-            a, b = _dis_halka_kenarlari(g)
-            if len(a) == 0:
-                continue
-            owner.append(np.full(len(a), len(feats), dtype=np.int64))
-            mids.append((a + b) / 2.0)
-            feats.append(f)
-        if not feats:
+        # Kural ve sorgu core/on_cephe.py'dedir (İrdeleme ve Plan Çiz donatı erişimi de aynısını kullanır).
+        feats = list(source_poly.getFeatures())
+        sonuc = on_cephe_bul([f.geometry() for f in feats], index, unit, max_dist)
+        if not sonuc.gecerli:
             raise QgsProcessingException("Poligon katmanında geçerli poligon yok.")
-        mids = np.concatenate(mids)
-        owner = np.concatenate(owner)
-        feedback.setProgress(30.0)
-        _edge, _frac, dist, proj = index.nearest(mids)
         check_cancel(feedback)
-        # Her poligonun yola en yakın kenarı: (poligon, mesafe) sırasında ilk kayıt.
-        order = np.lexsort((dist, owner))
-        first = np.ones(len(order), dtype=bool)
-        first[1:] = owner[order][1:] != owner[order][:-1]
-        best = order[first]
-        limit = max_dist * unit
-        within = best[dist[best] <= limit]
-        far = len(best) - len(within)
+        within = [(f, oc) for f, oc in zip(feats, sonuc.noktalar) if oc is not None]
+        far = sonuc.uzak
         feedback.setProgress(60.0)
 
         # Girdide önceki koşudan poly_fid / servis_mesafe_m varsa düşer, yeni değerler aynı adla yazılır.
@@ -178,13 +141,12 @@ class OnCepheBulucuAlgorithm(PlanXBaseAlgorithm):
             parameters, self.OUTPUT_LINES, context, fields, QgsWkbTypes.Type.LineString, crs)
         sink_pts, dest_pts = self.parameterAsSink(
             parameters, self.OUTPUT_POINTS, context, fields, QgsWkbTypes.Type.Point, crs)
-        for k in within:
-            feat = feats[int(owner[k])]
-            mesafe = round(float(dist[k]) / unit, 2)
+        for feat, oc in within:
+            mesafe = round(float(oc.mesafe) / unit, 2)
             girdi = feat.attributes()
             attrs = [girdi[i] for i in kept] + [int(feat.id()), mesafe]
-            cephe = QgsPointXY(float(mids[k, 0]), float(mids[k, 1]))
-            yol = QgsPointXY(float(proj[k, 0]), float(proj[k, 1]))
+            cephe = QgsPointXY(*oc.nokta)
+            yol = QgsPointXY(*oc.yol)
             if sink_lines is not None:
                 lf = QgsFeature(fields)
                 lf.setGeometry(QgsGeometry.fromPolylineXY([cephe, yol]))

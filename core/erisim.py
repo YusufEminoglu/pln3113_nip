@@ -7,11 +7,11 @@ düğümlenir ve QGIS ağ grafiğine (qgis.analysis, düzlem metre) çevrilir. H
 - Donatı adası: Ek-2 kategorisi (ek2_kiyas.esle) eğitim, sağlık, açık-yeşil, ibadet ya da
   sosyal-kültürel olan ve yerel donatı sayılan ada (plan_bilancosu.yerel_donati_mi: mesire, rekreasyon,
   millet bahçesi gibi kent ölçekli kullanımlar dışarıda). Kavşak adaları (PASİF YEŞİL ALAN) donatı değildir.
-  Donatıya her cephesinden girilir: ada sınırı köşelerinden ve ``ERISIM_ADIMI`` m aralıklarla örneklenir;
-  örnek noktası en yakın aksa ``CEPHE_PAYI`` m'den yakınsa cephedir (ek yürüme yok), daha uzaksa aradaki
-  fazla yürünür.
-- Konut adası ve nüfusu plan bilançosundandır (plan_bilancosu: brüt yapı alanı x yoğunluk). Konut adasına
-  iç noktasından (pointOnSurface) en yakın aksa yürünerek bağlanılır; bu kapı yürüyüşü mesafeye eklenir.
+- Başlangıç ve hedef noktası: konut ve donatı adalarının hepsi Ağ sayfasındaki "ön cephe servis noktası" ile
+  aynı işlevden (core/on_cephe.py) alınır: ada başına tek nokta, yola en yakın dış kenarın orta noktası.
+  Ağ mesafesine iki uçta da bu noktanın yola yürüyüşü eklenir; ön cephesi yola 100 m'den uzak ada ağ dışıdır.
+- Konut adası ve nüfusu plan bilançosundandır (plan_bilancosu: brüt yapı alanı x yoğunluk); nüfus servis
+  noktasında toplanır (bölünmez, çift sayılmaz).
 - Konut adası, kategorinin bir donatısına ağ mesafesi o donatının erişim mesafesi içindeyse erişir.
   Erişim payı: erişen konut adalarının alanının ve nüfusunun toplama oranı.
 - Sunum endeksi iki adımlı yüzen etki alanıdır (2SFCA; Luo ve Wang 2003): her donatı j için
@@ -19,8 +19,9 @@ düğümlenir ve QGIS ağ grafiğine (qgis.analysis, düzlem metre) çevrilir. H
   A_i = sum(R_j, d_ij <= d_j); endeks = A_i / Ek-2 standardı (m²/kişi). 1 = standart erişim mesafesi
   içinde karşılanıyor. Standardın nüfus grubu ilçe projeksiyon nüfusundan seçilir (EK-2 Açıklama 1, karar
   K4: NİP & DOP, Ek-2 Kıyas ve plan bilançosuyla aynı girdi); girilmemişse planın üst nüfusundan, uyarıyla.
-- Erişim alanı: erişim mesafesi içinde kalan yol parçaları ``ERISIM_ALANI_PAYI`` m tamponlanır (yol
-  boyunca cephe veren adaları örter).
+- Erişim alanı: Ağ sayfası "4. İzokron" aracının hizmet alanıdır (core/hizmet_alani.py): erişim mesafesi
+  içinde kalan yol parçaları mesafenin bittiği noktada kırpılır, yönteme göre (varsayılan yol tamponu, 35 m)
+  poligona çevrilir. İrdeleme sayfası aynı işlevleri kullanır; iki yer aynı sonucu verir.
 
 Erişim mesafelerinin varsayılanları ve kaynakları ``MESAFELER`` tablosundadır; planlamacı QgsSettings
 ``pln3113_nip/erisim/<anahtar>`` ile ya da ``erisim_hesapla(mesafeler=...)`` ile değiştirir.
@@ -34,10 +35,8 @@ from dataclasses import dataclass, field
 
 AYAR_KOKU = "pln3113_nip/erisim"
 OTOYOL = "ErismeKontrolluKarayoluOtoyol"
-ERISIM_ADIMI = 40.0       # m: donatı adası sınırında erişim noktaları aralığı
+ERISIM_ADIMI = 40.0       # m: Ağ sayfası araçlarında poligon donatı sınırında erişim noktaları aralığı
 EN_COK_ERISIM = 64        # bir donatı adasında en çok erişim noktası (köşeler dahil)
-CEPHE_PAYI = 30.0         # m: aksa bundan yakın sınır noktası cephedir (en geniş 1. derece yolun yarısı)
-ERISIM_ALANI_PAYI = 45.0  # m: erişim alanı için yol parçalarının tamponu
 NUFUS_KIPLERI = ("ust", "alt", "orta")
 GRUP_ADI = "Donatı erişimi"
 
@@ -142,7 +141,9 @@ class KonutErisimi:
     alan_m2: float
     nufus: float
     geometri: object = None
-    kapi_m: float = math.inf       # iç noktadan aksa yürüme
+    kapi_m: float = math.inf       # ön cephe servis noktasından yola yürüme (m); ağ dışıysa inf
+    on_cephe: object = None        # core.on_cephe.OnCephe
+    erisim: list = field(default_factory=list)
     mesafe: dict = field(default_factory=dict)   # kategori anahtarı -> en yakın donatıya m ya da None
     erisir: dict = field(default_factory=dict)   # kategori anahtarı -> bool
     endeks: dict = field(default_factory=dict)   # kategori anahtarı -> 2SFCA endeksi
@@ -404,7 +405,8 @@ def _medyan(degerler: list) -> float:
 
 
 def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "ust", bilanco=None,
-                   eslesmeler: dict | None = None, grup_nufusu: int | None = None) -> ErisimSonucu:
+                   eslesmeler: dict | None = None, grup_nufusu: int | None = None, hizmet_yontemi: int = 0,
+                   tampon_m: float = 35.0) -> ErisimSonucu:
     """Konut adalarının donatı kategorilerine yaya erişimi ve 2SFCA sunum endeksi.
 
     ``mesafeler``: anahtar -> m (verilmeyenler QgsSettings ya da varsayılan; anahtarlar ``MESAFELER``).
@@ -413,7 +415,8 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
     ``eslesmeler``: Ek-2 kıyasındaki elle eşleşmeler (fonksiyon -> (kategori, alt) ya da None).
     ``grup_nufusu``: Ek-2 standardının nüfus grubunu seçen ilçe projeksiyon nüfusu (karar K4); verilmezse
     projede saklanan değer (NİP & DOP ve Ek-2 Kıyas'taki kutu), o da yoksa planın üst nüfusu (uyarıyla).
-    Nüfus kipi grubu değiştirmez.
+    Nüfus kipi grubu değiştirmez. ``hizmet_yontemi`` (0 yol tamponu, 1 içbükey, 2 dışbükey zarf) ve ``tampon_m``:
+    erişim alanı poligonu (Ağ sayfası 4. İzokron aracıyla aynı; İrdeleme ayarları).
     Hata: ErisimHatasi (ada katmanı ya da yürünebilir yol yok, KRS metrik değil)."""
     from qgis.core import QgsCoordinateTransform, QgsGeometry, QgsProject
 
@@ -511,28 +514,33 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
                 "arz": olcer.measureArea(f.geometry()), "geometri": krs_ye(katman, f.geometry()),
                 "mesafe_anahtari": tesis_mesafe_anahtari(hedef[0], hedef[1])})
 
-    # Ağa bağlanacak noktalar: konut iç noktaları, donatı sınır noktaları.
-    noktalar = []
-    for a in adalar:
-        a._nokta = len(noktalar)
-        noktalar.append(a.geometri.pointOnSurface().asPoint())
-    for liste in tesisler.values():
-        for t in liste:
-            t["noktalar"] = []
-            for p in sinir_noktalari(t["geometri"], ERISIM_ADIMI * olcek):
-                t["noktalar"].append(len(noktalar))
-                noktalar.append(p)
+    # Yaya ağı ve ön cephe servis noktaları (Ağ sayfası "7. Ön cephe" ile aynı işlev: core/on_cephe.py)
+    import numpy as np
+
+    from .hizmet_alani import YayaGrafi
+    from .on_cephe import ON_CEPHE_AZAMI_M, on_cephe_bul
     yol_raporu = {}
-    ag = YayaAgi(yurunebilir_akslar(yolorta, project, yol_raporu), crs, noktalar, olcek)
+    akslar = yurunebilir_akslar(yolorta, project, yol_raporu)
+    try:
+        ag = YayaGrafi([np.asarray([(p.x(), p.y()) for p in g.asPolyline()], dtype=np.float64) for g in akslar], olcek)
+    except ValueError as hata:
+        raise ErisimHatasi("Yürünebilir yol aksı yok: önce Yolorta akslarını çizin (otoyol yürünmez).") from hata
     from .yol_agi_hazirla import onarim_ozeti
     duzeltme = onarim_ozeti(yol_raporu)
     if duzeltme:
         sonuc.uyarilar.append("Yol ağı hesaptan önce hazırlandı (plan veritabanı değişmedi): " + duzeltme + ".")
-    sonuc.dugum, sonuc.kenar = len(ag.xy), ag.kenar_sayisi
-    for a in adalar:
-        v, a.kapi_m = ag.dugum(a._nokta)
-        a._dugum = v
-        del a._nokta
+    sonuc.dugum, sonuc.kenar = ag.graf.num_nodes, ag.graf.num_edges
+    tum_tesis = [t for liste in tesisler.values() for t in liste]
+    on_cepheler = on_cephe_bul([a.geometri for a in adalar] + [t["geometri"] for t in tum_tesis], ag.index, olcek,
+                               ON_CEPHE_AZAMI_M).noktalar
+    for a, oc in zip(adalar, on_cepheler):
+        a.on_cephe = oc
+        a.erisim = oc.erisim() if oc is not None else []
+        a.kapi_m = oc.mesafe / olcek if oc is not None else math.inf
+    for t, oc in zip(tum_tesis, on_cepheler[len(adalar):]):
+        t["on_cephe"] = oc
+        t["erisim"] = oc.erisim() if oc is not None else []
+    hedefler = [a.erisim[0] if a.erisim else None for a in adalar]
 
     # Ek-2 nüfus grubu (EK-2 Açıklama 1, karar K4): NİP & DOP, Ek-2 Kıyas ve plan bilançosuyla aynı girdi
     if not grup_nufusu or grup_nufusu <= 0:
@@ -551,34 +559,25 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
         ks.tesis_m2 = sum(t["arz"] for t in liste)
         en_yakin = {}
         oranlar = []          # (R_j, kapsanan ada indisleri)
-        parcalar = []
-        for t in liste:
-            sinir = d[t["mesafe_anahtari"]]
-            kaynak = {}
-            for i in t["noktalar"]:
-                v, uzaklik = ag.dugum(i)
-                if v < 0:
-                    continue
-                c = max(0.0, uzaklik - CEPHE_PAYI)
-                if c < kaynak.get(v, math.inf):
-                    kaynak[v] = c
-            mesafe = ag.dijkstra(kaynak, sinir)
-            parcalar.extend(ag.erisilen_parcalar(mesafe, sinir))
+        sinirlar = [d[t["mesafe_anahtari"]] for t in liste]
+        if liste and adalar:
+            m = ag.mesafeler([t["erisim"] for t in liste], hedefler, max(sinirlar))
+        for j, t in enumerate(liste):
+            sinir = sinirlar[j]
             kapsanan = []
-            for i, a in enumerate(adalar):
-                dv = mesafe.get(a._dugum) if a._dugum >= 0 else None
-                m = dv + a.kapi_m if dv is not None else math.inf
-                if m < en_yakin.get(i, math.inf):
-                    en_yakin[i] = m
-                if m <= sinir:
+            for i in range(len(adalar)):
+                mj = float(m[j, i])
+                if mj <= sinir * (1.0 + 1e-9):
                     kapsanan.append(i)
+                    if mj < en_yakin.get(i, math.inf):
+                        en_yakin[i] = mj
             p = sum(adalar[i].nufus for i in kapsanan)
             oranlar.append((t["arz"] / p if p > 0 else 0.0, set(kapsanan)))
         endeksler = []
         for i, a in enumerate(adalar):
-            m = en_yakin.get(i, math.inf)
+            mi = en_yakin.get(i, math.inf)
             erisir = any(i in kap for _r, kap in oranlar)
-            a.mesafe[anahtar] = m if m < math.inf else None
+            a.mesafe[anahtar] = mi if mi < math.inf else None
             a.erisir[anahtar] = erisir
             erisim = sum(r for r, kap in oranlar if i in kap)
             a.endeks[anahtar] = erisim / ks.standart_m2_kisi if ks.standart_m2_kisi > 0 else 0.0
@@ -595,15 +594,19 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
         if endeksler:
             ks.endeks_en_dusuk, ks.endeks_en_yuksek = min(endeksler), max(endeksler)
             ks.endeks_medyan = _medyan(endeksler)
-        ks.erisim_alani = (QgsGeometry.unaryUnion([p.buffer(ERISIM_ALANI_PAYI * olcek, 6) for p in parcalar])
-                           if parcalar else QgsGeometry())
+        ks.erisim_alani = (ag.esikli_alan([t["erisim"] for t in liste], sinirlar, hizmet_yontemi, tampon_m)
+                           if liste else None) or QgsGeometry()
         sonuc.kategoriler.append(ks)
         if not liste:
             sonuc.uyarilar.append(f"{ad}: planda bu kategoride yerel donatı adası yok")
     for a in adalar:
-        if a._dugum < 0:
-            sonuc.uyarilar.append(f"{a.fonksiyon} ({a.ada_no or a.anahtar[1]}): yol ağına bağlanamadı")
-        del a._dugum
+        if not a.erisim:
+            sonuc.uyarilar.append(f"{a.fonksiyon} ({a.ada_no or a.anahtar[1]}): yol ağına bağlanamadı "
+                                  f"(ön cephesi yola {ON_CEPHE_AZAMI_M:g} m'den uzak)")
+    for t in tum_tesis:
+        if not t["erisim"]:
+            sonuc.uyarilar.append(f"{t['fonksiyon']} ({t['ada_no'] or t['anahtar'][1]}): donatı adasının ön cephesi "
+                                  f"yola {ON_CEPHE_AZAMI_M:g} m'den uzak, erişim sağlamaz")
     if sonuc.toplam_nufus <= 0 and adalar:
         sonuc.uyarilar.append("konut adalarının nüfusu 0 (yoğunluk kademesi yok): 2SFCA endeksi hesaplanamadı")
     sonuc.uyarilar = sorted(set(sonuc.uyarilar))

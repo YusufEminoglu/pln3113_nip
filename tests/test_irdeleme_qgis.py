@@ -6,8 +6,10 @@ El hesabı planı (birleşik şema, test_erisim_qgis ile aynı, koordinatlar X0,
   x = 250'deki otoyolla S1'e bağlı (otoyol yürünmez). Konut K1 x 0..100 (200 kişi/ha), K2 x 700..800
   (300 kişi/ha), K3 x 50..150, y 510..610 (100 kişi/ha); park P x 300..400; eğitim E x 1100..1200;
   ticaret T x 400..500 (hepsi y 10..110).
-- Brüt yapı alanı çarpanı 5/3: nüfus K1 333,3, K2 500, K3 166,7. Ağ mesafeleri: K1 -> park 310 m,
-  K2 -> park 410 m, K2 -> eğitim 410 m, K1 -> ticaret 410 m, K2 -> ticaret 310 m, K3 hiçbirine (otoyol yürünmez).
+- Brüt yapı alanı çarpanı 5/3: nüfus K1 333,3, K2 500, K3 166,7. Her ada tek ön cephe servis noktası alır (aksa 10 m;
+  core/on_cephe.py), mesafe iki servis noktası arasındadır: K1 -> park 320 m, K2 -> park 420 m, K2 -> eğitim 420 m,
+  K1 -> ticaret 420 m, K2 -> ticaret 320 m, K3 hiçbirine (otoyol yürünmez). (v1.22'ye kadar konut iç noktadan
+  yürüdüğü için 310 / 410 m çıkardı; sınıflar ve payların hiçbiri değişmedi.)
 - Ulaşım ağı (otoyol dahil): 2.150 m; kavşak (derece >= 3) 2; çıkmaz uç 4; tek bileşen; kavşaklar arası tek zincir 350 m.
 - Park 800 m: K1 ve K2 erişir (5/6), park arzı 10.000 m² / 10 = 1.000 kişi, A = 1.000 / 833,3 = 1,2 (W ne olursa).
 - Yalıtılmış çift: konut 100 x 100 (200 kişi/ha) ve park 50 x 50: brüt 12.500 m², nüfus 250, arz 2.500 / 10 = 250, A = 1.
@@ -176,8 +178,9 @@ def test_el_hesabi(tmpdir):
     alan, cizgi, fid = _el_plani(tmpdir)
     ok, neden = ir.plan_hazir_mi()
     _ok("plan hazır", ok, neden)
-    _ok("IRDELEMELER: dokuz kod, grup adları", [k for k, *_ in ir.IRDELEMELER] ==
-        ["ulasim", "yesil", "sosyal", "e2sfca", "yesil_kisibasi", "konut", "okul_kapasite", "ticaret", "birim_ek2"]
+    _ok("IRDELEMELER: on iki kod (merkezilik, izokron, od yeni), grup adları", [k for k, *_ in ir.IRDELEMELER] ==
+        ["ulasim", "merkezilik", "yesil", "sosyal", "e2sfca", "yesil_kisibasi", "izokron", "od", "konut",
+         "okul_kapasite", "ticaret", "birim_ek2"]
         and {g for *_, g in ir.IRDELEMELER} == {"Ağ", "Erişim", "Konut", "İlişkiler"})
     esik = {"e2sfca_esik_m": {"acik_yesil": 800.0}}
 
@@ -218,7 +221,9 @@ def test_el_hesabi(tmpdir):
         oz["Erişen nüfus payı"] == "%83,3" and oz["Erişemeyen nüfus"] == "167" and oz["Erişemeyen konut adası"] == "1 / 3",
         str(oz))
     _ok("yeşil: iki konut erişir, K3 erişemez (otoyol yürünmez); hizmet alanı katmanı park için bir poligon",
-        sorted(erisim.values()) == ["Erişemez", "Erişir", "Erişir"] and _katman(y, "hizmet alanı").featureCount() == 1,
+        sorted(erisim.values()) == ["Erişemez", "Erişir", "Erişir"]
+        and _katman(y, "hizmet alanı (birleşik)").featureCount() == 3
+        and _katman(y, "hizmet alanı (donatı başına)").featureCount() == 3 and _katman(y, "MPYY etki çapı").featureCount() == 1,
         str(erisim))
     _ok("yeşil: tablo ve MPYY md. 12 varsayılan 500 m (ayar verilmeyince)",
         len(y.tablo) == 3 and ir.calistir("yesil").ozet[2][1] == "500 m")
@@ -228,7 +233,7 @@ def test_el_hesabi(tmpdir):
     oz = _ozet(so)
     _ok("sosyal: erisim_hesapla sarmalandı, eğitim erişen nüfus %50,0, sağlık 0; açık-yeşil dışarıda",
         oz["Eğitim tesisi: erişen nüfus"] == "%50,0" and oz["Sağlık tesisi: erişen nüfus"] == "%0,0"
-        and not any("Açık-yeşil" in k for k in oz) and len(so.tablo) == 4 and len(so.katmanlar) == 2
+        and not any("Açık-yeşil" in k for k in oz) and len(so.tablo) == 4 and len(so.katmanlar) == 4
         and so.katmanlar[0].name().startswith("İrdeleme · "), str(oz)[:200])
 
     # --- E2SFCA -----------------------------------------------------------
@@ -318,8 +323,8 @@ def test_el_hesabi(tmpdir):
     k1 = next(f for f in tl.getFeatures() if _yakin(f["nufus"], 333.3, 0.2))
     k2 = next(f for f in tl.getFeatures() if _yakin(f["nufus"], 500.0, 0.2))
     k3 = next(f for f in tl.getFeatures() if _yakin(f["nufus"], 166.7, 0.2))
-    _ok("ticaret: K1 410 m (400-800), K2 310 m (0-400), K3 bağlantısız (800 m üstü); nüfus payı K2 %50,0",
-        _yakin(k1["mesafe_m"], 410.0, 2.0) and _yakin(k2["mesafe_m"], 310.0, 2.0) and _bos(k3["mesafe_m"])
+    _ok("ticaret: K1 420 m (400-800), K2 320 m (0-400), K3 bağlantısız (800 m üstü); nüfus payı K2 %50,0",
+        _yakin(k1["mesafe_m"], 420.0, 2.0) and _yakin(k2["mesafe_m"], 320.0, 2.0) and _bos(k3["mesafe_m"])
         and k1["sinif"] == "400 - 800 m" and k2["sinif"] == "0 - 400 m" and k3["sinif"] == "800 m üstü"
         and _ozet(ti)["0 - 400 m: nüfus payı"].startswith("%50,0"),
         f"{k1['mesafe_m']} {k2['mesafe_m']} {k3['mesafe_m']} {_ozet(ti)}")
@@ -331,8 +336,8 @@ def test_el_hesabi(tmpdir):
     except ir.IrdelemeHatasi as hata:
         _ok("birim yokken birim_ek2 IrdelemeHatasi", "birim" in str(hata).lower(), str(hata))
     hepsi = ir.tumunu_calistir()
-    _ok("tumunu_calistir: dokuz sonuç, birim yok için uyarı satırı (boş katman), diğerleri katmanlı",
-        len(hepsi) == 9 and not hepsi[-1].katmanlar and "Çalıştırılamadı" in hepsi[-1].uyarilar[0]
+    _ok("tumunu_calistir: on iki sonuç, birim yok için uyarı satırı (boş katman), diğerleri katmanlı",
+        len(hepsi) == 12 and not hepsi[-1].katmanlar and "Çalıştırılamadı" in hepsi[-1].uyarilar[0]
         and all(s.katmanlar for s in hepsi[:-1]), str([(s.kod, len(s.katmanlar)) for s in hepsi]))
     # Birim yok ama plan onama sınırı var: sınır tek birim sayılır, uyarılır
     from pln3113_nip.core import plan_bilancosu as pbl

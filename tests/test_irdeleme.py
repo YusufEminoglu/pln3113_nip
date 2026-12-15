@@ -147,9 +147,11 @@ def test_boyut_uyusmazligi():
 
 def test_tanimlar():
     kodlar = [k for k, *_ in ir.IRDELEMELER]
-    assert len(kodlar) == len(set(kodlar)) == 9
-    assert set(kodlar) == {"ulasim", "yesil", "sosyal", "e2sfca", "yesil_kisibasi", "konut", "okul_kapasite",
-                           "ticaret", "birim_ek2"}
+    assert len(kodlar) == len(set(kodlar)) == 12
+    assert set(kodlar) == {"ulasim", "merkezilik", "yesil", "sosyal", "e2sfca", "yesil_kisibasi", "izokron", "od",
+                           "konut", "okul_kapasite", "ticaret", "birim_ek2"}
+    gruplar = {k: g for k, _b, _a, g in ir.IRDELEMELER}
+    assert gruplar["merkezilik"] == "Ağ" and gruplar["od"] == "Erişim" and gruplar["izokron"] == "Erişim"
     assert all(len(t) == 4 and t[3] in {"Ağ", "Erişim", "Konut", "İlişkiler"} for t in ir.IRDELEMELER)
     assert all(t[1] and t[2] for t in ir.IRDELEMELER)
     assert issubclass(ir.IrdelemeHatasi, ValueError) and issubclass(ir.IrdelemeIptal, Exception)
@@ -165,6 +167,17 @@ def test_varsayilan_ayarlar():
     assert birlesik["azalma"] == "gauss" and birlesik["e2sfca_esik_m"]["saglik"] == 750
     assert birlesik["e2sfca_esik_m"]["egitim"] == 500
     assert a["e2sfca_esik_m"]["saglik"] == 500                          # varsayılanlar değişmedi
+
+
+def test_izokron_ayarlari_ve_saf_yardimcilar():
+    from pln3113_nip.core import hizmet_alani as ha
+    a = ir.VARSAYILAN_AYARLAR
+    assert tuple(a["izokron_bantlari_m"]) == (400.0, 800.0, 1200.0) == ha.IZOKRON_BANTLARI_M
+    assert a["hizmet_alani_yontemi"] == 1 and a["hizmet_alani_tampon_m"] == ha.TAMPON_M == 35.0
+    assert [ha.sure_dk(b) for b in a["izokron_bantlari_m"]] == [5.0, 10.0, 15.0]     # 4,8 km/sa
+    assert ha.yontem_adi(0) == "Yol tamponu" and ha.yontem_adi(1) == "İçbükey zarf"
+    renkler = ir._bant_renkleri("#3E9B4F", 3)
+    assert renkler[0] == "#3E9B4F" and renkler[0] != renkler[-1] and len(set(renkler)) == 3   # iç bant koyu, dış açık
 
 
 def test_nicel_araliklar_kapsar():
