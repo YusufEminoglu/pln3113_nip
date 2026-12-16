@@ -5,12 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Yayımlanmadı]
+## [1.25.0] - 2026-12-16
+
+1.24.0 etiketlendi ama eklenti deposuna yüklenmedi; 1.25.0 onun bütün içeriğini de taşır.
+
+### Eklendi
+- **İrdeleme "Afet toplanma alanı erişimi" (`core/irdeleme.py`, `core/kullanim_sinifi.py`, `dock.py`):** toplanma alanlarına yürüme hizmet alanı (yeşil erişimiyle aynı motor: bütün cephe girişleri, halka/disk stilleri, donatı başına ve kuş uçuşu etki çapı katmanları), erişen nüfus payı, erişemeyen konut adaları, kişi başı erişilebilir toplanma alanı, kapasite (alan / m² kişi başı) ve paylaşımlı yük. Planda toplanma alanı yoksa hata değil bulgu. Toplanma alanı: adında TOPLANMA geçen alan ve MPYY afet arama kurtarma hizmet lojistik alanı; açık-yeşil alanlar ayarla eklenir (varsayılan kapalı). Ayarlar: eşik 500 m, kişi başı 1,5 m², "Açık-yeşil alanları da toplanma alanı say". Eşik ve kişi başı alan mevzuatta sabit değildir (JICA ve İBB 2002, AFAD uygulaması); her çıktıda varsayım olarak işaretlenir. MPYY kataloğunda itfaiye fonksiyonu olmadığından itfaiye erişimi eklenmedi.
+- **Veri ön kontrolü (`core/on_kontrol.py`):** geçersiz ve boş geometri, KRS uyuşmazlığı ve metrik olmayan KRS, alt türü belirsiz eğitim ve ibadet adaları (kullanılan mesafeyle), tanınmayan fonksiyon adları. İrdeleme başında bir kez hesaplanır, her sonuca tekil uyarı olarak eklenir, Excel'de "Veri ön kontrolü" sayfası; İrdeleme sayfasında "Ön kontrol" düğmesi ve özet satırı. Geçersiz ada geometrisi hesapta bellekte onarılır, plan dosyası değişmez.
+- **Plan teslim raporu (`core/teslim_raporu.py`, Plan Çiz > Çıktı ve sürümler > "Plan teslim raporu…"):** tek dosya, yazdırılabilir HTML (satır içi stil ve harita görüntüsü, dış kaynak yok, A4 baskı düzeni) ve aynı içerikte çok sayfalı Excel. Bölümler: künye ve harita, plan bilançosu, nüfus ve yoğunluk (planlama birimi bazında), DOP (yüzde 45 tavanı), Ek-2 yeterliliği, Ek-2 Kıyas, İrdeleme özetleri, plan denetimi bulguları, varsayımlar. Eksik irdelemeler önce çalıştırılır; denetim bölümü kayıt listesinden üretilir, yeni denetimler kendiliğinden girer.
+- **Plan denetimi "yoğunluk değeri" bulgusu (`core/plan_denetimi.py`, `core/plan_bilancosu.py`):** öznitelik tablosuna elle yazılan değerler denetlenir: konut adasında kademe dışı, sıfır, eksi ya da sayı olmayan YogunlukDeger; kademesi ve değeri boş konut adası; karma adada KarmaKademe ile YogunlukDeger uyuşmazlığı, geçersiz KarmaKademe; KonutPayi 0-100 dışında ya da oran gibi girilmiş. Ölçüt plan bilançosuyla aynı.
+- **Plan denetimi "lejant uyumu" bulgusu (`core/lejant_denetimi.py`, `maptools/denetim_penceresi.py`):** plan katmanlarının sembolleri resmî MPYY gösterimleriyle (eklentinin kurduğu stil, resmî şemada e-Plan SLD) karşılaştırılır: lejantta olmayan kullanım, rengi, taraması ya da sembolü farklı kullanım, katalogda olmayan fonksiyon, resmî lejantı kullanmayan katman. Bulgu listesinde "Resmî lejantı uygula" düğmesi.
+- **Plan bilançosunda genel otopark:** plandaki otopark alanı ve varsayıma dayalı tahmini ihtiyaç (200 otomobil/1000 kişi, yüzde 15 genel otoparkta, 20 m²/araç; Otopark Yönetmeliği md. 3, 4, 6: genel otopark planla belirlenir, plan ölçeğinde m²/kişi standardı yoktur). Yasal standart değildir ve öyle yazılır. "Otopark varsayımları…" penceresi; Plan raporu Excel'inde "Otopark (varsayım)" sayfası. NİP & DOP ve Ek-2'ye girmez (Ek-2 teknik altyapı "yol ve otopark hariç").
+- **`core/gunluk.py`:** yutulan hataların izi "PLN3113 NİP" günlüğüne yazılır.
+
+### Değişti
+- Sosyal-kültürel erişim mesafesi (mevzuatta yok) sosyal donatı, OD, E2SFCA ve Plan Çiz donatı erişiminde "mevzuatta mesafe yok; varsayım (Ayarlar'dan değişir)" olarak işaretlenir: özet satırı, uyarı ve "Mesafe dayanağı" / "Eşik dayanağı" sütunu.
+- Alt türü belirsiz eğitim ve ibadet adaları yeşil, sosyal, izokron, OD, E2SFCA ve Plan Çiz erişim sonuçlarında kullanılan mesafeyle uyarılır.
+- Panelin geniş hata bloklarında programlama hataları öğrenciye ham metin yerine "Beklenmeyen bir hata" olarak gösterilir, iz günlüğe yazılır; sayı listesi ayrıştırmaları yalnız Processing hatasını yakalar.
+- `katman_nufusu`, NİP motorunun tam özetini veren `katman_nip_ozeti`'ni kullanır.
 
 ### Düzeltildi
 - **Ek-2 Kıyas "Plan farkı" (meri - revizyon karşılaştırması) düğmesi hata veriyordu (`dock.py`, `core/plan_farki.py`):** 1.21.0'da sekmelerin sınır kutusu katman kutusundan seçim kutusuna (plandan / katman / sınır yok) dönünce düğme hâlâ `currentLayer()` çağırıyor, `'QComboBox' object has no attribute 'currentLayer'` hatasıyla hiçbir şey yapmıyordu. Düğme artık Ek-2 hesabıyla aynı sınırı kullanır (`_ek2_sinir_degeri`): plan onama sınırı plandan, seçilen katman ya da sınır yok. `plan_farki` sınırı katman ya da `QgsGeometry` olarak alır.
 
+- Sessizce yutulan hatalar (yol ağı durumu, İrdeleme durum satırı, Ek-2 plan sınırı, panel kapatma, `plan_hazir_mi`) artık günlüğe yazılır.
+
 ### Test
+- Yeni `test_dugme_tiklama_qgis`: paneldeki her düğmeye plan yokken ve plan yüklüyken tıklanır; iz, günlükteki programlama hatası ve ekrandaki Python hata metni testi düşürür (eski "Plan farkı" hatasını yakaladığı doğrulandı).
+- Yeni `test_teslim_raporu` (saf), `test_teslim_raporu_qgis`, `test_on_kontrol` (saf), `test_lejant_denetimi` (saf); `test_irdeleme_qgis` el hesabı afet planı ve ön kontrol; `test_plan_denetimi_qgis` yoğunluk değeri ve lejant uyumu; `test_plan_bilancosu` ve `test_plan_araclari_qgis` otopark; `test_erisim_qgis`, `test_irdeleme_ag_qgis` dayanak sütunları.
 - `test_ek2_kiyas_qgis`: Plan farkı düğmesi plan onama sınırı (plandan) seçiliyken uyarısız çalışır, katman ekler, alan sınırla kırpılır. `test_plan_araclari_qgis`: `plan_farki` geometri sınırı.
 
 ## [1.24.0] - 2026-12-16

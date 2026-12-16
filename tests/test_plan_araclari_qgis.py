@@ -432,7 +432,10 @@ def test_panel_bilanco():
         _ok("özette genel otopark satırı varsayımıyla ve 'yasal standart değil' notuyla",
             "Genel otopark: planda" in metin and "yasal standart değil" in metin and "200 otomobil/1000 kişi" in metin,
             metin[-260:])
-        dock.btn_otopark_varsayim.click()
+        from unittest import mock
+        from qgis.PyQt.QtWidgets import QDialog
+        with mock.patch.object(QDialog, "exec", lambda _self: 0):  # kipli pencere testi bekletmesin (vazgeç)
+            dock.btn_otopark_varsayim.click()
         pencere = getattr(dock, "_otopark_penceresi", None)
         from qgis.PyQt.QtWidgets import QDoubleSpinBox
         kutular = pencere.findChildren(QDoubleSpinBox) if pencere is not None else []

@@ -6796,7 +6796,7 @@ class TireNipDockWidget(QDockWidget):
         self.lbl_irdeleme_on_kontrol.setText(
             "Veri ön kontrolü: sorun yok." if not sorunlu else
             "Veri ön kontrolü: " + "; ".join(g.lower() for g in sorunlu) + " (ayrıntı ipucunda ve uyarılarda).")
-        self.lbl_irdeleme_on_kontrol.setToolTip("<br>".join(f"<b>{html.escape(str(g))}</b>: {html.escape(str(d))}"
+        self.lbl_irdeleme_on_kontrol.setToolTip("<br>".join(f"{html.escape(str(g))}: {html.escape(str(d))}"
                                                             for g, d in satirlar))
         self.lbl_irdeleme_on_kontrol.setStyleSheet(text_css("warn" if sorunlu else "subtle", "8pt"))
         self.lbl_irdeleme_on_kontrol.setVisible(True)
