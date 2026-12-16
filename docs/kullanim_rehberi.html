@@ -1710,6 +1710,14 @@
                 grup ve alt sınıf fonksiyondan doldurulur. Ölçek kaydı olmayan eski dosyalar 1/5.000 sayılır. Bulgular onarılmış planın
                 <em>Onarım bulguları</em> katmanına ve dosyanın yanına <code>&lt;plan&gt;_onarilmis_onarim_raporu.txt</code> metin raporuna yazılır.
             </p>
+            <p>
+                QGIS'in <em>Katmanları paketle</em> (Package Layers) aracıyla kaydedilmiş dosyada tablolar katman adıyla yazılır
+                (<code>nip_alan</code> "Alanlar", <code>nip_cizgi</code> "Çizgiler", <code>nip_nokta</code> "Noktalar" olur) ve fonksiyon
+                kataloğu çoğu kez pakete girmez. Tarama bu tabloları içeriklerinden (geometri türü ve <code>fonksiyon</code>,
+                <code>mpyy_tur</code> sütunları; kavşak çözümlerinde Tip, Aciklama, Olculer) tanır, doğru adlarla aktarır ve bunu
+                <em>Tablo adı</em> bulgusuyla bildirir; katalog onarılan dosyada eklentinin güncel kataloğuyla kurulur. Yalnız semboloji ya
+                da form bozulduysa dosyayı onarmak gerekmez: Plan Çiz sayfasındaki <kbd>🎨 Stilleri ve formları yenile</kbd> yeter.
+            </p>
 
             <h4 id="t-birlestir">4. Planları birleştir: ayrı dosyalarda çizilen planı tek dosyada toplamak</h4>
             <p>
@@ -1766,7 +1774,7 @@
                 <em>3. Kavşak çözümü</em> (simge düğmeleriyle düğümün kavşak tipi ve kavşak aralığı eşikleri),
                 <em>4. Adalar: fonksiyon, stil ve statü</em> (seçili adalara fonksiyon ver ve ada numaralandırma, hızlı fonksiyon paleti: beş grupta 27
                 kullanım, stil boyacısı, statü: Y, K, S müdahale sınırları ve öbür statüler),
-                <em>5. Onarım ve denetim</em> (Yol Ağını Onar, Yolları plan sınırında kes, Planı denetle),
+                <em>5. Onarım ve denetim</em> (Yol Ağını Onar, Yolları plan sınırında kes, Planı denetle, Stilleri ve formları yenile),
                 <em>6. Plan bilançosu</em> (arazi kullanımı, alt-üst nüfus, Ek-2 açığı) ve <em>7. Çıktı ve sürümler</em> (plan paftaları ve plan sürümleri).
                 Adalara arazi kullanımı fonksiyonla verilir; statü ise adaların üstüne konan bir sınırdır ve arazi kullanımı değildir
                 (bkz. <a href="#t-statu">Statü (sınır)</a>).
@@ -2791,6 +2799,16 @@
                 Seçim projeyle saklanır ve varsayılan olarak kapalıdır.
             </p>
 
+            <h4 id="t-stil-yenile">Stilleri ve formları yenile</h4>
+            <p>
+                Katman özelliklerinde semboloji, etiketler ya da öznitelik formu kurcalanıp bozulduysa <kbd>🎨 Stilleri ve formları yenile</kbd>
+                projedeki plan katmanlarının resmî MPYY stilini, etiketlerini, formunu, değer listelerini (üst grup, alt sınıf, fonksiyon),
+                varsayılan değerlerini, ⚠ Kontrol ve ölçü (Alan, Uzunluk) alanlarını eklentinin tanımıyla yeniden kurar. Veriye dokunmaz.
+                Lejant çizilen türlere daraltılır; hızlı çizim (sade görünüm) açıksa sade stil kalır, kapatınca resmî stil gelir. Yeni stil plan
+                dosyasına varsayılan stil olarak da yazılır: katman yeniden yüklenince aynı gelir. Resmî şemadaki katmanlara resmî lejant
+                kurulur. Fonksiyon kataloğu tabloları dosyadan silinmişse ya da tabloların adı değişmişse düğme uyarır; o durumda
+                Veritabanı sayfasındaki <kbd>Veritabanını onar ve içe aktar…</kbd> kullanılır.
+            </p>
             <h4 id="t-denetim">Planı denetle ve bulgu listesi</h4>
             <p>
                 <kbd>🔎 Planı denetle</kbd> yol ağını ve adaları denetler; Veritabanı sayfasındaki <kbd>e-Plan'a hazır mı? (ön denetim)</kbd> de aynı denetimleri içerir. Bulgular

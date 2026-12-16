@@ -2106,6 +2106,17 @@ class TireNipDockWidget(QDockWidget):
         self.btn_plan_denetle.setCursor(_POINTING_HAND)
         self.btn_plan_denetle.clicked.connect(self._on_plan_denetle)
         lay_onar.addWidget(self.btn_plan_denetle)
+        self.btn_stil_yenile = QPushButton("🎨 Stilleri ve formları yenile")
+        self.btn_stil_yenile.setToolTip(
+            "Semboloji, etiketler ya da öznitelik formu bozulduysa: projedeki plan katmanlarının resmî MPYY "
+            "stilini, etiketlerini, formunu, değer listelerini, ⚠ Kontrol ve ölçü alanlarını eklentinin tanımıyla "
+            "yeniden kurar. Veriye dokunmaz. Yeni stil plan dosyasına da varsayılan stil olarak yazılır. Tablolar "
+            "silinmiş ya da adları değişmişse (Package Layers) Veritabanı > 'Veritabanını onar ve içe aktar…' "
+            "kullanın.")
+        self.btn_stil_yenile.setObjectName("SecondaryButton")
+        self.btn_stil_yenile.setCursor(_POINTING_HAND)
+        self.btn_stil_yenile.clicked.connect(self._on_stil_yenile)
+        lay_onar.addWidget(self.btn_stil_yenile)
         self.lbl_ag_durumu = QLabel("")
         self.lbl_ag_durumu.setWordWrap(True)
         self.lbl_ag_durumu.setStyleSheet(note_css("warn"))
@@ -4215,6 +4226,18 @@ class TireNipDockWidget(QDockWidget):
     def _sembol_mesaji(self, text):
         if self.iface:
             self.iface.statusBarIface().showMessage(text, 5000)
+
+    def _on_stil_yenile(self, *_args) -> None:
+        """Plan katmanlarının stilini ve formunu eklentinin tanımıyla yerinde yeniden kurar."""
+        from .core.nip_birlesik import proje_stillerini_yenile
+        sayi, uyarilar = proje_stillerini_yenile(QgsProject.instance())
+        bar = self.iface.messageBar() if self.iface is not None else None
+        if bar is None:
+            return
+        for u in uyarilar:
+            bar.pushWarning("Stilleri ve formları yenile", u)
+        if sayi:
+            bar.pushSuccess("Stilleri ve formları yenile", f"{sayi} plan katmanının stili ve formu yenilendi.")
 
     def _on_mpyy_agi_kur(self):
         from .core.mpyy_road import IslemIptal

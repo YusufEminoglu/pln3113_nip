@@ -244,7 +244,85 @@ def run_all(tmp):
     _ok("pencere: rapor panoya kopyalanır", "Plan onarım raporu" in p.panoya_kopyala())
     p.deleteLater()
     _inceleme_denetimleri(tmp, kaynak, resmi)
+    _paketlenmis_denetimi(tmp, kaynak)
     return all(_RESULTS)
+
+
+def _paketlenmis_denetimi(tmp, kaynak):
+    """QGIS 'Katmanları paketle' gibi: tablolar katman adıyla (Alanlar, Çizgiler, Noktalar) yazılmış, fonksiyon
+    kataloğu pakete girmemiş dosya onarılır; onarılan planda stil ve form bozulunca 'Stilleri ve formları yenile'
+    geri kurar."""
+    from qgis.core import QgsCoordinateTransformContext, QgsSingleSymbolRenderer, QgsSymbol, QgsVectorFileWriter
+
+    from pln3113_nip.core import plan_birlestir as pb
+    from pln3113_nip.core import plan_onar as po
+    from pln3113_nip.core.nip_birlesik import load_birlesik_layers, proje_stillerini_yenile
+    from pln3113_nip.core.nip_workspace import SCHEMA_BIRLESIK
+
+    print("Package Layers ile adı değişmiş tablolar")
+    paket = os.path.join(tmp, "paketlenmis.gpkg")
+    adlar = {"nip_alan": "Alanlar", "nip_cizgi": "Çizgiler", "nip_nokta": "Noktalar"}
+    sayilar = {}
+    for i, (tablo, ad) in enumerate(adlar.items()):
+        lyr = QgsVectorLayer(f"{kaynak}|layername={tablo}", ad, "ogr")
+        sayilar[tablo] = lyr.featureCount()
+        sec = QgsVectorFileWriter.SaveVectorOptions()
+        sec.driverName, sec.layerName = "GPKG", ad
+        sec.actionOnExistingFile = (QgsVectorFileWriter.ActionOnExistingFile.CreateOrOverwriteFile if i == 0
+                                    else QgsVectorFileWriter.ActionOnExistingFile.CreateOrOverwriteLayer)
+        hata = QgsVectorFileWriter.writeAsVectorFormatV3(lyr, paket, QgsCoordinateTransformContext(), sec)
+        del lyr
+        if hata[0] != QgsVectorFileWriter.WriterError.NoError:
+            _ok(f"paket tablosu yazıldı: {ad}", False, str(hata))
+            return
+    eslesme = pb.yeniden_adlandirilmis_tablolar(paket, pb._tablolar(paket))
+    _ok("adı değişmiş tablolar içerikten tanındı (Alanlar, Çizgiler, Noktalar)", eslesme == {
+        "nip_alan": "Alanlar", "nip_cizgi": "Çizgiler", "nip_nokta": "Noktalar"}, str(eslesme))
+    s8 = po.tara_onar(paket)
+    turler = {(b["seviye"], b["tur"]) for b in s8.bulgular}
+    _ok("paket: 'plan tablosu yok' hatası yok, birleşik şema, tablo adı düzeltildi bulgusu",
+        s8.sema == SCHEMA_BIRLESIK and (pb.DUZELTILDI, "Tablo adı") in turler
+        and not any(b["tur"] == "Dosya" and b["seviye"] == pb.HATA for b in s8.bulgular), str(sorted(turler)))
+    alinan = sum(1 for r in s8.kayitlar.get("nip_alan", []) if r.alindi)
+    _ok("paket: adalar beklenen adla okundu", alinan > 0 and len(s8.kayitlar.get("nip_alan", [])) == sayilar["nip_alan"],
+        f"{alinan} / {sayilar['nip_alan']}")
+    cikti8 = os.path.join(tmp, "paketlenmis_onarilmis.gpkg")
+    po.onar(s8, cikti8, zorla=s8.hata_var)
+    a8 = QgsVectorLayer(f"{cikti8}|layername=nip_alan", "a", "ogr")
+    k8 = QgsVectorLayer(f"{cikti8}|layername=nip_fonksiyon_katalogu", "k", "ogr")
+    _ok("paket: onarılan dosyada nip_alan dolu ve katalog yeniden kuruldu",
+        a8.isValid() and a8.featureCount() > 0 and k8.isValid() and k8.featureCount() > 0,
+        f"{a8.featureCount() if a8.isValid() else 'yok'}")
+    del a8, k8
+
+    print("Stilleri ve formları yenile")
+    proje = QgsProject.instance()
+    proje.clear()
+    yuklu = load_birlesik_layers(cikti8, proje)
+    alan = next(l for l in yuklu.values() if l.source().endswith("layername=nip_alan"))
+    dogru = type(alan.renderer()).__name__
+    alan.setRenderer(QgsSingleSymbolRenderer(QgsSymbol.defaultSymbol(alan.geometryType())))
+    i_k = alan.fields().indexOf("Kontrol")
+    if i_k >= 0:
+        alan.removeExpressionField(i_k)
+    i_f = alan.fields().indexOf("fonksiyon")
+    from qgis.core import QgsEditorWidgetSetup
+    alan.setEditorWidgetSetup(i_f, QgsEditorWidgetSetup("TextEdit", {}))
+    bozuk = type(alan.renderer()).__name__
+    sayi, uyarilar = proje_stillerini_yenile(proje)
+    _ok("stil yenile: bozulan semboloji, Kontrol alanı ve fonksiyon listesi geri geldi",
+        sayi >= 1 and not uyarilar and bozuk == "QgsSingleSymbolRenderer"
+        and type(alan.renderer()).__name__ == dogru and alan.fields().indexOf("Kontrol") >= 0
+        and alan.editorWidgetSetup(alan.fields().indexOf("fonksiyon")).type() == "ValueRelation",
+        f"{sayi} {uyarilar} {dogru} -> {type(alan.renderer()).__name__}")
+    # tabloları eklentinin adlarını taşımayan katman (paketlenmiş dosya doğrudan açılmış): uyarı, değişiklik yok
+    proje.clear()
+    katalogsuz = QgsVectorLayer(f"{paket}|layername=Alanlar", "Alanlar", "ogr")
+    proje.addMapLayer(katalogsuz)
+    sayi0, uyari0 = proje_stillerini_yenile(proje)
+    _ok("stil yenile: eklentinin plan katmanı yoksa uyarır, bir şey yapmaz",
+        sayi0 == 0 and len(uyari0) == 1 and "plan katmanı yok" in uyari0[0], str(uyari0))
+    proje.clear()
 
 
 def _inceleme_denetimleri(tmp, kaynak, resmi):

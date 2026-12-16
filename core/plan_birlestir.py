@@ -180,6 +180,46 @@ def _tablolar(gpkg: str) -> list:
             and not t.startswith("gpkg_") and not t.startswith("rtree_")]
 
 
+# QGIS "Katmanları paketle" (Package Layers) tabloları projedeki katman adıyla yazar: nip_alan "Alanlar", nip_cizgi
+# "Çizgiler" olur ve fonksiyon kataloğu çoğu kez pakete girmez. Birleşik tablolar içeriklerinden tanınır: geometri
+# türü ve imza sütunları (birleşik plan tablolarında fonksiyon ve mpyy_tur; kavşak çözümlerinde Tip, Aciklama, Olculer).
+YENIDEN_AD_IMZALARI = {
+    "nip_alan": ("POLYGON", {"fonksiyon", "mpyy_tur"}),
+    "nip_cizgi": ("LINESTRING", {"fonksiyon", "mpyy_tur"}),
+    "nip_nokta": ("POINT", {"fonksiyon", "mpyy_tur"}),
+    "pln_kavsak_cozumu": ("POINT", {"Tip", "Aciklama", "Olculer"}),
+}
+
+
+def yeniden_adlandirilmis_tablolar(gpkg: str, tablolar: list) -> dict:
+    """Adı değişmiş birleşik tablolar: {beklenen ad: dosyadaki ad}. Beklenen ad dosyada varsa o tablo aranmaz;
+    birden çok aday varsa en çok satırlı alınır. Kavşak tablosunun imzası birleşik nokta tablosununkini dışlar
+    (fonksiyon sütunu olan nokta tablosu kavşak sayılmaz)."""
+    from pathlib import Path
+    con = sqlite3.connect(f"{Path(gpkg).resolve().as_uri()}?mode=ro", uri=True, timeout=5)
+    try:
+        geom = {t.lower(): (g or "").upper() for t, g in
+                con.execute("SELECT table_name, geometry_type_name FROM gpkg_geometry_columns").fetchall()}
+        adaylar = {}
+        for t in tablolar:
+            tip = geom.get(t.lower())
+            if not tip:
+                continue
+            sutunlar = {r[1] for r in con.execute(f'PRAGMA table_info("{t}")').fetchall()}
+            for beklenen, (gtip, imza) in YENIDEN_AD_IMZALARI.items():
+                if beklenen in tablolar or gtip not in tip or not imza <= sutunlar:
+                    continue
+                if beklenen == "pln_kavsak_cozumu" and "fonksiyon" in sutunlar:
+                    continue
+                if gtip == "POINT" and beklenen == "nip_nokta" and "POLYGON" in tip:
+                    continue
+                satir = con.execute(f'SELECT count(*) FROM "{t}"').fetchone()[0]
+                adaylar.setdefault(beklenen, []).append((satir, t))
+    finally:
+        con.close()
+    return {b: max(a)[1] for b, a in adaylar.items()}
+
+
 def _stilsiz(uri: str, ad: str) -> QgsVectorLayer:
     secenek = QgsVectorLayer.LayerOptions()
     secenek.loadDefaultStyle = False
@@ -270,14 +310,41 @@ def _kaynak_ac(i: int, yol: str, bulgular: _Bulgular, project) -> Kaynak:
         k.disarida = True
         return k
     k.sema, k.olcek = detect_nip_schema(yol), gpkg_olcegi(yol)
+    eslesme = {}
     if not set(tablolar) & PLAN_TABLOLARI:
+        eslesme = yeniden_adlandirilmis_tablolar(yol, tablolar)
+        if "nip_alan" in eslesme or "nip_cizgi" in eslesme:
+            from .nip_workspace import SCHEMA_BIRLESIK
+            k.sema = SCHEMA_BIRLESIK
+            liste = ", ".join(f"'{g}' → {b}" for b, g in sorted(eslesme.items()))
+            bulgular.ekle(DUZELTILDI, "Tablo adı", f"Plan tablolarının adı değişmiş (QGIS 'Katmanları paketle' "
+                          f"katman adını tablo adı yapar): {liste}. Tablolar içeriklerinden tanındı ve doğru adlarla "
+                          "aktarılır.", k.ad)
+        else:
+            eslesme = {}
+    elif "nip_alan" in tablolar and k.sema != _birlesik_sema() and _birlesik_imzasi(yol, "nip_alan"):
+        # Fonksiyon kataloğu pakete girmemiş birleşik dosya: detect_nip_schema onu resmî sanırdı
+        k.sema = _birlesik_sema()
+        bulgular.ekle(DUZELTILDI, "Şema", "Fonksiyon kataloğu dosyada yok; plan tabloları birleşik şemada "
+                      "tanındı. Katalog onarılan dosyada eklentinin güncel kataloğuyla kurulur.", k.ad)
+    if not set(tablolar) & PLAN_TABLOLARI and not eslesme:
         # detect_nip_schema tanımadığı her dosyayı resmî sayar: plan tablosu olmayan dosya (altlık, parsel) alınmaz.
         bulgular.ekle(HATA, "Dosya", "Dosyada plan tablosu yok (nip_alan, Yolorta, PlanSiniri ...): NİP çizim "
                       "veritabanı değil; birleştirmeye alınmadı.", k.ad)
         k.sema, k.disarida = None, True
         return k
     duzenlenen = []
+    gercek_ad = {g: b for b, g in eslesme.items()}
     for t in tablolar:
+        if t in gercek_ad:
+            # Aynı tablo hem gerçek adıyla açılır hem beklenen adla anılır: sonraki adımlar beklenen adı tanır
+            lyr = _proje_katmani(yol, t, project)
+            lyr = lyr if lyr is not None and lyr.isValid() else _stilsiz(f"{yol}|layername={t}", t)
+            if lyr.isValid():
+                k.tablolar[gercek_ad[t]] = lyr
+                if k.krs is None and lyr.isSpatial() and lyr.crs().isValid():
+                    k.krs = lyr.crs()
+            continue
         lyr = _proje_katmani(yol, t, project)
         if lyr is not None and lyr.isValid():
             if lyr.isEditable() and lyr.isModified():
@@ -295,6 +362,23 @@ def _kaynak_ac(i: int, yol: str, bulgular: _Bulgular, project) -> Kaynak:
                       f"Dosya projede açık ve {len(duzenlenen)} tabloda kaydedilmemiş düzenleme var "
                       f"({', '.join(duzenlenen[:4])}); projedeki katmandan, düzenlemeler dahil okundu.", k.ad)
     return k
+
+
+def _birlesik_sema() -> str:
+    from .nip_workspace import SCHEMA_BIRLESIK
+    return SCHEMA_BIRLESIK
+
+
+def _birlesik_imzasi(gpkg: str, tablo: str) -> bool:
+    """Tablo birleşik plan tablosu sütunlarını (fonksiyon, mpyy_tur) taşıyor mu?"""
+    from pathlib import Path
+    con = sqlite3.connect(f"{Path(gpkg).resolve().as_uri()}?mode=ro", uri=True, timeout=5)
+    try:
+        return {"fonksiyon", "mpyy_tur"} <= {r[1] for r in con.execute(f'PRAGMA table_info("{tablo}")').fetchall()}
+    except sqlite3.Error:
+        return False
+    finally:
+        con.close()
 
 
 def _uyum(kaynaklar: list, bulgular: _Bulgular):

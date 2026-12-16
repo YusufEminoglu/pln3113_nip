@@ -1719,6 +1719,86 @@ def form_stillerini_yenile(path: str) -> int:
     return sayi
 
 
+def _kaynak_tablosu(katman) -> tuple:
+    """(gpkg yolu, tablo adı) ya da (None, None): ogr kaynaklı GeoPackage katmanı değilse."""
+    if not isinstance(katman, QgsVectorLayer) or katman.providerType() != "ogr":
+        return None, None
+    parca = katman.source().split("|")
+    tablo = next((p.split("=", 1)[1] for p in parca[1:] if p.startswith("layername=")), None)
+    if not parca[0].lower().endswith(".gpkg") or not tablo:
+        return None, None
+    return str(Path(parca[0]).resolve()), tablo
+
+
+def proje_stillerini_yenile(project: QgsProject | None = None) -> tuple:
+    """Projede yüklü plan katmanlarının stilini ve formunu eklentinin tanımıyla yerinde yeniden kurar: öğrencinin
+    kurcaladığı semboloji, etiketler, form, değer listeleri, varsayılan değerler, ⚠ Kontrol ve ölçü sanal alanları
+    geri gelir; veri değişmez. Birleşik katmanların yeni stili dosyanın varsayılan stili olarak da yazılır (katman
+    yeniden yüklenince aynı gelir). Resmî şemadaki katmanlara resmî lejant (SLD) kurulur.
+
+    Birleşik katman için dosyanın fonksiyon kataloğu gerekir (projede yoksa dosyadan yüklenir); katalog dosyada da
+    yoksa katman atlanır ve uyarılır ("Veritabanını onar ve içe aktar" kataloğu yeniden kurar).
+    Dönüş: (yenilenen katman sayısı, uyarılar)."""
+    from .compat import stili_veritabanina_yaz
+    from .hizli_cizim import acik_mi
+    from .lejant_denetimi import resmi_lejanti_uygula
+    from .nip_workspace import MPYY_TYPE_PROPERTY
+    from .plan_olcegi import gpkg_olcegi
+    project = project or QgsProject.instance()
+    tablo_sinif = {spec["tablo"]: s for s, spec in SINIFLAR.items()}
+    dosyalar, resmi, uyarilar = {}, [], []
+    for katman in project.mapLayers().values():
+        gpkg, tablo = _kaynak_tablosu(katman)
+        if gpkg is None:
+            continue
+        if tablo in tablo_sinif:
+            dosyalar.setdefault(gpkg, {})[tablo_sinif[tablo]] = katman
+        elif katman.customProperty(MPYY_TYPE_PROPERTY):
+            resmi.append(katman)
+    sayi = 0
+    for gpkg, katmanlar in dosyalar.items():
+        mevcut = {}
+        for k in project.mapLayers().values():
+            g_, t_ = _kaynak_tablosu(k)
+            if g_ == gpkg and t_ in (KATALOG, UST_TABLO, ALT_TABLO):
+                mevcut[t_] = k
+        tablolar = {}
+        for anahtar, tablo, ad in (("katalog", KATALOG, "Ek-1e plan fonksiyonları"), ("ust", UST_TABLO, "Üst konu grupları"),
+                                   ("alt", ALT_TABLO, "Alt sınıflar")):
+            lyr = mevcut.get(tablo)
+            if lyr is None:
+                lyr = QgsVectorLayer(f"{gpkg}|layername={tablo}", ad, "ogr")
+                if lyr.isValid():
+                    project.addMapLayer(lyr, False)
+                    grup = project.layerTreeRoot().findGroup(GROUP_NAME)
+                    if grup is not None:
+                        (grup.findGroup("Tablolar") or grup.addGroup("Tablolar")).addLayer(lyr)
+            tablolar[anahtar] = lyr
+        if not all(t.isValid() for t in tablolar.values()):
+            uyarilar.append(f"{Path(gpkg).name}: fonksiyon kataloğu tabloları dosyada yok, stil ve form yenilenemedi. "
+                            "Veritabanı > 'Veritabanını onar ve içe aktar…' ile dosyayı onarın.")
+            continue
+        olcek = gpkg_olcegi(gpkg)
+        refs = {s: _expr_string(k.id()) for s, k in katmanlar.items()}
+        fast = {s: k.id() for s, k in katmanlar.items()}
+        for sinif, katman in katmanlar.items():
+            configure_birlesik_layer(katman, sinif, tablolar, _expr_string(tablolar["katalog"].id()), refs, fast,
+                                     tam_stil=not acik_mi(katman), olcek=olcek)
+            resmi_lejanti_uygula([katman])   # hızlı çizimde sade stil korunur, tam stil saklanır; lejant daralır
+            lejanti_izle(katman)
+            if sinif == "cizgi":
+                ada_kenarini_koru(katman)
+            vurgu_uygula(katman, project)
+            if not acik_mi(katman):
+                stili_veritabanina_yaz(katman, "MPYY 1.1.7 Birleşik", "MPYY 1.1.7 Birleşik NİP formu ve stili")
+            katman.triggerRepaint()
+            sayi += 1
+    sayi += resmi_lejanti_uygula(resmi)
+    if not dosyalar and not resmi:
+        uyarilar.append("Projede eklentinin plan katmanı yok: önce plan veritabanını yükleyin (Veritabanı sayfası).")
+    return sayi, uyarilar
+
+
 def birlesik_katmanlarini_izle(project: QgsProject | None = None) -> int:
     """Proje dosyasından açılan (load_birlesik_layers'tan geçmeyen) birleşik plan katmanları: lejant
     izlenir; stili çizilmiş bir türü karşılamıyorsa bir kez daraltılır (stili güncel olan katmana

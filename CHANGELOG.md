@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.26.1] - 2026-12-16
+
+### Eklendi
+- **Plan Çiz > 5. Onarım ve denetim > "🎨 Stilleri ve formları yenile" (`core/nip_birlesik.py` `proje_stillerini_yenile`, `dock.py`):** öğrencinin bozduğu semboloji, etiketler, form, değer listeleri, varsayılan değerler, ⚠ Kontrol ve ölçü alanları projedeki plan katmanlarında yerinde yeniden kurulur; veri değişmez, stil dosyanın varsayılan stili olarak da yazılır. Resmî şemada resmî lejant kurulur. Katalog tabloları yoksa uyarır ve onarımı önerir.
+
+### Düzeltildi
+- **Veritabanını onar ve içe aktar, QGIS "Katmanları paketle" ile kaydedilmiş dosyada "Dosyada plan tablosu yok" diyerek duruyordu (`core/plan_birlestir.py`):** tablo adları katman adına dönmüş (Alanlar, Çizgiler, Noktalar) ve fonksiyon kataloğu pakete girmemiş dosyada plan tabloları içeriklerinden (geometri türü, fonksiyon ve mpyy_tur sütunları) tanınır, doğru adlarla aktarılır ("Tablo adı" bulgusu). Kataloğu olmayan birleşik dosya resmî şema sanılmaz.
+
 ## [1.26.0] - 2026-12-16
 
 ### Eklendi
