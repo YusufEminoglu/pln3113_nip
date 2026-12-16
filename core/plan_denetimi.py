@@ -13,7 +13,15 @@ Denetimler (tür, seviye):
 - kullanım - yol kademesi: kentsel çalışma alanı (sanayi, depolama, ticaret ...) yalnız ikinci derece yola cephe
   veriyorsa not; eğitim tesisi otoyola cephe veriyorsa uyarı, birinci derece yola cephe veriyorsa not; konut
   (gelişme, mevcut) otoyola doğrudan cephe veriyorsa uyarı;
-- fonksiyonsuz ada (uyarı), numarasız ada (not).
+- fonksiyonsuz ada (uyarı), numarasız ada (not);
+- yoğunluk değeri (uyarı, not): öznitelik tablosuna elle yazılan yoğunluk değerleri. Konut adasında YogunlukDeger
+  kademesinin Ek-1e aralığı dışında, sıfır, eksi ya da sayı değil; kademesi ve değeri boş (uyarı); değeri boş
+  (not, nüfus kademe aralığından). Karma adada KarmaKademe ile YogunlukDeger uyuşmuyor, KarmaKademe geçersiz,
+  ikisi de boş; KonutPayi yüzde olarak (0, 100] dışında (uyarı) ya da 0-1 arasında, oran gibi (not). Ölçüt
+  plan bilançosuyla aynıdır (plan_bilancosu.yogunluk_sorunlari). Yoğunluk şeridi bu değerleri yazarken zaten
+  kademeyle sınar; bu denetim elle girilenleri bulur;
+- lejant uyumu (uyarı, not): plan katmanlarının çizim stili resmî MPYY gösterimleriyle (Ek-1) aynı mı
+  (core/lejant_denetimi.py). Dosyadan okunan denetimde (gpkg_modu) yapılmaz: stil projededir.
 
 Kavşak adaları (KavsakTuru dolu) cephesiz, ince ve numarasız sayılmaz (numaralandırma da onları atlar).
 Statüler (plan sınırı, koruma, müdahale sınırı ...) ada değildir, denetime girmez.
@@ -58,6 +66,7 @@ VARSAYILANLAR = {
     "cephe_payi": 0.5,         # m: ada platforma ya da ada kenarına bu kadar yakınsa cephesi var
     "cephe_min_uzunluk": 5.0,  # m: aks ada önünde en az bu kadar uzunlukta geçiyorsa adaya cephe verir
     "toplu_esik": 25,          # bir katmanda bundan çok fonksiyonsuz/numarasız ada tek bulguda toplanır
+    "lejant_tolerans": 8,      # renk kanalı başına (0-255) lejant uyumunda sayılmayan fark
 }
 
 TUR_YAKALANMAMIS = "yakalanmamış yol ucu"
@@ -67,7 +76,10 @@ TUR_INCE = "ince ada"
 TUR_KULLANIM_YOL = "kullanım - yol kademesi"
 TUR_FONKSIYONSUZ = "fonksiyonsuz ada"
 TUR_NUMARASIZ = "numarasız ada"
-TURLER = (TUR_YAKALANMAMIS, TUR_ORTUSEN, TUR_CEPHESIZ, TUR_INCE, TUR_KULLANIM_YOL, TUR_FONKSIYONSUZ, TUR_NUMARASIZ)
+TUR_YOGUNLUK = "yoğunluk değeri"
+TUR_LEJANT = "lejant uyumu"
+TURLER = (TUR_YAKALANMAMIS, TUR_ORTUSEN, TUR_CEPHESIZ, TUR_INCE, TUR_KULLANIM_YOL, TUR_FONKSIYONSUZ, TUR_NUMARASIZ,
+          TUR_YOGUNLUK, TUR_LEJANT)
 
 # Kendi yolu olmadan bir adanın içinde ya da kırsalda durabilen kullanımlar (cephesiz olabilir)
 CEPHESIZ_OLABILIR = frozenset((
@@ -328,6 +340,10 @@ class PlanVerisi:
         self.akslar = []     # (katman, fid, geometri, yol tipi, genişlik)
         self.cepheler = []   # (katman, fid, geometri): yol platformu ve ada kenarı
         self.adalar = []     # (katman, fid, geometri, tür ya da None, ada no, kavşak adası mı)
+        # Nüfus taşıyan adalar: (katman, fid, geometri, ada no, "konut" | "karma", kademe kodu, YogunlukDeger,
+        # KonutPayi); kademe kodu konutta konut kodu alanından, karmada KarmaKademe'den
+        self.yogunluk = []
+        self.karma = {}      # (fonksiyon, tür) -> karma mı
         self.krs = None
 
 
@@ -350,14 +366,48 @@ def _ada_oku(veri, katman, tur_sabit=None, tur_alani=None, turler=None):
     ti = alanlar.indexOf(tur_alani) if tur_alani else -1
     ni = next((i for i in range(alanlar.count()) if alanlar.at(i).name().lower() == ADA_NO.lower()), -1)
     ki = alanlar.indexOf(KAVSAK_ALANI)
+    yi = alanlar.indexOf("YogunlukDeger")
+    kki, kpi = alanlar.indexOf("KarmaKademe"), alanlar.indexOf("KonutPayi")
     for f in katman.getFeatures(_istek(katman)):
         if not f.hasGeometry():
             continue
         tur = tur_sabit if tur_alani is None else _deger(f, ti)
         if tur is not None and turler is not None and str(tur) not in turler:
             continue  # yol platformu, statü, çizgi/nokta türleri
-        veri.adalar.append((katman, f.id(), f.geometry(), None if tur is None else str(tur), _deger(f, ni),
-                            _deger(f, ki) is not None))
+        tur = None if tur is None else str(tur)
+        no, kavsak = _deger(f, ni), _deger(f, ki) is not None
+        veri.adalar.append((katman, f.id(), f.geometry(), tur, no, kavsak))
+        if tur is None or kavsak:
+            continue
+        sinif = _nufus_sinifi(katman, f, tur, veri)
+        if sinif == "konut":
+            from .plan_bilancosu import KONUT_TURLERI
+            i_kod = alanlar.indexOf(KONUT_TURLERI[tur])
+            if i_kod >= 0:
+                kod = _deger(f, i_kod)
+            else:  # kod sütunu olmayan katman: kademe adından (plan bilançosu gibi)
+                from . import plan_araclari as pa
+                from .kullanim_sinifi import konut_kademesi
+                kod = konut_kademesi(pa.ada_fonksiyonu(katman, f) or "", tur).kod
+            veri.yogunluk.append((katman, f.id(), f.geometry(), no, sinif, kod, _deger(f, yi), None))
+        elif sinif == "karma":
+            veri.yogunluk.append((katman, f.id(), f.geometry(), no, sinif, _deger(f, kki), _deger(f, yi), _deger(f, kpi)))
+
+
+def _nufus_sinifi(katman, f, tur, veri):
+    """"konut", "karma" ya da None: plan bilançosuyla aynı ölçüt (tür; değilse fonksiyonun karma olup olmadığı)."""
+    from .plan_bilancosu import KONUT_TURLERI
+    if tur in KONUT_TURLERI:
+        return "konut"
+    from . import plan_araclari as pa
+    fonksiyon = pa.ada_fonksiyonu(katman, f)
+    if not fonksiyon:
+        return None
+    onbellek = veri.karma
+    if (fonksiyon, tur) not in onbellek:
+        from .kullanim_sinifi import karma_mi
+        onbellek[(fonksiyon, tur)] = karma_mi(fonksiyon, tur)
+    return "karma" if onbellek[(fonksiyon, tur)] else None
 
 
 def _aks_oku(veri, katman, ifade=None):
@@ -525,10 +575,35 @@ def plan_denetimi(project=None, katmanlar=None, sema_turu=None, haric=(), topolo
                lambda a: f"Ada (nesne no {a[1]}) numarasız. 'Adaları numarala' boş adalara numara verir.",
                lambda n, f: f"{n} ada numarasız; 'Adaları numarala' boş adalara numara verir.",
                esik_toplu)
+    if acik(TUR_YOGUNLUK):
+        _yogunluk_bulgulari(bulgular, veri, esik_toplu)
+    if acik(TUR_LEJANT) and not gpkg_modu:
+        from .lejant_denetimi import lejant_denetimi
+        bulgular.extend(lejant_denetimi(project))
     bulgular.sort(key=lambda b: SEVIYE_SIRASI.get(b["seviye"], 9))
     return bulgular
 
 
+def _yogunluk_bulgulari(bulgular, veri, esik_toplu) -> None:
+    """Yoğunluk değeri bulguları: uyarılar ada başına; aynı nottaki adalar katman başına ``esik_toplu``tan çoksa
+    tek bulguda (değeri boş konut adaları çoğu planda çoktur)."""
+    from .plan_bilancosu import yogunluk_sorunlari
+    notlar = {}
+    for k, fid, g, no, sinif, kod, deger, pay in veri.yogunluk:
+        for seviye, metin in yogunluk_sorunlari(sinif, kod, deger, pay):
+            ad = _ada_adi(no, fid)
+            if seviye == NOT:
+                notlar.setdefault(metin, []).append((k, fid, g, None, no))
+            else:
+                nitelik = "karma alan" if sinif == "karma" else "konut"
+                bulgular.append(bulgu(seviye, TUR_YOGUNLUK, k, [fid], f"{ad} ({nitelik}): {metin}", g))
+    for metin, adalar in notlar.items():
+        _toplu(bulgular, NOT, TUR_YOGUNLUK, adalar,
+               lambda a, metin=metin: f"{_ada_adi(a[4], a[1])}: {metin}",
+               lambda n, f, metin=metin: f"{n} ada: {metin} Satırı seçince hepsi seçilir.",
+               esik_toplu)
+
+
 __all__ = ["Bulgu", "plan_denetimi", "plan_verisi", "esikler", "bulgu", "yakalanmamis_uclar", "ortusen_akslar", "ince_mi",
            "cephesi_var_mi", "cephe_kademeleri", "kullanim_yol_kurallari", "HATA", "UYARI", "NOT", "TURLER",
-           "AYAR_KOKU", "VARSAYILANLAR", "CEPHESIZ_OLABILIR"]
+           "AYAR_KOKU", "VARSAYILANLAR", "CEPHESIZ_OLABILIR", "TUR_YOGUNLUK", "TUR_LEJANT"]

@@ -1301,8 +1301,8 @@ class TireNipDockWidget(QDockWidget):
         self.btn_eplan_denetim.setToolTip(
             "Aktarımdan önce planı denetler: kod listesi değerleri, eksik zorunlu öznitelik, fonksiyonu "
             "seçilmemiş adalar, tek parçalı tabloya gidecek çok parçalı nesneler, koordinat sistemi, geçersiz "
-            "geometri, çakışma ve boşluk; e-Plan'a gitmeyecek ek alanlar da listelenir. Yol ağı ve adalar da "
-            "denetlenir. Bulgular listede açılır; satıra tıklayınca nesne seçilir ve harita ona yaklaşır.")
+            "geometri, çakışma ve boşluk; e-Plan'a gitmeyecek ek alanlar da listelenir. Yol ağı, adalar, yoğunluk "
+            "değerleri ve lejant uyumu da denetlenir. Bulgular listede açılır; satıra tıklayınca nesne seçilir ve harita ona yaklaşır.")
         self.btn_eplan_denetim.setObjectName("SecondaryButton")
         self.btn_eplan_denetim.setCursor(_POINTING_HAND)
         self.btn_eplan_denetim.clicked.connect(self._on_eplan_denetim)
@@ -1956,6 +1956,17 @@ class TireNipDockWidget(QDockWidget):
         satir_pay.addWidget(self.chk_bil_donati)
         satir_pay.addWidget(self.chk_bil_yol)
         satir_pay.addStretch(1)
+        self.btn_otopark_varsayim = QToolButton()
+        self.btn_otopark_varsayim.setText("Otopark varsayımları…")
+        self.btn_otopark_varsayim.setAutoRaise(True)
+        self.btn_otopark_varsayim.setCursor(_POINTING_HAND)
+        self.btn_otopark_varsayim.setToolTip(
+            "Genel otopark ihtiyacının tahmini için varsayımlar: araç sahipliği, genel otoparkta karşılanan pay, "
+            "birim park alanı (Otopark Yönetmeliği md. 4: manevra dahil en az 20 m²) ve ticaret-merkez alanı ek "
+            "ihtiyacı. Otopark Yönetmeliği bölge ve genel otoparkı ihtiyaca göre plana bırakır, nüfusa bağlı yasal "
+            "standart yoktur: sonuç yasal gereklilik değil, tahmindir.")
+        self.btn_otopark_varsayim.clicked.connect(self._on_otopark_varsayim)
+        satir_pay.addWidget(self.btn_otopark_varsayim)
         lay_bil.addLayout(satir_pay)
         self.lbl_bilanco = QLabel("Planı çizip Hesapla'ya basın.")
         self.lbl_bilanco.setWordWrap(True)
@@ -1969,7 +1980,8 @@ class TireNipDockWidget(QDockWidget):
         self.btn_bilanco_rapor.setObjectName("SecondaryButton")
         self.btn_bilanco_rapor.setCursor(_POINTING_HAND)
         self.btn_bilanco_rapor.setToolTip("Plan açıklama raporu tabloları: arazi kullanım dağılımı, yoğunluk ve "
-                                          "nüfus, Ek-2 (NİP kademesi, üst nüfusla).")
+                                          "nüfus, Ek-2 (NİP kademesi, üst nüfusla) ve genel otopark (varsayıma "
+                                          "dayalı tahmin).")
         self.btn_bilanco_rapor.clicked.connect(self._on_bilanco_rapor)
         self.btn_erisim = QPushButton("Donatı erişimi…")
         self.btn_erisim.setObjectName("SecondaryButton")
@@ -2078,8 +2090,9 @@ class TireNipDockWidget(QDockWidget):
         self.btn_plan_denetle = QPushButton("🔎 Planı denetle")
         self.btn_plan_denetle.setToolTip(
             "Yol ağını ve adaları denetler: yakalanmamış yol ucu, örtüşen aks, cephesiz ve ince ada, kullanım ile "
-            "yol kademesi, fonksiyonsuz ve numarasız ada. Bulgular listede açılır; satıra tıklayınca nesne seçilir "
-            "ve harita ona yaklaşır.")
+            "yol kademesi, fonksiyonsuz ve numarasız ada, elle girilen yoğunluk değerleri (kademe dışı YogunlukDeger, "
+            "KarmaKademe, KonutPayi) ve lejantın resmî MPYY gösterimleriyle uyumu. Bulgular listede açılır; satıra "
+            "tıklayınca nesne seçilir ve harita ona yaklaşır.")
         self.btn_plan_denetle.setObjectName("SecondaryButton")
         self.btn_plan_denetle.setCursor(_POINTING_HAND)
         self.btn_plan_denetle.clicked.connect(self._on_plan_denetle)
@@ -3307,6 +3320,9 @@ class TireNipDockWidget(QDockWidget):
             metin += YENI_SATIR + "Ek-2 açığı (üst nüfus): " + "; ".join(acik) + "."
         elif b.konut:
             metin += YENI_SATIR + "Ek-2: bütün kategoriler üst nüfusa yetiyor."
+        if b.konut:
+            from .core.plan_bilancosu import otopark_ayarlari, otopark_metni, otopark_ozeti
+            metin += YENI_SATIR + otopark_metni(otopark_ozeti(b, ayar=otopark_ayarlari()))
         if b.uyarilar:
             metin += YENI_SATIR + "⚠ " + " | ".join(b.uyarilar)
         self.lbl_bilanco.setText(metin)
@@ -3370,8 +3386,50 @@ class TireNipDockWidget(QDockWidget):
         gecen = (time.monotonic() - getattr(self, "_bilanco_son_kayit", 0.0)) * 1000.0
         self._bilanco_zamanlayici.start(max(0, int(self.BILANCO_GECIKMESI_MS - gecen)))
 
+    def _on_otopark_varsayim(self, *_):
+        """Genel otopark varsayımları penceresi; kaydedilince bilanço yenilenir. Dönüş: kaydedilen değerler ya da
+        None (vazgeçildi). Testte (iface yok) pencere açılmaz, yalnız oluşturulup döndürülür."""
+        from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout
+
+        from .core.plan_bilancosu import (OTOPARK_ETIKETLERI, OTOPARK_KAYNAK, OTOPARK_VARSAYILANLARI,
+                                          otopark_ayarlari, otopark_ayarlarini_kaydet)
+        pencere = QDialog(self)
+        pencere.setWindowTitle("Genel otopark varsayımları")
+        form = QFormLayout(pencere)
+        bilgi = QLabel(OTOPARK_KAYNAK)
+        bilgi.setWordWrap(True)
+        form.addRow(bilgi)
+        kutular = {}
+        mevcut = otopark_ayarlari()
+        ust = {"arac_sahipligi": 1000.0, "genel_pay": 100.0, "birim_alan": 60.0, "merkez_arac_ha": 500.0}
+        for ad, (etiket, birim) in OTOPARK_ETIKETLERI.items():
+            kutu = QDoubleSpinBox()
+            kutu.setRange(0.0, ust[ad])
+            kutu.setDecimals(1)
+            kutu.setSuffix(f" {birim}")
+            kutu.setValue(mevcut[ad])
+            kutu.setToolTip(f"{etiket}; varsayılan {OTOPARK_VARSAYILANLARI[ad]:g} {birim}.")
+            form.addRow(etiket, kutu)
+            kutular[ad] = kutu
+        dugmeler = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+                                    | QDialogButtonBox.StandardButton.RestoreDefaults)
+        dugmeler.accepted.connect(pencere.accept)
+        dugmeler.rejected.connect(pencere.reject)
+        dugmeler.button(QDialogButtonBox.StandardButton.RestoreDefaults).clicked.connect(
+            lambda: [kutular[a].setValue(v) for a, v in OTOPARK_VARSAYILANLARI.items()])
+        form.addRow(dugmeler)
+        self._otopark_penceresi = pencere
+        if not self.iface:
+            return None
+        if pencere.exec() != QDialog.DialogCode.Accepted:
+            return None
+        kayit = otopark_ayarlarini_kaydet({a: k.value() for a, k in kutular.items()})
+        if getattr(self, "_son_bilanco", None) is not None:
+            self._on_bilanco()
+        return kayit
+
     def _on_bilanco_rapor(self, *_):
-        from .core.plan_bilancosu import ek2_ozeti, rapor_yaz
+        from .core.plan_bilancosu import ek2_ozeti, otopark_ayarlari, otopark_ozeti, rapor_yaz
         b = self._on_bilanco()
         if b is None:
             return
@@ -3379,7 +3437,7 @@ class TireNipDockWidget(QDockWidget):
         if not yol:
             return
         try:
-            yazilan = rapor_yaz(yol, b, ek2_ozeti(b))
+            yazilan = rapor_yaz(yol, b, ek2_ozeti(b), otopark_ozeti(b, ayar=otopark_ayarlari()))
         except Exception as exc:
             QMessageBox.warning(self, "Plan raporu", str(exc))
             return

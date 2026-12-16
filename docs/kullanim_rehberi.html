@@ -2612,13 +2612,27 @@
                 <li><em>Donatı payı</em> ve <em>İç yol payı</em> kutuları varsayılan olarak işaretlidir. Birini kaldırırsanız o pay brüt yapı alanına girmez; ikisi de kapalıyken sonuç yalnız konut alanı üzerinden nüfusa eşit olur.</li>
                 <li><kbd>Hesapla</kbd> düğmesine basın. Kutunun içinde özet görünür. Ada (ve yol) en çok örtüştüğü planlama birimine sayılır; dışarıda kalan kısmı en büyük örtüşmeden büyükse birim dışıdır.</li>
                 <li>Plan açıklama raporu tabloları için <kbd>Rapor (Excel)…</kbd> düğmesine basın ve dosya adını verin.</li>
+                <li>Genel otopark tahmininin varsayımlarını değiştirmek için <kbd>Otopark varsayımları…</kbd> düğmesine basın.</li>
             </ol>
-            <p>Özet üç satırdır:</p>
+            <p>Özet dört satırdır:</p>
             <ul class="bullet-list">
                 <li>konut alanı ve brüt yapı alanı (ha), brüt alana giren donatı ve iç yol alanı;</li>
                 <li>alt ve üst nüfus; parantez içinde karşılaştırma için <em>yalnız konut alanı</em> üzerinden alt ve üst nüfus;</li>
                 <li>Ek-2 açığı: üst nüfusa göre NİP kademesinde eksik kalan kategoriler ve eksik alan (m²). Açık yoksa "bütün kategoriler üst nüfusa yetiyor" yazılır. Standardın nüfus grubu NİP &amp; DOP ya da Ek-2 Kıyas sayfasındaki <em>İlçe projeksiyon nüfusu</em> kutusundan, kutu boşsa planın nüfusundan seçilir.</li>
+                <li>Genel otopark: plandaki genel ve katlı otopark alanı, varsayıma dayalı tahmini ihtiyaç, araç sayısı ve kullanılan varsayımlar (bkz. aşağıdaki <em>Genel otopark</em>).</li>
             </ul>
+            <p>
+                <em>Genel otopark</em> satırı yasal bir standart değil, tahmindir. Otopark Yönetmeliği (Resmî Gazete 22.02.2018, 30340; son
+                değişikliğiyle) bölge ve genel otoparkların şehrin mevcut ve gelecekteki ihtiyaçlarına göre imar planlarıyla belirleneceğini söyler
+                (md. 3 ve md. 6), ama plan nüfusuna bağlı bir alan standardı vermez; Ek-1'deki otopark miktarları yapı ve parsel ölçeğindedir. MPYY
+                Ek-2'nin teknik altyapı standardı da "yol ve otopark hariç"tir. Bu yüzden ihtiyaç açık bir varsayımla bulunur: üst nüfus çarpı araç
+                sahipliği (varsayılan 1000 kişide 200 otomobil) çarpı genel otoparkta karşılanan pay (varsayılan yüzde 15) çarpı birim park alanı
+                (varsayılan 20 m²; Otopark Yönetmeliği md. 4'e göre binek otosu için manevra dahil en az 20 m²). İsterseniz ticaret ve merkez
+                alanlarının hektarı başına ek araç da eklenir (varsayılan 0, yani sayılmaz). Varsayılanlarla ihtiyaç kişi başına 0,6 m²'dir.
+                Varsayımları <kbd>Otopark varsayımları…</kbd> düğmesiyle değiştirin; değerler QGIS ayarlarında <code>pln3113_nip/otopark/</code> altında
+                saklanır. Plandaki otopark alanı adında "otopark" geçen fonksiyonlardır (Genel otopark alanı, Katlı otopark). Otopark NİP &amp; DOP
+                hesabına ve Ek-2 tablosuna girmez.
+            </p>
             <p>
                 Özet canlıdır. <kbd>Hesapla</kbd>'ya bir kez bastıktan sonra ada katmanları, Yolorta ya da yol platformu kaydedildikçe yeniden
                 hesaplanır; plan çizilirken nüfusun ve donatı açığının nasıl değiştiği izlenir. Hesap son kayıttan 3 saniye sonra ve yalnız Plan Çiz
@@ -2635,7 +2649,7 @@
                 <li>İç yollar ikinci derece yollar ve kavşak adalarıdır. Yol platformunun alanı, aksların uzunluğu ile genişliğinin çarpımıyla ağırlıklandırılarak yol tiplerine bölünür; birinci derece ve erişme kontrollü yolların payı girmez. Tipi boş akslar ikinci derece sayılır ve uyarılır.</li>
                 <li>Planlama birimi seçiliyken içinde konut adası olmayan bir birimin donatı ve yol payı hiçbir konuta dağıtılamaz; özet bu payı hektar olarak uyarır.</li>
             </ul>
-            <p>Rapor (Excel) çalışma kitabının üç sayfası vardır:</p>
+            <p>Rapor (Excel) çalışma kitabının dört sayfası vardır:</p>
             <table class="ref-table">
                 <thead>
                     <tr><th>Sayfa</th><th>İçerik</th></tr>
@@ -2644,6 +2658,7 @@
                     <tr><td><strong>Arazi kullanımı</strong></td><td>Her plan fonksiyonunun alanı (ha), plan içindeki payı (%) ve ada sayısı, yol platformu ayrı satırda; en altta toplam.</td></tr>
                     <tr><td><strong>Nüfus</strong></td><td>Her konut adası için alt ve üst yoğunluk, konut alanı, brüt yapı alanı, alt ve üst nüfus, yalnız konut alanı üzerinden alt ve üst nüfus, uyarı notu; en altta toplam.</td></tr>
                     <tr><td><strong>Ek-2 (NİP)</strong></td><td>NİP kademesinde her Ek-2 kategorisinin plandaki alanı, üst nüfusa göre ihtiyacı ve farkı (m²).</td></tr>
+                    <tr><td><strong>Otopark (varsayım)</strong></td><td>Plandaki genel otopark alanı, tahmini ihtiyaç, fark, araç sayısı, kişi başı ihtiyaç, kullanılan varsayımlar, mevzuat notu ve sayılan fonksiyonlar.</td></tr>
                 </tbody>
             </table>
             <p>QGIS'in Python ortamında <code>openpyxl</code> yoksa arazi kullanım tablosu noktalı virgülle ayrılmış bir CSV dosyasına yazılır.</p>
@@ -2767,10 +2782,28 @@
                     <tr><td>Kullanım ile yol kademesi</td><td>Kentsel çalışma alanı yalnız ikinci derece yola cephe veriyorsa not; eğitim alanı otoyola cephe veriyorsa uyarı, birinci derece yola veriyorsa not; konut otoyola cephe veriyorsa uyarı.</td><td>not / uyarı</td></tr>
                     <tr><td>Fonksiyonsuz ada</td><td>Plan fonksiyonu seçilmemiş ada.</td><td>uyarı</td></tr>
                     <tr><td>Numarasız ada</td><td><code>AdaNo</code> alanı boş ada.</td><td>not</td></tr>
+                    <tr><td>Yoğunluk değeri</td><td>Öznitelik tablosuna elle yazılan yoğunluk değerleri. Konut adasında <code>YogunlukDeger</code> kademesinin Ek-1e aralığının dışında, sıfır, eksi ya da sayı değil; kademesi ve değeri ikisi de boş (nüfus 0). Karma adada <code>KarmaKademe</code> ile <code>YogunlukDeger</code> uyuşmuyor, <code>KarmaKademe</code> geçersiz ya da ikisi de boş; <code>KonutPayi</code> yüzde olarak 0-100 aralığının dışında. Değeri boş konut adası (nüfus kademe aralığından) ve 0-1 arasında, oran gibi girilmiş <code>KonutPayi</code> not olarak bildirilir.</td><td>uyarı / not</td></tr>
+                    <tr><td>Lejant uyumu</td><td>Plan katmanlarının çizim stili resmî MPYY gösterimleriyle (Ek-1) aynı mı: lejantında karşılığı olmayan kullanım, rengi, taraması ya da sembolü resmî gösterimden farklı kullanım, katalogda olmayan fonksiyon adı ve resmî lejantı hiç kullanmayan katman.</td><td>uyarı / not</td></tr>
                 </tbody>
             </table>
             <p>
                 Kavşak adaları cephesiz, ince ya da numarasız sayılmaz. Eşikler QGIS ayarlarında <code>pln3113_nip/denetim/</code> altındadır.
+            </p>
+            <p>
+                Yoğunluk şeridi değerleri yazarken kademeyle zaten sınar; <em>Yoğunluk değeri</em> denetimi öznitelik tablosuna elle girilenleri bulur.
+                Ölçüt plan bilançosuyla aynıdır: kademe dışındaki değer bilançoda yine kullanılır ama uyarılır, 0 ya da boş değer girilmemiş sayılır,
+                <code>KonutPayi</code> yüzdedir (60 yazılırsa yüzde 60) ve 0-100 dışındaki değerde yüzde 30 varsayılır. Değeri boş konut adalarının
+                notu bir katmanda 25'ten çoksa tek satırda toplanır.
+            </p>
+            <p>
+                <em>Lejant uyumu</em> her kullanım için katmanın stilinin çizdiği sembolü, eklentinin <em>Resmî lejant stillerini bağla</em> ile kurduğu
+                resmî stilin sembolüyle karşılaştırır: sembol türü, sembol katmanları, tarama ve desen, dolgu ve kenar rengi. Renkte kanal başına 8'e
+                kadar fark sayılmaz (ayar <code>pln3113_nip/denetim/lejant_tolerans</code>); boyutlar plan ölçeğiyle değiştiği için karşılaştırılmaz.
+                Kullanımların yarısı ya da çoğu uyumsuzsa katman başına tek bulgu verilir. Bu bulgu varken bulgu listesinde <kbd>Resmî lejantı uygula</kbd>
+                görünür: bulgulu katmanlara resmî stili kurar ve planı yeniden denetler; katmanın kendi stili silinir. Hızlı çizimdeki katmanda sade
+                görünüm değil saklanan tam stil denetlenir ve düzeltilir. Resmî stil MPYY Studio eklentisi kuruluysa onun Ek-1e katalog düzeltmeleriyle
+                kurulur; planı Studio kuruluyken çizip Studio'suz bir QGIS'te denetlerseniz sınır ve doğal karakter gösterimleri farklı görünebilir.
+                Dosyadan okunan denetimde lejant denetlenmez, çünkü stil projededir.
             </p>
 
             <h4>Eski ağ uyarısı</h4>

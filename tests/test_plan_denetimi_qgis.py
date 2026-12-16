@@ -16,6 +16,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sys
@@ -137,6 +138,14 @@ def _fonksiyon(alan, fid, tur):
     adalara_fonksiyon_ver(_satir(tur)["fonksiyon"], hedefler=[(alan, [fid])])
 
 
+def _orta_deger(satir):
+    """Katalog satırındaki kademenin ortasında bir yoğunluk (yoğunluk değeri bulgusu çıkmasın)."""
+    from pln3113_nip.core.plan_bilancosu import kademe_slider_araligi
+    kod = next(iter(json.loads(satir["kosullar"]).values()))
+    alt, ust = kademe_slider_araligi(kod)
+    return round((alt + ust) / 2)
+
+
 def _temiz_plan(tmpdir, ad):
     """3 x 3 ızgara (4 ada) bütün adalar AcikYesilAlan ve numaralı. Dönüş: alan, çizgi, {konum: fid}."""
     from pln3113_nip.core.ada_no import numarala
@@ -208,7 +217,9 @@ def test_birlesik(tmpdir):
     eski = {f.id(): QgsGeometry(f.geometry()) for f in alan.getFeatures() if f.id() == ada["KD"]}
     kare = _kare(260, 260, 290, 290)
     alan.dataProvider().changeGeometryValues({ada["KD"]: eski[ada["KD"]].difference(kare)})
-    ic = _ekle(alan, kare, {"mpyy_tur": "GelismeKonut", "fonksiyon": _satir("GelismeKonut")["fonksiyon"], "AdaNo": "99"})
+    satir = _satir("GelismeKonut")
+    ic = _ekle(alan, kare, dict(json.loads(satir["kosullar"]), mpyy_tur="GelismeKonut", fonksiyon=satir["fonksiyon"],
+                                AdaNo="99", YogunlukDeger=_orta_deger(satir)))
     b = pd.plan_denetimi()
     c = _tur(b, pd.TUR_CEPHESIZ)
     _ok("yola ve ada kenarına değmeyen iç ada cephesiz (uyarı, Ada 99)", len(c) == 1 and c[0]["fidler"] == [ic]
@@ -389,6 +400,130 @@ def test_pencere(alan, fid, geom):
 
 
 # ---------------------------------------------------------------------------
+# Yoğunluk değeri (elle girilen YogunlukDeger, KarmaKademe, KonutPayi)
+# ---------------------------------------------------------------------------
+def test_yogunluk(tmpdir):
+    from pln3113_nip.core import plan_denetimi as pd
+    from pln3113_nip.tests.test_karma_yogunluk_qgis import KARMA, ORTA, ORTA_KOD, _plan
+
+    print("Yoğunluk değeri: elle girilen değerler")
+    yerlesim = {(0, 0): (ORTA, None), (0, 1): (ORTA, None), (0, 2): (ORTA, None), (1, 1): (KARMA, None),
+                (2, 1): (KARMA, None)}
+    alan, _cizgi, m = _plan(tmpdir, "yogunluk", yerlesim)
+    disinda, icinde, sifir, karma_a, karma_b = (m[k].id() for k in ((0, 0), (0, 1), (0, 2), (1, 1), (2, 1)))
+    _yaz(alan, disinda, {"YogunlukDeger": 300.0})
+    _yaz(alan, icinde, {"YogunlukDeger": 200.0})
+    _yaz(alan, sifir, {"YogunlukDeger": 0.0})
+    _yaz(alan, karma_a, {"KarmaKademe": ORTA_KOD, "YogunlukDeger": 300.0, "KonutPayi": 0.6})
+    _yaz(alan, karma_b, {"KonutPayi": 150.0})
+    haric = set(pd.TURLER) - {pd.TUR_YOGUNLUK}
+    b = pd.plan_denetimi(haric=haric)
+    ada = {}
+    for x in b:
+        for fid in x["fidler"]:
+            ada.setdefault(fid, []).append(x["seviye"])
+    _ok("yalnız yoğunluk değeri bulguları", {x["tur"] for x in b} == {pd.TUR_YOGUNLUK}, str(_ozet(b)))
+    _ok("konut adasında kademe dışı değer (300, orta kademe) uyarı; ada, değer ve aralık metinde",
+        ada.get(disinda) == ["uyari"] and any(f"nesne no {disinda}" in x["aciklama"] and "300 kişi/ha" in x["aciklama"]
+                                              and "121–250" in x["aciklama"] for x in b), str(_ozet(b)))
+    _ok("aralıktaki değer (200) bulgu vermez", icinde not in ada, str(ada))
+    _ok("sıfır değer uyarı (girilmemiş sayılır; ayrıca 'boş' notu verilmez)", ada.get(sifir) == ["uyari"], str(ada))
+    _ok("karma adada KarmaKademe (orta) ile 300 uyuşmuyor (uyarı), KonutPayi 0,6 oran gibi (not)",
+        sorted(ada.get(karma_a, [])) == ["not", "uyari"], str(ada))
+    _ok("karma adada yoğunluk ve kademe yok (uyarı), KonutPayi 150 aralık dışı (uyarı)",
+        ada.get(karma_b) == ["uyari", "uyari"], str(ada))
+    _ok("bulgular nesne geometrisini taşır (yaklaşma ve seçim)",
+        all(x["geometri"] is not None and x["katman_id"] == alan.id() for x in b))
+    # Düzeltince bulgu kalkar
+    _yaz(alan, disinda, {"YogunlukDeger": 240.0})
+    _yaz(alan, sifir, {"YogunlukDeger": 130.0})
+    _yaz(alan, karma_a, {"YogunlukDeger": 200.0, "KonutPayi": 60.0})
+    _yaz(alan, karma_b, {"KarmaKademe": ORTA_KOD, "KonutPayi": 40.0})
+    b = pd.plan_denetimi(haric=haric)
+    _ok("değerler düzeltilince yoğunluk bulgusu kalmaz", b == [], str(_ozet(b)))
+    QgsProject.instance().clear()
+
+
+# ---------------------------------------------------------------------------
+# Lejant uyumu (resmî MPYY gösterimleri)
+# ---------------------------------------------------------------------------
+def _sembol_degistir(katman, tur, renk=None, opaklik=None):
+    """Katmanın kural tabanlı stilinde ``tur`` türünün sembollerinde düz dolgu ve çizgileri ``renk``, sembolü
+    ``opaklik`` yapar."""
+    from qgis.PyQt.QtGui import QColor
+    r = katman.renderer().clone()
+    for kural in r.rootRule().descendants():
+        ust = kural.parent().filterExpression() if kural.parent() is not None else ""
+        if kural.symbol() is None or f"'{tur}'" not in (ust or "") + (kural.filterExpression() or ""):
+            continue
+        if opaklik is not None:
+            kural.symbol().setOpacity(opaklik)
+        for i in range(kural.symbol().symbolLayerCount()):
+            sl = kural.symbol().symbolLayer(i)
+            if renk is not None and sl.layerType() in ("SimpleFill", "SimpleLine"):
+                sl.setColor(QColor(renk))
+    katman.setRenderer(r)
+
+
+def test_lejant(tmpdir):
+    from qgis.core import QgsSingleSymbolRenderer, QgsFillSymbol
+    from qgis.gui import QgsMapCanvas
+    from pln3113_nip.core import hizli_cizim
+    from pln3113_nip.core import lejant_denetimi as ld
+    from pln3113_nip.core import plan_denetimi as pd
+    from pln3113_nip.maptools.denetim_penceresi import DenetimPenceresi
+
+    print("Lejant uyumu: birleşik şema")
+    alan, cizgi, ada = _temiz_plan(tmpdir, "lejant")
+    _ok("resmî stilli planda lejant bulgusu yok", ld.lejant_denetimi() == [], str(_ozet(ld.lejant_denetimi())))
+    _sembol_degistir(alan, "AcikYesilAlan", opaklik=0.5)
+    b = ld.lejant_denetimi()
+    _ok("açık yeşil alanın opaklığı değişince 'resmî gösterimden farklı' (4 ada, opaklık metinde)",
+        len(b) == 1 and sorted(b[0]["fidler"]) == sorted(ada.values()) and "opaklık %50 (resmî %100)" in b[0]["aciklama"]
+        and b[0]["seviye"] == "uyari", str(_ozet(b)))
+    _sembol_degistir(alan, "AcikYesilAlan", opaklik=1.0)
+    _sembol_degistir(alan, "DigerYolNesneleri", renk="#ff0000")
+    b = ld.lejant_denetimi()
+    _ok("yol platformunun rengi değişince bulgu: renk ve resmî renk metinde",
+        b and all("#ff0000" in x["aciklama"] and "resmî #" in x["aciklama"] for x in b)
+        and not set(ada.values()) & {fid for x in b for fid in x["fidler"]}, str(_ozet(b)))
+    _ok("plan denetimi lejant bulgularını taşır", [x["tur"] for x in pd.plan_denetimi()].count(pd.TUR_LEJANT) == len(b),
+        str(_ozet(pd.plan_denetimi())))
+    tuval = QgsMapCanvas()
+    pencere = DenetimPenceresi({"bulgular": pd.plan_denetimi()}, tuval, yeniden=lambda: {"bulgular": pd.plan_denetimi()})
+    _ok("pencerede 'Resmî lejantı uygula' görünür", not pencere.lejant_dugmesi.isHidden()
+        and pencere.lejant_katmanlari() == [alan])
+    _ok("düğme resmî stili kurar, yeniden denetimde lejant bulgusu kalmaz",
+        pencere.resmi_lejanti_uygula() == 1 and not [x for x in pencere.bulgular if x["tur"] == pd.TUR_LEJANT]
+        and pencere.lejant_dugmesi.isHidden(), str(_ozet(pencere.bulgular)))
+    pencere.close()
+
+    _yaz(alan, ada["GB"], {"fonksiyon": "UYDURMA FONKSİYON"})
+    b = ld.lejant_denetimi()
+    _ok("katalogda olmayan fonksiyon adı 'Bilinmeyen fonksiyon' uyarısı", any(
+        "Bilinmeyen fonksiyon 'UYDURMA FONKSİYON'" in x["aciklama"] and x["fidler"] == [ada["GB"]] for x in b),
+        str(_ozet(b)))
+    _yaz(alan, ada["GB"], {"fonksiyon": _satir("AcikYesilAlan")["fonksiyon"]})
+
+    alan.setRenderer(QgsSingleSymbolRenderer(QgsFillSymbol.createSimple({"color": "200,200,200,255"})))
+    b = ld.lejant_denetimi()
+    _ok("tek sembollü stil: katman başına tek 'resmî MPYY lejantını kullanmıyor' uyarısı",
+        len(b) == 1 and "resmî MPYY lejantını kullanmıyor" in b[0]["aciklama"] and set(ada.values()) <= set(b[0]["fidler"]),
+        str(_ozet(b)))
+    _ok("resmi_lejanti_uygula kurar, bulgu kalmaz", ld.resmi_lejanti_uygula([alan]) == 1 and ld.lejant_denetimi() == [],
+        str(_ozet(ld.lejant_denetimi())))
+
+    print("Lejant uyumu: hızlı çizim")
+    hizli_cizim.katmana_uygula(alan)
+    _ok("hızlı çizimde sade stil değil saklanan tam stil denetlenir (bulgu yok)",
+        hizli_cizim.acik_mi(alan) and ld.lejant_denetimi() == [], str(_ozet(ld.lejant_denetimi())))
+    hizli_cizim.katmani_geri_al(alan)
+    _ok("dosyadan okunan denetimde (gpkg_modu) lejant denetlenmez",
+        pd.plan_denetimi(gpkg_modu=True, haric=set(pd.TURLER) - {pd.TUR_LEJANT}) == [])
+    QgsProject.instance().clear()
+
+
+# ---------------------------------------------------------------------------
 # Resmî şema
 # ---------------------------------------------------------------------------
 def test_resmi(tmpdir):
@@ -432,6 +567,27 @@ def test_resmi(tmpdir):
     _ok("ara katman numaralanınca (AdaNo alanı) numarasız ada bulgusu kalmaz",
         all(n not in (None, "") for n in nolar) and not [x for x in b if x["tur"] == pd.TUR_NUMARASIZ],
         f"{nolar} {_ozet(b)}")
+    from pln3113_nip.core import lejant_denetimi as ld
+    _ok("resmî şemada SLD stilli katmanlarda lejant bulgusu yok", ld.lejant_denetimi() == [],
+        str(_ozet(ld.lejant_denetimi())))
+    platform = find_mpyy_layer("DigerYolNesneleri", project)
+    r = platform.renderer().clone()
+    from qgis.core import QgsRenderContext
+    ctx = QgsRenderContext()
+    r.startRender(ctx, platform.fields())
+    ornek = next(platform.getFeatures())
+    anahtar = next(iter(r.legendKeysForFeature(ornek, ctx)))
+    r.stopRender(ctx)
+    for ust in [r.rootRule()] + list(r.rootRule().descendants()):
+        for c in list(ust.children()):
+            if c.ruleKey() == anahtar:
+                ust.removeChild(c)
+    platform.setRenderer(r)
+    b = ld.lejant_denetimi()
+    _ok("resmî şemada kuralı silinen platform türü 'lejantında yok' uyarısı",
+        len(b) == 1 and "lejantında yok" in b[0]["aciklama"] and ornek.id() in b[0]["fidler"], str(_ozet(b)))
+    _ok("resmî lejantı uygula SLD stilini geri kurar", ld.resmi_lejanti_uygula([platform]) == 1
+        and ld.lejant_denetimi() == [], str(_ozet(ld.lejant_denetimi())))
     project.clear()
 
 
@@ -439,6 +595,8 @@ def run_all(tmpdir):
     test_saf()
     test_birlesik(tmpdir)
     test_resmi(tmpdir)
+    test_yogunluk(tmpdir)
+    test_lejant(tmpdir)
     passed = sum(_RESULTS)
     print(f"\n{passed}/{len(_RESULTS)} passed")
     return passed == len(_RESULTS)

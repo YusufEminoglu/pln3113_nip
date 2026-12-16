@@ -401,9 +401,16 @@ def test_plan_bilancosu(tmpdir):
     wb = openpyxl.load_workbook(yol)
     nufus = wb["Nüfus"]
     sutun = [c.value for c in nufus[1]].index("Üst nüfus") + 1  # sütun sırası değişebilir (Konut payı eklendi)
-    _ok("plan raporu Excel: arazi kullanımı, nüfus, Ek-2 sayfaları; nüfus toplamı bilançoyla aynı",
-        wb.sheetnames == ["Arazi kullanımı", "Nüfus", "Ek-2 (NİP)"]
+    _ok("plan raporu Excel: arazi kullanımı, nüfus, Ek-2 ve otopark sayfaları; nüfus toplamı bilançoyla aynı",
+        wb.sheetnames == ["Arazi kullanımı", "Nüfus", "Ek-2 (NİP)", "Otopark (varsayım)"]
         and nufus.cell(nufus.max_row, sutun).value == round(b.ust_nufus), str(wb.sheetnames))
+    from pln3113_nip.core.plan_bilancosu import otopark_ozeti
+    oto = {r[0]: r[1] for r in wb["Otopark (varsayım)"].iter_rows(values_only=True) if r and r[0]}
+    oz = otopark_ozeti(b)
+    _ok("otopark sayfası: planda otopark yok, ihtiyaç üst nüfus x 200/1000 x %15 x 20 m²",
+        oto["Plandaki otopark alanı"] == 0 and oto["Tahmini ihtiyaç"] == round(b.ust_nufus * 0.2 * 0.15 * 20)
+        and oto["Tahmini ihtiyaç"] == round(oz["ihtiyac_m2"]) and "yasal gereklilik değildir" in oto["Kaynak ve not"],
+        str(oto))
 
 
 def test_panel_bilanco():
@@ -422,6 +429,17 @@ def test_panel_bilanco():
         ust = f"{beklenen.ust_nufus:,.0f}".replace(",", ".")
         _ok("Hesapla: konut ve brüt alan, alt-üst nüfus, Ek-2 açığı", ust in metin and "brüt yapı alanı" in metin
             and "Ek-2" in metin, metin[:160])
+        _ok("özette genel otopark satırı varsayımıyla ve 'yasal standart değil' notuyla",
+            "Genel otopark: planda" in metin and "yasal standart değil" in metin and "200 otomobil/1000 kişi" in metin,
+            metin[-260:])
+        dock.btn_otopark_varsayim.click()
+        pencere = getattr(dock, "_otopark_penceresi", None)
+        from qgis.PyQt.QtWidgets import QDoubleSpinBox
+        kutular = pencere.findChildren(QDoubleSpinBox) if pencere is not None else []
+        _ok("Otopark varsayımları penceresi dört kutuyla, varsayılan değerler ve ipuçlarıyla kurulur",
+            len(kutular) == 4 and sorted(k.value() for k in kutular) == [0.0, 15.0, 20.0, 200.0]
+            and all(k.toolTip() for k in kutular), str([k.value() for k in kutular]))
+        pencere.close()
         from qgis.PyQt.QtWidgets import QAbstractButton
         dugme = next(d for d in dock.findChildren(QAbstractButton) if d.property("ek2_senaryo") == "revizyon")
         dugme.click()
