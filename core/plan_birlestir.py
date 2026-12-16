@@ -205,19 +205,18 @@ def yeniden_adlandirilmis_tablolar(gpkg: str, tablolar: list) -> dict:
             tip = geom.get(t.lower())
             if not tip:
                 continue
-            sutunlar = {r[1] for r in con.execute(f'PRAGMA table_info("{t}")').fetchall()}
+            sutunlar = {r[0] for r in con.execute("SELECT name FROM pragma_table_info(?)", (t,)).fetchall()}
             for beklenen, (gtip, imza) in YENIDEN_AD_IMZALARI.items():
                 if beklenen in tablolar or gtip not in tip or not imza <= sutunlar:
                     continue
                 if beklenen == "pln_kavsak_cozumu" and "fonksiyon" in sutunlar:
                     continue
-                if gtip == "POINT" and beklenen == "nip_nokta" and "POLYGON" in tip:
-                    continue
-                satir = con.execute(f'SELECT count(*) FROM "{t}"').fetchone()[0]
-                adaylar.setdefault(beklenen, []).append((satir, t))
+                adaylar.setdefault(beklenen, []).append(t)
     finally:
         con.close()
-    return {b: max(a)[1] for b, a in adaylar.items()}
+    # birden çok aday: en çok nesnesi olan (satır sayısı QGIS'ten; tablo adı SQL'e yazılmaz)
+    return {b: max(a, key=lambda t: _stilsiz(f"{gpkg}|layername={t}", t).featureCount()) if len(a) > 1 else a[0]
+            for b, a in adaylar.items()}
 
 
 def _stilsiz(uri: str, ad: str) -> QgsVectorLayer:
@@ -374,7 +373,8 @@ def _birlesik_imzasi(gpkg: str, tablo: str) -> bool:
     from pathlib import Path
     con = sqlite3.connect(f"{Path(gpkg).resolve().as_uri()}?mode=ro", uri=True, timeout=5)
     try:
-        return {"fonksiyon", "mpyy_tur"} <= {r[1] for r in con.execute(f'PRAGMA table_info("{tablo}")').fetchall()}
+        return {"fonksiyon", "mpyy_tur"} <= {r[0] for r in con.execute("SELECT name FROM pragma_table_info(?)",
+                                                                      (tablo,)).fetchall()}
     except sqlite3.Error:
         return False
     finally:
