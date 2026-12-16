@@ -205,6 +205,20 @@ def test_sinir_otomatik(tmpdir):
             and abs(s.sinir_alani_m2 - beklenen.sinir_alani_m2) < 1.0
             and abs(dict(s.alanlar)["ANAOKULU"] - 1000.0) < 15.0,
             str(s.alanlar))
+        # Plan farkı düğmesi (1.21.0-1.24.0 arası sınır kutusu katman kutusu sanılıp AttributeError veriyordu)
+        from unittest import mock
+        g["meri"]["katman"].setLayer(plan)
+        pump(0.2)
+        uyarilar, once = [], set(proje.mapLayers())
+        with mock.patch("pln3113_nip.dock.QMessageBox.warning", side_effect=lambda *a, **k: uyarilar.append(a[2])),                 mock.patch("pln3113_nip.dock.QFileDialog.getSaveFileName", return_value=("", "")):
+            dock._on_ek2_fark()
+        yeni = [proje.mapLayer(i) for i in set(proje.mapLayers()) - once]
+        _ok("Plan farkı: plan onama sınırı (plandan) seçiliyken hata vermez, katman ekler, karşılaştırılan alan "
+            "sınırla kırpılır (3,6 yerine 3,5 ha)",
+            not uyarilar and len(yeni) == 1 and "karşılaştırılan alan 3,50 ha" in dock.lbl_ek2_durum.text(),
+            f"{uyarilar} {dock.lbl_ek2_durum.text()}")
+        for lyr in yeni:
+            proje.removeMapLayer(lyr.id())
         calisma = ekle(_sinir_katmani("Çalışma alanı sınırı", _kare(-200, -200, 900, 900)))
         pump(0.3)
         _ok("'Çalışma alanı sınırı' katmanı eklenince fiziki onu seçer, ipucu kalkar; revizyon ve meri değişmez",

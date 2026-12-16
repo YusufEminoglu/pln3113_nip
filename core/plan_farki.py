@@ -49,7 +49,9 @@ def _ad(v) -> str:
 
 def plan_farki(meri, meri_sutun: str, revizyon, rev_sutun: str, sinir_katmani=None, project=None,
                en_az_m2: float = 1.0) -> Fark:
-    """İki kullanım katmanının farkı. Katmanlar farklı KRS'de olabilir (revizyonunkine dönüştürülür)."""
+    """İki kullanım katmanının farkı. Katmanlar farklı KRS'de olabilir (revizyonunkine dönüştürülür).
+
+    ``sinir_katmani``: poligon katmanı ya da revizyonun KRS'inde ``QgsGeometry`` (plan onama sınırı); None: kesilmez."""
     from qgis.core import (QgsCoordinateTransform, QgsDistanceArea, QgsFeatureRequest, QgsGeometry, QgsProject,
                            QgsSpatialIndex)
     project = project or QgsProject.instance()
@@ -79,7 +81,9 @@ def plan_farki(meri, meri_sutun: str, revizyon, rev_sutun: str, sinir_katmani=No
         return out
 
     sinir = None
-    if sinir_katmani is not None:
+    if isinstance(sinir_katmani, QgsGeometry):  # plan onama sınırı geometrisi (revizyonun KRS'inde)
+        sinir = QgsGeometry(sinir_katmani).makeValid() if not sinir_katmani.isEmpty() else None
+    elif sinir_katmani is not None:
         don = QgsCoordinateTransform(sinir_katmani.crs(), krs, project)
         parcalar = []
         for f in sinir_katmani.getFeatures():

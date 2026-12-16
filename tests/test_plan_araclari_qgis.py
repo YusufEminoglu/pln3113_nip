@@ -527,6 +527,11 @@ def test_plan_farki(tmpdir):
         and abs(g.get(("TARIM", "PARK"), 0) - 5000) < 20 and abs(g.get((BOS, "PARK"), 0) - 5000) < 20, str(g))
     _ok("değişen alan 1,5 ha; kullanım farkı tarım -1 ha", abs(fark.degisen_m2 - 15000) < 50
         and any(a == "TARIM" and abs(d + 10000) < 30 for a, _m, _r, d in fark.kullanim_farki()))
+    kesik = plan_farki(meri, "kullanim", rev, "kullanim",
+                       QgsGeometry.fromRect(QgsRectangle(X, Y, X + 125, Y + 100)))
+    _ok("sınır geometri olarak verilebilir (plan onama sınırı): x 125'te kesilir, değişen 0,25 ha",
+        abs(kesik.degisen_m2 - 2500) < 20 and abs(kesik.toplam_m2 - 12500) < 50,
+        f"{kesik.degisen_m2:.0f} {kesik.toplam_m2:.0f}")
     k = fark_katmani(fark, rev.crs())
     _ok("değişiklik katmanı: 3 değişen parça, geçişe göre kategorili", k.featureCount() == 3
         and len(k.renderer().categories()) == 3, str(k.featureCount()))

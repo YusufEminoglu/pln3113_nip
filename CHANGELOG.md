@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Yayımlanmadı]
+
+### Düzeltildi
+- **Ek-2 Kıyas "Plan farkı" (meri - revizyon karşılaştırması) düğmesi hata veriyordu (`dock.py`, `core/plan_farki.py`):** 1.21.0'da sekmelerin sınır kutusu katman kutusundan seçim kutusuna (plandan / katman / sınır yok) dönünce düğme hâlâ `currentLayer()` çağırıyor, `'QComboBox' object has no attribute 'currentLayer'` hatasıyla hiçbir şey yapmıyordu. Düğme artık Ek-2 hesabıyla aynı sınırı kullanır (`_ek2_sinir_degeri`): plan onama sınırı plandan, seçilen katman ya da sınır yok. `plan_farki` sınırı katman ya da `QgsGeometry` olarak alır.
+
+### Test
+- `test_ek2_kiyas_qgis`: Plan farkı düğmesi plan onama sınırı (plandan) seçiliyken uyarısız çalışır, katman ekler, alan sınırla kırpılır. `test_plan_araclari_qgis`: `plan_farki` geometri sınırı.
+
 ## [1.24.0] - 2026-12-16
 
 ### Eklendi

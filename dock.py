@@ -3631,8 +3631,10 @@ class TireNipDockWidget(QDockWidget):
             QMessageBox.warning(self, "Plan farkı", "Meri plan ve revizyon planı katmanlarını seçin.")
             return
         try:
+            # sınır kutusu katman değil seçim kutusudur (plandan / katman / yok): Ek-2 hesabıyla aynı sınır
+            sinir, _ad = self._ek2_sinir_degeri(rev, rev["katman"].currentLayer())
             fark = plan_farki(meri["katman"].currentLayer(), meri["sutun"].currentField(),
-                              rev["katman"].currentLayer(), rev["sutun"].currentField(), rev["sinir"].currentLayer())
+                              rev["katman"].currentLayer(), rev["sutun"].currentField(), sinir)
         except Exception as exc:  # öğrenciye açık mesaj
             QMessageBox.warning(self, "Plan farkı", str(exc))
             return
