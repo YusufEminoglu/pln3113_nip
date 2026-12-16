@@ -41,7 +41,8 @@ NUFUS_KIPLERI = ("ust", "alt", "orta")
 GRUP_ADI = "Donatı erişimi"
 HIZMET_YONTEMI_ANAHTARI = f"{AYAR_KOKU}/hizmet_yontemi"
 HIZMET_TAMPONU_ANAHTARI = f"{AYAR_KOKU}/hizmet_tamponu_m"
-VARSAYILAN_HIZMET_YONTEMI = 1   # içbükey zarf: İrdeleme varsayılanıyla aynı (0 yol tamponu, 2 dışbükey zarf)
+YOLDAN_TASMA_ANAHTARI = f"{AYAR_KOKU}/yoldan_tasma_m"
+VARSAYILAN_HIZMET_YONTEMI = 3   # ağ ızgarası (Valhalla): İrdeleme varsayılanıyla aynı (0 yol tamponu, 1 içbükey, 2 dışbükey zarf)
 
 # Ek-2 kategorisi -> (erişim kategorisi anahtarı, görünen ad)
 KATEGORILER = (
@@ -121,8 +122,8 @@ def mesafeleri_yaz(mesafeler: dict, ayarlar=None) -> None:
 
 
 def hizmet_ayari_oku(ayarlar=None) -> tuple:
-    """(yöntem, tampon m): erişim alanı poligonu yöntemi (0 yol tamponu, 1 içbükey, 2 dışbükey zarf) ve yol tamponu
-    genişliği; QgsSettings'te saklıdır, geçersiz ya da boşsa İrdeleme varsayılanı (içbükey zarf, 35 m)."""
+    """(yöntem, tampon m): erişim alanı poligonu yöntemi (0 yol tamponu, 1 içbükey, 2 dışbükey zarf, 3 ağ ızgarası) ve
+    yol tamponu genişliği; QgsSettings'te saklıdır, geçersiz ya da boşsa İrdeleme varsayılanı (ağ ızgarası, 35 m)."""
     from .hizmet_alani import TAMPON_M
     if ayarlar is None:
         from qgis.core import QgsSettings
@@ -131,7 +132,7 @@ def hizmet_ayari_oku(ayarlar=None) -> tuple:
         yontem = int(ayarlar.value(HIZMET_YONTEMI_ANAHTARI, VARSAYILAN_HIZMET_YONTEMI))
     except (TypeError, ValueError):
         yontem = VARSAYILAN_HIZMET_YONTEMI
-    if yontem not in (0, 1, 2):
+    if yontem not in (0, 1, 2, 3):
         yontem = VARSAYILAN_HIZMET_YONTEMI
     try:
         tampon = float(ayarlar.value(HIZMET_TAMPONU_ANAHTARI, TAMPON_M))
@@ -146,6 +147,26 @@ def hizmet_ayari_yaz(yontem: int, tampon_m: float, ayarlar=None) -> None:
         ayarlar = QgsSettings()
     ayarlar.setValue(HIZMET_YONTEMI_ANAHTARI, int(yontem))
     ayarlar.setValue(HIZMET_TAMPONU_ANAHTARI, float(tampon_m))
+
+
+def yoldan_tasma_oku(ayarlar=None) -> float:
+    """Ağ ızgarasında yoldan taşma payı (m): QgsSettings'te saklıdır; geçersiz ya da aralık dışıysa 50 m (5 ile 300 arası)."""
+    from .hizmet_alani import ERISIM_M
+    if ayarlar is None:
+        from qgis.core import QgsSettings
+        ayarlar = QgsSettings()
+    try:
+        v = float(ayarlar.value(YOLDAN_TASMA_ANAHTARI, ERISIM_M))
+    except (TypeError, ValueError):
+        return ERISIM_M
+    return v if 5.0 <= v <= 300.0 else ERISIM_M
+
+
+def yoldan_tasma_yaz(tasma_m: float, ayarlar=None) -> None:
+    if ayarlar is None:
+        from qgis.core import QgsSettings
+        ayarlar = QgsSettings()
+    ayarlar.setValue(YOLDAN_TASMA_ANAHTARI, float(tasma_m))
 
 
 def tesis_mesafe_anahtari(kategori: str, alt: str | None) -> str:
@@ -222,6 +243,7 @@ class ErisimSonucu:
     olcek: float = 1.0
     hizmet_yontemi: int = VARSAYILAN_HIZMET_YONTEMI
     tampon_m: float = 35.0
+    yoldan_tasma_m: float = 50.0
 
     def kategori(self, anahtar: str):
         return next((k for k in self.kategoriler if k.anahtar == anahtar), None)
@@ -442,7 +464,8 @@ def _medyan(degerler: list) -> float:
 
 def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "ust", bilanco=None,
                    eslesmeler: dict | None = None, grup_nufusu: int | None = None, hizmet_yontemi: int | None = None,
-                   tampon_m: float | None = None) -> ErisimSonucu:
+                   tampon_m: float | None = None, yoldan_tasma_m: float | None = None,
+                   cephe_giris_adimi_m: float | None = None) -> ErisimSonucu:
     """Konut adalarının donatı kategorilerine yaya erişimi ve 2SFCA sunum endeksi.
 
     ``mesafeler``: anahtar -> m (verilmeyenler QgsSettings ya da varsayılan; anahtarlar ``MESAFELER``).
@@ -451,9 +474,12 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
     ``eslesmeler``: Ek-2 kıyasındaki elle eşleşmeler (fonksiyon -> (kategori, alt) ya da None).
     ``grup_nufusu``: Ek-2 standardının nüfus grubunu seçen ilçe projeksiyon nüfusu (karar K4); verilmezse
     projede saklanan değer (NİP & DOP ve Ek-2 Kıyas'taki kutu), o da yoksa planın üst nüfusu (uyarıyla).
-    Nüfus kipi grubu değiştirmez. ``hizmet_yontemi`` (0 yol tamponu, 1 içbükey, 2 dışbükey zarf) ve ``tampon_m``:
+    Nüfus kipi grubu değiştirmez. ``hizmet_yontemi`` (0 yol tamponu, 1 içbükey, 2 dışbükey zarf, 3 ağ ızgarası) ve ``tampon_m``:
     ``erisim_katmanlari``ndaki hizmet alanı poligonları (Ağ sayfası 4. İzokron aracıyla aynı; verilmezse
-    QgsSettings, o da yoksa İrdeleme gibi içbükey zarf).
+    QgsSettings, o da yoksa İrdeleme gibi ağ ızgarası). ``yoldan_tasma_m``: ağ ızgarasında yoldan taşma payı (verilmezse
+    QgsSettings, o da yoksa 50 m). ``cephe_giris_adimi_m``: donatı cephesindeki giriş aralığı (varsayılan 20 m; 0: yalnız
+    klasik ön cephe noktası). Donatı tarafı hesapların hepsi (konutun en yakın donatıya mesafesi, 2SFCA, hizmet alanı
+    katmanları) donatının bütün cephe girişlerini çok kaynaklı başlangıç sayar; konut adası tek ön cephe noktasıdır.
     Hata: ErisimHatasi (ada katmanı ya da yürünebilir yol yok, KRS metrik değil)."""
     from qgis.core import QgsCoordinateTransform, QgsGeometry, QgsProject
 
@@ -471,8 +497,14 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
     kayitli_yontem, kayitli_tampon = hizmet_ayari_oku()
     hizmet_yontemi = kayitli_yontem if hizmet_yontemi is None else int(hizmet_yontemi)
     tampon_m = kayitli_tampon if tampon_m is None else float(tampon_m)
-    if hizmet_yontemi not in (0, 1, 2):
-        raise ValueError(f"hizmet_yontemi 0 (yol tamponu), 1 (içbükey zarf) ya da 2 (dışbükey zarf) olmalı: {hizmet_yontemi!r}")
+    yoldan_tasma_m = yoldan_tasma_oku() if yoldan_tasma_m is None else float(yoldan_tasma_m)
+    if not 5.0 <= yoldan_tasma_m <= 300.0:
+        raise ValueError(f"yoldan_tasma_m 5 ile 300 m arasında olmalı: {yoldan_tasma_m:g}")
+    from .on_cephe import GIRIS_ADIMI_M
+    giris_adimi = GIRIS_ADIMI_M if cephe_giris_adimi_m is None else max(0.0, float(cephe_giris_adimi_m))
+    if hizmet_yontemi not in (0, 1, 2, 3):
+        raise ValueError("hizmet_yontemi 0 (yol tamponu), 1 (içbükey zarf), 2 (dışbükey zarf) ya da 3 (ağ ızgarası) "
+                         f"olmalı: {hizmet_yontemi!r}")
     project = project or QgsProject.instance()
     katmanlar = pa.ada_katmanlari(project)
     if not katmanlar:
@@ -560,7 +592,7 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
     import numpy as np
 
     from .hizmet_alani import YayaGrafi
-    from .on_cephe import ON_CEPHE_AZAMI_M, on_cephe_bul
+    from .on_cephe import ON_CEPHE_AZAMI_M, cephe_girisleri_toplu, giris_erisimi, on_cephe_bul
     yol_raporu = {}
     akslar = yurunebilir_akslar(yolorta, project, yol_raporu)
     try:
@@ -573,6 +605,7 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
         sonuc.uyarilar.append("Yol ağı hesaptan önce hazırlandı (plan veritabanı değişmedi): " + duzeltme + ".")
     sonuc.dugum, sonuc.kenar = ag.graf.num_nodes, ag.graf.num_edges
     sonuc.ag, sonuc.olcek, sonuc.hizmet_yontemi, sonuc.tampon_m = ag, olcek, hizmet_yontemi, tampon_m
+    sonuc.yoldan_tasma_m = yoldan_tasma_m
     sonuc.tesisler = tesisler
     tum_tesis = [t for liste in tesisler.values() for t in liste]
     on_cepheler = on_cephe_bul([a.geometri for a in adalar] + [t["geometri"] for t in tum_tesis], ag.index, olcek,
@@ -583,7 +616,15 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
         a.kapi_m = oc.mesafe / olcek if oc is not None else math.inf
     for t, oc in zip(tum_tesis, on_cepheler[len(adalar):]):
         t["on_cephe"] = oc
+        t["girisler"] = [oc] if oc is not None else []
         t["erisim"] = oc.erisim() if oc is not None else []
+    if tum_tesis and giris_adimi > 0:
+        # donatı: yola bakan bütün cephe çok kaynaklı başlangıçtır (klasik ön cephe noktası ilk giriş)
+        for t, gl in zip(tum_tesis, cephe_girisleri_toplu(
+                [t["geometri"] for t in tum_tesis], ag.index, olcek, giris_adimi, ON_CEPHE_AZAMI_M,
+                ana=[t["on_cephe"] for t in tum_tesis])):
+            t["girisler"] = gl
+            t["erisim"] = giris_erisimi(gl)
     hedefler = [a.erisim[0] if a.erisim else None for a in adalar]
 
     # Ek-2 nüfus grubu (EK-2 Açıklama 1, karar K4): NİP & DOP, Ek-2 Kıyas ve plan bilançosuyla aynı girdi
@@ -741,12 +782,13 @@ def erisim_katmanlari(sonuc: ErisimSonucu, krs=None, kategori: str | None = None
     if sonuc.ag is None:
         return katmanlar
     don = QgsCoordinateTransform(sonuc.krs, krs, QgsProject.instance()) if krs != sonuc.krs else None
-    baglam = ir._HizmetBaglami(sonuc.ag, sonuc.olcek, sonuc.krs, sonuc.hizmet_yontemi, sonuc.tampon_m)
+    baglam = ir._HizmetBaglami(sonuc.ag, sonuc.olcek, sonuc.krs, sonuc.hizmet_yontemi, sonuc.tampon_m,
+                               sonuc.yoldan_tasma_m)
     for k in sonuc.kategoriler:
         if kategori is not None and k.anahtar != kategori:
             continue
         tesisler = [ir._Tesis(t["anahtar"], t["fonksiyon"], t["ada_no"], t["arz"], t["geometri"], t["ek2"], t["alt"],
-                              k.anahtar, t["mesafe_anahtari"], t["on_cephe"], t["erisim"])
+                              k.anahtar, t["mesafe_anahtari"], t["on_cephe"], t["erisim"], t.get("girisler", []))
                     for t in sonuc.tesisler.get(k.anahtar, [])]
         if not tesisler:
             continue
@@ -794,6 +836,6 @@ def projeye_ekle(katmanlar: list, grup_adi: str = GRUP_ADI):
     return grup
 
 
-__all__ = ["erisim_hesapla", "erisim_katmanlari", "eksik_adalar_katmani", "hizmet_ayari_oku", "hizmet_ayari_yaz", "rapor_satirlari", "projeye_ekle", "mesafeleri_oku",
+__all__ = ["erisim_hesapla", "erisim_katmanlari", "eksik_adalar_katmani", "hizmet_ayari_oku", "hizmet_ayari_yaz", "yoldan_tasma_oku", "yoldan_tasma_yaz", "rapor_satirlari", "projeye_ekle", "mesafeleri_oku",
            "mesafeleri_yaz", "varsayilan_mesafeler", "MESAFELER", "KAYNAKLAR", "RAPOR_BASLIKLARI",
            "ErisimHatasi", "ErisimSonucu", "KategoriSonucu", "KonutErisimi", "YayaAgi"]

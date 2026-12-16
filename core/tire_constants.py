@@ -429,6 +429,16 @@ MPYY_DONATI_STANDARTLARI = {
     }
 }
 
+# Okul çağı nüfus payları (İrdeleme "Okul kapasitesi" öğrenci denetimi). Kademe -> toplam nüfus içindeki pay.
+# Yaş aralıkları: anaokulu 3-5 (MEB okul öncesi 36-71 ay; 4-5 yaş zorunlu değildir, 3-5 alınmıştır), ilkokul 6-9,
+# ortaokul 10-13, lise 14-17 (4+4+4 sistemi, MEB). Paylar Türkiye geneli, TÜİK ADNKS 2024 (31.12.2024; toplam
+# 85.664.944, 0-17 yaş %25,5) ile uyumlu yaklaşık değerlerdir: tek yaş sayıları yerine doğum yılı kohortlarından
+# (2007-2021 doğumları, yaklaşık 1,0-1,35 milyon/yıl) türetildi. Eklentinin kohort verisi (core/data/kohort_varsayilan.json)
+# yaş yapısı değil yaşama ve doğurganlık oranı taşıdığı için kullanılamaz. İlçe verisi varsa İrdeleme
+# ayarındaki "okul_cagi_paylari" ile değiştirilir. Ek-2 m²/kişi standartları toplam nüfus başınadır; bu paylar
+# onlara uygulanmaz, yalnız tahmini öğrenci sayısı için kullanılır.
+OKUL_CAGI_PAYLARI = {"anaokulu": 0.041, "ilkokul": 0.060, "ortaokul": 0.060, "lise": 0.059}
+
 # Açıklama 8: "ÖZEL" ibaresiyle bu gruplardaki tesisler standardın içinde sayılır.
 EK2_OZEL_SAYILAN_GRUPLAR = ("EGITIM", "SAGLIK", "SOSYAL_KULTUREL")
 # Açıklama 9: açık-yeşil alan standardında kamuya ait, DOP'a tabi çocuk bahçesi, oyun

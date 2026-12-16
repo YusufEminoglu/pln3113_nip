@@ -315,8 +315,17 @@ def test_eski_hesapla_ayni(tmpdir):
         [(sorted(u), g.asWkt(6)) for u, g, _y, _e in mr._uyeligi_degisen_zincirler(akslar, eski_hal, 3.0)]
         == [(sorted(u), g.asWkt(6)) for u, g, _y, _e in mr._uyeligi_degisen_zincirler(akslar, eski_hal, 3.0, yeni_z)])
     ak = ag.dizin(0.0, 0.0, 3.0)
-    dugum = kc.dugumler(ak)[len(kc.dugumler(ak)) // 2]
-    cozumler = [kc.Cozum(dugum, kc.DONEL, {"bolge_r": 30.0})]
+    # Pencereye en yakın düğüm; bölge yarıçapı, bölge pencerenin dışına taşana dek büyütülür (genişleme sınaması
+    # anlamlı olsun). Eskiden ortadaki düğüm (dizin // 2) alınıyordu; düğüm sırası ızgarada pencereden uzak
+    # bir düğüme denk gelince bölge pencereye değmiyor, genişleme olmuyor ve "alan büyür" koşulu düşüyordu.
+    merkez = p_yeni.centroid().asPoint()
+    dugum = min(kc.dugumler(ak), key=lambda n: n.sqrDist(merkez))
+    cozumler = []
+    for yaricap in (30.0, 60.0, 90.0, 120.0, 160.0, 220.0):
+        cozumler = [kc.Cozum(dugum, kc.DONEL, {"bolge_r": yaricap})]
+        bolge = kc.cozum_bolgesi(cozumler[0], ak)
+        if bolge is not None and bolge.intersects(p_yeni) and not p_yeni.contains(bolge):
+            break
     g_yeni = mr._bolgelerle_genislet(p_yeni, ak, cozumler)
     g_eski = _genislet_eski(p_eski, [(g, p) for g, p in ak], cozumler)
     _ok("pencerenin kavşak bölgeleriyle genişlemesi (yalnız yakın düğümler) eskiyle aynı",

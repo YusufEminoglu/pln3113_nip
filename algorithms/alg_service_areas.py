@@ -11,6 +11,7 @@ import numpy as np
 
 from qgis.core import (
     QgsCoordinateReferenceSystem,
+    QgsCoordinateTransform,
     QgsFeature,
     QgsFeatureSink,
     QgsField,
@@ -21,6 +22,7 @@ from qgis.core import (
     QgsProcessing,
     QgsProcessingException,
     QgsProcessingParameterBoolean,
+    QgsProcessingParameterDefinition,
     QgsProcessingParameterEnum,
     QgsProcessingParameterFeatureSink,
     QgsProcessingParameterFeatureSource,
@@ -31,7 +33,17 @@ from qgis.core import (
 )
 
 from ..core.erisim import ERISIM_ADIMI
-from ..core.hizmet_alani import havza_geometrisi, hull_geometri, parca_geometrileri
+from ..core.hizmet_alani import (
+    ERISIM_M,
+    HUCRE_M,
+    ORNEK_ADIMI_M,
+    IzgaraAlani,
+    havza_geometrisi,
+    hull_geometri,
+    ornekle,
+    parca_geometrileri,
+)
+from ..core.on_cephe import GIRIS_ADIMI_M, ON_CEPHE_AZAMI_M, cephe_girisleri_toplu, giris_erisimi
 from ..core.planx_engine import baglanti, isochrone, paths
 from ..core.planx_engine.planx_base import (
     DOUBLE,
@@ -71,7 +83,10 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
     METHOD = "METHOD"
     BUFFER = "BUFFER"
     HULL_DETAIL = "HULL_DETAIL"
+    GRID_CELL = "GRID_CELL"
+    GRID_REACH = "GRID_REACH"
     RINGS = "RINGS"
+    CEPHE = "CEPHE"
     AREAS = "AREAS"
     CIRCLES = "CIRCLES"
     EDGES = "EDGES"
@@ -91,6 +106,14 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
             "PlanX'in Dijkstra motoru yolları yürüme mesafesinin bittiği noktada kırpar. Her eşik için "
             "mevzuattaki dairesel etki tamponu da çizilir ve pedshed oranı (ağ havzası alanı / daire alanı) "
             "hesaplanır.\n\n"
+            "Ağ ızgarası yöntemi (Valhalla'nın izokron yöntemi): erişilen yollar 10 m aralıkla örneklenir, her "
+            "noktanın ağ mesafesi ağdan en fazla 50 m yürüyerek ulaşılan hücrelere yayılır ve eşik konturu "
+            "alan olur; alan yolu ve blok kenarlarını izler, uzun üçgenler oluşmaz.\n\n"
+            "Poligon donatıda (park, okul...) bütün cephe seçeneği açıkken (varsayılan) hizmet alanı tesisin yola bakan "
+            "bütün sınırından başlar: sınır boyunca 20 m aralıklı girişler (yola 100 m içinde olanlar) çok kaynaklı "
+            "başlangıçtır, tesis poligonu ilk bandın içindedir ve daire karşılaştırması poligonun tamponudur "
+            "(ArcGIS Pro hizmet alanı çözümlemesi gibi; İrdeleme ile aynı kural). Kapalıyken sınır noktaları eski "
+            "kuralla (köşeler ve 40 m aralık, yola 150 m) bağlanır; nokta donatıda hiçbir şey değişmez.\n\n"
             "Pedshed oranı 0,40 altındaki donatı kopuk ya da izole sayılır.\n\n"
             "Eşikler ve tampon genişliği yer metresidir ve uzunlukla yönlendirmede katmanın birimine "
             "çevrilir (EPSG:3857 gibi ölçekli sistemlerde de doğru; feet birimli KRS reddedilir); alanlar m², uzunluklar m olarak yazılır. "
@@ -121,7 +144,8 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
             self.METHOD, self.tr("İzokron yöntemi"),
             options=[self.tr("Yol tamponu (önerilen)"),
                      self.tr("İçbükey zarf"),
-                     self.tr("Dışbükey zarf")],
+                     self.tr("Dışbükey zarf"),
+                     self.tr("Ağ ızgarası (Valhalla yöntemi)")],
             defaultValue=0))
         self.addParameter(QgsProcessingParameterNumber(
             self.BUFFER, self.tr("Yol tamponu genişliği (m)"),
@@ -131,8 +155,20 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
             self.tr("İçbükey zarf ayrıntısı (0 = sıkı, 1 = dışbükey)"),
             QgsProcessingParameterNumber.Type.Double, 0.3,
             minValue=0.01, maxValue=1.0))
+        hucre = QgsProcessingParameterNumber(
+            self.GRID_CELL, self.tr("Ağ ızgarası hücre boyu (m; yalnız Ağ ızgarası yönteminde)"),
+            QgsProcessingParameterNumber.Type.Double, HUCRE_M, minValue=2.0, maxValue=100.0)
+        hucre.setFlags(hucre.flags() | QgsProcessingParameterDefinition.Flag.FlagAdvanced)
+        self.addParameter(hucre)
+        erisim = QgsProcessingParameterNumber(
+            self.GRID_REACH, self.tr("Ağdan çıkma payı (m; yalnız Ağ ızgarası yönteminde)"),
+            QgsProcessingParameterNumber.Type.Double, ERISIM_M, minValue=5.0, maxValue=300.0)
+        erisim.setFlags(erisim.flags() | QgsProcessingParameterDefinition.Flag.FlagAdvanced)
+        self.addParameter(erisim)
         self.addParameter(QgsProcessingParameterBoolean(
             self.RINGS, self.tr("Bantları halka (fark) olarak üret"), False))
+        self.addParameter(QgsProcessingParameterBoolean(
+            self.CEPHE, self.tr("Çokgen tesis: bütün cephe (yalnız poligon donatı katmanında)"), True))
         self.addParameter(QgsProcessingParameterFeatureSink(
             self.AREAS, self.tr("Yürüme izokronları"),
             type=QgsProcessing.SourceType.TypeVectorPolygon))
@@ -160,7 +196,10 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
         method = self.parameterAsEnum(parameters, self.METHOD, context)
         buffer_w = self.parameterAsDouble(parameters, self.BUFFER, context)
         hull_detail = self.parameterAsDouble(parameters, self.HULL_DETAIL, context)
+        grid_cell = self.parameterAsDouble(parameters, self.GRID_CELL, context)
+        grid_reach = self.parameterAsDouble(parameters, self.GRID_REACH, context)
         rings = self.parameterAsBoolean(parameters, self.RINGS, context)
+        cephe_tum = self.parameterAsBoolean(parameters, self.CEPHE, context)
 
         self.require_projected(network, "Yol ağı")
         crs = network.sourceCrs()
@@ -205,6 +244,20 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
             facilities, crs, context.transformContext(), step=ERISIM_ADIMI * unit)
         index = baglanti.EdgeIndex(polylines)
         f_access, f_far, _en = self.connect_to_network(index, f_sets, unit)
+        fac_geoms = None
+        if cephe_tum and _fp:
+            # Poligon donatı: yola bakan bütün cephe (core/on_cephe.py, İrdeleme ile aynı kural)
+            xform = (QgsCoordinateTransform(facilities.sourceCrs(), crs, context.transformContext())
+                     if facilities.sourceCrs() != crs else None)
+            fac_geoms = []
+            for _f in _ff:
+                g_ = QgsGeometry(_f.geometry())
+                if xform is not None:
+                    g_.transform(xform)
+                fac_geoms.append(g_)
+            girisler = cephe_girisleri_toplu(fac_geoms, index, unit, GIRIS_ADIMI_M, ON_CEPHE_AZAMI_M)
+            f_access = [giris_erisimi(g_) for g_ in girisler]
+            f_far = [i for i, a_ in enumerate(f_access) if not a_]
         if len(f_far) == n_fac:
             raise QgsProcessingException(
                 f"Bütün donatılar yol ağına {BAGLANMA_SINIRI_M:g} m'den uzak; izokron çizilemez. "
@@ -314,7 +367,8 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
             discs = []
             sure = round(float(brk) / (4800.0 / 60.0), 1)
             for i in range(n_fac):
-                disc = QgsGeometry.fromPointXY(QgsPointXY(*f_xy[i])).buffer(brk * unit, 64)
+                disc = (fac_geoms[i].buffer(brk * unit, 64) if fac_geoms is not None
+                        else QgsGeometry.fromPointXY(QgsPointXY(*f_xy[i])).buffer(brk * unit, 64))
                 discs.append(disc)
                 circle_area[(labels[i], brk)] = float(disc.area()) * area_scale
                 if per_facility:
@@ -347,13 +401,23 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
         for si, (lab, dist, ent, fi) in enumerate(scopes):
             ilerleme(si / max(1, len(scopes)))
             prev_geom = None
+            izgara = None
+            if method == 3:
+                # Ağ ızgarası: kenarlar örneklenir, maliyet ızgaraya yayılır, her eşik için kontur alınır
+                izgara = IzgaraAlani(ornekle(polylines, dist, graph, ent, max_break, ORNEK_ADIMI_M * unit),
+                                     grid_cell * unit, grid_reach * unit)
             fac_pts = ([QgsPointXY(*f_xy[i]) for i in range(n_fac)]
                        if fi is None else [QgsPointXY(*f_xy[fi])])
             for bi, brk in enumerate(breaks):
                 check_cancel(feedback)
                 pieces = pieces_geoms(lab, brk)
                 # Poligon kurma kuralı core/hizmet_alani.py'dedir (İrdeleme ve Plan Çiz ile ortak).
-                geom = havza_geometrisi(pieces, fac_pts, brk * unit, unit, method, buffer_u, hull_detail)
+                geom = havza_geometrisi(pieces, fac_pts, brk * unit, unit, method, buffer_u, hull_detail, izgara=izgara)
+                if fac_geoms is not None:
+                    # tesis poligonu ilk bandın içindedir (Esri)
+                    kendi = fac_geoms if fi is None else [fac_geoms[fi]]
+                    geom = QgsGeometry.unaryUnion([g_ for g_ in ([geom] if geom is not None else []) + kendi
+                                                   if g_ is not None and not g_.isEmpty()])
                 if geom is None:
                     cum_area[(lab, brk)] = 0.0
                     prev_geom = None

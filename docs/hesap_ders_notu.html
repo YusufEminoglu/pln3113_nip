@@ -1,0 +1,586 @@
+<title>PLN3113 Hesap Defteri</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Serif:wght@500;600&display=swap">
+<style>
+/* Layout: plan paftası gibi ince ızgara zeminli tek sütun; geniş ekranda solda yapışkan içindekiler.
+   Renkler eklentinin kullanım rehberindeki teal/amber sisteminden. */
+:root{
+  --bg:#f7faf9; --paper:#ffffff; --fg:#10201e; --muted:#4a5c59; --line:#d5e2df; --grid:#e8f0ee;
+  --teal:#0f766e; --teal-soft:#e3f3f0; --amber:#b45309; --amber-soft:#fdf3e2;
+  --good:#15803d; --good-soft:#e7f6ec; --bad:#b91c1c; --bad-soft:#fcebeb;
+  --serif:"IBM Plex Serif",Georgia,"Times New Roman",serif;
+  --sans:"IBM Plex Sans","Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --mono:"IBM Plex Mono",Consolas,"Courier New",monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0d1716; --paper:#132120; --fg:#e3eeec; --muted:#9db3af; --line:#2a3d3a; --grid:#172826;
+  --teal:#4fd1c0; --teal-soft:#123632; --amber:#f2b25c; --amber-soft:#33260f;
+  --good:#5ad48a; --good-soft:#12301e; --bad:#f08080; --bad-soft:#3a1616; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0d1716; --paper:#132120; --fg:#e3eeec; --muted:#9db3af; --line:#2a3d3a; --grid:#172826;
+  --teal:#4fd1c0; --teal-soft:#123632; --amber:#f2b25c; --amber-soft:#33260f;
+  --good:#5ad48a; --good-soft:#12301e; --bad:#f08080; --bad-soft:#3a1616; color-scheme:dark}
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:16px/1.65 var(--sans);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:32px 32px}
+.wrap{max-width:1180px;margin:0 auto;padding-block:40px 80px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  display:grid;grid-template-columns:220px minmax(0,1fr);gap:48px}
+@media (max-width:900px){.wrap{grid-template-columns:minmax(0,1fr);gap:24px}nav.toc{position:static!important}}
+nav.toc{position:sticky;top:calc(env(safe-area-inset-top,0px) + 24px);align-self:start;font-size:14px}
+nav.toc ol{list-style:none;margin:0;padding:0;display:grid;gap:2px;counter-reset:t}
+nav.toc a{display:block;padding:6px 10px;border-left:2px solid var(--line);color:var(--muted);text-decoration:none}
+nav.toc a:hover,nav.toc a:focus-visible{color:var(--teal);border-left-color:var(--teal);outline:none}
+nav.toc .k{font-family:var(--mono);font-size:12px;color:var(--teal);margin-right:6px}
+main{min-width:0;display:grid;gap:56px}
+header.hero{display:grid;gap:12px;padding-bottom:8px;border-bottom:2px solid var(--fg)}
+.eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--teal)}
+h1,h2,h3{font-family:var(--serif);text-wrap:balance;line-height:1.25;margin:0}
+h1{font-size:clamp(30px,4.5vw,44px);font-weight:600}
+h2{font-size:clamp(24px,3vw,30px);font-weight:600}
+h3{font-size:19px;font-weight:600;margin-top:8px}
+.lede{font-size:18px;color:var(--muted);max-width:68ch;margin:0}
+section{display:grid;gap:16px;scroll-margin-top:24px}
+section>p,section>ul,section>ol{max-width:70ch;margin:0}
+.sec-no{font-family:var(--mono);font-size:13px;color:var(--amber);letter-spacing:.08em}
+code,.f{font-family:var(--mono);font-size:.88em;background:var(--teal-soft);color:var(--fg);padding:1px 5px;border-radius:3px;overflow-wrap:anywhere}
+.ui{font-weight:600;color:var(--teal)}
+a{color:var(--teal)}
+ul,ol{padding-left:22px}
+li{margin:4px 0}
+
+/* Akış: gerçekten sıralı bir süreç */
+.flow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;border:1px solid var(--line);background:var(--paper)}
+@media (max-width:760px){.flow{grid-template-columns:minmax(0,1fr)}}
+.flow div{padding:14px;border-right:1px solid var(--line);display:grid;gap:4px;align-content:start}
+.flow div:last-child{border-right:0}
+@media (max-width:760px){.flow div{border-right:0;border-bottom:1px solid var(--line)}.flow div:last-child{border-bottom:0}}
+.flow b{font-family:var(--mono);font-size:12px;color:var(--amber)}
+.flow strong{font-family:var(--serif);font-size:16px}
+.flow span{font-size:13px;color:var(--muted)}
+
+/* Formül kartı: hesap cetveli */
+.formula{background:var(--paper);border:1px solid var(--line);border-top:3px solid var(--teal);padding:16px 18px;display:grid;gap:10px;overflow-x:auto}
+.formula .lbl{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.eq{font-family:var(--serif);font-size:19px;white-space:nowrap}
+.eq sub{font-family:var(--sans);font-size:.62em}
+.frac{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;margin:0 4px}
+.frac>span:first-child{border-bottom:1px solid currentColor;padding:0 4px}
+.frac>span:last-child{padding:0 4px}
+.where{font-size:14px;color:var(--muted);display:grid;gap:2px;white-space:normal}
+
+.tbl{overflow-x:auto;border:1px solid var(--line);background:var(--paper)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-family:var(--mono);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--grid);font-weight:500}
+td.n,th.n{text-align:right;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+tr.sum td{font-weight:600;background:var(--teal-soft)}
+
+.note{border-left:3px solid var(--amber);background:var(--amber-soft);padding:12px 16px;max-width:75ch;font-size:15px}
+.note b:first-child{color:var(--amber)}
+.warn{border-left:3px solid var(--bad);background:var(--bad-soft);padding:12px 16px;max-width:75ch;font-size:15px}
+.steps{counter-reset:s;list-style:none;padding:0;display:grid;gap:10px;max-width:75ch}
+.steps li{counter-increment:s;display:grid;grid-template-columns:32px minmax(0,1fr);gap:10px;margin:0}
+.steps li::before{content:counter(s);font-family:var(--mono);font-size:13px;width:26px;height:26px;border:1.5px solid var(--teal);color:var(--teal);display:grid;place-items:center;border-radius:50%}
+
+/* Çalışılmış örnek ve hesaplayıcı */
+.ex{background:var(--paper);border:1px dashed var(--teal);padding:16px 18px;display:grid;gap:10px}
+.ex h3{margin:0;font-size:17px}
+.calc{background:var(--paper);border:1px solid var(--line);padding:18px;display:grid;gap:14px}
+.calc .inputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.calc label{display:grid;gap:4px;font-size:13px;color:var(--muted)}
+.calc input,.calc select{font:15px var(--mono);padding:7px 9px;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:4px;width:100%}
+.calc input:focus-visible,.calc select:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+.out{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.out div{border-top:2px solid var(--teal);padding-top:6px}
+.out small{display:block;font-size:12px;color:var(--muted)}
+.out strong{font-family:var(--mono);font-size:19px;font-weight:500}
+.pill{display:inline-block;font:500 12px var(--mono);padding:2px 8px;border-radius:999px}
+.pill.ok{background:var(--good-soft);color:var(--good)} .pill.no{background:var(--bad-soft);color:var(--bad)}
+.k3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media (max-width:700px){.k3{grid-template-columns:minmax(0,1fr)}}
+.k3>div{background:var(--paper);border:1px solid var(--line);padding:14px;display:grid;gap:6px;align-content:start;min-width:0}
+.k3 h3{font-size:16px;margin:0}
+.k3 .tag{font:500 11px var(--mono);letter-spacing:.08em;text-transform:uppercase}
+.tag.kamu{color:var(--teal)} .tag.ozel{color:var(--amber)} .tag.disi{color:var(--muted)}
+.k3 p{margin:0;font-size:14px}
+footer{font-size:13px;color:var(--muted);border-top:1px solid var(--line);padding-top:16px}
+@media (prefers-reduced-motion:no-preference){nav.toc a{transition:color .15s,border-color .15s}}
+</style>
+
+<div class="wrap">
+<nav class="toc" aria-label="İçindekiler">
+  <ol>
+    <li><a href="#akis"><span class="k">00</span>Hesap akışı</a></li>
+    <li><a href="#yogunluk"><span class="k">01</span>Brüt nüfus yoğunluğu</a></li>
+    <li><a href="#bruty"><span class="k">02</span>Brüt yapı alanı</a></li>
+    <li><a href="#ada"><span class="k">03</span>Ada büyüklüğü</a></li>
+    <li><a href="#dop"><span class="k">04</span>DOP hesabı</a></li>
+    <li><a href="#ek2"><span class="k">05</span>Ek-2 tablosu</a></li>
+    <li><a href="#kontrol"><span class="k">06</span>Teslim öncesi kontrol</a></li>
+  </ol>
+</nav>
+
+<main>
+<header class="hero">
+  <div class="eyebrow">PLN3113 · Planlama Stüdyosu III · 1/5000 NİP</div>
+  <h1>PLN3113 Hesap Defteri</h1>
+  <p class="lede">Bu not, revizyon nazım imar planınızın (RNİP) nüfusunu, düzenleme ortaklık payını ve Ek-2 donatı dengesini PLN3113 NİP eklentisinin nasıl hesapladığını anlatır. Her formül eklentinin kodundaki hesapla aynıdır. Her bölüm panelde hangi düğmeye basacağınızı, hangi sütunu dolduracağınızı ve çıkan sayıyı nasıl okuyacağınızı da gösterir.</p>
+</header>
+
+<!-- 00 -->
+<section id="akis">
+  <div class="sec-no">00 · HESAP AKIŞI</div>
+  <h2>Sayılar birbirine bağlı</h2>
+  <p>Beş hesap bir zincir oluşturur. Ada çizimi brüt yapı alanını, brüt yapı alanı nüfusu, nüfus da Ek-2 ihtiyacını belirler. DOP aynı adalardan ve yollardan ayrıca hesaplanır. Bir adayı değiştirdiğinizde zincirin tamamı değişir.</p>
+  <div class="flow" role="list">
+    <div role="listitem"><b>Plan Çiz</b><strong>Adalar ve yollar</strong><span>Fonksiyon, yoğunluk kademesi, yol tipi ve genişliği</span></div>
+    <div role="listitem"><b>Plan Çiz › 6</b><strong>Plan bilançosu</strong><span>Brüt yapı alanı, alt ve üst nüfus</span></div>
+    <div role="listitem"><b>Nüfus</b><strong>İlçe projeksiyonu</strong><span>Ek-2 nüfus grubunu seçer</span></div>
+    <div role="listitem"><b>NİP &amp; DOP</b><strong>DOP ve Ek-2</strong><span>Kamu kesintisi, yasal sınır, kişi başı alan</span></div>
+    <div role="listitem"><b>Ek-2 Kıyas</b><strong>Üç senaryo</strong><span>Mevcut durum, meri plan, revizyon</span></div>
+  </div>
+</section>
+
+<!-- 01 -->
+<section id="yogunluk">
+  <div class="sec-no">01 · BRÜT NÜFUS YOĞUNLUĞU</div>
+  <h2>Yoğunluk kademesi bir aralık verir</h2>
+  <p>Nazım İmar Planı Gösterimleri (Ek-1, 2026) açıklama 1'e göre brüt nüfus yoğunluğu, bir hektar <em>brüt yapı alanına</em> düşen nüfustur. Brüt yapı alanı ise <q>imar parsellerinin tamamı ile bunların kendi kullanımları için gerektirdiği yeşil alanlar, kentsel sosyal ve teknik altyapı alanları ve iç yolların alanları toplamıdır</q>. Eklenti bu tanımı konut adasına yerel donatı ve iç yol payı ekleyerek uygular (bkz. <a href="#bruty">02</a>). Ölçek 1/5000 olduğu için parsel yoktur. Hesap ada düzeyinde yapılır.</p>
+
+  <p>Konut adasına verdiğiniz kademe kodu bir alt ve bir üst sınır taşır. Eklenti bu sınırların ikisiyle de hesap yapar, böylece planın nüfusu tek bir sayı olarak değil, bir aralık olarak çıkar. Kod, gelişme konutunda <code>GelismeKonutAlaniYogunluk</code>, yerleşik konutta <code>MevcutKonutYogunluk</code> sütununda tutulur.</p>
+
+  <div class="tbl"><table>
+    <thead><tr><th>Konut türü</th><th>Kademe kodu</th><th class="n">Alt (kişi/ha)</th><th class="n">Üst (kişi/ha)</th></tr></thead>
+    <tbody>
+      <tr><td rowspan="5">Gelişme konut alanı</td><td><code>Seyrek50HAAltinda</code></td><td class="n">yok → 0</td><td class="n">50</td></tr>
+      <tr><td><code>Dusuk51-120HA</code></td><td class="n">51</td><td class="n">120</td></tr>
+      <tr><td><code>Orta121-250HA</code></td><td class="n">121</td><td class="n">250</td></tr>
+      <tr><td><code>Yuksek251-400HA</code></td><td class="n">251</td><td class="n">400</td></tr>
+      <tr><td><code>CokYuksek401HAUstunde</code></td><td class="n">401</td><td class="n">yok → 401</td></tr>
+      <tr><td rowspan="4">Yerleşik (mevcut) konut alanı</td><td><code>Dusuk51-151HA</code></td><td class="n">51</td><td class="n">150</td></tr>
+      <tr><td><code>Orta151-300HA</code></td><td class="n">151</td><td class="n">300</td></tr>
+      <tr><td><code>Yuksek301-600HA</code></td><td class="n">301</td><td class="n">600</td></tr>
+      <tr><td><code>CokYuksek601HAUstunde</code></td><td class="n">601</td><td class="n">yok → 601</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="formula">
+    <div class="lbl">Bir konut adasının nüfusu</div>
+    <div class="eq">P<sub>alt</sub> = <span class="frac"><span>A<sub>brüt</sub> (m²)</span><span>10.000</span></span> × ρ<sub>alt</sub> &nbsp;&nbsp;&nbsp; P<sub>üst</sub> = <span class="frac"><span>A<sub>brüt</sub> (m²)</span><span>10.000</span></span> × ρ<sub>üst</sub></div>
+    <div class="where"><span>A<sub>brüt</sub>: adanın brüt yapı alanı. 10.000'e bölmek m²'yi hektara çevirir.</span><span>ρ: kademenin alt ve üst sınırı (kişi/ha).</span></div>
+  </div>
+
+  <h3>Açık uçlu kademeler ve YogunlukDeger</h3>
+  <ul>
+    <li><b>Seyrek kademenin alt sınırı yoktur.</b> Alt nüfus 0 sayılır ve eklenti uyarır.</li>
+    <li><b>Çok yüksek kademenin üst sınırı yoktur.</b> Üst nüfus alt sınırla hesaplanır, yani alt ve üst nüfus eşit çıkar. Eklenti bunu da uyarır.</li>
+    <li>Adaya <code>YogunlukDeger</code> girerseniz (sıfırdan büyük) kademe sınırları kullanılmaz. Alt ve üst nüfusun ikisi de bu değerle hesaplanır. Değer kademenin Ek-1e aralığının dışındaysa yine kullanılır, ama eklenti uyarır. Açık uçlu kademelerde sınırı siz belirlemek istiyorsanız bu sütunu kullanın.</li>
+    <li>Kademe kodu boş bir konut adası nüfus vermez. Uyarı metni: <em>"yoğunluk kademesi seçilmemiş; nüfus sayılmadı"</em>.</li>
+  </ul>
+
+  <h3>Karma alanlar (ticaret-konut, turizm-konut)</h3>
+  <p>MPYY md. 21'in onuncu fıkrasına göre karma kullanımlarda konut oranı planda belirtilmemişse en fazla %30 konut kullanılabileceği varsayılır. Eklenti bu yüzden karma adanın tamamını değil, yalnız <b>konut payı</b> kadarını konut sayar. Pay adanın <code>KonutPayi</code> sütunundan (yüzde) okunur. Boşsa %30 alınır ve uyarılır. Konut kısmı, konut adaları gibi donatı ve iç yol payı da alır.</p>
+  <div class="formula">
+    <div class="lbl">Karma adanın nüfusu</div>
+    <div class="eq">P = A<sub>ada</sub> × p<sub>konut</sub> × (1 + <span class="frac"><span>A<sub>pay</sub></span><span>Σ A<sub>konut</sub></span></span>) × ρ</div>
+    <div class="where"><span>p<sub>konut</sub>: konut payı, varsayılan 0,30.</span><span>ρ: önce <code>YogunlukDeger</code>, o yoksa <code>KarmaKademe</code>'nin alt-üst sınırı. İkisi de boşsa nüfus 0 sayılır ve ada adıyla uyarılır.</span><span>Örnek: 1 ha ticaret-konut, pay %30, çarpan 1,60, 250 kişi/ha ise 1 × 0,30 × 1,60 × 250 = 120 kişi.</span></div>
+  </div>
+  <p><code>KarmaKademe</code>'yi elle yazmanız gerekmez. <span class="ui">Plan Çiz › 6. Plan bilançosu › Karma adalara yoğunluk ata</span> düğmesi, her karma ada için 500 m içindeki en yakın beş konut adasına bakar ve en sık görülen kademeyi yazar. Hesap yalnız düğmeye basınca bir kez yapılır, plan çizerken QGIS'i yavaşlatmaz. Ctrl+Z ile geri alınır. Yazılmış kademelerin üzerine yazmak için Shift ile basın.</p>
+
+  <h3>Yoğunluk aracı ve hedef nüfus</h3>
+  <p>Hızlı fonksiyon paletinde bir konut kademesi seçince altında bir yoğunluk şeridi açılır:</p>
+  <ul>
+    <li>Kaydırıcı, seçili kademenin aralığıyla sınırlıdır (örneğin Orta 121-250). Kalem simgeli düğme (<span class="ui">Adaya YogunlukDeger de yaz</span>) açıksa, tıkladığınız adaya fonksiyonla birlikte bu değer de yazılır.</li>
+    <li>Damla simgeli <span class="ui">Yalnız yoğunluk</span> düğmesi açıkken fonksiyon değişmez. Tıkladığınız konut ya da karma adaya yalnız YogunlukDeger (karma adaya ayrıca konut payı) yazılır.</li>
+    <li><span class="ui">Hedef nüfus</span> kutusu projedeki ilçe projeksiyon nüfusuyla dolar. Yanında planın son bilançodaki üst nüfusunun hedeften farkı yazar (yeşil: hedef alt-üst aralığında); alt-üst nüfus ipucundadır.</li>
+    <li>Ampul simgeli <span class="ui">Öner</span>, YogunlukDeger girilmemiş her konut adasını kendi kademesi içinde aynı noktaya kaydırarak hedefe ulaşan değeri bulur. Örneğin "kademelerin %65 noktası: Orta adalarda 205, Yüksek adalarda 348 kişi/ha". Hedef kademe aralıklarıyla tutturulamıyorsa ne kadar uzak kaldığını söyler. Onay işaretli <span class="ui">Öneriyi uygula</span> bu değerleri tek adımda yazar, Ctrl+Z ile geri alınır.</li>
+  </ul>
+</section>
+
+<!-- 02 -->
+<section id="bruty">
+  <div class="sec-no">02 · BRÜT YAPI ALANI</div>
+  <h2>Konut adasına eklenen paylar</h2>
+  <p>Brüt yapı alanı üç kalemden oluşur. Eklenti her kalemi plan çiziminizden ölçer ve konut adalarına alanlarıyla orantılı olarak dağıtır.</p>
+
+  <div class="k3">
+    <div>
+      <span class="tag kamu">Kalem 1</span>
+      <h3>Konut adası</h3>
+      <p>Türü <code>GelismeKonut</code> ya da <code>MevcutKonut</code> olan adalar. Karma alanların yalnız konut payı kadarı (varsayılan %30) bu havuza girer.</p>
+    </div>
+    <div>
+      <span class="tag kamu">Kalem 2</span>
+      <h3>Yerel donatı</h3>
+      <p>Ek-2 kategorisine eşleşen eğitim, sağlık, sosyal-kültürel, ibadet, teknik altyapı ve açık-yeşil alanlar. Kent ölçekli kullanımlar hariçtir: <em>rekreasyon, mesire, millet bahçesi, atıksu, içme suyu, yükseköğretim, fuar</em>.</p>
+    </div>
+    <div>
+      <span class="tag kamu">Kalem 3</span>
+      <h3>İç yol payı</h3>
+      <p>Yalnız <b>ikinci derece yollar</b> (<code>2DereceYol</code>) ve kavşak adaları. Birinci derece yollar ve otoyol konutun iç yolu sayılmaz.</p>
+    </div>
+  </div>
+
+  <h3>İç yol payı nasıl bulunur?</h3>
+  <p>Yol platformunun (taşıt yolu, refüj, kaldırım poligonları) toplam alanı ölçülür. Bu alanın ne kadarının ikinci derece yola ait olduğu, yol akslarının <b>uzunluk × genişlik</b> ağırlığıyla bulunur.</p>
+  <div class="formula">
+    <div class="lbl">İç yol alanı</div>
+    <div class="eq">A<sub>iç yol</sub> = A<sub>platform</sub> × <span class="frac"><span>Σ (uzunluk × YolGenisligi)<sub>2. derece</sub></span><span>Σ (uzunluk × YolGenisligi)<sub>tüm yollar</sub></span></span> + A<sub>kavşak adaları</sub></div>
+    <div class="where"><span>Ağırlık, yol aksı katmanının (<code>Yolorta</code>) <code>YolTip</code> ve <code>YolGenisligi</code> sütunlarından okunur.</span><span><code>YolTip</code> sütunu boş bırakılan aks ikinci derece yol sayılır ve eklenti uyarır.</span></div>
+  </div>
+
+  <h3>Payın dağıtılması</h3>
+  <div class="formula">
+    <div class="lbl">Bir planlama birimi içinde, her konut adası için</div>
+    <div class="eq">A<sub>brüt, i</sub> = A<sub>konut, i</sub> × ( 1 + <span class="frac"><span>A<sub>yerel donatı</sub> + A<sub>iç yol</sub></span><span>Σ A<sub>konut</sub></span></span> )</div>
+    <div class="where"><span>Pay, konut adalarına alanlarıyla orantılı dağıtılır: büyük ada büyük pay alır.</span><span>Planlama birimi katmanı seçilirse pay yalnız aynı birimdeki konutlara dağıtılır. Birim seçilmezse bütün plan tek bir havuzdur.</span><span>İçinde hiç konut adası olmayan birimin payı hiçbir konuta dağıtılmaz ve uyarılır.</span></div>
+  </div>
+
+  <div class="ex">
+    <h3>Çalışılmış örnek: tek planlama birimi</h3>
+    <div class="tbl"><table>
+      <thead><tr><th>Kalem</th><th class="n">Alan (ha)</th><th>Not</th></tr></thead>
+      <tbody>
+        <tr><td>Konut adası A · <code>Orta121-250HA</code></td><td class="n">3,00</td><td></td></tr>
+        <tr><td>Konut adası B · <code>Dusuk51-120HA</code></td><td class="n">2,00</td><td></td></tr>
+        <tr><td>Park + ilkokul (yerel donatı)</td><td class="n">1,20</td><td>0,80 + 0,40</td></tr>
+        <tr><td>Kavşak adası</td><td class="n">0,10</td><td></td></tr>
+        <tr><td>İç yol (platform 3,00 ha × ikinci derece payı 0,60)</td><td class="n">1,80</td><td>pay aşağıdaki aks tablosundan</td></tr>
+        <tr class="sum"><td>Pay toplamı / konut toplamı</td><td class="n">3,10 / 5,00</td><td>çarpan = 1 + 0,62 = 1,62</td></tr>
+      </tbody>
+    </table></div>
+    <div class="tbl"><table>
+      <thead><tr><th>Ada</th><th class="n">Konut (ha)</th><th class="n">Brüt (ha)</th><th class="n">Alt nüfus</th><th class="n">Üst nüfus</th><th class="n">Yalnız konut alanıyla (alt-üst)</th></tr></thead>
+      <tbody>
+        <tr><td>A</td><td class="n">3,00</td><td class="n">4,86</td><td class="n">588</td><td class="n">1.215</td><td class="n">363 – 750</td></tr>
+        <tr><td>B</td><td class="n">2,00</td><td class="n">3,24</td><td class="n">165</td><td class="n">389</td><td class="n">102 – 240</td></tr>
+        <tr class="sum"><td>Toplam</td><td class="n">5,00</td><td class="n">8,10</td><td class="n">753</td><td class="n">1.604</td><td class="n">465 – 990</td></tr>
+      </tbody>
+    </table></div>
+    <p style="margin:0;font-size:14.5px"><b>0,60 nereden geliyor?</b> Platform poligonları (taşıt yolu, kaldırım, refüj) alan olarak ölçülür, ama hangi yol sınıfına ait olduklarını taşımazlar. Yol tipi yalnız aks çizgisinde (<code>Yolorta</code>) yazılıdır ve kavşaklarda platform birden çok yola ortaktır. Eklenti bu yüzden ölçülen toplam platform alanını aksların <b>uzunluk × genişlik</b> ağırlığıyla sınıflara böler:</p>
+    <div class="tbl"><table>
+      <thead><tr><th>Aks sınıfı (<code>YolTip</code>)</th><th class="n">Uzunluk (m)</th><th class="n">Genişlik (m)</th><th class="n">Ağırlık (m²)</th><th class="n">Pay</th></tr></thead>
+      <tbody>
+        <tr><td>2. derece yol (iç yol)</td><td class="n">1.800</td><td class="n">10</td><td class="n">18.000</td><td class="n">0,60</td></tr>
+        <tr><td>1. derece yol</td><td class="n">600</td><td class="n">20</td><td class="n">12.000</td><td class="n">0,40</td></tr>
+        <tr class="sum"><td>Toplam</td><td class="n"></td><td class="n"></td><td class="n">30.000</td><td class="n">1,00</td></tr>
+      </tbody>
+    </table></div>
+    <p style="margin:0;font-size:14.5px">Bu örnekte 0,60, birimdeki aksların uzunluk ve genişliğinden çıkan bir değerdir. Sizin planınızda bu oranı eklenti kendi aks verinizden hesaplar. Aksların <code>YolTip</code> ve <code>YolGenisligi</code> sütunlarını doğru doldurmanız bu yüzden önemlidir.</p>
+    <p style="margin:0;font-size:14.5px">Son sütun, payları eklemeden yalnız konut alanıyla hesaplanan nüfustur. Bilanço bunu karşılaştırma için ayrıca verir. İki sonuç arasındaki fark, brüt tanımının nüfusa ne kadar etki ettiğini gösterir.</p>
+  </div>
+
+  <h3>Panelde</h3>
+  <ol class="steps">
+    <li><span><span class="ui">Plan Çiz › 6. Plan bilançosu</span> kutusunu açın. Planı birimlere ayırdıysanız <span class="ui">Planlama birimi</span> katmanını seçin.</span></li>
+    <li><span><span class="ui">Donatı payı</span> ve <span class="ui">İç yol payı</span> kutuları işaretli olsun. İşareti kaldırırsanız o kalem brüt alana eklenmez. Bu, iki tanım arasındaki farkı göstermek için kullanışlıdır.</span></li>
+    <li><span><span class="ui">Hesapla</span>'ya basın. Özet; konut alanını, brüt yapı alanını (donatı ve iç yol kırılımıyla), alt-üst nüfusu, yalnız konut alanıyla nüfusu ve Ek-2 açığını gösterir. Plan katmanını kaydettikten yaklaşık 3 saniye sonra özet kendiliğinden yenilenir.</span></li>
+    <li><span><span class="ui">Rapor (Excel)…</span> <code>plan_raporu.xlsx</code> dosyasını yazar. Dosyada üç sayfa vardır: <em>Arazi kullanımı</em>, <em>Nüfus</em> (her konut adası için brüt alan ve alt-üst nüfus) ve <em>Ek-2 (NİP)</em>.</span></li>
+  </ol>
+
+  <div class="calc" aria-labelledby="calc1h">
+    <h3 id="calc1h" style="margin:0">Deneyin: bir birimin nüfusu</h3>
+    <div class="inputs">
+      <label for="c1k">Konut adaları (ha)<input id="c1k" type="number" min="0" step="0.1" value="5"></label>
+      <label for="c1d">Yerel donatı (ha)<input id="c1d" type="number" min="0" step="0.1" value="1.2"></label>
+      <label for="c1y">İç yol + kavşak (ha)<input id="c1y" type="number" min="0" step="0.1" value="1.9"></label>
+      <label for="c1t">Kademe
+        <select id="c1t">
+          <option value="0,50">Gelişme · Seyrek (0–50)</option>
+          <option value="51,120">Gelişme · Düşük (51–120)</option>
+          <option value="121,250" selected>Gelişme · Orta (121–250)</option>
+          <option value="251,400">Gelişme · Yüksek (251–400)</option>
+          <option value="401,401">Gelişme · Çok yüksek (401+)</option>
+          <option value="51,150">Mevcut · Düşük (51–150)</option>
+          <option value="151,300">Mevcut · Orta (151–300)</option>
+          <option value="301,600">Mevcut · Yüksek (301–600)</option>
+          <option value="601,601">Mevcut · Çok yüksek (601+)</option>
+        </select></label>
+    </div>
+    <div class="out">
+      <div><small>Brüt çarpanı</small><strong id="c1o1">–</strong></div>
+      <div><small>Brüt yapı alanı</small><strong id="c1o2">–</strong></div>
+      <div><small>Alt – üst nüfus</small><strong id="c1o3">–</strong></div>
+      <div><small>Net konut yoğunluğu (üst)</small><strong id="c1o4">–</strong></div>
+    </div>
+  </div>
+</section>
+
+<!-- 03 -->
+<section id="ada">
+  <div class="sec-no">03 · ADA BÜYÜKLÜĞÜ</div>
+  <h2>Ada ölçüsü brüt alanı değiştirir</h2>
+  <p>Eklenti size bir "doğru" ada büyüklüğü önermez. Yalnız 200 m²'den küçük ya da 6 m'den dar adaları <em>ince ada</em> olarak uyarır. Ama çizdiğiniz ada büyüklüğü, iç yol payı yoluyla brüt yapı alanını ve dolayısıyla nüfusu doğrudan etkiler. Aynı kademe, küçük adalı bir dokuda daha çok nüfus verir. Çünkü küçük adalı dokuda konut başına düşen yol alanı daha büyüktür.</p>
+
+  <p>Bunu sezmek için basit bir model kullanılabilir. Kenarı <i>a</i> olan kare adalar, genişliği <i>w</i> olan ikinci derece yollarla bir ızgara oluştursun. Her yol iki yandaki adalar arasında paylaşılır, bu yüzden her ada (<i>a</i> + <i>w</i>)² büyüklüğünde bir hücreye karşılık gelir.</p>
+  <div class="formula">
+    <div class="lbl">Izgara modeli (eklentinin hesabı değil, ders içi sezgi)</div>
+    <div class="eq">r<sub>yol</sub> = <span class="frac"><span>(a + w)² − a²</span><span>a²</span></span> &nbsp;&nbsp;⇒&nbsp;&nbsp; ρ<sub>net</sub> = ρ<sub>brüt</sub> × (1 + r<sub>yol</sub> + r<sub>donatı</sub>)</div>
+    <div class="where"><span>r: payın konut alanına oranı. ρ<sub>net</sub>: konut adasının kendi üzerinde taşıması gereken yoğunluk.</span><span>Eklenti iç yolu geometriden değil, ölçülen platform alanından ve aks ağırlıklarından hesaplar. Model yalnız büyüklük sırasını gösterir.</span></div>
+  </div>
+
+  <div class="tbl"><table>
+    <thead><tr><th>Ada kenarı a (m)</th><th class="n">Ada alanı (ha)</th><th class="n">Yol oranı r (w = 12 m)</th><th class="n">Çarpan (r<sub>donatı</sub> = 0,20 ile)</th><th class="n">Orta kademe üst sınırında net yoğunluk</th></tr></thead>
+    <tbody id="adaRows"></tbody>
+  </table></div>
+
+  <div class="note"><b>Okuma:</b> Brüt yoğunluk 250 kişi/ha sabitken, 60 m'lik adalarda konut adasının üstünde yaklaşık 410 kişi/ha, 150 m'lik adalarda yaklaşık 342 kişi/ha taşınması gerekir. Küçük adalı bir doku seçtiyseniz, ada üstündeki TAKS ve KAKS'ın bu net yoğunluğu gerçekten karşılayıp karşılamadığını Saha/Yapı sayfasıyla denetleyin. Jüride savunulacak sayı brüt yoğunluktur. Gerçekleşebilirliği gösteren sayı ise net yoğunluktur.</div>
+</section>
+
+<!-- 04 -->
+<section id="dop">
+  <div class="sec-no">04 · DÜZENLEME ORTAKLIK PAYI</div>
+  <h2>DOP oranı ve %45 sınırı</h2>
+  <p>3194 sayılı İmar Kanunu md. 18'e göre DOP, düzenlemeye giren alandan umumi hizmetler için bedelsiz kesilen payın oranıdır. 7181 sayılı Kanun'la azami oran %45'tir. Eklenti her kullanımı önce üç sınıftan birine koyar, sonra oranı hesaplar.</p>
+
+  <div class="k3">
+    <div><span class="tag kamu">Kamu kesintisi</span><h3>Paya girer</h3><p>Yol platformu, park ve yeşil alan, eğitim, sağlık, sosyal-kültürel, ibadet, teknik altyapı, afet alanı; içme suyu, atıksu, katı atık tesisleri.</p></div>
+    <div><span class="tag ozel">Özel tahsis</span><h3>Kesilmez</h3><p>Konut, ticaret, turizm, sanayi; ayrıca MİA, lojistik, toplu işyeri, yükseköğretim, terminal, gar, fuar, kamu hizmet alanı (resmî kurum), günübirlik tesis, enerji alanları. Adında "ÖZEL" geçen eğitim ve sağlık tesisleri de buradadır.</p></div>
+    <div><span class="tag disi">Harice ayrılan</span><h3>Hesaba girmez</h3><p>Orman, mera, tarım, zeytinlik, su yüzeyi, kumsal-plaj, makilik-fundalık, askerî alan, demiryolu, sit alanı. Düzenleme dışında kalır.</p></div>
+  </div>
+
+  <div class="warn"><b>Dikkat:</b> Eklentinin tanımadığı bir fonksiyon adı varsayılan olarak <b>kamu kesintisi</b> sayılır ve uyarılarda adıyla listelenir. Kendi yazdığınız bir ad kullanıyorsanız NİP &amp; DOP sayfasındaki <span class="ui">Hesap kuralları</span> tablosunda sınıfını kontrol edin. Statüler (sit sınırı, koruma alanı, riskli alan gibi) arazi kullanımı olmadığı için DOP'a da Ek-2'ye de girmez. Fonksiyonu seçilmemiş ada ne kamu ne özel sayılır. DOP esas alanından düşülür ve tabloda <em>Fonksiyonsuz Adalar (Hesap Dışı)</em> satırında gösterilir. O adalara fonksiyon verdiğinizde DOP oranı değişir.</div>
+
+  <h3>Yol alanı üç yoldan biriyle bulunur</h3>
+  <ol class="steps">
+    <li><span><b>Yol platformu çizildiyse:</b> taşıt yolu, refüj ve kaldırım poligonlarının alanı. En güvenilir yöntem budur. Sınır içinde ne adaya ne yola ait boşluk %2'yi aşarsa eklenti uyarır.</span></li>
+    <li><span><b>Platform yok ama plan onama sınırı varsa:</b> sınır alanından adaların toplamı çıkarılır. Kalan alan yol sayılır.</span></li>
+    <li><span><b>İkisi de yoksa:</b> harice ayrılanlar dışındaki adaların %18'i yol kabul edilir ve oran <b>TAHMİNİ</b> olarak işaretlenir. Bu durumda yasal değerlendirme yapılmaz.</span></li>
+  </ol>
+
+  <div class="formula">
+    <div class="lbl">DOP oranı</div>
+    <div class="eq">DOP (%) = <span class="frac"><span>A<sub>kamu donatı</sub> + A<sub>yol</sub></span><span>A<sub>DOP esas</sub></span></span> × 100 &nbsp;&nbsp;&nbsp; A<sub>DOP esas</sub> = A<sub>plan</sub> − A<sub>harice</sub></div>
+    <div class="where"><span>A<sub>plan</sub>: plan onama sınırının alanı. Sınır yoksa adalar ile yol platformunun toplamıdır.</span><span>Kamu / özel oranı = (A<sub>kamu donatı</sub> + A<sub>yol</sub>) / A<sub>özel</sub> × 100. Bu oran 100'ü aşabilir.</span></div>
+  </div>
+
+  <div class="ex">
+    <h3>Çalışılmış örnek</h3>
+    <div class="tbl"><table>
+      <thead><tr><th>Gösterge (paneldeki satır)</th><th class="n">Alan (ha)</th></tr></thead>
+      <tbody>
+        <tr><td>Plan Onama Sınırı / Toplam Alan</td><td class="n">100,0</td></tr>
+        <tr><td>İmar Adaları (Kullanım Poligonları)</td><td class="n">75,0</td></tr>
+        <tr><td>Net Yol ve Ulaşım Ağı Alanı</td><td class="n">25,0</td></tr>
+        <tr><td>DOP Dışı Alanlar (Harice Ayrılan)</td><td class="n">10,0</td></tr>
+        <tr><td>Düzenleme Sahası (DOP Esas Alan)</td><td class="n">90,0</td></tr>
+        <tr><td>Toplam Özel Mülkiyet (Tahsis)</td><td class="n">50,0</td></tr>
+        <tr><td>Kamu Poligon Donatıları</td><td class="n">15,0</td></tr>
+        <tr><td>Toplam Kamu Kesintisi (Donatı + Yol)</td><td class="n">40,0</td></tr>
+        <tr class="sum"><td>HESAPLANAN DOP ORANI (%) = 40 / 90</td><td class="n">%44,44 · yasal sınırda</td></tr>
+      </tbody>
+    </table></div>
+    <p style="margin:0;font-size:14.5px">Bu planda bir ilkokul alanı eklemek, oranı %45'in üstüne çıkarır. Aşan kısım için idare kamulaştırmaya ya da kamu ortaklık payına başvurur. Eklenti aşımı yalnız <b>YASAL SINIRI AŞIYOR</b> rozetiyle gösterir. Hiçbir sınıfı kendiliğinden değiştirmez. Kararı siz verirsiniz.</p>
+  </div>
+
+  <div class="calc" aria-labelledby="calc2h">
+    <h3 id="calc2h" style="margin:0">Deneyin: DOP oranı</h3>
+    <div class="inputs">
+      <label for="c2p">Plan alanı (ha)<input id="c2p" type="number" min="0" step="0.5" value="100"></label>
+      <label for="c2h">Harice ayrılan (ha)<input id="c2h" type="number" min="0" step="0.5" value="10"></label>
+      <label for="c2k">Kamu donatı (ha)<input id="c2k" type="number" min="0" step="0.5" value="15"></label>
+      <label for="c2y">Yol (ha)<input id="c2y" type="number" min="0" step="0.5" value="25"></label>
+    </div>
+    <div class="out">
+      <div><small>DOP esas alan</small><strong id="c2o1">–</strong></div>
+      <div><small>Kamu kesintisi</small><strong id="c2o2">–</strong></div>
+      <div><small>DOP oranı</small><strong id="c2o3">–</strong></div>
+      <div><small>Yasal durum</small><strong id="c2o4">–</strong></div>
+    </div>
+  </div>
+
+  <h3>Panelde</h3>
+  <ol class="steps">
+    <li><span><span class="ui">NİP &amp; DOP › 1. Katman ve nüfus</span>: analiz katmanını, fonksiyon sütununu ve <span class="ui">Plan onama sınırı</span>'nı seçin. Sınır kesişimi için varsayılan <em>Sınırla kırp</em> kipini kullanın.</span></li>
+    <li><span><span class="ui">2. Ayrıntılar</span>'da <span class="ui">Yol platformu</span> katmanını verin. Yol aksı seçilmezse planın kendi <code>Yolorta</code> katmanı kullanılır.</span></li>
+    <li><span>Sınıfı değiştirmek istediğiniz fonksiyon varsa <span class="ui">Hesap kuralları</span>'nı açın, <span class="ui">Katmandan oku</span>'ya basın. Tablodaki <span class="ui">DOP sınıfı</span> sütununda <em>Kamu kesintisi</em>, <em>Tahsis (özel)</em> ya da <em>Harice ayrılan (DOP dışı)</em> seçin. <span class="ui">DOP içi</span> işaretini kaldırmak, sınıf ne olursa olsun alanı harice ayırır.</span></li>
+    <li><span><span class="ui">NİP analizini başlat</span>. DOP rozeti ve gösterge tablosu belirir. Yol platformu ölçüldüyse yol satırının altında taşıt yolu, refüj ve kaldırım ayrı ayrı yazılır.</span></li>
+    <li><span><span class="ui">Excel'e kaydet…</span> beş sayfa yazar: <em>DOP ve kamu-özel</em>, <em>Kent karakteri</em>, <em>Ek-2</em>, <em>Fonksiyon dağılımı</em>, <em>Uyarılar</em>. Rozette <b>GÜVENİLMEZ</b> yazıyorsa adaların toplamı sınırdan büyüktür. Çakışan adaları düzeltin.</span></li>
+  </ol>
+</section>
+
+<!-- 05 -->
+<section id="ek2">
+  <div class="sec-no">05 · MPYY EK-2</div>
+  <h2>Kişi başı asgari donatı alanı</h2>
+  <p>Ek-2, sosyal ve teknik altyapı için kişi başı asgari alanı nüfus gruplarına göre verir. Hesabın iki girdisi vardır ve ikisi farklı şeylerdir:</p>
+  <ul>
+    <li><b>Grup</b>, ilçe projeksiyon nüfusundan seçilir (Ek-2 açıklama 1). Planınızın nüfusundan seçilmez.</li>
+    <li><b>İhtiyaç</b> ise planın nüfusuyla çarpılarak bulunur. Plan bilançosunun üst nüfusu bu iş için kullanılır.</li>
+  </ul>
+  <p><span class="ui">İlçe projeksiyon nüfusu</span> kutusu NİP &amp; DOP ve Ek-2 Kıyas sayfalarında aynı değeri gösterir. Varsayılan değeri hedef nüfus ile kırsal nüfusun toplamıdır. Nüfus sayfasındaki <span class="ui">Hedef nüfusa aktar</span> bu kutuyu da doldurur. 0 yazarsanız varsayılana döner.</p>
+
+  <div class="tbl"><table>
+    <thead><tr><th>Kategori (m²/kişi)</th><th class="n">0–75.000</th><th class="n">75.001–150.000</th><th class="n">150.001–500.000</th><th class="n">500.000 üstü</th></tr></thead>
+    <tbody>
+      <tr><td>Eğitim tesisleri</td><td class="n">6,50</td><td class="n">6,50</td><td class="n">6,60</td><td class="n">6,60</td></tr>
+      <tr><td>Sağlık tesisleri</td><td class="n">1,50</td><td class="n">1,50</td><td class="n">1,50</td><td class="n">1,60</td></tr>
+      <tr><td>Sosyal ve kültürel tesisler</td><td class="n">0,75</td><td class="n">1,00</td><td class="n">1,25</td><td class="n">1,50</td></tr>
+      <tr><td>Açık ve yeşil alanlar</td><td class="n">10,00</td><td class="n">10,00</td><td class="n">10,00</td><td class="n">10,00</td></tr>
+      <tr><td>Teknik altyapı (yol ve otopark hariç)</td><td class="n">1,00</td><td class="n">1,25</td><td class="n">1,50</td><td class="n">2,00</td></tr>
+      <tr><td>İbadet alanları</td><td class="n">0,50</td><td class="n">0,50</td><td class="n">0,75</td><td class="n">0,75</td></tr>
+      <tr class="sum"><td>Toplam</td><td class="n">20,25</td><td class="n">20,75</td><td class="n">21,60</td><td class="n">22,45</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="formula">
+    <div class="lbl">Her kategori k için</div>
+    <div class="eq">İhtiyaç<sub>k</sub> = P × s<sub>k</sub>(grup) &nbsp;&nbsp;&nbsp; Fark<sub>k</sub> = A<sub>k, planda</sub> − İhtiyaç<sub>k</sub></div>
+    <div class="where"><span>Fark ≥ 0 ise <b>YETERLİ</b>, değilse <b>YETERSİZ</b>. Hedef nüfus girilmemişse durum "HEDEF NÜFUS GİRİLMEDİ" olur.</span></div>
+  </div>
+
+  <div class="ex">
+    <h3>Çalışılmış örnek: ilçe 91.000, plan üst nüfusu 40.000</h3>
+    <p style="margin:0;font-size:14.5px">Hedef 65.000 ve kırsal 26.000 kişi ise ilçe projeksiyon nüfusu 91.000'dir. Standart 75.001–150.000 grubundan alınır.</p>
+    <div class="calc" style="border:0;padding:0;background:none">
+      <div class="inputs">
+        <label for="c3p">Plan nüfusu (kişi)<input id="c3p" type="number" min="0" step="500" value="40000"></label>
+        <label for="c3g">İlçe projeksiyon nüfusu<input id="c3g" type="number" min="0" step="1000" value="91000"></label>
+      </div>
+    </div>
+    <div class="tbl"><table>
+      <thead><tr><th>Kategori</th><th class="n">m²/kişi</th><th class="n">İhtiyaç (ha)</th><th class="n">Planda (ha)</th><th class="n">Fark (ha)</th><th>Durum</th></tr></thead>
+      <tbody id="ek2Rows"></tbody>
+    </table></div>
+    <p id="ek2Grp" style="margin:0;font-size:13px;color:var(--muted)"></p>
+    <p style="margin:0;font-size:13px;color:var(--muted)">"Planda" sütunundaki alanları kendi planınızın değerleriyle değiştirebilirsiniz.</p>
+  </div>
+
+  <h3>Hangi kullanım hangi kategoriye sayılır?</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>Kategori</th><th>Adında şu sözcükler geçen kullanımlar</th><th>Sayılmayan</th></tr></thead>
+    <tbody>
+      <tr><td>Eğitim</td><td>eğitim, okul, anaokulu, ilkokul, ortaokul, lise</td><td>yükseköğretim (kent ölçekli)</td></tr>
+      <tr><td>Sağlık</td><td>sağlık, hastane, aile sağlığı, poliklinik</td><td></td></tr>
+      <tr><td>Sosyal-kültürel</td><td>sosyal tesis, kültürel tesis, kültür merkezi, yurt, kreş</td><td></td></tr>
+      <tr><td>Açık ve yeşil</td><td>park ve yeşil, çocuk bahçesi, oyun alanı, meydan, semt spor, millet bahçesi, mesire, rekreasyon, botanik</td><td>makine parkı, yalnız "spor"</td></tr>
+      <tr><td>Teknik altyapı</td><td>teknik altyapı, trafo, arıtma, terfi, içme suyu, haberleşme</td><td>otopark, garaj, enerji üretim</td></tr>
+      <tr><td>İbadet</td><td>ibadet, cami, mescit</td><td></td></tr>
+    </tbody>
+  </table></div>
+  <ul>
+    <li>Adında <b>ÖZEL</b> geçen eğitim, sağlık ve sosyal-kültürel tesisler standarda sayılır (Ek-2 açıklama 8), ama DOP'ta özel tahsistir. Eklenti bunu uyarır ve tabloda ayrıca gösterir.</li>
+    <li>Açık ve yeşil alanda kamuya ait, DOP'a tabi alanların payı %75'in altına düşerse eklenti Ek-2 açıklama 9'u hatırlatır.</li>
+    <li>Millet bahçesi ve rekreasyon Ek-2'de açık-yeşil sayılır. Ama kent ölçekli oldukları için brüt yapı alanına girmezler (bkz. <a href="#bruty">02</a>). Aynı alan iki hesapta farklı davranır.</li>
+  </ul>
+
+  <h3>Ek-2 Kıyas sayfası: mevcut, meri, revizyon</h3>
+  <p>Kıyas sayfası üç senaryoyu yan yana hesaplar. Her senaryo kendi katmanını, kendi sınırını ve kendi nüfusunu kullanır. Bu yüzden sınırların aynı büyüklükte olması gerekmez.</p>
+  <ol class="steps">
+    <li><span><span class="ui">Fiziki mevcut durum</span> (çalışma alanı sınırı), <span class="ui">Meri plan</span> (meri plan sınırı) ve <span class="ui">Revizyon planı</span> (plan onama sınırı) için katmanı, kullanım sütununu, sınırı ve nüfusu girin. <span class="ui">Plandan</span> düğmesi nüfusu plan bilançosunun üst nüfusuyla doldurur.</span></li>
+    <li><span><span class="ui">Kıyas tablosunu hesapla</span>. <em>NİP kademesi</em> sekmesi altı ana kategoriyi gösterir: alan, kişi başı alan, ihtiyaç, fark. <em>Ayrıntılı (UİP)</em> sekmesi alt kullanımları ve asgari birim alanı sağlayan ya da sağlamayan tesis sayısını gösterir.</span></li>
+    <li><span><em>Eşleşmeler</em> sekmesinde otomatik eşleşmeyi kontrol edin. Gerekirse <span class="ui">Elle eşleştirme</span>'yi açıp bir kullanımı başka bir Ek-2 satırına bağlayın. Eşleşmeler projeyle saklanır.</span></li>
+    <li><span><span class="ui">Excel'e kaydet…</span> üç sayfa yazar: <em>Senaryolar</em>, <em>Ayrıntılı (UİP kademesi)</em>, <em>NİP kademesi</em>.</span></li>
+  </ol>
+  <div class="tbl"><table>
+    <thead><tr><th>Alt kullanım (Ayrıntılı tablo)</th><th class="n">m²/kişi</th><th class="n">Asgari tesis alanı (m²)</th></tr></thead>
+    <tbody>
+      <tr><td>Anaokulu</td><td class="n">0,5 / 0,5 / 0,6 / 0,6</td><td class="n">1.500 (500.000 üstü: 2.000)</td></tr>
+      <tr><td>İlkokul</td><td class="n">2,0</td><td class="n">5.000</td></tr>
+      <tr><td>Ortaokul</td><td class="n">2,0</td><td class="n">6.000</td></tr>
+      <tr><td>Gündüzlü lise</td><td class="n">2,0</td><td class="n">6.000</td></tr>
+      <tr><td>Yatılı lise · meslek ve çok programlı lise</td><td class="n">–</td><td class="n">10.000</td></tr>
+      <tr><td>Aile sağlığı merkezi</td><td class="n">1,5 / 1,5 / 1,5 / 1,6</td><td class="n">750</td></tr>
+      <tr><td>Basamak sağlık tesisi</td><td class="n">–</td><td class="n">3.000</td></tr>
+      <tr><td>Küçük ibadet yeri</td><td class="n">0,5 / 0,5 / 0,75 / 0,75</td><td class="n">1.000</td></tr>
+      <tr><td>Orta ibadet yeri</td><td class="n">–</td><td class="n">2.500</td></tr>
+      <tr><td>Büyük ibadet yeri ve külliyesi</td><td class="n">–</td><td class="n">10.000 (150.000 üstü: 15.000)</td></tr>
+    </tbody>
+  </table></div>
+  <p style="font-size:14px;color:var(--muted)">Ünit ya da yatak başına tanımlanan asgariler (diş sağlığı merkezi, doğum evi, sağlık kampüsü) denetlenmez. Alt türü belirtilmemiş tesis, kategorisinin en küçük asgari alanıyla denetlenir.</p>
+</section>
+
+<!-- 06 -->
+<section id="kontrol">
+  <div class="sec-no">06 · TESLİM ÖNCESİ</div>
+  <h2>Sayılarınızı bozan yaygın hatalar</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>Belirti</th><th>Neden</th><th>Çözüm</th></tr></thead>
+    <tbody>
+      <tr><td>Bir konut adası nüfus vermiyor</td><td>Yoğunluk kademesi seçilmemiş</td><td>Kademe kodunu seçin ya da YogunlukDeger girin</td></tr>
+      <tr><td>Ticaret-konut alanı nüfusu 0</td><td>Karma alanda YogunlukDeger ve KarmaKademe boş</td><td>YogunlukDeger girin ya da "Karma adalara yoğunluk ata" düğmesine basın</td></tr>
+      <tr><td>Üst nüfus alt nüfusa eşit</td><td>Çok yüksek kademe açık uçludur</td><td>Üst sınırı YogunlukDeger ile belirleyin</td></tr>
+      <tr><td>"…payı hiçbir konuta dağıtılmadı"</td><td>Planlama biriminde konut adası yok</td><td>Birim sınırlarını gözden geçirin</td></tr>
+      <tr><td>"…yol aksının tipi boş"</td><td><code>YolTip</code> doldurulmamış</td><td>Aksın yol tipini seçin. Boş tip ikinci derece sayılır.</td></tr>
+      <tr><td>DOP "TAHMİNİ"</td><td>Sınır da yol platformu da yok</td><td>Plan onama sınırını ve yol platformunu verin</td></tr>
+      <tr><td>DOP "GÜVENİLMEZ"</td><td>Adalar çakışıyor ya da sınırı aşıyor</td><td><em>Sınırla kırp</em> kipini kullanın, çakışmaları düzeltin</td></tr>
+      <tr><td>DOP tablosunda "Fonksiyonsuz Adalar" satırı</td><td>Bazı adalara fonksiyon verilmemiş</td><td>Bütün adalara fonksiyon verin; oran o zaman kesinleşir</td></tr>
+      <tr><td>"…fonksiyon tanınmadı ve kamu kesintisi sayıldı"</td><td>Fonksiyon adı hiçbir kurala uymuyor</td><td>Hesap kuralları tablosunda DOP sınıfını seçin</td></tr>
+      <tr><td>Ek-2 standardı beklenmedik</td><td>İlçe projeksiyon nüfusu yanlış grupta</td><td>Kutudaki değeri kontrol edin</td></tr>
+      <tr><td>Plan dosyası bozuldu, tablolar yeniden adlandırılmış</td><td>"Package Layers" ya da "Save As" kullanılmış</td><td>Planı yalnız eklentinin kendi araçlarıyla kaydedin</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<footer>PLN3113 NİP eklentisi · Hesaplar eklentinin <code>plan_bilancosu</code>, <code>nip_calculator</code>, <code>kullanim_sinifi</code> ve <code>ek2_kiyas</code> modüllerinden alınmıştır. Mevzuat: 3194 sayılı İmar Kanunu md. 18; Mekânsal Planlar Yapım Yönetmeliği Ek-1e ve Ek-2 (RG 14.06.2014/29030; değişik RG 17.05.2017/30069). Tüm örnek sayılar ders için kurgulanmıştır.</footer>
+</main>
+</div>
+
+<script>
+(function(){
+  var tr = function(v,d){return v.toLocaleString('tr-TR',{minimumFractionDigits:d,maximumFractionDigits:d});};
+  var num = function(id){var v=parseFloat(document.getElementById(id).value);return isFinite(v)&&v>0?v:0;};
+  var set = function(id,t){document.getElementById(id).textContent=t;};
+
+  function c1(){
+    var k=num('c1k'),d=num('c1d'),y=num('c1y'),r=document.getElementById('c1t').value.split(',').map(Number);
+    var f=k>0?1+(d+y)/k:1, b=k*f;
+    set('c1o1',tr(f,2)); set('c1o2',tr(b,2)+' ha');
+    set('c1o3',tr(Math.round(b*r[0]),0)+' – '+tr(Math.round(b*r[1]),0));
+    set('c1o4',tr(Math.round(r[1]*f),0)+' kişi/ha');
+  }
+  function c2(){
+    var p=num('c2p'),h=num('c2h'),k=num('c2k'),y=num('c2y');
+    var e=Math.max(0,p-h), kes=k+y, o=kes/Math.max(e,0.0001)*100;
+    set('c2o1',tr(e,1)+' ha'); set('c2o2',tr(kes,1)+' ha'); set('c2o3','%'+tr(o,2));
+    var el=document.getElementById('c2o4'); el.innerHTML='';
+    var s=document.createElement('span'); s.className='pill '+(o<=45?'ok':'no');
+    s.textContent=o<=45?'Sınırda (uygun)':'Sınırı aşıyor'; el.appendChild(s);
+  }
+  var EK2=[['Eğitim tesisleri',[6.5,6.5,6.6,6.6],9.2],['Sağlık tesisleri',[1.5,1.5,1.5,1.6],4.1],
+    ['Sosyal ve kültürel',[0.75,1,1.25,1.5],2.6],['Açık ve yeşil',[10,10,10,10],52.0],
+    ['Teknik altyapı',[1,1.25,1.5,2],5.3],['İbadet',[0.5,0.5,0.75,0.75],2.4]];
+  var GR=['0–75.000','75.001–150.000','150.001–500.000','500.000 üstü'];
+  function grp(n){return n<=75000?0:n<=150000?1:n<=500000?2:3;}
+  function buildEk2(){
+    var tb=document.getElementById('ek2Rows');
+    EK2.forEach(function(r,i){
+      var tr_=document.createElement('tr');
+      tr_.innerHTML='<td>'+r[0]+'</td><td class="n" data-s></td><td class="n" data-i></td>'+
+        '<td class="n"><input id="ek2a'+i+'" type="number" min="0" step="0.1" value="'+r[2]+'" aria-label="'+r[0]+' planda (ha)" style="width:90px;font:14px var(--mono);padding:3px 6px;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:3px;text-align:right"></td>'+
+        '<td class="n" data-f></td><td data-d></td>';
+      tb.appendChild(tr_);
+    });
+    tb.addEventListener('input',c3);
+  }
+  function c3(){
+    var P=num('c3p'),g=grp(num('c3g')),rows=document.querySelectorAll('#ek2Rows tr');
+    set('ek2Grp','Seçilen grup: '+GR[g]+'.');
+    EK2.forEach(function(r,i){
+      var s=r[1][g], need=P*s/10000, a=num('ek2a'+i), f=a-need, row=rows[i];
+      row.querySelector('[data-s]').textContent=tr(s,2);
+      row.querySelector('[data-i]').textContent=tr(need,2);
+      row.querySelector('[data-f]').textContent=(f>=0?'+':'')+tr(f,2);
+      row.querySelector('[data-d]').innerHTML='<span class="pill '+(f>=0?'ok':'no')+'">'+(f>=0?'YETERLİ':'YETERSİZ')+'</span>';
+    });
+  }
+  function adaTbl(){
+    var tb=document.getElementById('adaRows'),w=12;
+    [60,80,100,120,150].forEach(function(a){
+      var r=((a+w)*(a+w)-a*a)/(a*a), f=1+r+0.20;
+      var t=document.createElement('tr');
+      t.innerHTML='<td>'+a+' × '+a+'</td><td class="n">'+tr(a*a/10000,2)+'</td><td class="n">'+tr(r,2)+'</td><td class="n">'+tr(f,2)+'</td><td class="n">'+tr(Math.round(250*f),0)+' kişi/ha</td>';
+      tb.appendChild(t);
+    });
+  }
+  ['c1k','c1d','c1y','c1t'].forEach(function(id){document.getElementById(id).addEventListener('input',c1);});
+  ['c2p','c2h','c2k','c2y'].forEach(function(id){document.getElementById(id).addEventListener('input',c2);});
+  ['c3p','c3g'].forEach(function(id){document.getElementById(id).addEventListener('input',c3);});
+  buildEk2(); adaTbl(); c1(); c2(); c3();
+})();
+</script>

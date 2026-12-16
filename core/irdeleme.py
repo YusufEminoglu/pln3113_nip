@@ -124,9 +124,13 @@ VARSAYILAN_AYARLAR = {
     "otoyol_haric": True,                          # yaya ağında otoyol yürünmez
     "ag_yaricap_m": 800.0,                         # NAIN/NACH ve merkezilik yerel yarıçapı
     "izokron_bantlari_m": (400.0, 800.0, 1200.0),  # izokron yürüme bantları (Ağ sayfası varsayılanı)
-    "hizmet_alani_yontemi": 1,                     # 0 yol tamponu, 1 içbükey zarf (İrdeleme varsayılanı), 2 dışbükey zarf
+    "hizmet_alani_yontemi": 3,                     # 0 yol tamponu, 1 içbükey zarf, 2 dışbükey zarf, 3 ağ ızgarası (İrdeleme varsayılanı)
     "hizmet_alani_tampon_m": 35.0,                 # yol tamponu genişliği (Ağ sayfası varsayılanı)
+    "yoldan_tasma_m": 50.0,                        # ağ ızgarasında yoldan hücreye taşma payı (Esri "trim", Valhalla komşuluğu)
+    "cephe_giris_adimi_m": 20.0,                   # donatı cephesinde giriş noktası aralığı; 0: yalnız klasik ön cephe noktası
     "ticaret_siniflari_m": (400.0, 800.0),         # ticaret erişim sınıfı sınırları
+    "guzergah_dolambac_esigi": 1.5,                # OD: sapma oranı (ağ / kuş uçuşu) bu değer ve üstü "dolambaçlı" (Dill 2004)
+    "okul_cagi_paylari": None,                     # okul yük kontrolü: kademe -> nüfus payı (boşsa tire_constants.OKUL_CAGI_PAYLARI)
     "grup_nufusu": None,                           # Ek-2 nüfus grubunu seçen ilçe nüfusu (boşsa projeden)
     "eslesmeler": None,                            # Ek-2 kıyasındaki elle eşleşmeler
 }
@@ -198,6 +202,20 @@ def _yuzde(pay) -> str:
 
 def _tr_bos(v) -> bool:
     return v is None or (hasattr(v, "isNull") and v.isNull()) or str(v).strip() in ("", "NULL")
+
+
+def _yoldan_tasma(v) -> float:
+    """``yoldan_tasma_m`` ayarı (yer metresi): 5 ile 300 arası; boşsa varsayılan 50."""
+    from .hizmet_alani import ERISIM_M
+    if v is None or v == "":
+        return ERISIM_M
+    try:
+        m = float(v)
+    except (TypeError, ValueError) as e:
+        raise IrdelemeHatasi(f"Yoldan taşma metre cinsinden bir sayı olmalı: {v!r}") from e
+    if not 5.0 <= m <= 300.0:
+        raise IrdelemeHatasi(f"Yoldan taşma 5 ile 300 m arasında olmalı: {m:g}")
+    return m
 
 
 class _Baglam:
@@ -449,21 +467,44 @@ class _Baglam:
     def ag(self):
         """Yaya ağı ve konut, donatı ile ticaret adalarının ön cephe servis noktaları (bir kez kurulur).
 
-        Her ada için tek nokta: core/on_cephe.py (Ağ sayfası "7. Ön cephe" aracıyla aynı işlev). Servis
+        Konut adası için tek nokta: core/on_cephe.py (Ağ sayfası "7. Ön cephe" aracıyla aynı işlev). Donatı ve
+        ticaret adaları için yola bakan bütün cephe: klasik ön cephe noktası artı sınır boyunca ``cephe_giris_adimi_m``
+        aralıklı girişler (``cephe_girisleri_toplu``); hesap bunların hepsini çok kaynaklı başlangıç sayar. Servis
         noktası yola ``ON_CEPHE_AZAMI_M``den uzaksa ada ağ dışıdır (``erisim`` boş)."""
         if self._ag is not None:
             return self._ag
-        from .on_cephe import ON_CEPHE_AZAMI_M, on_cephe_bul
+        from .on_cephe import ON_CEPHE_AZAMI_M, cephe_girisleri_toplu, giris_erisimi, on_cephe_bul
         konutlar, tesisler, ticaret = self.konutlar, self.tesisler, self.ticaret
         ag = self.yaya
         adalar = list(konutlar) + list(tesisler) + list(ticaret)
         sonuc = on_cephe_bul([a.geom for a in adalar], ag.index, self.olcek, ON_CEPHE_AZAMI_M)
         for a, oc in zip(adalar, sonuc.noktalar):
             a.on_cephe = oc
+            a.girisler = [oc] if oc is not None else []
             a.erisim = oc.erisim() if oc is not None else []
+        karsi = list(tesisler) + list(ticaret)
+        adim = self.giris_adimi()
+        if karsi and adim > 0:
+            girisler = cephe_girisleri_toplu([a.geom for a in karsi], ag.index, self.olcek, adim, ON_CEPHE_AZAMI_M,
+                                             ana=[a.on_cephe for a in karsi])
+            for a, gl in zip(karsi, girisler):
+                a.girisler = gl
+                a.erisim = giris_erisimi(gl)
         self.kontrol()
         self._ag = ag
         return ag
+
+    def giris_adimi(self) -> float:
+        """Donatı cephesi giriş aralığı (yer metresi; 0: yalnız klasik ön cephe noktası)."""
+        v = self.ayarlar.get("cephe_giris_adimi_m")
+        try:
+            return max(0.0, float(20.0 if v is None else v))
+        except (TypeError, ValueError) as e:
+            raise IrdelemeHatasi(f"Cephe giriş aralığı metre cinsinden bir sayı olmalı: {v!r}") from e
+
+    def yoldan_tasma(self) -> float:
+        """Ağ ızgarasında yoldan taşma payı (yer metresi, ``yoldan_tasma_m`` ayarı)."""
+        return _yoldan_tasma(self.ayarlar.get("yoldan_tasma_m"))
 
     def hizmet(self, tesisler: list, sinirlar: list) -> list:
         """Donatı başına {konut indisi: ağ mesafesi (m)} (yalnız donatının sınırı içinde kalanlar). Mesafe iki
@@ -497,9 +538,10 @@ class _Baglam:
     def hizmet_ayari(self) -> tuple:
         """(yöntem, tampon m): Ağ sayfası izokron aracının yöntem ve yol tamponu ayarı."""
         from .hizmet_alani import TAMPON_M
-        yontem = int(self.ayarlar.get("hizmet_alani_yontemi", 1))
-        if yontem not in (0, 1, 2):
-            raise IrdelemeHatasi(f"Hizmet alanı yöntemi 0 (yol tamponu), 1 (içbükey) ya da 2 (dışbükey) olmalı: {yontem!r}")
+        yontem = int(self.ayarlar.get("hizmet_alani_yontemi", 3))
+        if yontem not in (0, 1, 2, 3):
+            raise IrdelemeHatasi(
+                f"Hizmet alanı yöntemi 0 (yol tamponu), 1 (içbükey), 2 (dışbükey) ya da 3 (ağ ızgarası) olmalı: {yontem!r}")
         return yontem, float(self.ayarlar.get("hizmet_alani_tampon_m") or TAMPON_M)
 
 
@@ -514,6 +556,7 @@ class _Konut:
     geom: object
     on_cephe: object = None       # core.on_cephe.OnCephe (yola uzaksa None)
     erisim: list = field(default_factory=list)   # [(yol kenarı, kesir, bağlanma mesafesi)]; boş: ağ dışı
+    girisler: list = field(default_factory=list)  # [OnCephe]: konutta tek (klasik ön cephe)
 
     @property
     def etiket(self) -> str:
@@ -532,7 +575,8 @@ class _Tesis:
     kat: str                      # erişim kategorisi anahtarı (egitim ...)
     mesafe_anahtari: str
     on_cephe: object = None
-    erisim: list = field(default_factory=list)
+    erisim: list = field(default_factory=list)   # bütün cephe girişleri: [(yol kenarı, kesir, bağlanma mesafesi)]
+    girisler: list = field(default_factory=list)  # [OnCephe]: ilki klasik ön cephe noktası
 
     @property
     def etiket(self) -> str:
@@ -1036,7 +1080,8 @@ def _sosyal(c: _Baglam) -> IrdelemeSonucu:
     try:
         e = er.erisim_hesapla(c.project, mesafeler, c.ayarlar.get("nufus", "ust"), bilanco=c.bilanco,
                               eslesmeler=c.ayarlar.get("eslesmeler"), grup_nufusu=c.ayarlar.get("grup_nufusu"),
-                              hizmet_yontemi=yontem, tampon_m=tampon)
+                              hizmet_yontemi=yontem, tampon_m=tampon, yoldan_tasma_m=c.yoldan_tasma(),
+                              cephe_giris_adimi_m=c.giris_adimi())
     except ErisimHatasi as hata:
         raise IrdelemeHatasi(str(hata)) from hata
     c.ilerle(0.8)
@@ -1430,9 +1475,26 @@ _ASGARI_STILI = (("Sağlıyor", "#3E9B4F", "Asgari alanı sağlıyor"), ("Sağla
                  ("Tanımsız", "#9CA3AF", "Asgari alan tanımsız"))
 
 
+def _okul_cagi_payi(alt: str, paylar: dict, belirsiz: str):
+    """Okul alt kullanımının kademe payı: anaokulu, ilkokul, ortaokul, lise (her türlü); alt türü belirsizse dört
+    kademenin toplamı; özel eğitim ve halk eğitimi gibi kademesiz kullanımlarda None."""
+    a = (alt or "").replace("İ", "i").replace("I", "i").replace("ı", "i").lower()
+    if alt == belirsiz:
+        return sum(paylar.get(k, 0.0) for k in ("anaokulu", "ilkokul", "ortaokul", "lise"))
+    if "anaokul" in a:
+        return paylar.get("anaokulu")
+    if "ilkokul" in a:
+        return paylar.get("ilkokul")
+    if "ortaokul" in a:
+        return paylar.get("ortaokul")
+    if "lise" in a:
+        return paylar.get("lise")
+    return None
+
+
 def _okul_kapasite(c: _Baglam) -> IrdelemeSonucu:
     from .ek2_kiyas import ALT_KULLANIMLAR, BELIRSIZ, kategori_en_kucuk_asgari
-    from .tire_constants import MPYY_DONATI_STANDARTLARI, ek2_nufus_grubu
+    from .tire_constants import MPYY_DONATI_STANDARTLARI, OKUL_CAGI_PAYLARI, ek2_nufus_grubu
     sonuc = IrdelemeSonucu("okul_kapasite", _BASLIK["okul_kapasite"])
     konutlar = c.konutlar
     if not konutlar:
@@ -1445,8 +1507,14 @@ def _okul_kapasite(c: _Baglam) -> IrdelemeSonucu:
     if uyari:
         sonuc.uyarilar.append(uyari)
     grup = ek2_nufus_grubu(grup_nufusu)
-    sonuc.uyarilar.append("Yaş grubu payı verisi yok: talep, yürüme eşiği içindeki toplam nüfustur; kapasite alanın "
-                          "alt kullanım standardına (m²/kişi) bölümüdür. Yük oranı karşılaştırma içindir.")
+    sonuc.uyarilar.append("Ek-2 alt kullanım standartları (m²/kişi) toplam nüfus başınadır: kapasite alan / standart "
+                          "(kişi) ve talep yürüme eşiği içindeki sakin sayısıdır; yaş payı uygulanmaz (çift sayım olur). "
+                          "Basit yük her konutu eşik içindeki bütün okullara tam sayar; asıl gösterge Paylaşımlı yüktür "
+                          "(her konutun nüfusu, erişebildiği aynı kademe okullar arasında kapasiteyle orantılı bölünür). "
+                          "Öğrenci sütunu yalnız bilgi içindir: MEB m²/öğrenci ya da derslik standardı eklentide yok.")
+    paylar = dict(OKUL_CAGI_PAYLARI)
+    for kademe, pay in (c.ayarlar.get("okul_cagi_paylari") or {}).items():
+        paylar[kademe] = float(pay)
     std, asgari, kapasite, esik, belirsiz = [], [], [], [], []
     for t in okullar:
         tanim = ALT_KULLANIMLAR.get((t.ek2, t.alt))
@@ -1481,38 +1549,49 @@ def _okul_kapasite(c: _Baglam) -> IrdelemeSonucu:
                              [("ada_no", "s"), ("fonksiyon", "s"), ("alt_tur", "s"), ("alan_m2", "d"),
                               ("standart_m2_kisi", "d"), ("kapasite_kisi", "d"), ("esik_m", "d"),
                               ("talep_nufus", "d"), ("yuk_orani", "d"), ("paylasimli_yuk", "d"),
-                              ("asgari_m2", "d"), ("asgari", "s")])
+                              ("asgari_m2", "d"), ("asgari", "s"), ("ogrenci", "d")])
     satirlar, tablo = [], []
-    asgari_yok = asilan = 0
+    asgari_yok = asilan = pasilan = 0
+    erisemeyen = sum(k.nufus for i, k in enumerate(konutlar)
+                     if not any(i in hizmet[j] and kapasite[j] for j in range(len(okullar))))
+    ogrenci_toplam = 0.0
     for j, t in enumerate(okullar):
+        pay = _okul_cagi_payi(t.alt, paylar, BELIRSIZ)
+        ogrenci = None if pay is None else paylasim[j] * pay
+        ogrenci_toplam += ogrenci or 0.0
         talep = sum(konutlar[i].nufus for i in hizmet[j])
         yuk = talep / kapasite[j] if kapasite[j] else None
         pyuk = paylasim[j] / kapasite[j] if kapasite[j] else None
         durum = "Tanımsız" if asgari[j] is None else ("Sağlıyor" if t.alan_m2 >= asgari[j] else "Sağlamıyor")
         asgari_yok += durum == "Sağlamıyor"
         asilan += yuk is not None and yuk > 1.0 + 1e-9
+        pasilan += pyuk is not None and pyuk > 1.0 + 1e-9
         nitelik = [t.ada_no, t.fonksiyon, t.alt, round(t.alan_m2, 1), std[j], None if kapasite[j] is None else round(kapasite[j], 1),
                    esik[j], round(talep, 1), None if yuk is None else round(yuk, 3),
-                   None if pyuk is None else round(pyuk, 3), asgari[j], durum]
+                   None if pyuk is None else round(pyuk, 3), asgari[j], durum,
+                   None if ogrenci is None else round(ogrenci)]
         satirlar.append((_geo(t.geom), nitelik))
         tablo.append([t.ada_no or "", t.fonksiyon, t.alt, round(t.alan_m2), std[j], nitelik[5], esik[j], round(talep),
-                      nitelik[8], nitelik[9], asgari[j], durum])
+                      nitelik[8], nitelik[9], asgari[j], durum, nitelik[12]])
     _doldur(katman, satirlar)
-    stil = [("Yük oranı", lambda k: _aralikli(k, "yuk_orani", _yuk_araliklari(), "fill", 0.4, 220)),
-            ("Paylaşımlı yük", lambda k: _aralikli(k, "paylasimli_yuk", _yuk_araliklari(), "fill", 0.4, 220)),
+    stil = [("Paylaşımlı yük", lambda k: _aralikli(k, "paylasimli_yuk", _yuk_araliklari(), "fill", 0.4, 220)),
+            ("Yük oranı (basit)", lambda k: _aralikli(k, "yuk_orani", _yuk_araliklari(), "fill", 0.4, 220)),
             ("Asgari alan", lambda k: _kategorili(k, "asgari", list(_ASGARI_STILI), "fill", 0.4, 220))]
     _stiller(katman, stil)
-    _etiketle(katman, "coalesce(\"alt_tur\", '') || ' ' || coalesce(to_string(round(\"yuk_orani\", 2)), '-')")
+    _etiketle(katman, "coalesce(\"alt_tur\", '') || ' ' || coalesce(to_string(round(\"paylasimli_yuk\", 2)), '-')")
     sonuc.katmanlar = [katman]
     sonuc.tablo_basliklari = ["Ada no", "Fonksiyon", "Alt kullanım", "Alan (m²)", "Standart (m²/kişi)",
-                              "Kapasite (kişi)", "Yürüme eşiği (m)", "Eşik içi nüfus", "Yük oranı",
-                              "Paylaşımlı yük", "Asgari alan (m²)", "Asgari alan"]
+                              "Kapasite (kişi)", "Yürüme eşiği (m)", "Eşik içi nüfus", "Yük oranı (basit)",
+                              "Paylaşımlı yük", "Asgari alan (m²)", "Asgari alan", "Tahmini öğrenci"]
     sonuc.tablo = tablo
     toplam_kap = sum(k for k in kapasite if k)
     sonuc.ozet = [("Eğitim adası", _s(len(okullar))),
                   ("Toplam kapasite (kişi, standart hesabı)", _s(toplam_kap)),
                   ("Toplam konut nüfusu", _s(sum(k.nufus for k in konutlar))),
-                  ("Aşırı yüklü okul (yük > 1)", f"{_s(asilan)} / {_s(len(okullar))}"),
+                  ("Aşırı yüklü okul (paylaşımlı yük > 1)", f"{_s(pasilan)} / {_s(len(okullar))}"),
+                  ("Aşırı yüklü okul (basit yük > 1; üst sınır)", f"{_s(asilan)} / {_s(len(okullar))}"),
+                  ("Eşik içinde okula erişemeyen nüfus", _s(erisemeyen)),
+                  ("Tahmini öğrenci (paylaşımlı nüfus x okul çağı payı)", _s(ogrenci_toplam)),
                   ("Asgari alanı sağlamayan okul", f"{_s(asgari_yok)} / {_s(len(okullar))}")]
     return sonuc
 
@@ -1664,9 +1743,13 @@ class _HizmetBaglami:
     """``_hizmet_katmanlari``nın istediği en az bağlam (yaya ağı, ölçek, KRS, yöntem): Plan Çiz donatı erişimi
     penceresi İrdeleme çalıştırmadan aynı katman kurucusunu kullanır."""
 
-    def __init__(self, ag, olcek: float, krs, yontem: int, tampon_m: float):
+    def __init__(self, ag, olcek: float, krs, yontem: int, tampon_m: float, yoldan_tasma_m: float | None = None):
         self.ag, self.olcek, self.krs = ag, olcek, krs
         self._ayar = (int(yontem), float(tampon_m))
+        self._tasma = _yoldan_tasma(yoldan_tasma_m)
+
+    def yoldan_tasma(self) -> float:
+        return self._tasma
 
     def hizmet_ayari(self) -> tuple:
         return self._ayar
@@ -1683,12 +1766,13 @@ class _HizmetSeti:
     katmanlar: list                                # [birleşik, donatı başına, etki çapı]
     birlesik: dict = field(default_factory=dict)   # bant (m) -> (kümülatif alan m², daire m², pedshed)
     pedshed: dict = field(default_factory=dict)    # tesis indisi -> (dış bant alanı m², daire m², pedshed)
+    diskler: dict = field(default_factory=dict)    # bant (m) -> kümülatif disk (donatı poligonları dahil)
     en_dis: float = 0.0
 
 
 def _puruzsuz(c: _Baglam, g, yontem: int):
-    """Zarf yöntemlerinde keskin sivri uçları yuvarlar (içbükey zarf tırtıklıdır); yol tamponunda dokunmaz."""
-    if g is None or yontem == 0:
+    """Zarf yöntemlerinde keskin sivri uçları yuvarlar (içbükey zarf tırtıklıdır); yol tamponunda ve ağ ızgarasında (zaten düzgün kontur) dokunmaz."""
+    if g is None or yontem in (0, 3):
         return g
     x = PURUZSUZ_M * c.olcek
     d = g.buffer(x, 8).buffer(-x, 8)
@@ -1697,65 +1781,68 @@ def _puruzsuz(c: _Baglam, g, yontem: int):
 
 def _hizmet_katmanlari(c: _Baglam, onek: str, anahtar: str, tesisler: list, bantlar_fn, cember_fn,
                        nufus_fn=None) -> _HizmetSeti:
-    """Bir donatı kategorisi için üç hizmet alanı katmanı (yöntem Ayarlar'dan, İrdeleme varsayılanı içbükey zarf):
+    """Bir donatı kategorisi için üç hizmet alanı katmanı (yöntem Ayarlar'dan, İrdeleme varsayılanı ağ ızgarası).
+
+    Her donatının başlangıcı yola bakan bütün cephesidir (``tesis.erisim``: cephe girişleri, çok kaynaklı);
+    donatı poligonu kendi bandının içindedir (ArcGIS Pro hizmet alanı çözümlemesinde olduğu gibi).
 
     1. ``birleşik``: her donatının bant poligonları bant bant birleştirilir (çakışma yok), halka olarak (dış bant
-       eksi iç bant), mesafe bandına göre boyalı, açık.
-    2. ``donatı başına``: donatı ve bant başına ayrı nesne (ada no, pedshed oranı); gizli.
-    3. ``etki çapı``: ön cephe noktası çevresinde kuş uçuşu daire (mevzuat dairesi); gizli.
+       eksi iç bant), mesafe bandına göre boyalı, açık. İkinci adlı stil "Disk (kümülatif)": aynı bantlar iç
+       bandı da örten diskler olarak çizilir.
+    2. ``donatı başına``: donatı ve bant başına ayrı nesne; her konum ağ maliyetiyle en yakın donatıya verilir
+       (bölünmüş, çakışmaz; birleşik alanı örter); ada no, pedshed oranı (bağımsız havza alanı / kuş uçuşu); gizli.
+    3. ``etki çapı (çokgen)``: donatı poligonunun mevzuat yarıçapında tamponu (kuş uçuşu); gizli.
 
-    ``bantlar_fn(t)``: donatının yürüme bantları (m, artan); ``cember_fn(t)``: daire yarıçapları (m)."""
-    from qgis.core import QgsGeometry, QgsPointXY
+    ``bantlar_fn(t)``: donatının yürüme bantları (m, artan); ``cember_fn(t)``: etki yarıçapları (m)."""
+    from qgis.core import QgsGeometry
 
     from .erisim import _RENKLER
     from .hizmet_alani import sure_dk
     yontem, tampon = c.hizmet_ayari()
+    tasma = c.yoldan_tasma()
     ag, olcek = c.ag, c.olcek
     ad_kisa = next((a.split(" (")[0] for _e, k, a in _KATEGORILER() if k == anahtar), anahtar)
     renk = _RENKLER.get(anahtar, "#4B5563")
     per_k = _bellek_katmani("MultiPolygon", f"{onek}{ad_kisa} · hizmet alanı (donatı başına)", c.krs,
                             [("kategori", "s"), ("ada_no", "s"), ("fonksiyon", "s"), ("mesafe_m", "d"), ("sure_dk", "d"),
                              ("alan_ha", "d"), ("daire_ha", "d"), ("pedshed", "d"), ("durum", "s"),
-                             ("hizmet_nufusu", "d")])
-    cember_k = _bellek_katmani("MultiPolygon", f"{onek}{ad_kisa} · MPYY etki çapı", c.krs,
+                             ("hizmet_nufusu", "d"), ("tam_alan_ha", "d")])
+    cember_k = _bellek_katmani("MultiPolygon", f"{onek}{ad_kisa} · MPYY etki çapı (çokgen)", c.krs,
                                [("kategori", "s"), ("ada_no", "s"), ("fonksiyon", "s"), ("yaricap_m", "d"),
                                 ("alan_ha", "d")])
     per_sat, cember_sat = [], []
     bant_geom = {}     # bant -> [geometri]
-    bant_daire = {}    # bant -> [daire geometrisi]
+    bant_tesis = {}    # bant -> [tesis indisi] (bant_geom ile aynı sırada)
+    bant_daire = {}    # bant -> [donatı poligonunun kuş uçuşu tamponu]
+    bant_hh = {}       # (tesis, bant) -> bağımsız HizmetAlani
     sonuc = _HizmetSeti([])
     for j, t in enumerate(tesisler):
         c.kontrol()
         if not t.erisim:
             continue
         bl = sorted(set(float(b) for b in bantlar_fn(t)))
-        nokta = t.on_cephe.nokta
-        h = ag.hizmet_alani([t.erisim], bl, [nokta], yontem, tampon)
+        giris_xy = [g.nokta for g in (t.girisler or ([t.on_cephe] if t.on_cephe is not None else []))]
+        h = ag.hizmet_alani([t.erisim], bl, giris_xy, yontem, tampon, erisim_m=tasma, tesis_geom=[t.geom])
         for b in bl:
             hh = h[b]
             hh.geometri = _puruzsuz(c, hh.geometri, yontem)
             if hh.geometri is not None:
                 hh.alan_m2 = float(hh.geometri.area()) / (olcek * olcek)
                 hh.pedshed = hh.alan_m2 / hh.daire_m2 if hh.daire_m2 > 0 else 0.0
-            daire = QgsGeometry.fromPointXY(QgsPointXY(*nokta)).buffer(b * olcek, 64)
-            bant_daire.setdefault(b, []).append(daire)
+            bant_daire.setdefault(b, []).append(t.geom.buffer(b * olcek, 64))
             if hh.geometri is None:
                 continue
             bant_geom.setdefault(b, []).append(hh.geometri)
-            per_sat.append((hh.geometri, [anahtar, t.ada_no, t.fonksiyon, b, sure_dk(b), round(hh.alan_m2 / 1e4, 3),
-                                          round(hh.daire_m2 / 1e4, 3), round(hh.pedshed, 3), hh.durum,
-                                          None if nufus_fn is None else nufus_fn(j)]))
+            bant_tesis.setdefault(b, []).append(j)
+            bant_hh[(j, b)] = hh
             if b == bl[-1]:
                 sonuc.pedshed[j] = (hh.alan_m2, hh.daire_m2, hh.pedshed)
         for r in cember_fn(t):
-            cember = QgsGeometry.fromPointXY(QgsPointXY(*nokta)).buffer(float(r) * olcek, 64)
+            cember = t.geom.buffer(float(r) * olcek, 64)
             cember_sat.append((cember, [anahtar, t.ada_no, t.fonksiyon, float(r), round(cember.area() / olcek ** 2 / 1e4, 3)]))
-    per_sat.sort(key=lambda s: -s[1][3])        # dış bant önce
-    _doldur(per_k, per_sat)
-    _doldur(cember_k, cember_sat)
-
-    # birleşik: bant bant birleştir, halkaya çevir (çakışma yok)
     bantlar = sorted(bant_geom)
+
+    # birleşik: bant bant birleştir (kümülatif diskler), halkaya çevir (çakışma yok)
     birlesik_k = _bellek_katmani("MultiPolygon", f"{onek}{ad_kisa} · hizmet alanı (birleşik)", c.krs,
                                  [("kategori", "s"), ("mesafe_m", "d"), ("sure_dk", "d"), ("alan_ha", "d"),
                                   ("kumulatif_ha", "d"), ("daire_ha", "d"), ("pedshed", "d"), ("durum", "s"),
@@ -1765,6 +1852,7 @@ def _hizmet_katmanlari(c: _Baglam, onek: str, anahtar: str, tesisler: list, bant
         kum = QgsGeometry.unaryUnion(bant_geom[b])
         if onceki is not None:
             kum = QgsGeometry.unaryUnion([kum, onceki])       # dış bant iç bandı da örter
+        sonuc.diskler[b] = kum
         halka = kum if onceki is None else kum.difference(onceki)
         daire = QgsGeometry.unaryUnion(bant_daire[b])
         k_alan = float(kum.area()) / olcek ** 2
@@ -1777,14 +1865,48 @@ def _hizmet_katmanlari(c: _Baglam, onek: str, anahtar: str, tesisler: list, bant
                                 "İzole (<0.40)" if ped < 0.40 else "Erişilebilir (>=0.40)", len(bant_geom[b])]))
         onceki = kum
     _doldur(birlesik_k, sat)
+
+    # donatı başına: her konum ağ maliyetiyle en yakın donatıya verilir (bölge ∩ birleşik alan; donatı poligonu kendi parçasında)
+    bolge_onbellek = {}
+    for b in bantlar:
+        c.kontrol()
+        js = tuple(bant_tesis[b])
+        birlesik_b = QgsGeometry.unaryUnion(bant_geom[b])
+        if len(js) > 1 and js not in bolge_onbellek:
+            en_uzak = max(max(float(x) for x in bantlar_fn(tesisler[j])) for j in js)
+            bolge_onbellek[js] = ag.bolgeler([tesisler[j].erisim for j in js], en_uzak, erisim_m=tasma)
+        bolgeler = bolge_onbellek.get(js)
+        ayak = {j: tesisler[j].geom for j in js}
+        for k, j in enumerate(js):
+            t, hh = tesisler[j], bant_hh[(j, b)]
+            if bolgeler is None:
+                parca = hh.geometri
+            else:
+                bolge = bolgeler.get(k)
+                parca = birlesik_b.intersection(bolge) if bolge is not None else None
+                digerleri = [g for jj, g in ayak.items() if jj != j]
+                if parca is not None and not parca.isEmpty() and digerleri:
+                    parca = parca.difference(QgsGeometry.unaryUnion(digerleri))
+                parca = QgsGeometry.unaryUnion([g for g in (parca, ayak[j]) if g is not None and not g.isEmpty()])
+            if parca is None or parca.isEmpty():
+                continue
+            alan = float(parca.area()) / olcek ** 2
+            per_sat.append((parca, [anahtar, t.ada_no, t.fonksiyon, b, sure_dk(b), round(alan / 1e4, 3),
+                                    round(hh.daire_m2 / 1e4, 3), round(hh.pedshed, 3), hh.durum,
+                                    None if nufus_fn is None else nufus_fn(j), round(hh.alan_m2 / 1e4, 3)]))
+    per_sat.sort(key=lambda s: -s[1][3])        # dış bant önce
+    _doldur(per_k, per_sat)
+    _doldur(cember_k, cember_sat)
+
     renkler = _bant_renkleri(renk, max(1, len(bantlar)))
     araliklar, alt = [], -1.0
     for b, r_ in zip(bantlar, renkler):
         araliklar.append((alt, b + 1e-9, r_, f"{_s(b)} m ({_s(sure_dk(b), 1)} dk)"))
         alt = b + 1e-9
     if araliklar:
-        _aralikli(birlesik_k, "mesafe_m", araliklar, "fill", 0.15, 160)
-    _aralikli(per_k, "mesafe_m", araliklar, "fill", 0.15, 90) if araliklar else None
+        _stiller(birlesik_k, [("Halka (bant)", lambda k: _aralikli(k, "mesafe_m", araliklar, "fill", 0.15, 160)),
+                              ("Disk (kümülatif)", lambda k: _disk_stili(k, araliklar, 175))])
+        _aralikli(per_k, "mesafe_m", araliklar, "fill", 0.15, 90)
     from qgis.core import QgsFillSymbol, QgsSingleSymbolRenderer
     cember_k.setRenderer(QgsSingleSymbolRenderer(QgsFillSymbol.createSimple(
         {"color": "0,0,0,0", "outline_color": _renk(renk), "outline_width": "0.5", "outline_width_unit": "MM",
@@ -1794,6 +1916,26 @@ def _hizmet_katmanlari(c: _Baglam, onek: str, anahtar: str, tesisler: list, bant
     sonuc.katmanlar = [birlesik_k, per_k, cember_k]
     sonuc.en_dis = bantlar[-1] if bantlar else 0.0
     return sonuc
+
+
+#: "Disk (kümülatif)" stili: halka katmanının her nesnesi, kendi bandı ve içindeki bütün bantların birleşimi olarak çizilir.
+_DISK_IFADESI = ("aggregate(layer:=@layer_id, aggregate:='collect', expression:=$geometry, "
+                 "filter:=\"mesafe_m\" <= attribute(@parent, 'mesafe_m'))")
+
+
+def _disk_stili(katman, araliklar: list, a: int = 175) -> None:
+    """Halka bantlarını kümülatif disk olarak boyar: geometri üreteci iç halkaları da toplar, dış disk altta çizilir."""
+    from qgis.core import (QgsFeatureRequest, QgsFillSymbol, QgsGeometryGeneratorSymbolLayer, QgsGraduatedSymbolRenderer,
+                           QgsRendererRange)
+    aralik = []
+    for alt, ust, renk, etiket in (s[:4] for s in araliklar):
+        gen = QgsGeometryGeneratorSymbolLayer.create({"geometryModifier": _DISK_IFADESI, "SymbolType": "Fill"})
+        gen.setSubSymbol(_sembol("fill", renk, 0.15, a=a))
+        aralik.append(QgsRendererRange(alt, ust, QgsFillSymbol([gen]), etiket))
+    r = QgsGraduatedSymbolRenderer("mesafe_m", aralik)
+    r.setOrderBy(QgsFeatureRequest.OrderBy([QgsFeatureRequest.OrderByClause("mesafe_m", False)]))
+    r.setOrderByEnabled(True)
+    katman.setRenderer(r)
 
 
 def _KATEGORILER():
@@ -1830,20 +1972,28 @@ def _bant_etiketi(b: float) -> str:
 
 
 def _on_cephe_katmani(c: _Baglam, gruplar: list):
-    """Servis noktaları katmanı: ``gruplar`` [(tür, kategori adı, [ada])]; ada ``on_cephe`` taşır."""
+    """Servis noktaları katmanı: ``gruplar`` [(tür, kategori adı, [ada])]; ada ``on_cephe`` taşır.
+
+    Donatı adasının bütün cephe girişleri de yazılır (hesabın çok kaynaklı başlangıçları): ilki klasik ön cephe
+    noktasıdır ("Donatı"), ötekiler "Donatı girişi"."""
     from qgis.core import QgsGeometry, QgsPointXY
     katman = _bellek_katmani("Point", "Ön cephe servis noktaları", c.krs,
                              [("tur", "s"), ("ada_no", "s"), ("kategori", "s"), ("yola_m", "d")])
     satirlar = []
     for tur, kategori, adalar in gruplar:
         for a in adalar:
-            if a.on_cephe is None:
-                continue
-            satirlar.append((QgsGeometry.fromPointXY(QgsPointXY(*a.on_cephe.nokta)),
-                             [tur, a.ada_no, kategori, round(a.on_cephe.mesafe / c.olcek, 1)]))
+            noktalar = [a.on_cephe] if a.on_cephe is not None else []
+            if tur != "Konut":
+                ilk = noktalar[0].nokta if noktalar else None
+                noktalar += [g for g in (getattr(a, "girisler", None) or [])
+                             if ilk is None or abs(g.nokta[0] - ilk[0]) + abs(g.nokta[1] - ilk[1]) > 1e-6]
+            for i, g in enumerate(noktalar):
+                satirlar.append((QgsGeometry.fromPointXY(QgsPointXY(*g.nokta)),
+                                 [tur if i == 0 else f"{tur} girişi", a.ada_no, kategori, round(g.mesafe / c.olcek, 1)]))
     _doldur(katman, satirlar)
     _kategorili(katman, "tur", [("Konut", "#6B7280", "Konut adası servis noktası"),
-                                ("Donatı", "#1F4E9C", "Donatı adası servis noktası")], "marker")
+                                ("Donatı", "#1F4E9C", "Donatı adası servis noktası (klasik ön cephe)"),
+                                ("Donatı girişi", "#7FA7DA", "Donatı cephe girişi (20 m arayla)")], "marker")
     _gizle(katman)
     return katman
 
@@ -1917,7 +2067,22 @@ def _izokron(c: _Baglam) -> IrdelemeSonucu:
 # ---------------------------------------------------------------------------
 # OD matrisi (Ağ sayfası 3. araç: her konut adasından kategorinin en yakın donatısına)
 # ---------------------------------------------------------------------------
-ENGEL_ORANI = 1.35     # Ağ sayfası OD aracının engel eşiği (sapma oranı)
+# Güzergâh doğrusallığı (route directness; sapma = ağ mesafesi / kuş uçuşu): Hess, Moudon ve Matlick 1997
+# "Neighborhood Pedestrian Environment" (yaya yolculuklarında doğrusallık oranı); Dill 2004 "Measuring network
+# connectivity for bicycling and walking" (1,5 ve altı kabul edilebilir). Ağ sayfası OD aracının 1,35 değeri
+# yalnız Ağ sayfasında kalır; İrdeleme 1,5 kullanır ve Ayarlar'dan değiştirilir.
+DOLAMBAC_ESIGI = 1.5
+DOGRUDAN_ESIGI = 1.2
+GUZERGAH_SINIFLARI = ("doğrudan", "kabul edilebilir", "dolambaçlı")
+
+
+def guzergah_sinifi(sapma: float, dolambac_esigi: float = DOLAMBAC_ESIGI) -> str:
+    """Sapma oranından güzergâh sınıfı: doğrudan (< 1,2), kabul edilebilir (1,2 ile eşik arası), dolambaçlı (eşik ve üstü).
+
+    Eşik 1,2'nin altına ayarlanırsa doğrudan sınırı eşiğe iner (sınıflar çakışmaz)."""
+    if sapma >= dolambac_esigi:
+        return GUZERGAH_SINIFLARI[2]
+    return GUZERGAH_SINIFLARI[0] if sapma < min(DOGRUDAN_ESIGI, dolambac_esigi) else GUZERGAH_SINIFLARI[1]
 
 
 def _od(c: _Baglam) -> IrdelemeSonucu:
@@ -1940,7 +2105,7 @@ def _od(c: _Baglam) -> IrdelemeSonucu:
     rota_k = _bellek_katmani("LineString", "OD rotaları (en yakın donatı)", c.krs,
                              [("konut_ada_no", "s"), ("donati_ada_no", "s"), ("kategori", "s"), ("kategori_adi", "s"),
                               ("net_m", "d"), ("kus_ucusu_m", "d"), ("sapma", "d"), ("esik_m", "d"), ("durum", "s"),
-                              ("engel", "i")])
+                              ("guzergah", "s"), ("engel", "i")])
     rota_satirlari, tablo = [], []
     kolon = [("ada_no", "s"), ("fonksiyon", "s"), ("nufus", "d")]
     for _e, a, _n in KATEGORILER:
@@ -1948,7 +2113,11 @@ def _od(c: _Baglam) -> IrdelemeSonucu:
     kolon += [("en_uzak_oran", "d")]
     oranlar = [[None] * len(KATEGORILER) for _ in konutlar]
     mesafeler = [[None] * len(KATEGORILER) for _ in konutlar]
-    ozet, kullanilan, engel_toplam, cift = [], [], 0, 0
+    ozet, kullanilan, cift = [], [], 0
+    sinif_say = dict.fromkeys(GUZERGAH_SINIFLARI, 0)
+    dolambac = float(c.ayarlar.get("guzergah_dolambac_esigi") or DOLAMBAC_ESIGI)
+    if dolambac <= 1.0:
+        raise IrdelemeHatasi(f"Güzergâh doğrusallığı eşiği 1'den büyük olmalı (sapma oranı >= 1): {dolambac:g}")
     toplam_n = sum(k.nufus for k in konutlar)
     for n, (_ek2, anahtar, ad) in enumerate(KATEGORILER):
         c.ilerle(0.1 + 0.8 * n / len(KATEGORILER))
@@ -1978,24 +2147,26 @@ def _od(c: _Baglam) -> IrdelemeSonucu:
                 continue
             t = aktif[j]
             esik = c.esik(t.mesafe_anahtari)
-            kus = _m.hypot(k.on_cephe.nokta[0] - t.on_cephe.nokta[0], k.on_cephe.nokta[1] - t.on_cephe.nokta[1]) / olcek
+            kus = min(_m.hypot(k.on_cephe.nokta[0] - g.nokta[0], k.on_cephe.nokta[1] - g.nokta[1])
+                      for g in (t.girisler or [t.on_cephe])) / olcek
             sapma = net / max(kus, 1e-3)
-            engel = 1 if sapma >= ENGEL_ORANI else 0
+            sinif = guzergah_sinifi(sapma, dolambac)
+            engel = 1 if sinif == GUZERGAH_SINIFLARI[2] else 0
             durum = "Eşik içinde" if net <= esik * (1.0 + 1e-9) else "Eşik ötesi"
             mesafeler[i][n] = net
             oranlar[i][n] = net / esik
             cift += 1
-            engel_toplam += engel
+            sinif_say[sinif] += 1
             agir += net * k.nufus
             agir_pay += k.nufus
             erisen += k.nufus if durum == "Eşik içinde" else 0.0
             tablo.append([k.ada_no or "", k.fonksiyon, round(k.nufus), ad, t.ada_no or f"#{t.anahtar[1]}", round(net, 1),
-                          round(kus, 1), round(sapma, 2), esik, durum])
+                          round(kus, 1), round(sapma, 2), esik, durum, sinif])
             cizgi = od["rotalar"].get((i, j))
             if cizgi is not None and len(cizgi) >= 2:
                 rota_satirlari.append((QgsGeometry.fromPolylineXY([QgsPointXY(float(x), float(y)) for x, y in cizgi]),
                                        [k.ada_no, t.ada_no, anahtar, ad, round(net, 1), round(kus, 1), round(sapma, 3),
-                                        esik, durum, engel]))
+                                        esik, durum, sinif, engel]))
         ozet.append((f"{ad}: en yakın donatıya ort. mesafe (nüfus ağırlıklı)",
                      f"{_s(agir / agir_pay)} m" if agir_pay > 0 else "-"))
         ozet.append((f"{ad}: eşik içinde erişen nüfus", _yuzde(erisen / toplam_n if toplam_n > 0 else 0.0)))
@@ -2003,8 +2174,13 @@ def _od(c: _Baglam) -> IrdelemeSonucu:
         raise IrdelemeHatasi("Planda yerel donatı adası yok (eğitim, sağlık, açık-yeşil, ibadet, sosyal-kültürel).")
     var_adlari = {ad for ad, _ts in kullanilan}
     _doldur(rota_k, rota_satirlari)
-    _kategorili(rota_k, "kategori", [(a, _RENKLER.get(a, "#4B5563"), ad.split(" (")[0], 0.7)
-                                     for _e, a, ad in KATEGORILER if ad in var_adlari], "line")
+    kat_degerleri = [(a, _RENKLER.get(a, "#4B5563"), ad.split(" (")[0], 0.7)
+                     for _e, a, ad in KATEGORILER if ad in var_adlari]
+    guz_degerleri = [(GUZERGAH_SINIFLARI[0], "#3E9B4F", "Doğrudan (sapma < 1,2)", 0.7),
+                     (GUZERGAH_SINIFLARI[1], "#F6D365", f"Kabul edilebilir (1,2 ile {_s(dolambac, 2)} arası)", 0.7),
+                     (GUZERGAH_SINIFLARI[2], "#B42318", f"Dolambaçlı ({_s(dolambac, 2)} ve üstü)", 0.9)]
+    _stiller(rota_k, [("Kategori", lambda k: _kategorili(k, "kategori", kat_degerleri, "line")),
+                      ("Güzergâh sınıfı", lambda k: _kategorili(k, "guzergah", guz_degerleri, "line"))])
     konut_k = _bellek_katmani("MultiPolygon", "OD: konut adalarının en yakın donatı mesafesi", c.krs, kolon)
     satirlar = []
     for i, k in enumerate(konutlar):
@@ -2031,12 +2207,17 @@ def _od(c: _Baglam) -> IrdelemeSonucu:
     on_k = _on_cephe_katmani(c, [("Konut", "Konut", konutlar)] + [("Donatı", ad, ts) for ad, ts in kullanilan])
     sonuc.katmanlar = [rota_k, konut_k, on_k]
     sonuc.tablo_basliklari = ["Ada no", "Fonksiyon", "Nüfus", "Donatı", "En yakın donatı adası", "Ağ mesafesi (m)",
-                              "Kuş uçuşu (m)", "Sapma oranı", "Eşik (m)", "Durum"]
+                              "Kuş uçuşu (m)", "Sapma oranı", "Eşik (m)", "Durum", "Güzergâh"]
     sonuc.tablo = tablo
+    d0, d1, d2 = (sinif_say[a] for a in GUZERGAH_SINIFLARI)
     sonuc.ozet = [("OD çifti (konut x kategori)", _s(cift)),
-                  (f"Engel sayılan çift (sapma >= {_s(ENGEL_ORANI, 2)})", _s(engel_toplam))] + ozet
+                  (f"Doğrudan güzergâh (sapma < {_s(min(DOGRUDAN_ESIGI, dolambac), 2)})", _s(d0)),
+                  (f"Kabul edilebilir güzergâh ({_s(min(DOGRUDAN_ESIGI, dolambac), 2)} ile {_s(dolambac, 2)} arası)", _s(d1)),
+                  (f"Dolambaçlı güzergâh (sapma >= {_s(dolambac, 2)})", _s(d2))] + ozet
     sonuc.uyarilar.append("OD, Ağ sayfası 3. OD aracıyla aynı hesaptır: başlangıç ve hedef ön cephe servis noktalarıdır; "
-                          "mesafe iki servis noktasının yola yürüyüşünü içerir. Eşik MPYY md. 12 (Ayarlar).")
+                          "mesafe iki servis noktasının yola yürüyüşünü içerir. Eşik MPYY md. 12 (Ayarlar). Güzergâh sınıfı "
+                          "sapma oranına (ağ mesafesi / kuş uçuşu) göredir; dolambaçlı eşiği Ayarlar'da (varsayılan 1,5; "
+                          "Hess ve ark. 1997, Dill 2004).")
     return sonuc
 
 

@@ -169,11 +169,26 @@ def test_varsayilan_ayarlar():
     assert a["e2sfca_esik_m"]["saglik"] == 500                          # varsayılanlar değişmedi
 
 
+def test_guzergah_sinifi_ve_okul_cagi_paylari():
+    from pln3113_nip.core.tire_constants import OKUL_CAGI_PAYLARI
+    assert ir.VARSAYILAN_AYARLAR["guzergah_dolambac_esigi"] == ir.DOLAMBAC_ESIGI == 1.5
+    assert [ir.guzergah_sinifi(x) for x in (1.0, 1.19, 1.2, 1.49, 1.5, 2.3)] == [
+        "doğrudan", "doğrudan", "kabul edilebilir", "kabul edilebilir", "dolambaçlı", "dolambaçlı"]
+    assert ir.guzergah_sinifi(1.35, 1.3) == "dolambaçlı" and ir.guzergah_sinifi(1.1, 1.15) == "doğrudan"
+    assert ir.guzergah_sinifi(1.1, 1.05) == "dolambaçlı"            # eşik 1,2 altındaysa sınıflar çakışmaz
+    assert set(OKUL_CAGI_PAYLARI) == {"anaokulu", "ilkokul", "ortaokul", "lise"}
+    assert 0.18 < sum(OKUL_CAGI_PAYLARI.values()) < 0.26            # 3-17 yaş, toplam nüfusun beşte biri civarı
+    p = dict(OKUL_CAGI_PAYLARI)
+    assert ir._okul_cagi_payi("Anaokulu", p, "?") == p["anaokulu"] and ir._okul_cagi_payi("İlkokul", p, "?") == p["ilkokul"]
+    assert ir._okul_cagi_payi("Ortaokul", p, "?") == p["ortaokul"] and ir._okul_cagi_payi("Gündüzlü lise", p, "?") == p["lise"]
+    assert ir._okul_cagi_payi("?", p, "?") == sum(p.values()) and ir._okul_cagi_payi("Halk eğitim merkezi", p, "?") is None
+
+
 def test_izokron_ayarlari_ve_saf_yardimcilar():
     from pln3113_nip.core import hizmet_alani as ha
     a = ir.VARSAYILAN_AYARLAR
     assert tuple(a["izokron_bantlari_m"]) == (400.0, 800.0, 1200.0) == ha.IZOKRON_BANTLARI_M
-    assert a["hizmet_alani_yontemi"] == 1 and a["hizmet_alani_tampon_m"] == ha.TAMPON_M == 35.0
+    assert a["hizmet_alani_yontemi"] == 3 and a["hizmet_alani_tampon_m"] == ha.TAMPON_M == 35.0
     assert [ha.sure_dk(b) for b in a["izokron_bantlari_m"]] == [5.0, 10.0, 15.0]     # 4,8 km/sa
     assert ha.yontem_adi(0) == "Yol tamponu" and ha.yontem_adi(1) == "İçbükey zarf"
     renkler = ir._bant_renkleri("#3E9B4F", 3)

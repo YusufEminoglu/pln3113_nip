@@ -13,6 +13,12 @@ parçaların dış halkaları birlikte aranır, yine tek nokta çıkar.
 Ağa bağlanma da aynı sorguyla yapılır: servis noktasının yol kenarındaki izdüşümü (kenar, kenar boyunca
 kesir) ve bağlanma mesafesi sonuçta durur; ağ mesafesine iki uçta da bu yürüyüş eklenir. Konut adasının
 nüfusu tek servis noktasında toplanır (bölünmez, çift sayılmaz).
+
+Donatı tarafı (park, okul, sağlık...) tek noktadan değil, yola bakan bütün cephesinden başlar
+(``cephe_girisleri_toplu``): ArcGIS Pro hizmet alanı çözümlemesinde olduğu gibi bantlar tesisin geometrisi
+çevresinde adım adım büyür. Cephe boyunca ``GIRIS_ADIMI_M`` aralıkla örneklenen sınır noktalarından yola
+``ON_CEPHE_AZAMI_M`` içinde olanlar, her biri yola oturtulmuş giriş olur; klasik ön cephe noktası her zaman
+ilk girişidir.
 """
 from __future__ import annotations
 
@@ -22,6 +28,10 @@ import numpy as np
 
 #: Ön cephe aramasının varsayılan azami mesafesi (yer metresi); aracın varsayılanıyla aynı.
 ON_CEPHE_AZAMI_M = 100.0
+#: Donatı cephesi boyunca giriş noktası aralığı (yer metresi).
+GIRIS_ADIMI_M = 20.0
+#: Bir donatıda örneklenen en çok sınır noktası (çok uzun sınırlarda aralık büyütülür).
+GIRIS_EN_COK = 240
 
 
 @dataclass
@@ -101,4 +111,72 @@ def on_cephe_bul(geometriler, index, birim: float = 1.0, azami_m: float = ON_CEP
     return OnCepheSonucu(sonuclar, gecerli=len(en_iyi), uzak=len(en_iyi) - len(icinde))
 
 
-__all__ = ["ON_CEPHE_AZAMI_M", "OnCephe", "OnCepheSonucu", "dis_halka_kenarlari", "on_cephe_bul"]
+def sinir_ornekleri(geom, adim: float, en_cok: int = GIRIS_EN_COK):
+    """Poligon dış halkası boyunca en çok ``adim`` aralıklı noktalar (N, 2); köşeler dahil. Çok uzun sınırda
+    nokta sayısı ``en_cok``u geçmesin diye aralık büyütülür."""
+    a, b = dis_halka_kenarlari(geom)
+    if len(a) == 0:
+        return np.zeros((0, 2))
+    uzun = np.hypot(*(b - a).T)
+    adim = max(float(adim), 1e-9)
+    n = np.maximum(1, np.ceil(uzun / adim)).astype(np.int64)
+    if n.sum() > en_cok:
+        adim *= float(n.sum()) / en_cok
+        n = np.maximum(1, np.ceil(uzun / adim)).astype(np.int64)
+    sahip = np.repeat(np.arange(len(a)), n)
+    k = np.arange(int(n.sum())) - np.repeat(np.cumsum(n) - n, n)
+    t = (k / n[sahip])[:, None]
+    return a[sahip] + (b[sahip] - a[sahip]) * t
+
+
+def cephe_girisleri_toplu(geometriler, index, birim: float = 1.0, adim_m: float = GIRIS_ADIMI_M,
+                          azami_m: float = ON_CEPHE_AZAMI_M, ana: list | None = None) -> list:
+    """Donatı poligonlarının cephe girişleri: her poligon için [OnCephe] (ilki klasik ön cephe noktası).
+
+    Poligon sınırı ``adim_m`` aralıkla örneklenir; yola ``azami_m`` içinde olan her nokta en yakın yol kenarına
+    oturtulur (aynı kenar ve kesir tek giriş sayılır). ``ana``: girdiyle aynı sırada klasik ön cephe sonuçları
+    (``on_cephe_bul(...).noktalar``; verilmezse hesaplanır). Ön cephesi bulunamayan poligon (yola uzak) boş liste
+    alır: ağ dışıdır. ``adim_m <= 0``: yalnız klasik nokta."""
+    if ana is None:
+        ana = on_cephe_bul(geometriler, index, birim, azami_m).noktalar
+    sonuc = [[oc] if oc is not None else [] for oc in ana]
+    if adim_m is None or adim_m <= 0:
+        return sonuc
+    noktalar, sahip = [], []
+    for i, (g, oc) in enumerate(zip(geometriler, ana)):
+        if oc is None or g is None or g.isNull() or g.isEmpty():
+            continue
+        p = sinir_ornekleri(g, adim_m * birim)
+        if len(p):
+            noktalar.append(p)
+            sahip.append(np.full(len(p), i, dtype=np.int64))
+    if not noktalar:
+        return sonuc
+    xy, sahip = np.concatenate(noktalar), np.concatenate(sahip)
+    kenar, kesir, mesafe, iz = index.nearest(xy)
+    sinir = azami_m * birim
+    goruldu = {i: {(oc.kenar, round(oc.kesir, 3))} for i, oc in enumerate(ana) if oc is not None}
+    for k in np.nonzero((kenar >= 0) & (mesafe <= sinir))[0]:
+        i = int(sahip[k])
+        anahtar = (int(kenar[k]), round(float(kesir[k]), 3))
+        if anahtar in goruldu[i]:
+            continue
+        goruldu[i].add(anahtar)
+        sonuc[i].append(OnCephe((float(xy[k, 0]), float(xy[k, 1])), (float(iz[k, 0]), float(iz[k, 1])),
+                                float(mesafe[k]), int(kenar[k]), float(kesir[k])))
+    return sonuc
+
+
+def cephe_girisleri(geom, index, birim: float = 1.0, adim_m: float = GIRIS_ADIMI_M,
+                    azami_m: float = ON_CEPHE_AZAMI_M) -> list:
+    """Tek poligonun cephe girişleri ([OnCephe], ilki klasik ön cephe; yola uzaksa boş). ``index``:
+    ``baglanti.EdgeIndex`` (yol parçaları)."""
+    return cephe_girisleri_toplu([geom], index, birim, adim_m, azami_m)[0]
+
+
+def giris_erisimi(girisler: list) -> list:
+    """Girişlerin ağa bağlanma listesi: [(kenar, kesir, bağlanma mesafesi)] (baglanti.access_entries biçimi)."""
+    return [e for g in girisler for e in g.erisim()]
+
+
+__all__ = ["GIRIS_ADIMI_M", "GIRIS_EN_COK", "sinir_ornekleri", "cephe_girisleri", "cephe_girisleri_toplu", "giris_erisimi", "ON_CEPHE_AZAMI_M", "OnCephe", "OnCepheSonucu", "dis_halka_kenarlari", "on_cephe_bul"]

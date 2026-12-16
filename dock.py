@@ -6231,7 +6231,7 @@ class TireNipDockWidget(QDockWidget):
     IRDELEME_AZALMA = (("bant", "Bant (E2SFCA, Luo ve Qi 2009)"), ("gauss", "Gauss"), ("klasik", "Klasik 2SFCA"))
     IRDELEME_NUFUS = (("ust", "Üst nüfus"), ("alt", "Alt nüfus"), ("orta", "Orta nüfus"))
     # Hizmet alanı poligonu: Ağ sayfası "4. İzokron" aracının yöntemleri (0 yol tamponu: aracın varsayılanı)
-    IRDELEME_YONTEM = ((0, "Yol tamponu"), (1, "İçbükey zarf"), (2, "Dışbükey zarf"))
+    IRDELEME_YONTEM = ((0, "Yol tamponu"), (1, "İçbükey zarf"), (2, "Dışbükey zarf"), (3, "Ağ ızgarası (Valhalla)"))
     # Düğmede kısa ad (iki düğme yan yana sığsın); tam başlık ve açıklama ipucunda.
     IRDELEME_KISA_ADLAR = {"ulasim": "Ulaşım ağı", "merkezilik": "Merkezilik", "yesil": "Yeşil erişim",
                            "sosyal": "Sosyal donatı", "izokron": "İzokron", "od": "OD matrisi",
@@ -6400,6 +6400,26 @@ class TireNipDockWidget(QDockWidget):
                                             "erişilen yol parçalarının tamponu ya da zarfı (varsayılan içbükey zarf); Ağ "
                                             "sayfası izokron aracının yöntemleri.")
         f_ayar.addRow("Hizmet alanı:", self.cmb_irdeleme_yontem)
+        self.spn_irdeleme_tasma = QDoubleSpinBox()
+        self.spn_irdeleme_tasma.setRange(5.0, 300.0)
+        self.spn_irdeleme_tasma.setDecimals(0)
+        self.spn_irdeleme_tasma.setSingleStep(5.0)
+        self.spn_irdeleme_tasma.setSuffix(" m")
+        self.spn_irdeleme_tasma.setValue(50.0)
+        self.spn_irdeleme_tasma.setToolTip("Ağ ızgarası yönteminde hizmet alanının yoldan en çok ne kadar taşacağı "
+                                           "(ArcGIS Pro hizmet alanı çözümlemesindeki kırpma mesafesi, Valhalla "
+                                           "komşuluğu). Varsayılan 50 m; yol tamponu yönteminde tampon genişliği "
+                                           "ayrı bir ayardır.")
+        f_ayar.addRow("Yoldan taşma (m):", self.spn_irdeleme_tasma)
+        self.spn_irdeleme_dolambac = QDoubleSpinBox()
+        self.spn_irdeleme_dolambac.setRange(1.05, 5.0)
+        self.spn_irdeleme_dolambac.setSingleStep(0.05)
+        self.spn_irdeleme_dolambac.setDecimals(2)
+        self.spn_irdeleme_dolambac.setValue(1.5)
+        self.spn_irdeleme_dolambac.setToolTip("OD matrisinde sapma oranı (ağ mesafesi / kuş uçuşu) bu değer ve üstü olan "
+                                              "güzergâh dolambaçlıdır; 1,2 altı doğrudan, arası kabul edilebilir. "
+                                              "Varsayılan 1,5 (Hess ve ark. 1997; Dill 2004).")
+        f_ayar.addRow("Güzergâh doğrusallığı eşiği:", self.spn_irdeleme_dolambac)
         self.chk_irdeleme_otoyol = QCheckBox("Yaya ağında otoyolu dışla")
         self.chk_irdeleme_otoyol.setToolTip("Açıkken otoyol ve benzeri yaya geçişine kapalı yollar yaya ağına "
                                             "alınmaz.")
@@ -6409,7 +6429,8 @@ class TireNipDockWidget(QDockWidget):
         self._irdeleme_ayarlari_oku()
         for sinyal in (self.cmb_irdeleme_nufus.currentIndexChanged, self.cmb_irdeleme_azalma.currentIndexChanged,
                        self.spn_irdeleme_yesil.valueChanged, self.chk_irdeleme_otoyol.toggled,
-                       self.cmb_irdeleme_yontem.currentIndexChanged, self.txt_irdeleme_bantlar.editingFinished):
+                       self.cmb_irdeleme_yontem.currentIndexChanged, self.txt_irdeleme_bantlar.editingFinished,
+                       self.spn_irdeleme_dolambac.valueChanged, self.spn_irdeleme_tasma.valueChanged):
             sinyal.connect(self._irdeleme_ayarlari_yaz)
         QgsProject.instance().readProject.connect(self._irdeleme_proje_degisti)
         QgsProject.instance().cleared.connect(self._irdeleme_proje_degisti)
@@ -6429,7 +6450,8 @@ class TireNipDockWidget(QDockWidget):
         varsayilan = dict(getattr(ird, "VARSAYILAN_AYARLAR", {}) or {})
         proje = QgsProject.instance()
         kutular = (self.cmb_irdeleme_nufus, self.cmb_irdeleme_azalma, self.spn_irdeleme_yesil,
-                   self.chk_irdeleme_otoyol, self.cmb_irdeleme_yontem, self.txt_irdeleme_bantlar)
+                   self.chk_irdeleme_otoyol, self.cmb_irdeleme_yontem, self.txt_irdeleme_bantlar,
+                   self.spn_irdeleme_dolambac, self.spn_irdeleme_tasma)
         for k in kutular:
             k.blockSignals(True)
         try:
@@ -6448,6 +6470,12 @@ class TireNipDockWidget(QDockWidget):
             self.cmb_irdeleme_yontem.setCurrentIndex(max(self.cmb_irdeleme_yontem.findData(
                 proje.readNumEntry("pln3113", self.IRDELEME_ONEK + "hizmet_alani_yontemi",
                                    int(varsayilan.get("hizmet_alani_yontemi", 0)))[0]), 0))
+            self.spn_irdeleme_dolambac.setValue(
+                proje.readDoubleEntry("pln3113", self.IRDELEME_ONEK + "guzergah_dolambac_esigi",
+                                      float(varsayilan.get("guzergah_dolambac_esigi", 1.5)))[0])
+            self.spn_irdeleme_tasma.setValue(
+                proje.readDoubleEntry("pln3113", self.IRDELEME_ONEK + "yoldan_tasma_m",
+                                      float(varsayilan.get("yoldan_tasma_m", 50.0)))[0])
             bantlar = ", ".join(f"{b:g}" for b in varsayilan.get("izokron_bantlari_m", (400, 800, 1200)))
             self.txt_irdeleme_bantlar.setText(
                 proje.readEntry("pln3113", self.IRDELEME_ONEK + "izokron_bantlari_m", "")[0] or bantlar)
@@ -6463,6 +6491,8 @@ class TireNipDockWidget(QDockWidget):
         proje.writeEntry("pln3113", self.IRDELEME_ONEK + "otoyol_haric", self.chk_irdeleme_otoyol.isChecked())
         proje.writeEntry("pln3113", self.IRDELEME_ONEK + "hizmet_alani_yontemi", self.cmb_irdeleme_yontem.currentData())
         proje.writeEntry("pln3113", self.IRDELEME_ONEK + "izokron_bantlari_m", self.txt_irdeleme_bantlar.text().strip())
+        proje.writeEntry("pln3113", self.IRDELEME_ONEK + "guzergah_dolambac_esigi", self.spn_irdeleme_dolambac.value())
+        proje.writeEntry("pln3113", self.IRDELEME_ONEK + "yoldan_tasma_m", self.spn_irdeleme_tasma.value())
 
     def _irdeleme_ayarlari(self) -> dict:
         """Motora verilen ayar sözlüğü: motorun varsayılanları, üstüne kutulardaki değerler."""
@@ -6470,7 +6500,9 @@ class TireNipDockWidget(QDockWidget):
         ayar = dict(getattr(ird, "VARSAYILAN_AYARLAR", {}) or {})
         ayar.update(nufus=self.cmb_irdeleme_nufus.currentData(), azalma=self.cmb_irdeleme_azalma.currentData(),
                     yesil_yaricap_m=self.spn_irdeleme_yesil.value(), otoyol_haric=self.chk_irdeleme_otoyol.isChecked(),
-                    hizmet_alani_yontemi=self.cmb_irdeleme_yontem.currentData())
+                    hizmet_alani_yontemi=self.cmb_irdeleme_yontem.currentData(),
+                    guzergah_dolambac_esigi=self.spn_irdeleme_dolambac.value(),
+                    yoldan_tasma_m=self.spn_irdeleme_tasma.value())
         # Ağ sayfası izokron aracıyla aynı ayrıştırma; geçersizse (QgsProcessingException) motorun varsayılan
         # bantları kalır
         from .algorithms.alg_service_areas import parse_breaks
@@ -7882,7 +7914,9 @@ class TireNipDockWidget(QDockWidget):
         for metin, ipucu in (
                 ("Yol tamponu (önerilen)", "Erişilen yol parçaları tamponlanır; alan yol ağını izler."),
                 ("İçbükey zarf", "Erişilen noktaların içbükey zarfı."),
-                ("Dışbükey zarf", "Erişilen noktaların dışbükey zarfı; alanı en geniş gösterir.")):
+                ("Dışbükey zarf", "Erişilen noktaların dışbükey zarfı; alanı en geniş gösterir."),
+                ("Ağ ızgarası (Valhalla yöntemi)", "Yol ağı 10 m aralıkla örneklenir, maliyet 10 m hücreli bir ızgaraya "
+                 "yayılır (ağdan en fazla 50 m yürüyerek); eşik konturu alan olur. Yolu ve blok kenarlarını izler.")):
             self.cmb_iso_method.addItem(metin)
             self.cmb_iso_method.setItemData(self.cmb_iso_method.count() - 1, ipucu, Qt.ItemDataRole.ToolTipRole)
         self.cmb_iso_method.setToolTip("İzokron poligonunun üretim yöntemi.")

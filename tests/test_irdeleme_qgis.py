@@ -6,9 +6,10 @@ El hesabı planı (birleşik şema, test_erisim_qgis ile aynı, koordinatlar X0,
   x = 250'deki otoyolla S1'e bağlı (otoyol yürünmez). Konut K1 x 0..100 (200 kişi/ha), K2 x 700..800
   (300 kişi/ha), K3 x 50..150, y 510..610 (100 kişi/ha); park P x 300..400; eğitim E x 1100..1200;
   ticaret T x 400..500 (hepsi y 10..110).
-- Brüt yapı alanı çarpanı 5/3: nüfus K1 333,3, K2 500, K3 166,7. Her ada tek ön cephe servis noktası alır (aksa 10 m;
-  core/on_cephe.py), mesafe iki servis noktası arasındadır: K1 -> park 320 m, K2 -> park 420 m, K2 -> eğitim 420 m,
-  K1 -> ticaret 420 m, K2 -> ticaret 320 m, K3 hiçbirine (otoyol yürünmez). (v1.22'ye kadar konut iç noktadan
+- Brüt yapı alanı çarpanı 5/3: nüfus K1 333,3, K2 500, K3 166,7. Konut adası tek ön cephe servis noktası alır (aksa 10 m;
+  core/on_cephe.py); donatı ve ticaret adası yola bakan bütün cephe girişlerinden (20 m aralık) başlar, mesafe girişlerin
+  en yakınıyla ölçülür: K1 -> park 270 m, K2 -> park 370 m, K2 -> eğitim 370 m, K1 -> ticaret 370 m, K2 -> ticaret 270 m,
+  K3 hiçbirine (otoyol yürünmez). (Tek ön cephe noktasında 320 / 420 / 420 / 420 / 320 m idi.) (v1.22'ye kadar konut iç noktadan
   yürüdüğü için 310 / 410 m çıkardı; sınıflar ve payların hiçbiri değişmedi.)
 - Ulaşım ağı (otoyol dahil): 2.150 m; kavşak (derece >= 3) 2; çıkmaz uç 4; tek bileşen; kavşaklar arası tek zincir 350 m.
 - Park 800 m: K1 ve K2 erişir (5/6), park arzı 10.000 m² / 10 = 1.000 kişi, A = 1.000 / 833,3 = 1,2 (W ne olursa).
@@ -317,16 +318,28 @@ def test_el_hesabi(tmpdir):
         and _yakin(o["yuk_orani"], 0.325, 1e-3) and o["asgari"] == "Sağlıyor"
         and "Asgari alan" in okl.styleManager().styles(), f"{o['kapasite_kisi']} {o['talep_nufus']} {o['yuk_orani']}")
 
+    ozo = _ozet(ok_)
+    _ok("okul: Paylaşımlı yük varsayılan stil, basit yük 'üst sınır' olarak ayrı; tek okulda paylaşımlı = basit",
+        okl.renderer().classAttribute() == "paylasimli_yuk" and "Yük oranı (basit)" in okl.styleManager().styles()
+        and _yakin(o["paylasimli_yuk"], o["yuk_orani"], 1e-3)
+        and ozo["Aşırı yüklü okul (paylaşımlı yük > 1)"] == "0 / 1" and ozo["Eşik içinde okula erişemeyen nüfus"] == "500",
+        str(ozo))
+    from pln3113_nip.core.tire_constants import OKUL_CAGI_PAYLARI
+    _ok("okul: alt türü belirsiz okulda öğrenci = paylaşımlı nüfus x dört kademe payı toplamı; talep nüfusa pay uygulanmaz",
+        _yakin(o["ogrenci"], o["talep_nufus"] * sum(OKUL_CAGI_PAYLARI.values()), 1.0) and _yakin(o["talep_nufus"], 500.0, 0.2),
+        f"{o['ogrenci']}")
+
     # --- ticaret ------------------------------------------------------------
     ti = ir.calistir("ticaret")
     tl = _katman(ti, "Ticarete")
     k1 = next(f for f in tl.getFeatures() if _yakin(f["nufus"], 333.3, 0.2))
     k2 = next(f for f in tl.getFeatures() if _yakin(f["nufus"], 500.0, 0.2))
     k3 = next(f for f in tl.getFeatures() if _yakin(f["nufus"], 166.7, 0.2))
-    _ok("ticaret: K1 420 m (400-800), K2 320 m (0-400), K3 bağlantısız (800 m üstü); nüfus payı K2 %50,0",
-        _yakin(k1["mesafe_m"], 420.0, 2.0) and _yakin(k2["mesafe_m"], 320.0, 2.0) and _bos(k3["mesafe_m"])
-        and k1["sinif"] == "400 - 800 m" and k2["sinif"] == "0 - 400 m" and k3["sinif"] == "800 m üstü"
-        and _ozet(ti)["0 - 400 m: nüfus payı"].startswith("%50,0"),
+    _ok("ticaret (T'nin bütün cephe girişleriyle): K1 370 m (0-400; tek ön cephe noktasında 420 m ile 400-800 idi), K2 270 m "
+        "(0-400), K3 bağlantısız (800 m üstü); 0-400 m nüfus payı K1 + K2 = %83,3",
+        _yakin(k1["mesafe_m"], 370.0, 2.0) and _yakin(k2["mesafe_m"], 270.0, 2.0) and _bos(k3["mesafe_m"])
+        and k1["sinif"] == "0 - 400 m" and k2["sinif"] == "0 - 400 m" and k3["sinif"] == "800 m üstü"
+        and _ozet(ti)["0 - 400 m: nüfus payı"].startswith("%83,3"),
         f"{k1['mesafe_m']} {k2['mesafe_m']} {k3['mesafe_m']} {_ozet(ti)}")
 
     # --- birim Ek-2 ---------------------------------------------------------

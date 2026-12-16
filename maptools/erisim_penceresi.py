@@ -95,7 +95,7 @@ class ErisimPenceresi(QDialog):
             self.cmb_yontem.addItem(ad, kod)
         self.cmb_yontem.setCurrentIndex(max(0, self.cmb_yontem.findData(yontem)))
         self.cmb_yontem.setToolTip("Hizmet alanı poligonunun kurulumu (Ağ sayfası 4. İzokron ve İrdeleme ile aynı): "
-                                   "yol tamponu, içbükey zarf (varsayılan) ya da dışbükey zarf. Konut adalarının "
+                                   "yol tamponu, içbükey zarf, dışbükey zarf ya da ağ ızgarası (Valhalla yöntemi, varsayılan). Konut adalarının "
                                    "erişimi ağ mesafesine göre hesaplanır; yöntem yalnız alan katmanlarını değiştirir.")
         form.addRow(QLabel("Hizmet alanı yöntemi:"), self.cmb_yontem)
         self.spn_tampon = QDoubleSpinBox()
@@ -105,6 +105,14 @@ class ErisimPenceresi(QDialog):
         self.spn_tampon.setValue(tampon if tampon > 0 else TAMPON_M)
         self.spn_tampon.setToolTip("Yol tamponu yönteminde yolun iki yanındaki tampon genişliği.")
         form.addRow(QLabel("Yol tamponu:"), self.spn_tampon)
+        self.spn_tasma = QDoubleSpinBox()
+        self.spn_tasma.setRange(5.0, 300.0)
+        self.spn_tasma.setDecimals(0)
+        self.spn_tasma.setSuffix(" m")
+        self.spn_tasma.setValue(erisim.yoldan_tasma_oku())
+        self.spn_tasma.setToolTip("Ağ ızgarası yönteminde hizmet alanının yoldan en çok ne kadar taşacağı "
+                                  "(ArcGIS Pro'daki kırpma mesafesi). Varsayılan 50 m.")
+        form.addRow(QLabel("Yoldan taşma:"), self.spn_tasma)
         self.cmb_yontem.currentIndexChanged.connect(self._yontem_degisti)
         self._yontem_degisti()
         lay.addLayout(form)
@@ -139,6 +147,7 @@ class ErisimPenceresi(QDialog):
 
     def _yontem_degisti(self, *_):
         self.spn_tampon.setEnabled(self.cmb_yontem.currentData() == 0)
+        self.spn_tasma.setEnabled(self.cmb_yontem.currentData() == 3)
 
     def mesafeler(self) -> dict:
         return {k: kutu.value() for k, kutu in self.kutular.items()}
@@ -152,6 +161,8 @@ class ErisimPenceresi(QDialog):
         erisim.mesafeleri_yaz(mesafeler)
         yontem, tampon = self.cmb_yontem.currentData(), self.spn_tampon.value()
         erisim.hizmet_ayari_yaz(yontem, tampon)
+        tasma = self.spn_tasma.value()
+        erisim.yoldan_tasma_yaz(tasma)
         bilanco = None
         if self.bilanco is not None:
             try:
@@ -160,7 +171,8 @@ class ErisimPenceresi(QDialog):
                 bilanco = None
         try:
             self.sonuc = erisim.erisim_hesapla(mesafeler=mesafeler, nufus=self.cmb_nufus.currentData(),
-                                               bilanco=bilanco, hizmet_yontemi=yontem, tampon_m=tampon)
+                                               bilanco=bilanco, hizmet_yontemi=yontem, tampon_m=tampon,
+                                               yoldan_tasma_m=tasma)
         except ValueError as exc:
             self.sonuc = None
             self.durum.setText(f"Hesaplanamadı: {exc}")

@@ -7,16 +7,20 @@ El hesabı planı (birleşik şema, koordinatlar X0, Y0'a göre, adalar 100 x 10
 - K1 konut x 0..100, y 10..110 (200 kişi/ha); K2 konut x 700..800 (300 kişi/ha);
   K3 konut x 50..150, y 510..610 (100 kişi/ha, yalnız S2'ye cephe: otoyol yürünmediği için bağlantısız).
 - P park x 300..400; E eğitim alanı x 1100..1200 (ikisi de y 10..110).
-Her ada tek ön cephe servis noktası alır (core/on_cephe.py, Ağ sayfası "7. Ön cephe" ile aynı işlev): yola en
-yakın dış kenarın orta noktası, aksa 10 m (v1.22'ye kadar konut iç noktadan 60 m yürürdü, donatı cephe payı 30 m
-kadar bağışlanırdı; şimdi iki uçta da 10 m yürünür). Ağ mesafesi servis noktaları arasında (x = ada ortası).
-- K1 -> P = 10 + 300 + 10 = 320 m, K2 -> P = 10 + 400 + 10 = 420 m, K2 -> E = 420 m, K1 -> E = 10 + 1100 + 10 = 1120 m.
+Konut adası tek ön cephe servis noktası alır (core/on_cephe.py, Ağ sayfası "7. Ön cephe" ile aynı işlev): yola en
+yakın dış kenarın orta noktası, aksa 10 m (x = ada ortası). Donatı adası (P, E) ise yola bakan bütün cephesinden
+başlar: ön cephe noktası artı sınır boyunca 20 m aralıklı girişler (yola 100 m içinde); ağ mesafesi girişlerin en
+yakınıyla ölçülür. Tek ön cephe noktasıyla değerler 320 / 420 / 420 / 1120 m idi.
+- K1 -> P = 10 + 250 + 10 = 270 m (P'nin x = 300 girişi), K2 -> P = 10 + 350 + 10 = 370 m (x = 400 girişi), K2 -> E = 370 m
+  (E'nin x = 1100 girişi), K1 -> E = 10 + 1050 + 10 = 1070 m.
 - Brüt yapı alanı: konut 30.000 m² + yerel donatı 20.000 m² (yol platformu yok) -> çarpan 5/3;
   nüfus K1 333,3, K2 500, K3 166,7, toplam 1.000 (Ek-2 1. grup: yeşil 10, eğitim 6,5 m²/kişi).
 - Park 800 m: K1 ve K2 erişir; R = 10.000 / 833,3 = 12 m²/kişi, endeks 1,2; ortalama 1,0; nüfus payı 5/6.
 - Eğitim 500 m: yalnız K2; R = 10.000 / 500 = 20, endeks 20 / 6,5; ortalama 0,5 x 20 / 6,5; nüfus payı 0,5.
-- Otoyol yürünebilseydi K3 -> P = 10 + 150 + 500 + 100 + 10 = 770 m (< 800) olurdu: K3'ün servis noktası (100, 510),
-  S2'de x = 250'ye, otoyolda y = 0'a inilir, S1'de x = 350'ye gidilir.
+- Otoyol yürünebilseydi K3 -> P = 10 + 150 + 390 + 50 + 20 = 620 m (< 800) olurdu: K3'ün servis noktası (100, 510),
+  S2'de x = 250'ye, otoyolda y = 110'a inilir; P'nin sol kenarı (x = 300) otoyola 50 m olduğundan y = 110 girişi
+  otoyola oturur (tek ön cephe noktasında 770 m: S1'de x = 350'ye gidilirdi). Otoyol yürünmezken P'nin sol girişleri
+  ağa bağlanmaz (indeks yalnız yürünebilir akslardır).
 
 Ayrıca: KRS metrik değilse anlamlı hata; resmî şemada ve ağ kurulmuş ızgarada duman testi (< 2 s).
 
@@ -127,11 +131,12 @@ def test_el_hesabi(tmpdir):
         _yakin(k1.kapi_m, 10, 0.5) and _yakin(k3.kapi_m, 10, 0.5) and k1.on_cephe is not None
         and _yakin(k1.on_cephe.nokta[0], X0 + 50, 0.5) and _yakin(k1.on_cephe.nokta[1], Y0 + 10, 0.5),
         f"{k1.kapi_m:.2f} {k3.kapi_m:.2f} {k1.on_cephe.nokta}")
-    _ok("ağ mesafesi ±1 m: K1->park 320, K2->park 420, K2->eğitim 420",
-        _yakin(k1.mesafe["acik_yesil"], 320, 1) and _yakin(k2.mesafe["acik_yesil"], 420, 1)
-        and _yakin(k2.mesafe["egitim"], 420, 1),
+    _ok("ağ mesafesi ±1 m, donatının bütün cephe girişlerinden en yakını: K1->park 270, K2->park 370, K2->eğitim 370 "
+        "(tek ön cephe noktasında 320 / 420 / 420)",
+        _yakin(k1.mesafe["acik_yesil"], 270, 1) and _yakin(k2.mesafe["acik_yesil"], 370, 1)
+        and _yakin(k2.mesafe["egitim"], 370, 1),
         f"{k1.mesafe['acik_yesil']} {k2.mesafe['acik_yesil']} {k2.mesafe['egitim']}")
-    _ok("erişim mesafesi dışındaki donatı: K1->eğitim (1.120 m > 500 m) erişilemez, mesafe yok",
+    _ok("erişim mesafesi dışındaki donatı: K1->eğitim (1.070 m > 500 m) erişilemez, mesafe yok",
         not k1.erisir["egitim"] and k1.mesafe["egitim"] is None)
     _ok("otoyol yürünmez: K3 (yalnız otoyolla bağlı) parka 800 m içinde erişemez",
         not k3.erisir["acik_yesil"] and k3.mesafe["acik_yesil"] is None and fid["K3"] in
@@ -156,8 +161,8 @@ def test_el_hesabi(tmpdir):
     s2 = er.erisim_hesapla(mesafeler={"acik_yesil": 800.0, "egitim": 2000.0})
     k1b = next(a for a in s2.adalar if a.anahtar[1] == fid["K1"])
     k3b = next(a for a in s2.adalar if a.anahtar[1] == fid["K3"])
-    _ok("uzun mesafede K1->eğitim 1.120 m ±1; bağlantısız K3 yine erişemez",
-        _yakin(k1b.mesafe["egitim"], 1120, 1) and not k3b.erisir["egitim"], f"{k1b.mesafe['egitim']}")
+    _ok("uzun mesafede K1->eğitim 1.070 m ±1; bağlantısız K3 yine erişemez",
+        _yakin(k1b.mesafe["egitim"], 1070, 1) and not k3b.erisir["egitim"], f"{k1b.mesafe['egitim']}")
     alt = er.erisim_hesapla(mesafeler={"acik_yesil": 800.0}, nufus="orta")
     _ok("nüfus kipi: YogunlukDeger girildiği için alt = üst, 'orta' aynı toplamı verir",
         _yakin(alt.toplam_nufus, s.toplam_nufus, 0.01))
@@ -167,8 +172,8 @@ def test_el_hesabi(tmpdir):
     except ValueError:
         _ok("geçersiz nüfus kipi reddedilir", True)
 
-    _ok("varsayılan hizmet alanı yöntemi içbükey zarf (İrdeleme gibi), yol tamponu 35 m",
-        s.hizmet_yontemi == 1 and s.tampon_m == 35.0 and er.hizmet_ayari_oku()[0] == 1, str(s.hizmet_yontemi))
+    _ok("varsayılan hizmet alanı yöntemi ağ ızgarası (İrdeleme gibi), yol tamponu 35 m",
+        s.hizmet_yontemi == 3 and s.tampon_m == 35.0 and er.hizmet_ayari_oku()[0] == 3, str(s.hizmet_yontemi))
     from pln3113_nip.core import irdeleme as ir
     katmanlar = er.erisim_katmanlari(s, s.krs)
     erisemeyen = katmanlar[0]
@@ -178,7 +183,7 @@ def test_el_hesabi(tmpdir):
         "MPYY etki çapı), İrdeleme ile aynı yapı; ad ön eki yok",
         len(katmanlar) == 7 and all(f"{e} · hizmet alanı (birleşik)" in adlar for e in esas)
         and all(f"{e} · hizmet alanı (donatı başına)" in adlar for e in esas)
-        and all(f"{e} · MPYY etki çapı" in adlar for e in esas)
+        and all(f"{e} · MPYY etki çapı (çokgen)" in adlar for e in esas)
         and not any(ad.startswith(ir.ONEK) for ad in adlar), str(adlar))
     gizli = {k.name(): bool(k.customProperty(ir.GIZLI_OZELLIK)) for k in katmanlar}
     _ok("birleşik açık, donatı başına ve etki çapı gizli (İrdeleme gibi)",
@@ -224,7 +229,7 @@ def test_el_hesabi(tmpdir):
         and next(r for r in satirlar if r[0].startswith("Açık"))[4] == 83.3, str(satirlar[2]))
     _ok("küçük plan < 2 s", s.sure_s < 2.0, f"{s.sure_s:.3f} s, {s.dugum} düğüm {s.kenar} kenar")
 
-    # Otoyol yürünebilir (ikinci derece) olsaydı K3 parka 770 m'de erişirdi: dışlamanın etkisi.
+    # Otoyol yürünebilir (ikinci derece) olsaydı K3 parka 620 m'de erişirdi: dışlamanın etkisi.
     cizgi.startEditing()
     for f in cizgi.getFeatures():
         if f["YolTip"] == "ErismeKontrolluKarayoluOtoyol":
@@ -233,8 +238,8 @@ def test_el_hesabi(tmpdir):
     cizgi.commitChanges()
     s3 = er.erisim_hesapla(mesafeler={"acik_yesil": 800.0})
     k3c = next(a for a in s3.adalar if a.anahtar[1] == fid["K3"])
-    _ok("karşı sınama: aynı aks ikinci derece yol olunca K3 -> park 770 m ±1, erişir",
-        _yakin(k3c.mesafe["acik_yesil"], 770, 1) and k3c.erisir["acik_yesil"], f"{k3c.mesafe['acik_yesil']}")
+    _ok("karşı sınama: aynı aks ikinci derece yol olunca K3 -> park 620 m ±1 (park girişi otoyola oturur), erişir",
+        _yakin(k3c.mesafe["acik_yesil"], 620, 1) and k3c.erisir["acik_yesil"], f"{k3c.mesafe['acik_yesil']}")
 
 
 def test_ayarlar():
@@ -277,48 +282,62 @@ def test_hizmet_ayari_ve_pencere(tmpdir):
 
     print("Hizmet alanı yöntemi: QgsSettings, pencere varsayılanı içbükey zarf")
     ayar = QgsSettings()
-    eski = (ayar.value(er.HIZMET_YONTEMI_ANAHTARI, None), ayar.value(er.HIZMET_TAMPONU_ANAHTARI, None))
+    eski = (ayar.value(er.HIZMET_YONTEMI_ANAHTARI, None), ayar.value(er.HIZMET_TAMPONU_ANAHTARI, None),
+            ayar.value(er.YOLDAN_TASMA_ANAHTARI, None))
     pencere = None
     try:
         ayar.remove(er.HIZMET_YONTEMI_ANAHTARI)
         ayar.remove(er.HIZMET_TAMPONU_ANAHTARI)
-        _ok("ayar yokken yöntem 1 (içbükey zarf), tampon 35 m", er.hizmet_ayari_oku() == (1, 35.0))
+        ayar.remove(er.YOLDAN_TASMA_ANAHTARI)
+        _ok("ayar yokken yöntem 3 (ağ ızgarası), tampon 35 m, yoldan taşma 50 m",
+            er.hizmet_ayari_oku() == (3, 35.0) and er.yoldan_tasma_oku() == 50.0)
+        ayar.setValue(er.YOLDAN_TASMA_ANAHTARI, 1000)
+        _ok("aralık dışı yoldan taşma (1000 m) varsayılana döner", er.yoldan_tasma_oku() == 50.0)
+        ayar.remove(er.YOLDAN_TASMA_ANAHTARI)
         ayar.setValue(er.HIZMET_YONTEMI_ANAHTARI, "bozuk")
-        _ok("bozuk değer varsayılana döner", er.hizmet_ayari_oku()[0] == 1)
+        _ok("bozuk değer varsayılana döner", er.hizmet_ayari_oku()[0] == 3)
         ayar.setValue(er.HIZMET_YONTEMI_ANAHTARI, 7)
-        _ok("aralık dışı yöntem (7) varsayılana döner", er.hizmet_ayari_oku()[0] == 1)
+        _ok("aralık dışı yöntem (7) varsayılana döner", er.hizmet_ayari_oku()[0] == 3)
         ayar.remove(er.HIZMET_YONTEMI_ANAHTARI)
         _el_plani(tmpdir, "pencere")
         pencere = ErisimPenceresi()
         yontemler = [pencere.cmb_yontem.itemData(i) for i in range(pencere.cmb_yontem.count())]
         adlar = [pencere.cmb_yontem.itemText(i) for i in range(pencere.cmb_yontem.count())]
-        _ok("pencere: üç yöntem (yol tamponu, içbükey, dışbükey zarf), varsayılan içbükey; tampon yalnız yol "
-            "tamponunda açık",
-            yontemler == [0, 1, 2] and adlar == ["Yol tamponu", "İçbükey zarf", "Dışbükey zarf"]
-            and pencere.cmb_yontem.currentData() == 1 and not pencere.spn_tampon.isEnabled(), str(adlar))
+        _ok("pencere: dört yöntem (yol tamponu, içbükey, dışbükey zarf, ağ ızgarası), varsayılan ağ ızgarası; tampon "
+            "yalnız yol tamponunda açık",
+            yontemler == [0, 1, 2, 3]
+            and adlar == ["Yol tamponu", "İçbükey zarf", "Dışbükey zarf", "Ağ ızgarası (Valhalla)"]
+            and pencere.cmb_yontem.currentData() == 3 and not pencere.spn_tampon.isEnabled(), str(adlar))
         pencere.cmb_yontem.setCurrentIndex(pencere.cmb_yontem.findData(0))
         _ok("yol tamponu seçilince tampon kutusu açılır", pencere.spn_tampon.isEnabled())
         pencere.spn_tampon.setValue(60.0)
+        _ok("yoldan taşma kutusu: varsayılan 50 m; yalnız ağ ızgarasında açık", pencere.spn_tasma.value() == 50.0
+            and not pencere.spn_tasma.isEnabled())
+        pencere.cmb_yontem.setCurrentIndex(pencere.cmb_yontem.findData(3))
+        _ok("ağ ızgarası seçilince yoldan taşma kutusu açılır", pencere.spn_tasma.isEnabled())
+        pencere.spn_tasma.setValue(30.0)
         pencere.cmb_yontem.setCurrentIndex(pencere.cmb_yontem.findData(2))
         pencere.hesapla()
         sonuc = pencere.sonuc
         _ok("hesaplayınca seçim kaydedilir (2, 60 m) ve hesaba geçer",
             er.hizmet_ayari_oku() == (2, 60.0) and sonuc is not None and sonuc.hizmet_yontemi == 2
             and sonuc.tampon_m == 60.0, str(er.hizmet_ayari_oku()))
+        _ok("yoldan taşma (30 m) kaydedilir ve hesaba geçer",
+            er.yoldan_tasma_oku() == 30.0 and sonuc.yoldan_tasma_m == 30.0)
         grup = QgsProject.instance().layerTreeRoot().findGroup(er.GRUP_ADI)
         dugumler = grup.findLayers() if grup is not None else []
         gorunur = {d.layer().name(): d.isVisible() for d in dugumler}
         _ok("projede 'Donatı erişimi' grubu: erişemeyen adalar + park/eğitim için üçer katman; yalnız birleşik açık",
             len(dugumler) == 7 and gorunur.get("Açık-yeşil alan · hizmet alanı (birleşik)") is True
             and gorunur.get("Açık-yeşil alan · hizmet alanı (donatı başına)") is False
-            and gorunur.get("Açık-yeşil alan · MPYY etki çapı") is False, str(gorunur))
+            and gorunur.get("Açık-yeşil alan · MPYY etki çapı (çokgen)") is False, str(gorunur))
         yeni = ErisimPenceresi()
         _ok("pencere yeniden açılınca son seçimi hatırlar",
-            yeni.cmb_yontem.currentData() == 2 and yeni.spn_tampon.value() == 60.0)
+            yeni.cmb_yontem.currentData() == 2 and yeni.spn_tampon.value() == 60.0 and yeni.spn_tasma.value() == 30.0)
         yeni.close()
         yeni.deleteLater()
     finally:
-        for anahtar, deger in zip((er.HIZMET_YONTEMI_ANAHTARI, er.HIZMET_TAMPONU_ANAHTARI), eski):
+        for anahtar, deger in zip((er.HIZMET_YONTEMI_ANAHTARI, er.HIZMET_TAMPONU_ANAHTARI, er.YOLDAN_TASMA_ANAHTARI), eski):
             if deger is None:
                 ayar.remove(anahtar)
             else:
@@ -421,16 +440,35 @@ def test_resmi(tmpdir):
 
 
 def run_all(tmpdir):
+    # Kullanıcının kalıcı hizmet alanı ayarı (önceki oturumlardan) varsayılan sınamalarını bozmasın
+    from qgis.core import QgsSettings
+
+    from pln3113_nip.core import erisim as er
+    ayar = QgsSettings()
+    eski = (ayar.value(er.HIZMET_YONTEMI_ANAHTARI, None), ayar.value(er.HIZMET_TAMPONU_ANAHTARI, None))
+    ayar.remove(er.HIZMET_YONTEMI_ANAHTARI)
+    ayar.remove(er.HIZMET_TAMPONU_ANAHTARI)
+    try:
+        _tum(tmpdir)
+    finally:
+        for anahtar, deger in zip((er.HIZMET_YONTEMI_ANAHTARI, er.HIZMET_TAMPONU_ANAHTARI), eski):
+            if deger is None:
+                ayar.remove(anahtar)
+            else:
+                ayar.setValue(anahtar, deger)
+    passed = sum(_RESULTS)
+    print("-" * 60)
+    print(f"  {passed}/{len(_RESULTS)} passed")
+    return passed == len(_RESULTS)
+
+
+def _tum(tmpdir):
     test_el_hesabi(tmpdir)
     test_ayarlar()
     test_hizmet_ayari_ve_pencere(tmpdir)
     test_metrik_degil(tmpdir)
     test_izgara_birlesik(tmpdir)
     test_resmi(tmpdir)
-    passed = sum(_RESULTS)
-    print("-" * 60)
-    print(f"  {passed}/{len(_RESULTS)} passed")
-    return passed == len(_RESULTS)
 
 
 def main():

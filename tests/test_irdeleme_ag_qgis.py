@@ -134,8 +134,11 @@ def test_on_cephe(tmpdir):
         all(QgsGeometry(k.geom.constGet().boundary()).distance(QgsGeometry.fromPointXY(QgsPointXY(*k.on_cephe.nokta))) < 1e-6
             and k.geom.centroid().distance(QgsGeometry.fromPointXY(QgsPointXY(*k.on_cephe.nokta))) > 10
             for k in konutlar))
-    _ok("ön cephe: ada başına tek nokta; konut adasının nüfusu bölünmez (tek erişim girişi)",
-        all(len(k.erisim) == 1 for k in konutlar) and all(len(t.erisim) == 1 for t in c.tesisler))
+    _ok("konut adası: tek ön cephe noktası, nüfusu bölünmez (tek erişim girişi); donatı adası: ilk giriş klasik ön cephe "
+        "noktası, cephe girişleri onun ardından (yola bakan bütün cephe)",
+        all(len(k.erisim) == 1 and len(k.girisler) == 1 for k in konutlar)
+        and all(len(t.erisim) >= 1 and t.girisler[0] is t.on_cephe and len(t.erisim) == len(t.girisler)
+                for t in c.tesisler) and any(len(t.erisim) >= 2 for t in c.tesisler))
 
     # İrdeleme ve erişim hesabı sınır örneklemesine (erisim.sinir_noktalari) ve iç noktaya başvurmaz
     asil, cagri = er.sinir_noktalari, []
@@ -182,12 +185,12 @@ def test_hizmet_alani_ag_ile_ayni(tmpdir):
     park = [t for t in c.tesisler if t.kat == "acik_yesil"]
     nokta = _nokta_katmani(c, [(i, t.on_cephe.nokta) for i, t in enumerate(park)])
     bantlar = (200.0, 400.0, 600.0)
-    for yontem, ad in ((0, "yol tamponu"), (1, "içbükey zarf")):
+    for yontem, ad in ((0, "yol tamponu"), (1, "içbükey zarf"), (3, "ağ ızgarası")):
         r = _kos(ServiceAreasAlgorithm(), {"NETWORK": yollar, "FACILITIES": nokta, "BREAKS": "200, 400, 600",
                                            "METHOD": yontem, "COMBINE": 0, "AREAS": "memory:", "CIRCLES": "memory:",
                                            "EDGES": "memory:", "SUMMARY": "memory:"})
         alg = {f["mesafe_m"]: f for f in r["AREAS"].getFeatures() if f["donati"] == ALL_LABEL}
-        h = ag.hizmet_alani([t.erisim for t in park], bantlar, [t.on_cephe.nokta for t in park], yontem, 35.0)
+        h = ag.hizmet_alani([t.on_cephe.erisim() for t in park], bantlar, [t.on_cephe.nokta for t in park], yontem, 35.0)
         fark = max(alg[b].geometry().symDifference(h[b].geometri).area() for b in bantlar)
         _ok(f"{ad}: üç bantta izokron algoritmasının poligonuyla aynı (simetrik fark < 1 m²), pedshed eşit",
             fark < 1.0 and all(abs(alg[b]["pedshed"] - round(h[b].pedshed, 3)) < 1e-9 for b in bantlar)
@@ -195,7 +198,7 @@ def test_hizmet_alani_ag_ile_ayni(tmpdir):
             f"{[round(h[b].alan_m2) for b in bantlar]}")
         if yontem == 0:
             tampon_alani = h[400.0].geometri
-        else:
+        elif yontem == 1:
             zarf_alani = h[400.0].geometri
     blok = QgsGeometry.fromPointXY(QgsPointXY(*_blok_merkezi(c, "B10")))
     _ok("yol tamponu blok içini örtmez (blok ortası yola 100 m); içbükey zarf yol ağıyla çevrili blok içini örter",
@@ -207,16 +210,50 @@ def test_hizmet_alani_ag_ile_ayni(tmpdir):
         k = next(k for k in y.katmanlar if "hizmet alanı (birleşik)" in k.name())
         return QgsGeometry.unaryUnion([f.geometry() for f in k.getFeatures()]), k
     g0, k0 = _birlesik(hizmet_alani_yontemi=0)
-    beklenen = ag.hizmet_alani([t.erisim for t in park], [500.0], [t.on_cephe.nokta for t in park], 0, 35.0)[500.0].geometri
+    beklenen = ag.hizmet_alani([t.erisim for t in park], [500.0], [g.nokta for t in park for g in t.girisler], 0, 35.0,
+                               tesis_geom=[t.geom for t in park])[500.0].geometri
     _ok("yeşil hizmet alanı (yol tamponu, 3 halka birleşimi) = Ağ izokron alanı, sabit 45 m tampon değil",
         g0.symDifference(beklenen).area() < 1.0, f"{g0.area() / 1e4:.2f} ha")
     g1, _k1 = _birlesik()
-    _ok("İrdeleme varsayılanı içbükey zarf: yol tamponundan farklı, ağın çevrelediği blok içini örter",
-        ir.VARSAYILAN_AYARLAR["hizmet_alani_yontemi"] == 1 and g1.area() > g0.area() and g1.contains(blok))
+    gz, _kz = _birlesik(hizmet_alani_yontemi=1)
+    _ok("İrdeleme varsayılanı ağ ızgarası (3): yol tamponundan farklı; blok ortası yola 100 m olduğundan örtülmez "
+        "(erişim payı 50 m); içbükey zarf (1) seçilebilir ve blok içini örter",
+        ir.VARSAYILAN_AYARLAR["hizmet_alani_yontemi"] == 3 and abs(g1.area() - g0.area()) > 1.0
+        and not g1.contains(blok) and gz.contains(blok), f"{g1.area() / 1e4:.2f} ha")
     g35, g70 = _birlesik(hizmet_alani_yontemi=0, hizmet_alani_tampon_m=35.0)[0], _birlesik(
         hizmet_alani_yontemi=0, hizmet_alani_tampon_m=70.0)[0]
     _ok("tampon ayarı çalışır: 70 m tamponlu alan 35 m'den geniş", g70.area() > g35.area() * 1.2,
         f"{g35.area() / 1e4:.1f} ha, {g70.area() / 1e4:.1f} ha")
+
+
+def test_alg_cokgen_tesis(tmpdir):
+    from pln3113_nip.algorithms.alg_service_areas import ALL_LABEL, ServiceAreasAlgorithm
+
+    print("Ağ sayfası 4. İzokron: poligon donatıda 'Çokgen tesis: bütün cephe' İrdeleme ile aynı alanı verir")
+    _grid_plani(tmpdir, "grid_p")
+    c = _baglam()
+    ag = c.ag
+    yollar = _yollar(c)
+    park = [t for t in c.tesisler if t.kat == "acik_yesil"]
+    poli = _doldur(_katman("Polygon", c.krs, ["idx:integer"]), [(t.geom, [i]) for i, t in enumerate(park)])
+    bantlar = (200.0, 400.0, 600.0)
+    for yontem, ad in ((0, "yol tamponu"), (3, "ağ ızgarası")):
+        r = _kos(ServiceAreasAlgorithm(), {"NETWORK": yollar, "FACILITIES": poli, "BREAKS": "200, 400, 600",
+                                           "METHOD": yontem, "COMBINE": 0, "CEPHE": True, "AREAS": "memory:",
+                                           "CIRCLES": "memory:", "EDGES": "memory:", "SUMMARY": "memory:"})
+        alg = {f["mesafe_m"]: f for f in r["AREAS"].getFeatures() if f["donati"] == ALL_LABEL}
+        h = ag.hizmet_alani([t.erisim for t in park], bantlar, [g.nokta for t in park for g in t.girisler], yontem, 35.0,
+                            tesis_geom=[t.geom for t in park])
+        fark = max(alg[b].geometry().symDifference(h[b].geometri).area() for b in bantlar)
+        _ok(f"{ad}: poligon donatı + bütün cephe = İrdeleme hizmet alanı (simetrik fark < 1 m²), pedshed eşit; tesis poligonu içinde",
+            fark < 1.0 and all(abs(alg[b]["pedshed"] - round(h[b].pedshed, 3)) < 1e-9 for b in bantlar)
+            and alg[bantlar[0]].geometry().contains(park[0].geom.pointOnSurface()), f"fark {fark:.3f} m²")
+    r0 = _kos(ServiceAreasAlgorithm(), {"NETWORK": yollar, "FACILITIES": poli, "BREAKS": "200", "METHOD": 3, "COMBINE": 0,
+                                        "CEPHE": False, "AREAS": "memory:", "CIRCLES": "memory:", "EDGES": "memory:",
+                                        "SUMMARY": "memory:"})
+    kapali = next(r0["AREAS"].getFeatures()).geometry()
+    _ok("seçenek kapalıyken eski kural (sınır noktaları): tesis poligonu alana katılmaz",
+        not kapali.contains(park[0].geom.pointOnSurface()))
 
 
 def test_uc_katman(tmpdir):
@@ -249,9 +286,13 @@ def test_uc_katman(tmpdir):
     per = ir_katman(y, "donatı başına")
     cember = ir_katman(y, "etki çapı")
     f = next(cember.getFeatures())
-    _ok("yeşil: donatı başına 3 bant nesnesi (1 park x 3), etki çapı tek daire, yarıçap 500 m (alan pi r2)",
+    c_t = _baglam()
+    _ = c_t.ag
+    _ok("yeşil: donatı başına 3 bant nesnesi (1 park x 3), etki çapı tek poligon tamponu (park poligonu + 500 m; "
+        "ön cephe noktası dairesinden geniş)",
         per.featureCount() == 3 and cember.featureCount() == 1 and f["yaricap_m"] == 500.0
-        and abs(f.geometry().area() - math.pi * 500.0 ** 2) < 0.005 * math.pi * 500.0 ** 2,
+        and abs(f.geometry().area() - next(t for t in c_t.tesisler if t.kat == "acik_yesil").geom.buffer(500.0, 64).area())
+        < 0.005 * f.geometry().area() and f.geometry().area() > math.pi * 500.0 ** 2,
         f"{f.geometry().area():.0f}")
     dis = max(per.getFeatures(), key=lambda x: x["mesafe_m"])
     _ok("pedshed oranı donatı başına alanda: ağ alanı / daire alanı", abs(dis["pedshed"] - dis["alan_ha"] / dis["daire_ha"]) < 2e-3
@@ -318,19 +359,25 @@ def test_merkezilik_ve_od(tmpdir):
                                            "OUTPUT_ROUTES": "memory:"})
         alg_m = {(int(f["origin_id"]), int(f["dest_id"])): f["net_cost"] for f in r["OUTPUT_MATRIX"].getFeatures()}
         alg_r = {(int(f["origin_id"]), int(f["dest_id"])): f.geometry().length() for f in r["OUTPUT_ROUTES"].getFeatures()}
-        od = od_hesapla(ag, [k.erisim for k in konutlar], [t.erisim for t in aktif], "hepsi")
+        od = od_hesapla(ag, [k.erisim for k in konutlar], [t.on_cephe.erisim() for t in aktif], "hepsi")
+        od_cok = od_hesapla(ag, [k.erisim for k in konutlar], [t.erisim for t in aktif], "hepsi")
         en = max(abs(alg_m[(i, j)] - float(od["mesafe"][i, j])) for i in range(len(konutlar)) for j in range(len(aktif)))
         rota = max(abs(alg_r[(i, j)] - float(np.hypot(*np.diff(od["rotalar"][(i, j)], axis=0).T).sum()))
                    for (i, j) in alg_r)
         _ok(f"OD ({anahtar}): ağ mesafesi ve rota uzunluğu Ağ OD aracıyla aynı (matris 0,01 m yuvarlama)",
             en < 0.006 and rota < 0.01 and len(alg_r) == len(konutlar) * len(aktif), f"{en:.4f} {rota:.4f}")
+        # Donatı hedefinin bütün cephe girişleri: mesafe tek ön cephe noktasından fazla olamaz, rota kazanan girişe gider
+        _ok(f"OD ({anahtar}): çok girişli hedef mesafesi tek giriş mesafesinden büyük değil; rota uzunluğu = mesafe - iki yürüyüş",
+            bool((od_cok["mesafe"] <= od["mesafe"] + 1e-6).all()) and set(od_cok["rotalar"]) <= set(od["rotalar"]),
+            f"{float((od['mesafe'] - od_cok['mesafe']).max()):.1f} m kazanç")
 
     o = ir.calistir("od")
     rota_k = next(k for k in o.katmanlar if "OD rotaları" in k.name())
     konut_k = next(k for k in o.katmanlar if "OD:" in k.name())
-    # park: 7 konut, eğitim: 7 konut; her konut için kategori başına bir rota
-    _ok("od: kategori başına her konut adası için bir rota (7 konut x 2 kategori), kategorili stil",
-        rota_k.featureCount() == 14 and rota_k.renderer().classAttribute() == "kategori"
+    # park: 7 konut, eğitim: 7 konut; her konut için kategori başına bir rota. Servis noktaları aynı sokak noktasına oturan
+    # bitişik çiftte (konut 4 ve park girişi) rota uzunluğu 0'dır: rota çizgisi yok (mesafe tabloda 40 m = iki yürüyüş)
+    _ok("od: kategori başına her konut adası için bir rota (7 konut x 2 kategori; bitişik çiftte sıfır uzunluklu rota yok), kategorili stil",
+        rota_k.featureCount() in (13, 14) and rota_k.renderer().classAttribute() == "kategori"
         and {c_.value() for c_ in rota_k.renderer().categories()} == {"acik_yesil", "egitim"}, str(rota_k.featureCount()))
     f0 = next(rota_k.getFeatures())
     _ok("od: rota uzunluğu = ağ mesafesi - iki servis noktasının yola yürüyüşü (2 x 20 m)",
@@ -340,6 +387,30 @@ def test_merkezilik_ve_od(tmpdir):
         {"En uzak kategori", "Açık-yeşil alan"} <= set(konut_k.styleManager().styles())
         and all(f["m_acik_yesil"] is not None for f in konut_k.getFeatures())
         and len(o.tablo) == 14 and dict(o.ozet)["OD çifti (konut x kategori)"] == "14", str(len(o.tablo)))
+
+    # güzergâh doğrusallığı: sınıf alanı sapma oranından türer, eşik ayardan gelir
+    sap = [r[7] for r in o.tablo]
+    sinif = [r[-1] for r in o.tablo]
+    n_dol = sum(x >= 1.5 for x in sap)
+    ozet = dict(o.ozet)
+    _ok("od: güzergâh sınıfı sapma oranından (doğrudan < 1,2 <= kabul edilebilir < 1,5 <= dolambaçlı); özet sayıları tabloyla aynı",
+        all(sn == ir.guzergah_sinifi(x) for x, sn in zip(sap, sinif)) and sum(sn == "dolambaçlı" for sn in sinif) == n_dol
+        and ozet["Dolambaçlı güzergâh (sapma >= 1,50)"] == str(n_dol)
+        and ozet["Doğrudan güzergâh (sapma < 1,20)"] == str(sum(sn == "doğrudan" for sn in sinif)),
+        f"{sorted(set(sinif))} {n_dol}")
+    _ok("od: rota katmanında 'guzergah' alanı, engel = dolambaçlı, 'Güzergâh sınıfı' adlı stil",
+        all((f["guzergah"] == "dolambaçlı") == (f["engel"] == 1) for f in rota_k.getFeatures())
+        and "Güzergâh sınıfı" in rota_k.styleManager().styles())
+    o2 = ir.calistir("od", ayarlar={"guzergah_dolambac_esigi": 1.01})
+    _ok("od: eşik ayarı sınıflamayı değiştirir (1,01: bütün sapmalı çiftler dolambaçlı)",
+        sum(r[-1] == "dolambaçlı" for r in o2.tablo) >= n_dol and sum(r[-1] == "dolambaçlı" for r in o2.tablo) == sum(x >= 1.01 for x in [r[7] for r in o2.tablo]),
+        str(dict(o2.ozet)))
+    try:
+        ir.calistir("od", ayarlar={"guzergah_dolambac_esigi": 0.9})
+        hata = False
+    except ir.IrdelemeHatasi:
+        hata = True
+    _ok("od: eşik 1 ya da altı reddedilir", hata)
 
 
 def test_izokron_el_hesabi(tmpdir):
@@ -361,16 +432,28 @@ def test_izokron_el_hesabi(tmpdir):
         and len(s.katmanlar) == 7 and s.katmanlar[-1].customProperty(ir.GIZLI_OZELLIK)
         and park.customProperty(ir.GIZLI_OZELLIK) and not egitim.customProperty(ir.GIZLI_OZELLIK),
         ", ".join(k.name() for k in s.katmanlar))
+    on_k = ir_katman(s, "Ön cephe")
+    turler = [f["tur"] for f in on_k.getFeatures()]
+    park_giris = [f for f in on_k.getFeatures() if f["tur"] == "Donatı girişi" and "Açık" in f["kategori"]]
+    _ok("servis noktaları: konut adası başına tek nokta; donatının klasik ön cephesi ve cephe girişleri ayrı sınıf, "
+        "aynı nokta iki kez yazılmaz",
+        turler.count("Konut") <= 3 and turler.count("Donatı") >= 1 and len(park_giris) >= 2
+        and len({(round(f.geometry().asPoint().x(), 3), round(f.geometry().asPoint().y(), 3), f["ada_no"])
+                 for f in on_k.getFeatures()}) == on_k.featureCount(),
+        f"{turler.count('Konut')} konut, {turler.count('Donatı')} donatı, {turler.count('Donatı girişi')} giriş")
     satir = {r[1]: r for r in s.tablo if r[0].startswith("Açık")}
-    _ok("park izokronu: 400, 800, 1.200 m bantları; erişen nüfus 33,3 / 83,3 / 83,3 % (K1 320 m, K2 420 m, K3 otoyolsuz yok)",
+    # Park girişleri bütün cephe boyunca: park (300..400 x 10..110) yola 10 m; K1 en yakın girişe 10 + 250 + 10 = 270 m
+    # (eski tek ön cephe noktasında 320 m), K2 10 + 350 + 10 = 370 m (eskiden 420 m, 400 m bandının dışındaydı)
+    _ok("park izokronu: 400, 800, 1.200 m bantları; erişen nüfus 83,3 / 83,3 / 83,3 % (bütün cephe girişleriyle K1 270 m, "
+        "K2 370 m; tek ön cephe noktasında 320 / 420 m ve ilk bantta %33,3 idi; K3 otoyolsuz yok)",
         sorted(f["mesafe_m"] for f in park.getFeatures()) == [400.0, 800.0, 1200.0]
-        and [satir[k][7] for k in ("400 m", "800 m", "1.200 m")] == [33.3, 83.3, 83.3], str(satir))
+        and [satir[k][7] for k in ("400 m", "800 m", "1.200 m")] == [83.3, 83.3, 83.3], str(satir))
     _ok("park izokronu birleşik: halka olarak bant sırasıyla, mesafeye göre aralıklı stil",
         [f["mesafe_m"] for f in park.getFeatures()] == [400.0, 800.0, 1200.0]
         and park.renderer().classAttribute() == "mesafe_m" and len(park.renderer().ranges()) == 3)
-    nokta = _nokta_katmani(c, [(0, t.on_cephe.nokta) for t in c.tesisler if t.kat == "acik_yesil"])
+    poli = _doldur(_katman("Polygon", c.krs, ["idx:integer"]), [(t.geom, [0]) for t in c.tesisler if t.kat == "acik_yesil"])
     yollar = _yollar(c)
-    r = _kos(ServiceAreasAlgorithm(), {"NETWORK": yollar, "FACILITIES": nokta, "BREAKS": "400, 800, 1200",
+    r = _kos(ServiceAreasAlgorithm(), {"NETWORK": yollar, "FACILITIES": poli, "BREAKS": "400, 800, 1200", "CEPHE": True,
                                        "METHOD": 0, "COMBINE": 0, "AREAS": "memory:", "CIRCLES": "memory:",
                                        "EDGES": "memory:", "SUMMARY": "memory:"})
     alg = {f["mesafe_m"]: f for f in r["AREAS"].getFeatures() if f["donati"] == ALL_LABEL}
@@ -379,7 +462,8 @@ def test_izokron_el_hesabi(tmpdir):
     halkalar = {f["mesafe_m"]: f.geometry() for f in p0.getFeatures()}
     fark = max(QgsGeometry.unaryUnion([g for b, g in halkalar.items() if b <= esik]).symDifference(
         alg[esik].geometry()).area() for esik in halkalar)
-    _ok("izokron irdelemesi (yol tamponu): halkaların birikimi Ağ sayfası izokron aracının poligonuyla aynı, pedshed eşit",
+    _ok("izokron irdelemesi (yol tamponu): halkaların birikimi Ağ sayfası izokron aracının (poligon donatı, bütün cephe) "
+        "poligonuyla aynı, pedshed eşit",
         fark < 1.0 and all(abs(next(f for f in p0.getFeatures() if f["mesafe_m"] == b)["pedshed"]
                                - alg[b]["pedshed"]) < 2e-3 for b in halkalar), f"fark {fark:.3f} m²")
     # bantlar ayardan
@@ -396,6 +480,7 @@ def test_izokron_el_hesabi(tmpdir):
 def run_all(tmpdir):
     test_on_cephe(tmpdir)
     test_hizmet_alani_ag_ile_ayni(tmpdir)
+    test_alg_cokgen_tesis(tmpdir)
     test_uc_katman(tmpdir)
     test_merkezilik_ve_od(tmpdir)
     test_izokron_el_hesabi(tmpdir)

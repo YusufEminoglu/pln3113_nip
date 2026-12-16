@@ -53,9 +53,34 @@ def od_hesapla(yaya, orijinler, hedefler, rota: str = "yok", iptal=None) -> dict
     """Orijin ve hedef noktaları arasında ağ mesafesi ve rotalar (Ağ sayfası 3. araç, aynı hesap).
 
     ``orijinler``: her biri erişim girişleri listesi [(kenar, kesir, bağlanma mesafesi)] (ya da boş: ağ
-    dışı); ``hedefler``: her biri aynı biçimde (ilk giriş kullanılır). ``rota``: ``"yok"``, ``"en_yakin"`` (her
+    dışı); ``hedefler``: her biri aynı biçimde. Hedefte birden çok giriş varsa (donatının bütün cephesi) hedefe
+    en yakın girişle gidilir; mesafe girişler üzerinden en küçüğüdür. ``rota``: ``"yok"``, ``"en_yakin"`` (her
     orijin için en yakın hedefin rotası) ya da ``"hepsi"``. Döndürür ``mesafe`` (n_o, n_d; yer metresi, ulaşılamayan
     inf) ve ``rotalar`` {(i, j): (k, 2) koordinat dizisi}."""
+    if any(len(h) > 1 for h in hedefler):
+        sahip = [j for j, h in enumerate(hedefler) for _ in (h or [None])]
+        duz = [[g] if g is not None else [] for h in hedefler for g in (h or [None])]
+        sonuc = _od_hesapla(yaya, orijinler, duz, rota, iptal)
+        sahip = np.asarray(sahip, dtype=np.int64)
+        m = sonuc["mesafe"]
+        cost = np.full((m.shape[0], len(hedefler)), np.inf)
+        kazanan = np.full((m.shape[0], len(hedefler)), -1, dtype=np.int64)
+        for k in range(m.shape[1]):
+            j = int(sahip[k])
+            iyi = m[:, k] < cost[:, j]
+            cost[iyi, j] = m[iyi, k]
+            kazanan[iyi, j] = k
+        rotalar = {}
+        for (i, k), cizgi in sonuc["rotalar"].items():
+            j = int(sahip[k])
+            if kazanan[i, j] == k:
+                rotalar[(i, j)] = cizgi
+        return {"mesafe": cost, "rotalar": rotalar}
+    return _od_hesapla(yaya, orijinler, hedefler, rota, iptal)
+
+
+def _od_hesapla(yaya, orijinler, hedefler, rota: str = "yok", iptal=None) -> dict:
+    """``od_hesapla``nın tek girişli hedef çekirdeği (hedefin ilk girişi kullanılır)."""
     from ..algorithms.alg_od_matrix import ODCostMatrixAlgorithm, _edge_lookup
     from .planx_engine import Cancelled, baglanti
 
