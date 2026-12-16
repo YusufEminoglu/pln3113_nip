@@ -426,3 +426,42 @@ def taninir_mi(ad, tur=None) -> bool:
         return True
     metin = _metin(ad)
     return any(" " + s in metin for s in _TANINAN_SOZCUKLER)
+
+
+# ---------------------------------------------------------------------------
+# Afet ve acil durum alanları (İrdeleme "afet")
+# ---------------------------------------------------------------------------
+# MPYY Ek-1e kataloğunda afet toplanma alanı sembolü yoktur; tek afet donatısı "AFET ARAMA KURTARMA HİZMET
+# LOJİSTİK MERKEZLERİ ALANI"dır (AfetHizmetAlani). Toplanma alanı planlarda serbest metinle yazılır
+# ("AFET TOPLANMA ALANI", "ACİL DURUM TOPLANMA ALANI", "AFET VE ACİL DURUM TOPLANMA ALANI"). İtfaiye için de
+# katalogda ad yoktur (belediye ya da kamu hizmet alanı içinde kalır), bu yüzden ayrı bir itfaiye erişimi kurulmaz.
+AFET_TOPLANMA = "toplanma"
+AFET_LOJISTIK = "lojistik"
+AFET_YESIL = "yesil"
+_AFET_TURU = "AfetHizmetAlani"
+
+
+def afet_alani_turu(ad, tur=None, yesil_dahil: bool = False, ek2=None):
+    """Kullanım afet toplanma alanı sayılır mı: ``AFET_TOPLANMA`` (adında TOPLANMA geçen ayrılmış alan),
+    ``AFET_LOJISTIK`` (MPYY afet hizmet alanı: arama kurtarma lojistik merkezi), ``AFET_YESIL`` (yalnız
+    ``yesil_dahil`` ise: Ek-2 açık-yeşil grubundaki park, çocuk bahçesi, millet bahçesi, mesire ...; pasif yeşil,
+    mezarlık ve kent ormanı Ek-2'ye girmediği için sayılmaz) ya da None. ``ek2``: hazır Ek-2 eşleşmesi
+    (kategori, alt) (Ek-2 kıyasındaki elle eşleşmeler; verilmezse ``ek2_esle``)."""
+    if not ad or not str(ad).strip():
+        return None
+    metin = _metin(ad)
+    t = tur_bul(ad, tur)
+    if t and statu_turu_mu(t):
+        return None
+    if " TOPLANMA " in metin and " AFET " not in metin and " ACIL " not in metin \
+            and t not in (None, _AFET_TURU, "AcikYesilAlan"):
+        return None  # ör. yağmur suyu toplanma: başka türde TOPLANMA sözcüğü
+    if " TOPLANMA " in metin:
+        return AFET_TOPLANMA
+    if t == _AFET_TURU or (" AFET " in metin and " LOJISTIK" in metin):
+        return AFET_LOJISTIK
+    if yesil_dahil:
+        e = ek2 if ek2 is not None else ek2_esle(ad, tur)
+        if e and e[0] == "YESIL_ALAN":
+            return AFET_YESIL
+    return None

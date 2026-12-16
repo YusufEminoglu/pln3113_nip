@@ -6238,7 +6238,8 @@ class TireNipDockWidget(QDockWidget):
     IRDELEME_KISA_ADLAR = {"ulasim": "Ulaşım ağı", "merkezilik": "Merkezilik", "yesil": "Yeşil erişim",
                            "sosyal": "Sosyal donatı", "izokron": "İzokron", "od": "OD matrisi",
                            "e2sfca": "E2SFCA", "yesil_kisibasi": "Kişi başı yeşil", "konut": "Konut yoğunluğu",
-                           "okul_kapasite": "Okul kapasitesi", "ticaret": "Ticaret erişimi", "birim_ek2": "Birim Ek-2"}
+                           "okul_kapasite": "Okul kapasitesi", "ticaret": "Ticaret erişimi", "birim_ek2": "Birim Ek-2",
+                           "afet": "Afet toplanma"}
     IRDELEME_GRUP_IKONLARI = {"Ağ": "nav_network.png", "Erişim": "nav_roads.png", "Konut": "nav_building.png",
                               "İlişkiler": "nav_nip.png"}
 
@@ -6278,7 +6279,23 @@ class TireNipDockWidget(QDockWidget):
         self.btn_irdeleme_tumu.setCursor(_POINTING_HAND)
         self.btn_irdeleme_tumu.setToolTip("Bütün irdelemeleri sırayla çalıştırır; İptal ile yarıda kesilebilir.")
         self.btn_irdeleme_tumu.clicked.connect(self._on_irdeleme_tumu)
-        lay.addWidget(self.btn_irdeleme_tumu)
+        self.btn_irdeleme_on_kontrol = QPushButton("Ön kontrol")
+        self.btn_irdeleme_on_kontrol.setCursor(_POINTING_HAND)
+        self.btn_irdeleme_on_kontrol.setToolTip(
+            "<b>Veri ön kontrolü</b><br>Geçersiz ve boş geometri, KRS uyuşmazlığı, alt türü belirsiz eğitim ve ibadet "
+            "adaları, tanınmayan fonksiyon adları. Her irdeleme bunu başta bir kez yapar ve sonuçlara uyarı olarak ekler; "
+            "geçersiz geometri yalnız hesapta (bellekte) onarılır, plan dosyası değişmez.")
+        self.btn_irdeleme_on_kontrol.clicked.connect(self._on_irdeleme_on_kontrol)
+        satir_tumu = QHBoxLayout()
+        satir_tumu.setSpacing(4)
+        satir_tumu.addWidget(self.btn_irdeleme_tumu, 1)
+        satir_tumu.addWidget(self.btn_irdeleme_on_kontrol)
+        lay.addLayout(satir_tumu)
+        self.lbl_irdeleme_on_kontrol = QLabel("")
+        self.lbl_irdeleme_on_kontrol.setWordWrap(True)
+        self.lbl_irdeleme_on_kontrol.setStyleSheet(text_css("subtle", "8pt"))
+        self.lbl_irdeleme_on_kontrol.setVisible(False)
+        lay.addWidget(self.lbl_irdeleme_on_kontrol)
         self._irdeleme_dugmeleri = {}
         if ird is None:
             self.btn_irdeleme_tumu.setEnabled(False)
@@ -6422,6 +6439,29 @@ class TireNipDockWidget(QDockWidget):
                                               "güzergâh dolambaçlıdır; 1,2 altı doğrudan, arası kabul edilebilir. "
                                               "Varsayılan 1,5 (Hess ve ark. 1997; Dill 2004).")
         f_ayar.addRow("Güzergâh doğrusallığı eşiği:", self.spn_irdeleme_dolambac)
+        self.spn_irdeleme_afet_esik = QSpinBox()
+        self.spn_irdeleme_afet_esik.setRange(50, 5000)
+        self.spn_irdeleme_afet_esik.setSingleStep(50)
+        self.spn_irdeleme_afet_esik.setSuffix(" m")
+        self.spn_irdeleme_afet_esik.setValue(500)
+        self.spn_irdeleme_afet_esik.setToolTip("Afet toplanma alanına yürüme eşiği. Mevzuatta sabit değer yok: 500 m, "
+                                               "JICA ve İBB (2002) planının ve AFAD toplanma alanı uygulamasının "
+                                               "değeridir (varsayım).")
+        f_ayar.addRow("Afet toplanma eşiği:", self.spn_irdeleme_afet_esik)
+        self.spn_irdeleme_afet_m2 = QDoubleSpinBox()
+        self.spn_irdeleme_afet_m2.setRange(0.5, 20.0)
+        self.spn_irdeleme_afet_m2.setSingleStep(0.5)
+        self.spn_irdeleme_afet_m2.setDecimals(1)
+        self.spn_irdeleme_afet_m2.setSuffix(" m²/kişi")
+        self.spn_irdeleme_afet_m2.setValue(1.5)
+        self.spn_irdeleme_afet_m2.setToolTip("Toplanma alanında kişi başı alan; kapasite = alan / bu değer. 1,5 m² "
+                                             "JICA ve İBB (2002) ile AFAD uygulamasındaki değerdir (varsayım).")
+        f_ayar.addRow("Toplanma kişi başı:", self.spn_irdeleme_afet_m2)
+        self.chk_irdeleme_afet_yesil = QCheckBox("Açık-yeşil alanları da toplanma alanı say")
+        self.chk_irdeleme_afet_yesil.setToolTip("Kapalıyken yalnız ayrılmış afet alanları (adında TOPLANMA geçen alan, "
+                                                "MPYY afet hizmet alanı) sayılır. Açıkken park, çocuk bahçesi, millet "
+                                                "bahçesi gibi Ek-2 açık-yeşil alanları da toplanma alanıdır.")
+        f_ayar.addRow(self.chk_irdeleme_afet_yesil)
         self.chk_irdeleme_otoyol = QCheckBox("Yaya ağında otoyolu dışla")
         self.chk_irdeleme_otoyol.setToolTip("Açıkken otoyol ve benzeri yaya geçişine kapalı yollar yaya ağına "
                                             "alınmaz.")
@@ -6432,7 +6472,9 @@ class TireNipDockWidget(QDockWidget):
         for sinyal in (self.cmb_irdeleme_nufus.currentIndexChanged, self.cmb_irdeleme_azalma.currentIndexChanged,
                        self.spn_irdeleme_yesil.valueChanged, self.chk_irdeleme_otoyol.toggled,
                        self.cmb_irdeleme_yontem.currentIndexChanged, self.txt_irdeleme_bantlar.editingFinished,
-                       self.spn_irdeleme_dolambac.valueChanged, self.spn_irdeleme_tasma.valueChanged):
+                       self.spn_irdeleme_dolambac.valueChanged, self.spn_irdeleme_tasma.valueChanged,
+                       self.spn_irdeleme_afet_esik.valueChanged, self.spn_irdeleme_afet_m2.valueChanged,
+                       self.chk_irdeleme_afet_yesil.toggled):
             sinyal.connect(self._irdeleme_ayarlari_yaz)
         QgsProject.instance().readProject.connect(self._irdeleme_proje_degisti)
         QgsProject.instance().cleared.connect(self._irdeleme_proje_degisti)
@@ -6453,7 +6495,8 @@ class TireNipDockWidget(QDockWidget):
         proje = QgsProject.instance()
         kutular = (self.cmb_irdeleme_nufus, self.cmb_irdeleme_azalma, self.spn_irdeleme_yesil,
                    self.chk_irdeleme_otoyol, self.cmb_irdeleme_yontem, self.txt_irdeleme_bantlar,
-                   self.spn_irdeleme_dolambac, self.spn_irdeleme_tasma)
+                   self.spn_irdeleme_dolambac, self.spn_irdeleme_tasma, self.spn_irdeleme_afet_esik,
+                   self.spn_irdeleme_afet_m2, self.chk_irdeleme_afet_yesil)
         for k in kutular:
             k.blockSignals(True)
         try:
@@ -6478,6 +6521,15 @@ class TireNipDockWidget(QDockWidget):
             self.spn_irdeleme_tasma.setValue(
                 proje.readDoubleEntry("pln3113", self.IRDELEME_ONEK + "yoldan_tasma_m",
                                       float(varsayilan.get("yoldan_tasma_m", 50.0)))[0])
+            self.spn_irdeleme_afet_esik.setValue(
+                proje.readNumEntry("pln3113", self.IRDELEME_ONEK + "afet_esik_m",
+                                   int(varsayilan.get("afet_esik_m", 500)))[0])
+            self.spn_irdeleme_afet_m2.setValue(
+                proje.readDoubleEntry("pln3113", self.IRDELEME_ONEK + "afet_kisi_basi_m2",
+                                      float(varsayilan.get("afet_kisi_basi_m2", 1.5)))[0])
+            self.chk_irdeleme_afet_yesil.setChecked(
+                proje.readBoolEntry("pln3113", self.IRDELEME_ONEK + "afet_yesil_dahil",
+                                    bool(varsayilan.get("afet_yesil_dahil", False)))[0])
             bantlar = ", ".join(f"{b:g}" for b in varsayilan.get("izokron_bantlari_m", (400, 800, 1200)))
             self.txt_irdeleme_bantlar.setText(
                 proje.readEntry("pln3113", self.IRDELEME_ONEK + "izokron_bantlari_m", "")[0] or bantlar)
@@ -6495,6 +6547,9 @@ class TireNipDockWidget(QDockWidget):
         proje.writeEntry("pln3113", self.IRDELEME_ONEK + "izokron_bantlari_m", self.txt_irdeleme_bantlar.text().strip())
         proje.writeEntry("pln3113", self.IRDELEME_ONEK + "guzergah_dolambac_esigi", self.spn_irdeleme_dolambac.value())
         proje.writeEntry("pln3113", self.IRDELEME_ONEK + "yoldan_tasma_m", self.spn_irdeleme_tasma.value())
+        proje.writeEntry("pln3113", self.IRDELEME_ONEK + "afet_esik_m", self.spn_irdeleme_afet_esik.value())
+        proje.writeEntry("pln3113", self.IRDELEME_ONEK + "afet_kisi_basi_m2", self.spn_irdeleme_afet_m2.value())
+        proje.writeEntry("pln3113", self.IRDELEME_ONEK + "afet_yesil_dahil", self.chk_irdeleme_afet_yesil.isChecked())
 
     def _irdeleme_ayarlari(self) -> dict:
         """Motora verilen ayar sözlüğü: motorun varsayılanları, üstüne kutulardaki değerler."""
@@ -6504,7 +6559,10 @@ class TireNipDockWidget(QDockWidget):
                     yesil_yaricap_m=self.spn_irdeleme_yesil.value(), otoyol_haric=self.chk_irdeleme_otoyol.isChecked(),
                     hizmet_alani_yontemi=self.cmb_irdeleme_yontem.currentData(),
                     guzergah_dolambac_esigi=self.spn_irdeleme_dolambac.value(),
-                    yoldan_tasma_m=self.spn_irdeleme_tasma.value())
+                    yoldan_tasma_m=self.spn_irdeleme_tasma.value(),
+                    afet_esik_m=float(self.spn_irdeleme_afet_esik.value()),
+                    afet_kisi_basi_m2=self.spn_irdeleme_afet_m2.value(),
+                    afet_yesil_dahil=self.chk_irdeleme_afet_yesil.isChecked())
         # Ağ sayfası izokron aracıyla aynı ayrıştırma; geçersizse (QgsProcessingException) motorun varsayılan
         # bantları kalır
         from .algorithms.alg_service_areas import parse_breaks
@@ -6518,6 +6576,7 @@ class TireNipDockWidget(QDockWidget):
             return
         self._irdeleme_ayarlari_oku()
         self._irdeleme_sonuclari = {}
+        self.lbl_irdeleme_on_kontrol.setVisible(False)
         self._irdeleme_kutuyu_doldur()
         self._irdeleme_durumu_guncelle()
 
@@ -6539,7 +6598,7 @@ class TireNipDockWidget(QDockWidget):
         else:
             self.lbl_irdeleme_durum.setText(str(ileti))
             self.lbl_irdeleme_durum.setStyleSheet(text_css("bad", "8.5pt"))
-        for dugme in [self.btn_irdeleme_tumu, *self._irdeleme_dugmeleri.values()]:
+        for dugme in [self.btn_irdeleme_tumu, self.btn_irdeleme_on_kontrol, *self._irdeleme_dugmeleri.values()]:
             dugme.setEnabled(bool(hazir))
 
     # -- çalıştırma ----------------------------------------------------------
@@ -6603,9 +6662,32 @@ class TireNipDockWidget(QDockWidget):
             return None
         return sonuc
 
+    def _irdeleme_on_kontrol_goster(self, satirlar) -> None:
+        """Ön kontrol satırı: sorunlu göstergelerin kısa özeti, ayrıntılar ipucunda."""
+        sorunlu = [g for g, d in satirlar if d not in ("yok", "uygun")]
+        self.lbl_irdeleme_on_kontrol.setText(
+            "Veri ön kontrolü: sorun yok." if not sorunlu else
+            "Veri ön kontrolü: " + "; ".join(g.lower() for g in sorunlu) + " (ayrıntı ipucunda ve uyarılarda).")
+        self.lbl_irdeleme_on_kontrol.setToolTip("<br>".join(f"<b>{html.escape(str(g))}</b>: {html.escape(str(d))}"
+                                                            for g, d in satirlar))
+        self.lbl_irdeleme_on_kontrol.setStyleSheet(text_css("warn" if sorunlu else "subtle", "8pt"))
+        self.lbl_irdeleme_on_kontrol.setVisible(True)
+
+    def _on_irdeleme_on_kontrol(self) -> None:
+        ird = self._irdeleme_modulu()
+        if ird is None:
+            return
+        ok = self._irdeleme_kos("Veri ön kontrolü",
+                                lambda fb: ird.on_kontrol_calistir(QgsProject.instance(), self._irdeleme_ayarlari(), fb))
+        if ok is not None:
+            self._irdeleme_on_kontrol_goster(ok.satirlar())
+
     def _irdeleme_sonuclari_kaydet(self, sonuclar) -> None:
         """Sonuçları projeye ekler, oturum listesine koyar ve ilkini gösterir."""
         ird = self._irdeleme_modulu()
+        ilk_ok = next((s.on_kontrol for s in sonuclar if s.on_kontrol), None)
+        if ilk_ok:
+            self._irdeleme_on_kontrol_goster(ilk_ok)
         ird.projeye_ekle(sonuclar, grup_adi="İrdeleme", project=QgsProject.instance())
         for s in sonuclar:
             self._irdeleme_sonuclari.pop(s.kod, None)

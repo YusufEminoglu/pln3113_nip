@@ -390,7 +390,8 @@ def test_merkezilik_ve_od(tmpdir):
 
     # güzergâh doğrusallığı: sınıf alanı sapma oranından türer, eşik ayardan gelir
     sap = [r[7] for r in o.tablo]
-    sinif = [r[-1] for r in o.tablo]
+    gi = o.tablo_basliklari.index("Güzergâh")      # son sütun eşik dayanağıdır (MPYY md. 12 / varsayım)
+    sinif = [r[gi] for r in o.tablo]
     n_dol = sum(x >= 1.5 for x in sap)
     ozet = dict(o.ozet)
     _ok("od: güzergâh sınıfı sapma oranından (doğrudan < 1,2 <= kabul edilebilir < 1,5 <= dolambaçlı); özet sayıları tabloyla aynı",
@@ -398,12 +399,14 @@ def test_merkezilik_ve_od(tmpdir):
         and ozet["Dolambaçlı güzergâh (sapma >= 1,50)"] == str(n_dol)
         and ozet["Doğrudan güzergâh (sapma < 1,20)"] == str(sum(sn == "doğrudan" for sn in sinif)),
         f"{sorted(set(sinif))} {n_dol}")
+    _ok("od: tabloda eşik dayanağı sütunu (bu planda yalnız MPYY md. 12 kategorileri)",
+        o.tablo_basliklari[-1] == "Eşik dayanağı" and {r[-1] for r in o.tablo} == {"MPYY md. 12"})
     _ok("od: rota katmanında 'guzergah' alanı, engel = dolambaçlı, 'Güzergâh sınıfı' adlı stil",
         all((f["guzergah"] == "dolambaçlı") == (f["engel"] == 1) for f in rota_k.getFeatures())
         and "Güzergâh sınıfı" in rota_k.styleManager().styles())
     o2 = ir.calistir("od", ayarlar={"guzergah_dolambac_esigi": 1.01})
     _ok("od: eşik ayarı sınıflamayı değiştirir (1,01: bütün sapmalı çiftler dolambaçlı)",
-        sum(r[-1] == "dolambaçlı" for r in o2.tablo) >= n_dol and sum(r[-1] == "dolambaçlı" for r in o2.tablo) == sum(x >= 1.01 for x in [r[7] for r in o2.tablo]),
+        sum(r[gi] == "dolambaçlı" for r in o2.tablo) >= n_dol and sum(r[gi] == "dolambaçlı" for r in o2.tablo) == sum(x >= 1.01 for x in [r[7] for r in o2.tablo]),
         str(dict(o2.ozet)))
     try:
         ir.calistir("od", ayarlar={"guzergah_dolambac_esigi": 0.9})

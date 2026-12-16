@@ -227,6 +227,11 @@ def test_el_hesabi(tmpdir):
     _ok("rapor satırları: beş kategori, başlık sayısı kadar sütun, park satırı 83,3 %",
         len(satirlar) == 5 and all(len(r) == len(er.RAPOR_BASLIKLARI) for r in satirlar)
         and next(r for r in satirlar if r[0].startswith("Açık"))[4] == 83.3, str(satirlar[2]))
+    _ok("rapor: mesafe dayanağı sütunu (sosyal-kültürel varsayım, ötekiler MPYY md. 12); kademesiz eğitim uyarısı mesafeyi söyler",
+        next(r for r in satirlar if r[0].startswith("Sosyal"))[-1].startswith("Varsayım: mevzuatta mesafe yok")
+        and next(r for r in satirlar if r[0].startswith("Eğitim"))[-1] == "MPYY md. 12"
+        and any("eğitim adasının alt türü" in u and "ilkokul kademesiyle 500 m" in u for u in s.uyarilar),
+        str([u for u in s.uyarilar if "eğitim" in u]))
     _ok("küçük plan < 2 s", s.sure_s < 2.0, f"{s.sure_s:.3f} s, {s.dugum} düğüm {s.kenar} kenar")
 
     # Otoyol yürünebilir (ikinci derece) olsaydı K3 parka 620 m'de erişirdi: dışlamanın etkisi.

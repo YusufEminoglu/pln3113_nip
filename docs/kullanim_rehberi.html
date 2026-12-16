@@ -3085,6 +3085,16 @@
                 yazılır ve düğmeler kapalı kalır. Düğmeler dört grupta durur: <em>Ağ</em>, <em>Erişim</em>, <em>Konut</em> ve <em>İlişkiler</em>.
                 Bir düğmenin üzerinde imleci tutunca irdelemenin tam açıklaması görünür. <kbd>Tümünü çalıştır</kbd> bütün irdelemeleri sırayla koşar.
             </p>
+            <p>
+                Her irdeleme başta bir kez <em>veri ön kontrolü</em> yapar; yanındaki <kbd>Ön kontrol</kbd> düğmesi yalnız bu denetimi koşar ve
+                sonucunu düğmenin altındaki tek satırda gösterir (ayrıntılar satırın ipucundadır). Denetlenenler: ada ve yol katmanlarında geçersiz
+                geometri (sayı ve ada no) ile boş geometri, plan katmanları (ada, yol, plan sınırı, planlama birimi) arasında KRS uyuşmazlığı ve
+                metre birimli olmayan KRS, alt türü (kademesi) belirtilmemiş eğitim ve ibadet adaları, hiçbir kurala uymayan fonksiyon adları.
+                Geçersiz ada geometrisi yalnız hesapta, bellekte onarılır (makeValid); plan dosyanız değişmez. Bulgular her irdeleme sonucunun
+                uyarılarında bir kez, Excel'de ayrı <em>Veri ön kontrolü</em> sayfasında ve Özet sayfasının ilk satırlarında yer alır.
+                Kademesi belirsiz eğitim adası erişimde ilkokul kademesiyle (500 m), ibadet adası semt camisi ölçeğiyle (400 m) denetlenir;
+                uyarı hangi mesafenin kullanıldığını söyler. Fonksiyon adında kademeyi (ilkokul, ortaokul, lise, anaokulu) belirtin.
+            </p>
             <ol class="step-list">
                 <li>Bir düğmeye ya da <kbd>Tümünü çalıştır</kbd>'a tıklayın. İlerleme penceresi açılır; <kbd>İptal</kbd> işlemi keser ve hiçbir katman eklenmez.</li>
                 <li>Bitince katmanlar projede <em>İrdeleme</em> grubuna eklenir ve sonuç <em>2. Sonuç</em> kutusunda görünür.</li>
@@ -3102,6 +3112,16 @@
                 Düğmeler:
             </p>
             <ul class="bullet-list">
+                <li><span class="ui-tag">Afet toplanma</span> &rarr; afet toplanma alanlarının yürüme hizmet alanı (yeşil erişimiyle aynı ağ ve
+                    hizmet alanı yapısı: bütün cephe girişleri, birleşik halka ve disk stilleri, donatı başına ve kuş uçuşu etki çapı katmanları).
+                    Toplanma alanı, fonksiyon adında TOPLANMA geçen alandır (ör. AFET TOPLANMA ALANI, ACİL DURUM TOPLANMA ALANI; MPYY
+                    kataloğunda bu ad yoktur, serbest metinle yazılır) ve MPYY afet hizmet alanıdır (AFET ARAMA KURTARMA HİZMET LOJİSTİK
+                    MERKEZLERİ ALANI). Parklar varsayılan olarak sayılmaz; Ayarlar'dan açılabilir. Özet: erişen nüfus payı, erişemeyen konut
+                    adaları, eşik içinde kişi başı erişilebilir toplanma alanı, kapasite (alan bölü kişi başı ölçüt) ve paylaşımlı yük (konut
+                    nüfusu erişebildiği alanlar arasında kapasiteyle orantılı bölünür, okul kapasitesindeki gibi). Planda toplanma alanı yoksa
+                    hata değil bulgu yazılır. Eşik (500 m) ve kişi başı alan (1,5 m²) mevzuatta sabit değildir: JICA ve İBB (2002) İstanbul
+                    afet önleme planının ve AFAD toplanma alanı uygulamasının değerleridir, her çıktıda varsayım olarak işaretlenir. MPYY
+                    kataloğunda itfaiye adı olmadığından ayrı itfaiye erişimi yoktur.</li>
                 <li><span class="ui-tag">Merkezilik</span> &rarr; yaya ağında her aksın aradalık ve yakınlık merkeziliği (Ağ sayfası 2. araç), 800 m yarıçapta ve bütün ağda; katmanda dört adlı stil, tabloda en yüksek aradalıklı 15 aks. Çok büyük ağlarda bütün ağ hesabı atlanır ve uyarılır.</li>
                 <li><span class="ui-tag">İzokron</span> &rarr; her donatı kategorisinin (eğitim, sağlık, açık-yeşil, ibadet, sosyal-kültürel) bütün adalarının birleşik yürüme izokronu; varsayılan bantlar 400, 800 ve 1.200 m (5, 10 ve 15 dakika). Her kategori ayrı katmandır ve mesafe bandına göre boyanır (yakın bant koyu); yalnız ilk katman açık gelir. Tabloda her kategori ve bant için hizmet alanı, pedshed oranı ve erişen nüfus payı bulunur.</li>
                 <li><span class="ui-tag">OD matrisi</span> &rarr; her konut adasından her kategorinin en yakın donatısına ağ rotası (Ağ sayfası 3. araç). Katmanlar: rotalar (kategoriye göre renkli), konut adaları (en yakın donatı mesafesi ve eşiğe oranı; adlı stiller) ve gizli ön cephe servis noktaları. Tabloda her çift için ağ mesafesi, kuş uçuşu mesafe, sapma oranı ve MPYY eşiğine göre durum bulunur. Sapma oranına göre her çift üç sınıftan birine girer: <em>doğrudan</em> (1,2 altı), <em>kabul edilebilir</em> (1,2 ile eşik arası) ve <em>dolambaçlı</em> (eşik ve üstü); sayılar özette, sınıf tabloda ve rota katmanında (<em>Güzergâh sınıfı</em> adlı stil) görünür. Eşik Ayarlar'daki <em>Güzergâh doğrusallığı eşiği</em>dir ve varsayılanı 1,5'tir: yaya güzergâh doğrusallığı (route directness) çalışmalarında ağ mesafesinin kuş uçuşunun 1,5 katına kadar olması kabul edilebilir sayılır (Hess ve ark., 1997; Dill, 2004). Ağ sayfasındaki OD aracının 1,35 engel eşiği orada kalır; düzenli ızgara ağlarda köşegen çiftler 1,35'e yaklaşır ve çiftlerin yaklaşık yarısı işaretlenirdi.</li>
@@ -3130,7 +3150,17 @@
                 <li><em>Yoldan taşma (m)</em>: ağ ızgarası yönteminde hizmet alanının yoldan en çok ne kadar taşacağı (varsayılan 50 m; 5 ile 300 arası). Donatı erişimi penceresinde de aynı kutu vardır.</li>
                 <li><em>Güzergâh doğrusallığı eşiği</em>: OD matrisinde sapma oranının (ağ mesafesi bölü kuş uçuşu) bu değer ve üstü olduğu güzergâh dolambaçlıdır (varsayılan 1,5; 1,05 ile 5 arası).</li>
                 <li><em>Yaya ağında otoyolu dışla</em>: açıkken otoyol yaya ağına alınmaz.</li>
+                <li><em>Afet toplanma eşiği</em>: toplanma alanına yürüme eşiği (varsayılan 500 m; varsayım).</li>
+                <li><em>Toplanma kişi başı</em>: toplanma alanında kişi başı alan, kapasitenin paydası (varsayılan 1,5 m²; varsayım).</li>
+                <li><em>Açık-yeşil alanları da toplanma alanı say</em>: kapalıyken yalnız ayrılmış afet alanları sayılır; açıkken park, çocuk
+                    bahçesi, millet bahçesi gibi Ek-2 açık-yeşil alanları da toplanma alanıdır.</li>
             </ul>
+            <p>
+                Sosyal-kültürel tesis için mevzuatta yürüme mesafesi yoktur; 1.000 m bir varsayımdır (Donatı erişimi penceresinden değişir).
+                Bu mesafeyi kullanan her çıktı (sosyal donatı, OD, E2SFCA ve Plan Çiz donatı erişimi) bunu özetinde ve tablosunun
+                <em>Mesafe dayanağı</em> ya da <em>Eşik dayanağı</em> sütununda "mevzuatta mesafe yok; varsayım" diye belirtir. İzokron
+                irdelemesi kategori mesafesini değil Ayarlar'daki bantları kullandığı için bu işareti taşımaz.
+            </p>
 
             <span id="t-ek2-kiyas"></span>
             <h3 id="t-ek2">0.9. Ek-2 Kıyas sayfası: mevcut durum, meri plan ve revizyon planının donatı kıyası</h3>

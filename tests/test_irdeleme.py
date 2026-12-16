@@ -147,11 +147,12 @@ def test_boyut_uyusmazligi():
 
 def test_tanimlar():
     kodlar = [k for k, *_ in ir.IRDELEMELER]
-    assert len(kodlar) == len(set(kodlar)) == 12
+    assert len(kodlar) == len(set(kodlar)) == 13
     assert set(kodlar) == {"ulasim", "merkezilik", "yesil", "sosyal", "e2sfca", "yesil_kisibasi", "izokron", "od",
-                           "konut", "okul_kapasite", "ticaret", "birim_ek2"}
+                           "konut", "okul_kapasite", "ticaret", "birim_ek2", "afet"}
     gruplar = {k: g for k, _b, _a, g in ir.IRDELEMELER}
     assert gruplar["merkezilik"] == "Ağ" and gruplar["od"] == "Erişim" and gruplar["izokron"] == "Erişim"
+    assert gruplar["afet"] == "Erişim" and kodlar[-1] == "birim_ek2"
     assert all(len(t) == 4 and t[3] in {"Ağ", "Erişim", "Konut", "İlişkiler"} for t in ir.IRDELEMELER)
     assert all(t[1] and t[2] for t in ir.IRDELEMELER)
     assert issubclass(ir.IrdelemeHatasi, ValueError) and issubclass(ir.IrdelemeIptal, Exception)
@@ -167,6 +168,9 @@ def test_varsayilan_ayarlar():
     assert birlesik["azalma"] == "gauss" and birlesik["e2sfca_esik_m"]["saglik"] == 750
     assert birlesik["e2sfca_esik_m"]["egitim"] == 500
     assert a["e2sfca_esik_m"]["saglik"] == 500                          # varsayılanlar değişmedi
+    # afet: 500 m ve 1,5 m²/kişi varsayımdır (mevzuatta sabit değer yok); yalnız ayrılmış alanlar sayılır
+    assert a["afet_esik_m"] == 500.0 and a["afet_kisi_basi_m2"] == 1.5 and a["afet_yesil_dahil"] is False
+    assert "JICA" in ir.AFET_KAYNAGI and "Mevzuatta sabit değer yok" in ir.AFET_KAYNAGI
 
 
 def test_guzergah_sinifi_ve_okul_cagi_paylari():

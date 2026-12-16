@@ -69,7 +69,7 @@ MESAFELER = {
     "ibadet": (400.0, _MPYY12 + " 3. fıkra: orta (semt) cami 400 m; alt türü belirtilmemiş ibadet alanı "
                "semt ölçeğiyle denetlenir.", False),
     "ibadet_kucuk": (250.0, _MPYY12 + " 3. fıkra: küçük cami 250 m (mescit 150 m ayrıca belirtilmiştir).", False),
-    "sosyal_kulturel": (1000.0, "ÖNERİ: mevzuatta sosyal ve kültürel tesis için yürüme mesafesi yok "
+    "sosyal_kulturel": (1000.0, "VARSAYIM (ÖNERİ): mevzuatta sosyal ve kültürel tesis için yürüme mesafesi yok "
                         "(MPYY md. 12 yalnız kreşi 500 m sayar). 1.000 m, ilçe plan açıklama raporlarında "
                         "sosyal-kültürel tesisler için kullanılan 500 / 1.000 / 2.500 m kademelerinin "
                         "orta (semt) değeridir; planlamacı değiştirmelidir.", True),
@@ -82,6 +82,28 @@ KAYNAKLAR = (
     "Luo, W., Wang, F. (2003). Measures of spatial accessibility to health care in a GIS environment: "
     "synthesis and a case study in the Chicago region. Environment and Planning B 30(6), 865-884 (2SFCA).",
 )
+
+
+#: Mevzuatta değeri olmayan (``MESAFELER``de öneri işaretli) mesafeyi kullanan her çıktıya eklenen işaret.
+VARSAYIM_NOTU = "mevzuatta mesafe yok; varsayım (Ayarlar'dan değişir)"
+MPYY_DAYANAGI = "MPYY md. 12"
+
+
+def varsayim_mi(anahtar: str) -> bool:
+    """Mesafe mevzuattan değil, planlama uygulamasından seçilmiş bir varsayım mı (``MESAFELER`` üçüncü öğesi)?"""
+    v = MESAFELER.get(anahtar)
+    return bool(v and v[2])
+
+
+def mesafe_dayanagi(anahtar: str) -> str:
+    """Tablo ve Excel sütunu: "MPYY md. 12" ya da "Varsayım: mevzuatta mesafe yok ..."."""
+    return "Varsayım: " + VARSAYIM_NOTU if varsayim_mi(anahtar) else MPYY_DAYANAGI
+
+
+def varsayim_uyarisi(ad: str, mesafe_m: float) -> str:
+    """Varsayım mesafesiyle denetlenen kategorinin özet ve uyarı metni."""
+    m = f"{mesafe_m:,.0f}".replace(",", ".")
+    return f"{ad}: erişim mesafesi {m} m, {VARSAYIM_NOTU}."
 
 
 class ErisimHatasi(ValueError):
@@ -532,8 +554,11 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
     # Konut adaları (bilançodan) ve donatı adaları (katmanlardan); hepsi yol KRS'sinde.
     donusum = {}
 
+    from .on_kontrol import gecerli_geometri
+
     def krs_ye(katman, g):
         alt = _alt(katman)
+        g = gecerli_geometri(g)   # geçersiz ada bellekte onarılır (plan dosyası değişmez)
         if alt.crs() == crs:
             return QgsGeometry(g)
         if alt.id() not in donusum:
@@ -682,6 +707,8 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
         sonuc.kategoriler.append(ks)
         if not liste:
             sonuc.uyarilar.append(f"{ad}: planda bu kategoride yerel donatı adası yok")
+        elif varsayim_mi(anahtar):
+            sonuc.uyarilar.append(varsayim_uyarisi(ad, d[anahtar]))
     for a in adalar:
         if not a.erisim:
             sonuc.uyarilar.append(f"{a.fonksiyon} ({a.ada_no or a.anahtar[1]}): yol ağına bağlanamadı "
@@ -690,6 +717,15 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
         if not t["erisim"]:
             sonuc.uyarilar.append(f"{t['fonksiyon']} ({t['ada_no'] or t['anahtar'][1]}): donatı adasının ön cephesi "
                                   f"yola {ON_CEPHE_AZAMI_M:g} m'den uzak, erişim sağlamaz")
+    # Alt türü belirsiz eğitim ve ibadet adaları: hangi mesafeyle denetlendiği (İrdeleme ön kontrolüyle aynı metin)
+    from .ek2_kiyas import BELIRSIZ
+    from .on_kontrol import belirsiz_uyarilari
+
+    def _etk(t):
+        return t["ada_no"] or f"#{t['anahtar'][1]}"
+    sonuc.uyarilar += belirsiz_uyarilari([_etk(t) for t in tesisler["egitim"] if t["alt"] == BELIRSIZ],
+                                         [_etk(t) for t in tesisler["ibadet"] if t["alt"] == BELIRSIZ],
+                                         d["egitim"], d["ibadet"])
     if sonuc.toplam_nufus <= 0 and adalar:
         sonuc.uyarilar.append("konut adalarının nüfusu 0 (yoğunluk kademesi yok): 2SFCA endeksi hesaplanamadı")
     sonuc.uyarilar = sorted(set(sonuc.uyarilar))
@@ -703,18 +739,18 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
 # ---------------------------------------------------------------------------
 RAPOR_BASLIKLARI = ("Donatı", "Erişim mesafesi (m)", "Donatı adası", "Donatı alanı (m²)",
                     "Erişen nüfus (%)", "Erişen konut alanı (%)", "Sunum endeksi (ortalama)",
-                    "Sunum endeksi (en düşük)", "Erişemeyen konut adası")
+                    "Sunum endeksi (en düşük)", "Erişemeyen konut adası", "Mesafe dayanağı")
 
 
 def rapor_satirlari(sonuc: ErisimSonucu) -> list:
     """Dock tablosu: her kategori için RAPOR_BASLIKLARI sırasıyla bir demet (sayılar yuvarlanmış)."""
     return [(k.ad, round(k.mesafe_m), k.tesis_sayisi, round(k.tesis_m2), round(100.0 * k.nufus_payi, 1),
              round(100.0 * k.alan_payi, 1), round(k.endeks_ortalama, 2), round(k.endeks_en_dusuk, 2),
-             len(k.erisilemeyen)) for k in sonuc.kategoriler]
+             len(k.erisilemeyen), mesafe_dayanagi(k.anahtar)) for k in sonuc.kategoriler]
 
 
 _RENKLER = {"egitim": "#2F6DB5", "saglik": "#D7263D", "acik_yesil": "#3E9B4F", "ibadet": "#7B3FA0",
-            "sosyal_kulturel": "#E07A3F"}
+            "sosyal_kulturel": "#E07A3F", "afet": "#C2410C"}
 
 
 def _geo(g, don):
@@ -838,4 +874,5 @@ def projeye_ekle(katmanlar: list, grup_adi: str = GRUP_ADI):
 
 __all__ = ["erisim_hesapla", "erisim_katmanlari", "eksik_adalar_katmani", "hizmet_ayari_oku", "hizmet_ayari_yaz", "yoldan_tasma_oku", "yoldan_tasma_yaz", "rapor_satirlari", "projeye_ekle", "mesafeleri_oku",
            "mesafeleri_yaz", "varsayilan_mesafeler", "MESAFELER", "KAYNAKLAR", "RAPOR_BASLIKLARI",
+           "VARSAYIM_NOTU", "varsayim_mi", "mesafe_dayanagi", "varsayim_uyarisi",
            "ErisimHatasi", "ErisimSonucu", "KategoriSonucu", "KonutErisimi", "YayaAgi"]

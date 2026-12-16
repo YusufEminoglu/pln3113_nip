@@ -35,7 +35,7 @@ MESAFE_ADLARI = {
     "acik_yesil": "Açık-yeşil alan",
     "ibadet": "İbadet (semt camisi)",
     "ibadet_kucuk": "İbadet: küçük cami",
-    "sosyal_kulturel": "Sosyal-kültürel (öneri)",
+    "sosyal_kulturel": "Sosyal-kültürel (varsayım)",
 }
 NUFUS_ADLARI = (("ust", "Üst nüfus (plan kapasitesi)"), ("orta", "Alt ve üst nüfusun ortalaması"),
                 ("alt", "Alt nüfus"))
@@ -60,7 +60,8 @@ class ErisimPenceresi(QDialog):
             "Konut adalarından donatı adalarına yol ağı üzerinden yürüme mesafesi (otoyol yürünmez). Sunum endeksi "
             "2SFCA'dır: donatı alanı erişim alanındaki nüfusa bölünür, Ek-2 standardına oranlanır; 1 standardın "
             "karşılandığını gösterir. MPYY md. 12/4: brüt yoğunluğu 100 kişi/ha ve altındaki alanlarda mesafeler "
-            "artırılabilir; turuncu etiketli değer mevzuatta yoktur, öneridir.")
+            "artırılabilir. Turuncu etiketli değer için mevzuatta mesafe yok: varsayımdır (buradan değişir); tablonun "
+            "'Mesafe dayanağı' sütunu ve uyarılar bunu belirtir.")
         aciklama.setWordWrap(True)
         aciklama.setStyleSheet(text_css("subtle", "8.5pt"))
         lay.addWidget(aciklama)
@@ -76,7 +77,7 @@ class ErisimPenceresi(QDialog):
             k.setSingleStep(50.0)
             k.setSuffix(" m")
             k.setValue(mesafeler[anahtar])
-            k.setToolTip(kaynak)
+            k.setToolTip(kaynak + (f" ({erisim.VARSAYIM_NOTU})" if oneri else ""))
             etiket = QLabel(MESAFE_ADLARI.get(anahtar, anahtar) + ":")
             etiket.setToolTip(kaynak)
             if oneri:
