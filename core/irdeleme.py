@@ -768,7 +768,9 @@ def plan_hazir_mi(project=None) -> tuple:
     project = project or QgsProject.instance()
     try:
         katmanlar = pa.ada_katmanlari(project)
-    except Exception:  # noqa: BLE001 - eksik ya da bozuk proje: hazır değil
+    except Exception:  # noqa: BLE001 - eksik ya da bozuk proje: hazır değil; iz günlüğe
+        from .gunluk import hata_kaydet
+        hata_kaydet("İrdeleme: plan katmanları okunamadı")
         katmanlar = []
     if not katmanlar:
         return False, "Plan veritabanı açık değil: birleşik ya da resmî NİP veritabanını yükleyin."

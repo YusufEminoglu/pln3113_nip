@@ -89,6 +89,7 @@ from .core.compat import (
 )
 from .core.cleaner import GeometryCleanerEngine
 from .core.field_estimator import FieldEstimatorEngine
+from .core.gunluk import hata_kaydet, hatayi_kaydet_ve_gec, uyari_goster
 from .core.nip_calculator import (
     ONERILEN_SINIR_KIPI,
     SINIR_KIPI_ACIKLAMALARI,
@@ -229,7 +230,7 @@ def _get_plugin_version() -> str:
     if os.path.exists(meta_path):
         import configparser
         cp = configparser.ConfigParser()
-        with contextlib.suppress(Exception):
+        with contextlib.suppress(OSError, UnicodeError, configparser.Error):  # okunamayan metadata: varsayılan
             cp.read(meta_path, encoding="utf-8")
             return cp.get("general", "version", fallback="1.1.3")
     return "1.1.3"
@@ -2025,6 +2026,14 @@ class TireNipDockWidget(QDockWidget):
         self.btn_pafta.setObjectName("SecondaryButton")
         self.btn_pafta.setCursor(_POINTING_HAND)
         self.btn_pafta.clicked.connect(self._on_pafta)
+        self.btn_teslim_raporu = QPushButton("Plan teslim raporu…")
+        self.btn_teslim_raporu.setObjectName("SecondaryButton")
+        self.btn_teslim_raporu.setCursor(_POINTING_HAND)
+        self.btn_teslim_raporu.setToolTip(
+            "Teslim edilecek tek dosya: künye ve harita, plan bilançosu, nüfus ve yoğunluk, DOP, Ek-2 yeterliliği, "
+            "Ek-2 Kıyas, İrdeleme özetleri, plan denetimi bulguları ve varsayımlar. Tarayıcıda açılan, Ctrl+P ile "
+            "basılan bir HTML ve aynı içerikte çok sayfalı bir Excel yazılır. Eksik irdelemeler önce çalıştırılır.")
+        self.btn_teslim_raporu.clicked.connect(self._on_teslim_raporu)
         lay_olcek = QHBoxLayout()
         lay_olcek.setSpacing(4)
         lay_olcek.addWidget(QLabel("Ölçek:"))
@@ -2034,6 +2043,7 @@ class TireNipDockWidget(QDockWidget):
         lay_pafta_dis.addLayout(lay_olcek)
         lay_pafta_dis.addLayout(lay_pafta)
         lay_pafta_dis.addWidget(self.btn_pafta)
+        lay_pafta_dis.addWidget(self.btn_teslim_raporu)
         # Plan sürümleri: planın o anki hali ayrı bir GeoPackage; şimdiki planla karşılaştırma.
         self.btn_surum_kaydet = QPushButton("Sürüm kaydet")
         self.btn_surum_kaydet.setObjectName("SecondaryButton")
@@ -2531,7 +2541,7 @@ class TireNipDockWidget(QDockWidget):
         try:
             sonuc = adalara_fonksiyon_ver(fonksiyon)
         except Exception as exc:  # öğrenciye açık mesaj
-            QMessageBox.warning(self, "İmar adaları", str(exc))
+            uyari_goster(self, "İmar adaları", exc)
             return
         if self.iface:
             self.iface.messageBar().pushSuccess(
@@ -2545,7 +2555,7 @@ class TireNipDockWidget(QDockWidget):
         try:
             sayi = self._hizli_cizim.ac() if acik else self._hizli_cizim.kapat()
         except Exception as exc:  # öğrenciye açık mesaj; anahtar katmanların durumuna döner
-            QMessageBox.warning(self, "Hızlı çizim", str(exc))
+            uyari_goster(self, "Hızlı çizim", exc)
             self._hizli_cizim_durumu(self._hizli_cizim.istenen)
             return
         if acik and not sayi:
@@ -2584,7 +2594,7 @@ class TireNipDockWidget(QDockWidget):
             try:
                 sonuc = ultra.ac(onceki_hizli=onceki_hizli, onceki_canli=onceki_canli)
             except Exception as exc:  # öğrenciye açık mesaj
-                QMessageBox.warning(self, "Ultra hızlı taslak kipi", str(exc))
+                uyari_goster(self, "Ultra hızlı taslak kipi", exc)
                 self._ultra_durumu_degisti(False)
                 return
             if not sonuc["plan"] and not sonuc["harici"]:
@@ -2780,7 +2790,7 @@ class TireNipDockWidget(QDockWidget):
                         "Statü", f"{fonksiyon}: seçili adalardan kuruldu ({sayi(s['alan_m2'] / 10000, 2)} ha).")
                 return
         except Exception as exc:  # öğrenciye açık mesaj
-            QMessageBox.warning(self, "Statü", str(exc))
+            uyari_goster(self, "Statü", exc)
             return
         if not self.iface:
             return
@@ -3228,7 +3238,7 @@ class TireNipDockWidget(QDockWidget):
         try:
             n = oneriyi_uygula(sonuc["yogunluk"])
         except Exception as exc:  # öğrenciye açık mesaj
-            QMessageBox.warning(self, "Yoğunluk önerisi", str(exc))
+            uyari_goster(self, "Yoğunluk önerisi", exc)
             return
         self._yog_oneri = None
         self.btn_yog_uygula.setEnabled(False)
@@ -3245,7 +3255,7 @@ class TireNipDockWidget(QDockWidget):
         try:
             sonuc = karma_kademesi_ata(uzerine_yaz=uzerine)
         except Exception as exc:  # öğrenciye açık mesaj
-            QMessageBox.warning(self, "Karma adalar", str(exc))
+            uyari_goster(self, "Karma adalar", exc)
             return
         if self.iface:
             mesaj = ata_metni(sonuc)
@@ -3291,7 +3301,8 @@ class TireNipDockWidget(QDockWidget):
         from .core.plan_bilancosu import ek2_ozeti
         try:
             b = self._bilanco()
-        except Exception as exc:  # öğrenciye açık mesaj
+        except Exception as exc:  # öğrenciye açık mesaj; iz günlüğe
+            hata_kaydet("Plan bilançosu")
             self.lbl_bilanco.setText(f"Hesaplanamadı: {exc}")
             self._bilanco_eski = False  # yeni bir kayda kadar yeniden denenmez
             return None
@@ -3381,10 +3392,65 @@ class TireNipDockWidget(QDockWidget):
         try:
             yazilan = rapor_yaz(yol, b, ek2_ozeti(b))
         except Exception as exc:
-            QMessageBox.warning(self, "Plan raporu", str(exc))
+            uyari_goster(self, "Plan raporu", exc)
             return
         if self.iface:
             self.iface.messageBar().pushSuccess("Plan raporu", f"Yazıldı: {yazilan}")
+
+    # -- Plan teslim raporu: tek HTML ve aynı içerik Excel (core/teslim_raporu.py) ----------------------
+    def _teslim_irdelemeleri(self):
+        """Rapora girecek irdeleme sonuçları: oturumda hepsi varsa onlar, yoksa eksikler tümüyle çalıştırılır
+        (İrdeleme sayfasındaki gibi, katmanlar İrdeleme grubuna). Dönüş: (sonuçlar ya da None, neden)."""
+        ird = self._irdeleme_modulu()
+        if ird is None:
+            return None, "irdeleme motoru bu kurulumda yok."
+        hazir, neden = ird.plan_hazir_mi(QgsProject.instance())
+        if not hazir:
+            return None, str(neden)
+        eldeki = getattr(self, "_irdeleme_sonuclari", {})
+        if any(k not in eldeki for k, _b, _a, _g in ird.IRDELEMELER):
+            sonuclar = self._irdeleme_kos(
+                "İrdeleme (tümü)", lambda fb: ird.tumunu_calistir(QgsProject.instance(), self._irdeleme_ayarlari(), fb))
+            if sonuclar:
+                self._irdeleme_sonuclari_kaydet(list(sonuclar))
+                eldeki = self._irdeleme_sonuclari
+        sirali = [eldeki[k] for k, _b, _a, _g in ird.IRDELEMELER if k in eldeki]
+        return (sirali or None), ("" if sirali else "irdelemeler çalıştırılamadı ya da iptal edildi.")
+
+    def _on_teslim_raporu(self, *_):
+        """Plan teslim raporu: HTML (tek dosya, yazdırılabilir) ve aynı adla Excel; HTML tarayıcıda açılır."""
+        from .core import plan_araclari as pa
+        from .core import teslim_raporu as tr
+        baslik = "Plan teslim raporu"
+        if not pa.ada_katmanlari(QgsProject.instance()):
+            QMessageBox.warning(self, baslik, "Projede MPYY ada katmanı yok: birleşik ya da resmî NİP veritabanını "
+                                              "yükleyin.")
+            return None
+        yol, _f = QFileDialog.getSaveFileName(self, baslik, "plan_teslim_raporu.html", "HTML (*.html)")
+        if not yol:
+            return None
+        sonuclar, neden = self._teslim_irdelemeleri()
+        senaryolar = getattr(self, "_ek2_senaryolar", None) or None
+        try:
+            rapor = tr.topla(
+                QgsProject.instance(), bolge_katmani=self.cmb_bil_bolge.currentLayer(),
+                donati_dahil=self.chk_bil_donati.isChecked(), yol_dahil=self.chk_bil_yol.isChecked(),
+                nip_ozeti=self._last_nip_summary, ek2_senaryolar=senaryolar,
+                ek2_eslesmeler=self._ek2_etkin_eslesmeler() if senaryolar else None,
+                irdeleme_sonuclari=sonuclar, irdeleme_nedeni=neden, irdeleme_ayarlari=self._irdeleme_ayarlari(),
+                projeksiyon=self._last_projection,
+                hedef_nufus=self.spn_proj_nufus.value() if self._last_nip_summary else None)
+            html_yolu, excel_yolu = tr.yaz(yol, rapor, _get_plugin_version())
+        except OSError as exc:  # ör. dosya Excel'de açık
+            QMessageBox.warning(self, baslik, f"Dosya yazılamadı: {exc}")
+            return None
+        except Exception as exc:  # öğrenciye açık mesaj; programlama hatası "beklenmeyen hata" olur
+            uyari_goster(self, baslik, exc)
+            return None
+        if self.iface:
+            self.iface.messageBar().pushSuccess(baslik, f"Yazıldı: {html_yolu} ve {os.path.basename(excel_yolu)}")
+        QDesktopServices.openUrl(QUrl.fromLocalFile(html_yolu))
+        return html_yolu, excel_yolu
 
     # -- Donatı erişimi, planlama birimleri, plan sürümleri ----------------------------------------------
     def _on_erisim(self, *_):
@@ -3402,7 +3468,7 @@ class TireNipDockWidget(QDockWidget):
         try:
             katman = pb.birim_katmani(QgsProject.instance(), olustur=True)
         except Exception as exc:  # öğrenciye açık mesaj
-            QMessageBox.warning(self, "Planlama birimleri", str(exc))
+            uyari_goster(self, "Planlama birimleri", exc)
             return None
         if katman is not None:
             self.cmb_bil_bolge.setLayer(katman)
@@ -3418,7 +3484,7 @@ class TireNipDockWidget(QDockWidget):
         try:
             geometri = pb.secili_adalardan_birim(pa.ada_katmanlari(proje), _secili_adalar(proje))
         except Exception as exc:  # seçim yok ya da geometri kurulamadı
-            QMessageBox.warning(self, "Planlama birimi", str(exc))
+            uyari_goster(self, "Planlama birimi", exc)
             return None
         if adi is None:
             adi, tamam = QInputDialog.getText(self, "Planlama birimi", "Birimin adı:")
@@ -3435,7 +3501,7 @@ class TireNipDockWidget(QDockWidget):
             fid = pb.birim_ekle(katman, geometri, adi=adi.strip() or None, turu=turu)
             pb.birimleri_numarala(katman)
         except Exception as exc:
-            QMessageBox.warning(self, "Planlama birimi", str(exc))
+            uyari_goster(self, "Planlama birimi", exc)
             return None
         if self.iface:
             self.iface.messageBar().pushSuccess("Planlama birimi", f"Birim eklendi: {adi or turu}")
@@ -3464,7 +3530,7 @@ class TireNipDockWidget(QDockWidget):
         try:
             satirlar = pb.birim_bilancosu(birim_katmani=katman)
         except Exception as exc:
-            QMessageBox.warning(self, "Birim bilançosu", str(exc))
+            uyari_goster(self, "Birim bilançosu", exc)
             return
         yol, _f = QFileDialog.getSaveFileName(self, "Birim bilançosu", "birim_bilancosu.xlsx", "Excel (*.xlsx)")
         if not yol:
@@ -3472,7 +3538,7 @@ class TireNipDockWidget(QDockWidget):
         try:
             yazilan = pb.excel_yaz(yol, satirlar)
         except Exception as exc:
-            QMessageBox.warning(self, "Birim bilançosu", str(exc))
+            uyari_goster(self, "Birim bilançosu", exc)
             return
         if self.iface:
             self.iface.messageBar().pushSuccess("Birim bilançosu", f"Yazıldı: {yazilan}")
@@ -3483,7 +3549,7 @@ class TireNipDockWidget(QDockWidget):
             with self._tam_stille():
                 yol = ps.surum_kaydet(QgsProject.instance())
         except Exception as exc:  # plan yok ya da gpkg'de değil
-            QMessageBox.warning(self, "Sürüm kaydet", str(exc))
+            uyari_goster(self, "Sürüm kaydet", exc)
             return None
         if self.iface:
             self.iface.messageBar().pushSuccess("Plan sürümü", f"Kaydedildi: {os.path.basename(yol)}")
@@ -3509,7 +3575,7 @@ class TireNipDockWidget(QDockWidget):
         try:
             sonuc = ps.surumle_karsilastir(surum, proje)
         except Exception as exc:
-            QMessageBox.warning(self, "Sürümle karşılaştır", str(exc))
+            uyari_goster(self, "Sürümle karşılaştır", exc)
             return None
         ad = os.path.splitext(os.path.basename(surum))[0]
         for katman in (plan_farki.fark_katmani(sonuc["fark"], sonuc["krs"], f"Kullanım değişiklikleri ({ad} → şimdi)"),
@@ -3528,7 +3594,7 @@ class TireNipDockWidget(QDockWidget):
                     try:
                         ps.excel_yaz(yol, sonuc)
                     except Exception as exc:
-                        QMessageBox.warning(self, "Sürüm farkı", str(exc))
+                        uyari_goster(self, "Sürüm farkı", exc)
         return sonuc
 
     def _on_plan_denetle(self, *_):
@@ -3541,7 +3607,7 @@ class TireNipDockWidget(QDockWidget):
         try:
             sonuc = denetle()
         except Exception as exc:  # öğrenciye açık mesaj
-            QMessageBox.warning(self, "Plan denetimi", str(exc))
+            uyari_goster(self, "Plan denetimi", exc)
             return None
         return self._denetim_penceresini_ac(sonuc, denetle, "Plan denetimi")
 
@@ -3571,11 +3637,11 @@ class TireNipDockWidget(QDockWidget):
                 izleyici.etkin(False)
         ultra = getattr(self, "_ultra_mod", None)
         if ultra is not None:
-            with contextlib.suppress(Exception):
+            with hatayi_kaydet_ve_gec("Panel kapatılırken ultra hızlı kip çözülemedi"):
                 ultra.coz()
         hizli = getattr(self, "_hizli_cizim", None)
         if hizli is not None:  # sade görünüm eklentiyle gider: katmanlar tam stile döner, kancalar çözülür
-            with contextlib.suppress(Exception):  # kaldırma yarıda kalmasın
+            with hatayi_kaydet_ve_gec("Panel kapatılırken hızlı çizim kapatılamadı"):  # kaldırma yarıda kalmasın
                 hizli.kapat()
             with contextlib.suppress(RuntimeError):
                 hizli.coz()
@@ -3636,12 +3702,12 @@ class TireNipDockWidget(QDockWidget):
             fark = plan_farki(meri["katman"].currentLayer(), meri["sutun"].currentField(),
                               rev["katman"].currentLayer(), rev["sutun"].currentField(), sinir)
         except Exception as exc:  # öğrenciye açık mesaj
-            QMessageBox.warning(self, "Plan farkı", str(exc))
+            uyari_goster(self, "Plan farkı", exc)
             return
         try:
             katman = fark_katmani(fark, rev["katman"].currentLayer().crs())
         except Exception as exc:
-            QMessageBox.warning(self, "Plan farkı", str(exc))
+            uyari_goster(self, "Plan farkı", exc)
             return
         QgsProject.instance().addMapLayer(katman)
         self.lbl_ek2_durum.setText(
@@ -3652,7 +3718,7 @@ class TireNipDockWidget(QDockWidget):
             try:
                 yazilan = excel_yaz(yol, fark)
             except Exception as exc:  # ör. dosya Excel'de açık
-                QMessageBox.warning(self, "Plan farkı", f"Excel yazılamadı: {exc}")
+                uyari_goster(self, "Plan farkı", exc, f"Excel yazılamadı: {exc}")
                 return
             if self.iface:
                 self.iface.messageBar().pushSuccess("Plan farkı", f"Yazıldı: {yazilan}")
@@ -3673,7 +3739,7 @@ class TireNipDockWidget(QDockWidget):
             try:
                 b = self._bilanco()
             except Exception as exc:
-                QMessageBox.warning(self, "Ek-2 kıyası", f"Plandan nüfus alınamadı: {exc}")
+                uyari_goster(self, "Ek-2 kıyası", exc, f"Plandan nüfus alınamadı: {exc}")
                 return
             g["nufus"].setValue(int(round(b.ust_nufus)))
             if self.iface:
@@ -3690,7 +3756,7 @@ class TireNipDockWidget(QDockWidget):
             sinir, _ad = self._ek2_sinir_degeri(g, katman)
             sonuc = katman_nufusu(katman, sutun, sinir)
         except Exception as exc:  # öğrenciye açık mesaj
-            QMessageBox.warning(self, "Ek-2 kıyası", f"Katmandan nüfus alınamadı: {exc}")
+            uyari_goster(self, "Ek-2 kıyası", exc, f"Katmandan nüfus alınamadı: {exc}")
             return
         if sonuc["ust"] <= 0:
             if self.iface:
@@ -3717,7 +3783,7 @@ class TireNipDockWidget(QDockWidget):
                 s = numarala(onek=self.txt_ada_onek.text().strip(), bolge_katmani=self.cmb_bil_bolge.currentLayer(),
                              yeniden=yeniden)
             except Exception as exc:  # öğrenciye açık mesaj
-                QMessageBox.warning(self, "Ada numaraları", str(exc))
+                uyari_goster(self, "Ada numaraları", exc)
                 return
             for k in pa.ada_katmanlari():
                 etiket_kur(_alt(k))
@@ -3824,7 +3890,7 @@ class TireNipDockWidget(QDockWidget):
                 guncellenen = plan_olcegini_uygula(olcek, project, veritabanina_yaz=veritabanina_yaz)
         except Exception as exc:
             self._plan_olcegi_kutusunu_yaz(proje_olcegi(project))
-            QMessageBox.warning(self, "Plan ölçeği", str(exc))
+            uyari_goster(self, "Plan ölçeği", exc)
             return
         if self.iface and guncellenen:
             self.iface.messageBar().pushInfo(
@@ -3842,7 +3908,7 @@ class TireNipDockWidget(QDockWidget):
             with self._tam_stille():  # hızlı çizim açıksa pafta yine tam stille
                 yazilan = paftalari_yaz(QgsProject.instance(), klasor, olcek=olcek, kagit=kagit, yatay=yatay)
         except Exception as exc:  # öğrenciye açık mesaj
-            QMessageBox.warning(self, "Pafta", str(exc))
+            uyari_goster(self, "Pafta", exc)
             return
         if self.iface:
             self.iface.messageBar().pushSuccess(
@@ -3887,7 +3953,8 @@ class TireNipDockWidget(QDockWidget):
         if yai.ag_durumu is not yai._ASIL_AG_DURUMU:
             try:
                 durum = yai.ag_durumu()
-            except Exception:  # uyarı yalnız yardımcıdır; okuma hatası paneli bozmasın
+            except Exception:  # uyarı yalnız yardımcıdır; okuma hatası paneli bozmasın, iz günlüğe
+                hata_kaydet("Yol ağı durumu okunamadı")
                 durum = None
             self._ag_durumu_uygula(durum)
             return
@@ -3898,7 +3965,8 @@ class TireNipDockWidget(QDockWidget):
                 onceki.cancel()
         try:
             tur, veri, damga = yai.ag_durumu_kaynagi()
-        except Exception:  # uyarı yalnız yardımcıdır; okuma hatası paneli bozmasın
+        except Exception:  # uyarı yalnız yardımcıdır; okuma hatası paneli bozmasın, iz günlüğe
+            hata_kaydet("Yol ağı durumu okunamadı")
             self._ag_durumu_uygula(None)
             return
         if tur == "sonuc":
@@ -4038,7 +4106,7 @@ class TireNipDockWidget(QDockWidget):
         try:
             sonuc = sembolleri_ata(katmanlar["Yolorta"])
         except Exception as exc:  # öğrenciye açık mesaj
-            QMessageBox.warning(self, "Yol genişlik sembolü", str(exc))
+            uyari_goster(self, "Yol genişlik sembolü", exc)
             return
         if self.iface:
             self.iface.messageBar().pushSuccess(
@@ -4103,7 +4171,7 @@ class TireNipDockWidget(QDockWidget):
                 self.iface.messageBar().pushInfo("Yol ağı", str(exc))
             return
         except Exception as exc:  # öğrenciye açık mesaj
-            QMessageBox.warning(self, "Yol ağı", str(exc))
+            uyari_goster(self, "Yol ağı", exc)
             return
         if getattr(self, "_ultra_mod", None) is not None:
             self._ultra_mod.bekleyen_sifirla()
@@ -6507,8 +6575,10 @@ class TireNipDockWidget(QDockWidget):
                     yoldan_tasma_m=self.spn_irdeleme_tasma.value())
         # Ağ sayfası izokron aracıyla aynı ayrıştırma; geçersizse (QgsProcessingException) motorun varsayılan
         # bantları kalır
+        from qgis.core import QgsProcessingException
+
         from .algorithms.alg_service_areas import parse_breaks
-        with contextlib.suppress(Exception):
+        with contextlib.suppress(QgsProcessingException):
             ayar["izokron_bantlari_m"] = tuple(parse_breaks(self.txt_irdeleme_bantlar.text().strip() or "400, 800, 1200"))
         return ayar
 
@@ -6530,7 +6600,8 @@ class TireNipDockWidget(QDockWidget):
             return
         try:
             hazir, ileti = ird.plan_hazir_mi(QgsProject.instance())
-        except Exception as exc:  # durum satırı sayfayı düşürmesin
+        except Exception as exc:  # durum satırı sayfayı düşürmesin; iz günlüğe
+            hata_kaydet("İrdeleme: plan denetlenemedi")
             hazir, ileti = False, f"Plan denetlenemedi ({type(exc).__name__})."
         if hazir:
             ad = os.path.basename(str(ileti or "")) or QgsProject.instance().baseName()
@@ -6940,7 +7011,8 @@ class TireNipDockWidget(QDockWidget):
         proje = QgsProject.instance()
         try:
             return _onama_siniri(proje, proje.crs()) is not None
-        except Exception:  # yarım yüklenmiş plan: sınır yok sayılır
+        except Exception:  # yarım yüklenmiş plan: sınır yok sayılır; iz günlüğe
+            hata_kaydet("Ek-2 Kıyas: plan onama sınırı okunamadı")
             return False
 
     def _ek2_calisma_alani_katmani(self):
@@ -8165,6 +8237,8 @@ class TireNipDockWidget(QDockWidget):
         return "NACH_800" if "800" in etiketler else f"NACH_{etiketler[0]}"
 
     def _on_run_space_syntax(self):
+        from qgis.core import QgsProcessingException
+
         from .algorithms.alg_space_syntax import parse_radii_text, sure_tahmini
         from .core.arayuz import sayi, uyari_metni
         baslik = "Space Syntax"
@@ -8174,7 +8248,7 @@ class TireNipDockWidget(QDockWidget):
         radii_text = self.txt_syntax_radii.text().strip() or "400, 800, 1200, n"
         try:
             radii = parse_radii_text(radii_text)
-        except Exception as exc:  # QgsProcessingException: Türkçe ileti
+        except QgsProcessingException as exc:  # Türkçe ileti
             QMessageBox.warning(self, baslik, str(exc))
             return
         if road_layer.featureCount() > self.AG_BUYUK_PARCA:
@@ -8204,6 +8278,8 @@ class TireNipDockWidget(QDockWidget):
             "NAIN varış, NACH geçiş potansiyelidir." + uyari_metni(uyarilar))
 
     def _on_run_network_centrality(self):
+        from qgis.core import QgsProcessingException
+
         from .algorithms.alg_network_centrality import BUYUK_AG_DUGUM, BUYUK_AG_ORNEK, sure_tahmini
         from .core.arayuz import sayi, uyari_metni
         from .core.planx_engine.planx_base import parse_number_list
@@ -8219,7 +8295,7 @@ class TireNipDockWidget(QDockWidget):
         try:
             radii = parse_number_list(radii_text, "Yarıçap", "800 ya da 800, n", allow_global=True,
                                       unit_suffixes=("m",))
-        except Exception as exc:  # QgsProcessingException: Türkçe ileti
+        except QgsProcessingException as exc:  # Türkçe ileti
             QMessageBox.warning(self, baslik, str(exc))
             return
         ornek = self.spn_cent_samples.value()
@@ -8324,6 +8400,8 @@ class TireNipDockWidget(QDockWidget):
         QMessageBox.information(self, baslik, metin + uyari_metni(uyarilar))
 
     def _on_run_hizmet_izokron(self):
+        from qgis.core import QgsProcessingException
+
         from .algorithms.alg_service_areas import ALL_LABEL, parse_breaks
         from .core.arayuz import sayi, uyari_metni
         baslik = "Yürüme izokronları"
@@ -8336,7 +8414,7 @@ class TireNipDockWidget(QDockWidget):
         breaks_text = self.txt_iso_breaks.text().strip() or "400, 800, 1200"
         try:
             esikler = parse_breaks(breaks_text)
-        except Exception as exc:  # QgsProcessingException: Türkçe ileti
+        except QgsProcessingException as exc:  # Türkçe ileti
             QMessageBox.warning(self, baslik, str(exc))
             return
         params = {

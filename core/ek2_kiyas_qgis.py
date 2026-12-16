@@ -245,6 +245,14 @@ def katman_nufusu(layer, sutun: str, sinir=None, project=None) -> dict:
     iç yol payı planın yol aksından alınır (yol aksı yoksa yalnız konut, donatı ve yol payı eklenmez).
     ``sinir``: katmanın koordinat sisteminde bir QgsGeometry, bir poligon katmanı ya da None (bütün katman).
     Dönüş: {"alt", "ust", "uyarilar"}. Konutu olmayan katmanda ust 0 olur."""
+    ozet, uyarilar = katman_nip_ozeti(layer, sutun, sinir, project)
+    return {"alt": float(ozet["toplam_alt_nufus"]), "ust": float(ozet["toplam_ust_nufus"]), "uyarilar": uyarilar}
+
+
+def katman_nip_ozeti(layer, sutun: str, sinir=None, project=None) -> tuple:
+    """NİP & DOP motorunun bir katman için özeti (nüfus, DOP özeti "dop_ozet", Ek-2 raporu ...), panelin kural
+    tablosu ve yol poligonu seçimi olmadan, varsayılanlarla (kırpma kipi). ``sinir`` katman_nufusu'ndaki gibi.
+    Dönüş: (özet sözlüğü, uyarılar). Plan teslim raporu, NİP & DOP sayfası hiç çalıştırılmadıysa bunu kullanır."""
     from ..maptools.mpyy_road_tool import MpyyYolCizimAraci
     from .cleaner import GeometryCleanerEngine
     from .mpyy_road import _alt
@@ -271,8 +279,7 @@ def katman_nufusu(layer, sutun: str, sinir=None, project=None) -> dict:
         yol_uzunlugu_m=yol_uzunlugu_m, rules_config={}, analysis_mode="NIP", yol_alani_m2=0.0, yol_kirilim_m2={},
         ic_yol_orani=oran, katman_turu=layer.customProperty(MPYY_TYPE_PROPERTY),
         asgari_taninan_pay=None)  # boş alan gibi tanınmayan adalar çoğunlukta olabilir (fiziki mevcut durum)
-    return {"alt": float(ozet["toplam_alt_nufus"]), "ust": float(ozet["toplam_ust_nufus"]),
-            "uyarilar": list(uyarilar) + [str(u) for u in ozet.get("uyarilar", [])]}
+    return ozet, list(uyarilar) + [str(u) for u in ozet.get("uyarilar", [])]
 
 
 def senaryo_olustur(kimlik, ad, layer, sutun, sinir_layer, nufus, project=None, grup_nufusu=None,
