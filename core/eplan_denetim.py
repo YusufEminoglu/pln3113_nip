@@ -17,7 +17,8 @@
 8. Kavşak aralığı: birinci ve ikinci derece yolda ardışık kavşaklar (refüj açıklıkları) ayarlanan
    eşikten yakın (uyarı).
 9. Plan denetimi (core/plan_denetimi.py): yakalanmamış yol ucu, örtüşen aks, cephesiz ada, ince ada,
-   kullanım - yol kademesi, numarasız ada (fonksiyonsuz ada burada zaten 2. maddede bildirilir).
+   kullanım - yol kademesi, numarasız ada, yoğunluk değeri ve lejant uyumu (fonksiyonsuz ada burada zaten
+   2. maddede bildirilir; lejant yalnız projedeki katmanlarda, dosyadan okunan denetimde denetlenmez).
 
 Sonuç: {"hazir": bool, "bulgular": [...], "ozet": {tur: sayı}}; "hata" yoksa plan hazırdır.
 Seviyeler: "hata", "uyari", "not". Her bulgu: seviye, tur, katman (ad), fid (ilk nesne ya da None),

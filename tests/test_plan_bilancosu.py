@@ -209,3 +209,136 @@ def test_kademe_slider_araligi_ve_adi():
     assert kademe_slider_araligi(None) == (0.0, 0.0)
     assert [kademe_adi(k) for k in ("Dusuk51-120HA", "CokYuksek401HAUstunde", "Orta151-300HA")] == [
         "Düşük", "Çok yüksek", "Orta"]
+
+
+# ---------------------------------------------------------------------------
+# Elle girilen yoğunluk değerleri (plan denetimi "yoğunluk değeri")
+# ---------------------------------------------------------------------------
+def _seviyeler(sorunlar):
+    return [s for s, _m in sorunlar]
+
+
+@pytest.mark.parametrize("kod, deger, beklenen", [
+    ("Orta121-250HA", 200, []),                       # aralıkta
+    ("Orta121-250HA", "200", []),                     # metin sayı
+    ("Orta121-250HA", 300, ["uyari"]),                # üstünde
+    ("Orta121-250HA", 100, ["uyari"]),                # altında
+    ("Orta121-250HA", 250, []),                       # sınır dahil
+    ("Seyrek50HAAltinda", 60, ["uyari"]),             # seyrekte üst sınır 50
+    ("CokYuksek401HAUstunde", 900, []),               # açık uçlu: üst sınır yok
+    ("CokYuksek401HAUstunde", 300, ["uyari"]),
+    ("Orta151-300HA", 120, ["uyari"]),                # mevcut konut kademesi
+    ("Orta121-250HA", 0, ["uyari"]),                  # sıfır: girilmemiş sayılır, aralıktan hesaplanır
+    ("Orta121-250HA", -5, ["uyari"]),
+    ("Orta121-250HA", "yüksek", ["uyari"]),           # sayı değil
+    ("Orta121-250HA", None, ["not"]),                 # boş: aralıkla alt-üst
+    ("CokYuksek401HAUstunde", None, ["not"]),         # boş, açık uçlu
+    (None, None, ["uyari"]),                          # kademe yok, değer yok: nüfus 0
+    (None, 180, []),                                  # kademe yok ama değer var: değer kullanılır
+])
+def test_yogunluk_sorunlari_konut(kod, deger, beklenen):
+    from pln3113_nip.core.plan_bilancosu import yogunluk_sorunlari
+    assert _seviyeler(yogunluk_sorunlari("konut", kod, deger)) == beklenen
+
+
+def test_yogunluk_sorunlari_metinler():
+    from pln3113_nip.core.plan_bilancosu import yogunluk_sorunlari
+    (s, m), = yogunluk_sorunlari("konut", "Orta121-250HA", 300)
+    assert s == "uyari" and "300 kişi/ha" in m and "121–250 kişi/ha" in m and "orta" in m
+    (_s, m), = yogunluk_sorunlari("konut", "CokYuksek401HAUstunde", None)
+    assert "açık uçlu" in m and "401 kişi/ha üstü" in m
+
+
+@pytest.mark.parametrize("kod, deger, pay, beklenen", [
+    ("Orta121-250HA", 200, 40, []),
+    ("Orta121-250HA", 300, 40, ["uyari"]),            # KarmaKademe ile YogunlukDeger uyuşmuyor
+    ("Orta121-250HA", None, None, []),                # kademe var, değer yok: kademe kullanılır
+    (None, 200, None, []),                            # değer var
+    (None, None, None, ["uyari"]),                    # ikisi de yok: nüfus 0
+    ("Bilinmeyen", None, None, ["uyari", "uyari"]),   # geçersiz kod ve nüfus 0
+    ("Bilinmeyen", 200, None, ["uyari"]),             # geçersiz kod, değer var
+    ("Orta121-250HA", None, 0, ["uyari"]),            # pay 0: belirtilmemiş, %30
+    ("Orta121-250HA", None, 150, ["uyari"]),          # pay > 100
+    ("Orta121-250HA", None, -10, ["uyari"]),
+    ("Orta121-250HA", None, "çok", ["uyari"]),        # sayı değil
+    ("Orta121-250HA", None, 0.6, ["not"]),            # oran gibi girilmiş
+    ("Orta121-250HA", None, 1, ["not"]),
+    ("Orta121-250HA", None, 100, []),
+])
+def test_yogunluk_sorunlari_karma(kod, deger, pay, beklenen):
+    from pln3113_nip.core.plan_bilancosu import yogunluk_sorunlari
+    assert _seviyeler(yogunluk_sorunlari("karma", kod, deger, pay)) == beklenen
+
+
+def test_konut_payi_olcutu_bilancoyla_ayni():
+    """Denetimin 'belirtilmemiş sayılır' dediği her KonutPayi değerini bilanço da %30 sayar."""
+    from pln3113_nip.core.plan_bilancosu import karma_konut_orani, yogunluk_sorunlari
+    for pay in (0, -1, 150, 100.01):
+        assert karma_konut_orani(pay) == (0.30, True)
+        assert any("%30" in m for _s, m in yogunluk_sorunlari("karma", "Orta121-250HA", None, pay))
+    assert karma_konut_orani(0.6) == (0.006, False)
+    assert karma_konut_orani(60) == (0.6, False)
+
+
+# ---------------------------------------------------------------------------
+# Genel otopark (varsayıma dayalı tahmin)
+# ---------------------------------------------------------------------------
+def _otopark_bilancosu():
+    from pln3113_nip.core.plan_bilancosu import Bilanco
+    b = Bilanco()
+    a = KonutAdasi("a", "Konut", "Orta121-250HA", 200, 10000.0)
+    a.alt = a.ust = 200.0
+    a.brut_m2 = 10000.0
+    a.alt_nufus = a.ust_nufus = 2000.0
+    b.konut = [a]
+    b.kullanim = {"GENEL OTOPARK ALANI": [800.0, 1], "KATLI OTOPARK": [200.0, 1], "TİCARET ALANI": [20000.0, 2],
+                  "PARK VE YEŞİL ALAN": [5000.0, 1], "Konut": [10000.0, 1]}
+    b.turler = {"GENEL OTOPARK ALANI": "KarayoluTesisleri", "KATLI OTOPARK": "KarayoluTesisleri",
+                "TİCARET ALANI": "KentselCalisma", "PARK VE YEŞİL ALAN": "AcikYesilAlan", "Konut": "GelismeKonut"}
+    return b
+
+
+def test_otopark_alani_ve_merkez_siniflari():
+    from pln3113_nip.core.plan_bilancosu import merkez_alani_mi, otopark_alani_mi
+    assert otopark_alani_mi("GENEL OTOPARK ALANI") and otopark_alani_mi("Katlı otopark")
+    assert not otopark_alani_mi("PARK VE YEŞİL ALAN") and not otopark_alani_mi(None)
+    assert merkez_alani_mi("TİCARET ALANI", "KentselCalisma") and merkez_alani_mi("MERKEZİ İŞ ALANI (MİA)")
+    assert not merkez_alani_mi("SANAYİ ALANI", "KentselCalisma") and not merkez_alani_mi("TİCARET", "TurizmAlani")
+
+
+def test_otopark_ozeti_varsayilan():
+    from pln3113_nip.core.plan_bilancosu import otopark_metni, otopark_ozeti
+    oz = otopark_ozeti(_otopark_bilancosu())
+    # 2000 kişi x 200/1000 x %15 = 60 araç; 60 x 20 m² = 1200 m²; planda 800 + 200 = 1000 m²
+    assert oz["nufus"] == 2000.0 and oz["arac"] == pytest.approx(60.0)
+    assert oz["ihtiyac_m2"] == pytest.approx(1200.0) and oz["plan_m2"] == pytest.approx(1000.0)
+    assert oz["fark_m2"] == pytest.approx(-200.0) and oz["m2_kisi"] == pytest.approx(0.6)
+    assert oz["merkez_m2"] == pytest.approx(20000.0) and oz["fonksiyonlar"] == ["GENEL OTOPARK ALANI", "KATLI OTOPARK"]
+    metin = otopark_metni(oz)
+    assert "yasal standart değil" in metin and "200 m² eksik" in metin
+    assert "200 otomobil/1000 kişi" in metin and "%15" in metin and "20 m²/araç" in metin
+
+
+def test_otopark_ozeti_ayar_ve_merkez():
+    from pln3113_nip.core.plan_bilancosu import otopark_ayari, otopark_ozeti, otopark_varsayim_metni
+    ayar = {"arac_sahipligi": 250, "genel_pay": 20, "birim_alan": 25, "merkez_arac_ha": 10}
+    oz = otopark_ozeti(_otopark_bilancosu(), nufus=1000, ayar=ayar)
+    # 1000 x 0,25 x 0,20 = 50 araç + 2 ha ticaret x 10 = 20 araç; 70 x 25 = 1750 m²
+    assert oz["arac"] == pytest.approx(70.0) and oz["ihtiyac_m2"] == pytest.approx(1750.0)
+    assert "ticaret ve merkez alanında 10 araç/ha" in otopark_varsayim_metni(ayar)
+    # okunamayan ve eksi değer varsayılana döner, pay en çok %100
+    temiz = otopark_ayari({"arac_sahipligi": "abc", "genel_pay": 250, "birim_alan": -3})
+    assert temiz["arac_sahipligi"] == 200.0 and temiz["genel_pay"] == 100.0 and temiz["birim_alan"] == 20.0
+    assert otopark_ozeti(_otopark_bilancosu(), nufus=0)["m2_kisi"] == 0.0
+
+
+def test_rapor_otopark_sayfasi(tmp_path):
+    openpyxl = pytest.importorskip("openpyxl")
+    from pln3113_nip.core.plan_bilancosu import OTOPARK_KAYNAK, rapor_yaz
+    yol = rapor_yaz(str(tmp_path / "rapor.xlsx"), _otopark_bilancosu(), [])
+    wb = openpyxl.load_workbook(yol)
+    ws = wb["Otopark (varsayım)"]
+    degerler = {r[0]: r[1] for r in ws.iter_rows(values_only=True) if r and r[0]}
+    assert degerler["Plandaki otopark alanı"] == 1000 and degerler["Tahmini ihtiyaç"] == 1200
+    assert degerler["Araç sahipliği"] == 200.0 and degerler["Kaynak ve not"] == OTOPARK_KAYNAK
+    assert "Ek-2 (NİP)" in wb.sheetnames

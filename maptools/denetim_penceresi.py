@@ -3,7 +3,8 @@
 
 Tablo: seviye (renkli simge ve ad), tür, katman, açıklama. Satır seçilince bulgunun nesneleri katmanında
 seçilir, harita nesneye yaklaşır ve nesne yanıp söner (tuval KRS'si katmanınkinden farklıysa dönüştürülür).
-Seviye süzgeci, "Yeniden denetle" (geri çağrı) ve "Panoya kopyala" (görünen satırlar) vardır.
+Seviye süzgeci, "Yeniden denetle" (geri çağrı) ve "Panoya kopyala" (görünen satırlar) vardır. Lejant uyumu
+bulgusu varsa "Resmî lejantı uygula" görünür: bulgulardaki katmanlara resmî MPYY stilini kurar ve yeniden denetler.
 
 ``iface`` QGIS arayüzü ya da yalnız ``mapCanvas()`` veren bir nesne olabilir; doğrudan QgsMapCanvas da
 verilebilir (test).
@@ -204,10 +205,15 @@ class DenetimPenceresi(QDialog):
         self.kopyala_dugmesi = QPushButton("Panoya kopyala")
         self.kopyala_dugmesi.setToolTip("Görünen bulguları metin olarak panoya kopyalar.")
         self.kopyala_dugmesi.clicked.connect(self.panoya_kopyala)
+        self.lejant_dugmesi = QPushButton("Resmî lejantı uygula")
+        self.lejant_dugmesi.setToolTip("Lejant uyumu bulgusu olan katmanlara resmî MPYY gösterimlerini (renk, tarama, "
+                                       "sembol) kurar ve planı yeniden denetler. Katmanın kendi stili silinir.")
+        self.lejant_dugmesi.clicked.connect(self.resmi_lejanti_uygula)
         kapat = QPushButton("Kapat")
         kapat.clicked.connect(self.close)
         alt.addWidget(self.yeniden_dugmesi)
         alt.addWidget(self.kopyala_dugmesi)
+        alt.addWidget(self.lejant_dugmesi)
         alt.addStretch(1)
         alt.addWidget(kapat)
         lay.addLayout(alt)
@@ -232,6 +238,7 @@ class DenetimPenceresi(QDialog):
             metin, ton = ("Bulgu yok." if not self.bulgular else f"{len(self.bulgular)} bulgu."), "text"
         self.durum.setText(metin)
         self.durum.setStyleSheet(text_css(ton, bold=True))
+        self.lejant_dugmesi.setVisible(bool(self.lejant_katmanlari()))
         self._doldur()
 
     def gorunen(self) -> list:
@@ -294,6 +301,28 @@ class DenetimPenceresi(QDialog):
         metin = self.metin()
         QApplication.clipboard().setText(metin)
         return metin
+
+    def lejant_katmanlari(self) -> list:
+        """Lejant uyumu bulgusu olan (projede bulunan) katmanlar."""
+        from ..core.lejant_denetimi import TUR
+        out = {}
+        for b in self.bulgular:
+            if b.get("tur") == TUR:
+                lyr = bulgu_katmani(b)
+                if lyr is not None:
+                    out[lyr.id()] = lyr
+        return list(out.values())
+
+    def resmi_lejanti_uygula(self) -> int:
+        """Lejant bulgusu olan katmanlara resmî stili kurar, sonra yeniden denetler. Dönüş: kurulan katman sayısı."""
+        from ..core.lejant_denetimi import resmi_lejanti_uygula
+        try:
+            sayi = resmi_lejanti_uygula(self.lejant_katmanlari())
+        except Exception as exc:  # noqa: BLE001 - stil hatası pencerede gösterilir
+            self.durum.setText(f"Resmî lejant uygulanamadı: {exc}")
+            return 0
+        self.yeniden_denetle()
+        return sayi
 
     def yeniden_denetle(self) -> dict:
         try:

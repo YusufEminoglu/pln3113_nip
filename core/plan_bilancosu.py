@@ -132,6 +132,87 @@ def karma_konut_orani(ham) -> tuple:
     return VARSAYILAN_KARMA_KONUT_PAYI, True
 
 
+def _sayi_mi(ham):
+    """Öznitelik değeri -> (float ya da None, sayı değil mi). Boş değer (None, '', NULL) (None, False) verir."""
+    if ham is None or (hasattr(ham, "isNull") and ham.isNull()) or str(ham).strip() in ("", "NULL"):
+        return None, False
+    try:
+        d = float(str(ham).replace(",", ".")) if isinstance(ham, str) else float(ham)
+    except (TypeError, ValueError):
+        return None, True
+    return (d, False) if d == d else (None, True)
+
+
+def _kisa(v) -> str:
+    """Kısa Türkçe ondalık: 0,6; 60; 12,25 (en çok iki basamak, sondaki sıfırlar atılır)."""
+    from .arayuz import sayi
+    metin = sayi(v, 2)
+    return metin.rstrip("0").rstrip(",") if "," in metin else metin
+
+
+def _aralik_disi(d, kod) -> bool:
+    alt, ust = YOGUNLUK_KADEMELERI[str(kod)]
+    return (alt is not None and d < alt) or (ust is not None and d > ust)
+
+
+def yogunluk_sorunlari(sinif, kod, deger, konut_payi=None) -> list:
+    """Elle girilmiş yoğunluk değerlerinin denetimi (plan denetimi "yoğunluk değeri" bulgusu); saf.
+
+    ``sinif``: "konut" (gelişme ya da mevcut konut; ``kod`` konut kodu alanındaki Ek-1e kademesi) ya da "karma"
+    (ticaret-konut ...; ``kod`` KarmaKademe, ``konut_payi`` KonutPayi). ``deger``: YogunlukDeger (kişi/ha).
+    Dönüş: [(seviye "uyari" | "not", metin)]. Ölçütler plan bilançosunun hesabıyla aynıdır (kademe,
+    karma_konut_adasi, karma_konut_orani): bilanço kademe dışındaki değeri yine kullanır ama uyarır, 0 ya da boş
+    değeri girilmemiş sayar; KonutPayi yüzdedir, (0, 100] dışındaki değer belirtilmemiş sayılır (%30)."""
+    out = []
+    d, bozuk = _sayi_mi(deger)
+    kod = None if kod is None or str(kod).strip() in ("", "NULL") else str(kod)
+    gecerli = kod in YOGUNLUK_KADEMELERI if kod else False
+    aralik = kademe_araligi(kod).replace("-", "–") if gecerli else ""
+    sifir = d is not None and d <= 0
+    if bozuk:
+        out.append(("uyari", f"YogunlukDeger ({deger}) sayı değil; bilanço boş sayar."))
+    elif d is not None and d <= 0:
+        out.append(("uyari", f"YogunlukDeger {_kisi_ha(d)}: sıfır ya da eksi yoğunluk girilmiş sayılmaz; bilanço "
+                             "kademenin aralığını kullanır. Değeri düzeltin ya da silin."))
+        d = None
+    if sinif == "konut":
+        if gecerli and d is not None and _aralik_disi(d, kod):
+            out.append(("uyari", f"YogunlukDeger {_kisi_ha(d)} kişi/ha, {kademe_adi(kod).lower()} kademenin Ek-1e "
+                                 f"aralığının ({aralik}) dışında. Kademeyi ya da değeri düzeltin; bilanço girilen "
+                                 "değeri kullanır."))
+        elif not gecerli and d is None:
+            out.append(("uyari", "Yoğunluk kademesi seçilmemiş ve YogunlukDeger boş: nüfus 0 sayılır."))
+        elif gecerli and d is None and not bozuk and not sifir:
+            alt, ust = YOGUNLUK_KADEMELERI[kod]
+            if alt is None or ust is None:
+                out.append(("not", f"YogunlukDeger boş; açık uçlu {kademe_adi(kod).lower()} kademede ({aralik}) "
+                                   "nüfus kademenin bilinen sınırıyla hesaplanır. Planın yoğunluğunu girin."))
+            else:
+                out.append(("not", f"YogunlukDeger boş; nüfus {kademe_adi(kod).lower()} kademenin aralığıyla "
+                                   f"({aralik}) alt-üst olarak hesaplanır."))
+        return out
+    # karma alan
+    if kod and not gecerli:
+        out.append(("uyari", f"KarmaKademe ({kod}) Ek-1e yoğunluk kademelerinden biri değil; kademe yok sayılır."))
+    if gecerli and d is not None and _aralik_disi(d, kod):
+        out.append(("uyari", f"KarmaKademe {kademe_adi(kod).lower()} ({aralik}) ile YogunlukDeger {_kisi_ha(d)} "
+                             "kişi/ha uyuşmuyor; bilanço YogunlukDeger'i kullanır. Kademeyi ya da değeri düzeltin."))
+    if d is None and not gecerli:
+        out.append(("uyari", "Karma alanda YogunlukDeger ve geçerli KarmaKademe yok: nüfus 0 sayılır. Plan Çiz "
+                             "sayfasındaki \"Karma adalara yoğunluk ata\" komşu konutun kademesini atar."))
+    p, p_bozuk = _sayi_mi(konut_payi)
+    if p_bozuk:
+        out.append(("uyari", f"KonutPayi ({konut_payi}) sayı değil; belirtilmemiş sayılır, %30 varsayılır "
+                             "(MPYY md. 21/10)."))
+    elif p is not None and not 0.0 < p <= 100.0:
+        out.append(("uyari", f"KonutPayi {_kisa(p)} yüzde olarak 0-100 aralığının dışında (0 hariç); belirtilmemiş sayılır, "
+                             "%30 varsayılır (MPYY md. 21/10)."))
+    elif p is not None and p <= 1.0:
+        out.append(("not", f"KonutPayi {_kisa(p)} yüzde olarak okunur (%{_kisa(p)}). Oran olarak girildiyse (ör. 0,6) "
+                           f"yüzdesini yazın ({_kisa(p * 100)})."))
+    return out
+
+
 @dataclass
 class KonutAdasi:
     """Nüfus taşıyan ada. ``karma``: karma alan (ticaret-konut ...; karar K6b): yalnız konut payı (``konut_payi``,
@@ -845,8 +926,119 @@ def ek2_ozeti(b: Bilanco, nufus: int | None = None, eslesmeler=None, grup_nufusu
     return out
 
 
-def rapor_yaz(yol: str, b: Bilanco, ek2: list) -> str:
-    """Plan açıklama raporu tabloları (Excel; openpyxl yoksa CSV): arazi kullanımı, nüfus, Ek-2."""
+# ---------------------------------------------------------------------------
+# Genel otopark: plandaki alan ve varsayıma dayalı tahmini ihtiyaç (yasal standart değildir)
+# ---------------------------------------------------------------------------
+# Mevzuat: Otopark Yönetmeliği (RG 22.02.2018/30340; son değişiklik RG 27.12.2025/33120) md. 3(1)(e) ve md. 6:
+# bölge ve genel otoparklar şehrin "mevcut ve gelecekteki şartları ile ihtiyaçları" dikkate alınarak imar
+# planlarıyla belirlenir; yönetmelik plan nüfusuna bağlı bir alan standardı (m²/kişi) vermez. Ek-1'in otopark
+# miktarları yapı ve parsel ölçeğindedir (bağımsız bölüm, inşaat alanı). MPYY Ek-2'de teknik altyapı standardı
+# "yol ve otopark hariç"tir. Bu yüzden ihtiyaç burada açık bir varsayımla tahmin edilir: araç sahipliği x genel
+# otoparkta karşılanacak pay x birim park alanı (Otopark Yönetmeliği md. 4(1)(ç): binek otosu için manevra dahil
+# en az 20 m²). Değerler QgsSettings "pln3113_nip/otopark/<ad>" altında, panelden değiştirilir. NİP & DOP'a girmez.
+OTOPARK_AYAR_KOKU = "pln3113_nip/otopark/"
+OTOPARK_VARSAYILANLARI = {
+    "arac_sahipligi": 200.0,      # otomobil / 1000 kişi (TÜİK motorlu kara taşıtları, Türkiye ortalamasına yakın)
+    "genel_pay": 15.0,            # %: plan nüfusunun otomobillerinden genel otoparkta karşılanacak pay
+    "birim_alan": 20.0,           # m² / araç, manevra dahil (Otopark Yönetmeliği md. 4(1)(ç) alt sınırı)
+    "merkez_arac_ha": 0.0,        # araç / ha ticaret ve merkez alanı (ziyaretçi); 0: sayılmaz
+}
+OTOPARK_ETIKETLERI = {
+    "arac_sahipligi": ("Araç sahipliği", "otomobil / 1000 kişi"),
+    "genel_pay": ("Genel otoparkta karşılanan pay", "%"),
+    "birim_alan": ("Birim park alanı (manevra dahil)", "m² / araç"),
+    "merkez_arac_ha": ("Ticaret ve merkez alanı ek ihtiyacı", "araç / ha"),
+}
+OTOPARK_KAYNAK = ("Otopark Yönetmeliği (RG 22.02.2018/30340) md. 3(1)(e) ve md. 6: bölge ve genel otoparklar ihtiyaca "
+                  "göre imar planlarıyla belirlenir, plan nüfusuna bağlı yasal bir alan standardı yoktur. md. 4(1)(ç): "
+                  "binek otosu birim park alanı manevra dahil en az 20 m². MPYY Ek-2 teknik altyapı standardı yol ve "
+                  "otopark hariçtir. Tahmin, plancının değiştirebileceği varsayımlara dayanır; yasal gereklilik değildir.")
+
+
+def otopark_ayari(ham: dict | None = None) -> dict:
+    """Varsayımlar: ``ham`` (ya da varsayılanlar) okunamayan ya da eksi değerde varsayılana döner; pay 0-100."""
+    out = {}
+    for ad, varsayilan in OTOPARK_VARSAYILANLARI.items():
+        d, _bozuk = _sayi_mi((ham or {}).get(ad, varsayilan))
+        out[ad] = d if d is not None and d >= 0 else float(varsayilan)
+    out["genel_pay"] = min(out["genel_pay"], 100.0)
+    return out
+
+
+def otopark_ayarlari() -> dict:
+    """QgsSettings'ten okunan varsayımlar (QGIS gerekir)."""
+    from qgis.core import QgsSettings
+    ayar = QgsSettings()
+    return otopark_ayari({ad: ayar.value(OTOPARK_AYAR_KOKU + ad, v) for ad, v in OTOPARK_VARSAYILANLARI.items()})
+
+
+def otopark_ayarlarini_kaydet(degerler: dict) -> dict:
+    from qgis.core import QgsSettings
+    temiz = otopark_ayari(degerler)
+    ayar = QgsSettings()
+    for ad, v in temiz.items():
+        ayar.setValue(OTOPARK_AYAR_KOKU + ad, v)
+    return temiz
+
+
+def otopark_alani_mi(fonksiyon) -> bool:
+    """Genel otopark ya da katlı otopark alanı (fonksiyon adında OTOPARK; makine parkı değil)."""
+    from .tire_constants import norm_tr
+    return "OTOPARK" in norm_tr(str(fonksiyon or ""))
+
+
+def merkez_alani_mi(fonksiyon, tur=None) -> bool:
+    """Ticaret ve merkez alanı (KentselCalisma içinde TİCARET ya da MERKEZ geçen fonksiyonlar)."""
+    from .tire_constants import norm_tr
+    if tur is not None and tur != "KentselCalisma":
+        return False
+    ad = norm_tr(str(fonksiyon or ""))
+    return "TICARET" in ad or "MERKEZ" in ad
+
+
+def otopark_ozeti(b: Bilanco, nufus: float | None = None, ayar: dict | None = None) -> dict:
+    """Plan otopark alanı ve varsayıma dayalı genel otopark ihtiyacı (saf).
+
+    İhtiyaç (araç) = nüfus x araç sahipliği / 1000 x pay / 100 + ticaret-merkez alanı (ha) x araç/ha;
+    ihtiyaç (m²) = araç x birim park alanı. ``nufus`` verilmezse bilançonun üst nüfusu. Dönüş: {"plan_m2",
+    "ihtiyac_m2", "fark_m2", "arac", "nufus", "merkez_m2", "m2_kisi", "ayar", "fonksiyonlar"}."""
+    a = otopark_ayari(ayar)
+    nufus = float(b.ust_nufus if nufus is None else nufus)
+    plan_m2, merkez_m2, fonksiyonlar = 0.0, 0.0, []
+    for fonksiyon, (alan, _adet) in b.kullanim.items():
+        if otopark_alani_mi(fonksiyon):
+            plan_m2 += alan
+            fonksiyonlar.append(fonksiyon)
+        elif merkez_alani_mi(fonksiyon, b.turler.get(fonksiyon)):
+            merkez_m2 += alan
+    arac = nufus * a["arac_sahipligi"] / 1000.0 * a["genel_pay"] / 100.0 + merkez_m2 / 10000.0 * a["merkez_arac_ha"]
+    ihtiyac = arac * a["birim_alan"]
+    return {"plan_m2": plan_m2, "ihtiyac_m2": ihtiyac, "fark_m2": plan_m2 - ihtiyac, "arac": arac, "nufus": nufus,
+            "merkez_m2": merkez_m2, "m2_kisi": ihtiyac / nufus if nufus > 0 else 0.0, "ayar": a,
+            "fonksiyonlar": sorted(fonksiyonlar)}
+
+
+def otopark_varsayim_metni(a: dict) -> str:
+    """Varsayımların kısa metni: "200 otomobil/1000 kişi, genel otoparkta karşılanan pay %15, 20 m²/araç"."""
+    a = otopark_ayari(a)
+    metin = (f"{_kisa(a['arac_sahipligi'])} otomobil/1000 kişi, genel otoparkta karşılanan pay %{_kisa(a['genel_pay'])}, "
+             f"{_kisa(a['birim_alan'])} m²/araç")
+    if a["merkez_arac_ha"] > 0:
+        metin += f", ticaret ve merkez alanında {_kisa(a['merkez_arac_ha'])} araç/ha"
+    return metin
+
+
+def otopark_metni(oz: dict) -> str:
+    """Panel satırı: plandaki alan, tahmini ihtiyaç ve varsayım (yasal standart olmadığı açıkça)."""
+    from .arayuz import sayi
+    durum = "karşılıyor" if oz["fark_m2"] >= 0 else f"{sayi(-oz['fark_m2'])} m² eksik"
+    return (f"Genel otopark: planda {sayi(oz['plan_m2'])} m², tahmini ihtiyaç {sayi(oz['ihtiyac_m2'])} m² "
+            f"({sayi(oz['arac'])} araç; {durum}). Varsayım, yasal standart değil: {otopark_varsayim_metni(oz['ayar'])}.")
+
+
+def rapor_yaz(yol: str, b: Bilanco, ek2: list, otopark: dict | None = None) -> str:
+    """Plan açıklama raporu tabloları (Excel; openpyxl yoksa CSV): arazi kullanımı, nüfus, Ek-2 ve genel otopark
+    (varsayıma dayalı tahmin; ``otopark`` verilmezse varsayılan varsayımlarla ``otopark_ozeti``)."""
     satirlar_kullanim = sorted(b.kullanim.items(), key=lambda t: -t[1][0])
     try:
         from openpyxl import Workbook
@@ -859,6 +1051,10 @@ def rapor_yaz(yol: str, b: Bilanco, ek2: list) -> str:
             w.writerow(["Arazi kullanımı", "Alan (ha)", "Pay (%)", "Adet"])
             for ad, (alan, adet) in satirlar_kullanim:
                 w.writerow([ad, round(alan / 10000, 3), round(100 * alan / max(1, b.plan_m2), 2), adet])
+            oz = otopark if otopark is not None else otopark_ozeti(b)
+            w.writerow([])
+            w.writerow(["Genel otopark (varsayım)", "Plan (m²)", "Tahmini ihtiyaç (m²)", "Varsayım"])
+            w.writerow(["", round(oz["plan_m2"]), round(oz["ihtiyac_m2"]), otopark_varsayim_metni(oz["ayar"])])
         return yol
     wb = Workbook()
     kalin = Font(bold=True)
@@ -889,6 +1085,28 @@ def rapor_yaz(yol: str, b: Bilanco, ek2: list) -> str:
         for c in sayfa[1]:
             c.font = kalin
         sayfa.column_dimensions["A"].width = 52
+    oz = otopark if otopark is not None else otopark_ozeti(b)
+    ws4 = wb.create_sheet("Otopark (varsayım)")
+    ws4.append(["Genel otopark", "Değer", "Birim"])
+    ws4.append(["Plandaki otopark alanı", round(oz["plan_m2"]), "m²"])
+    ws4.append(["Tahmini ihtiyaç", round(oz["ihtiyac_m2"]), "m²"])
+    ws4.append(["Fark (plan - ihtiyaç)", round(oz["fark_m2"]), "m²"])
+    ws4.append(["Tahmini araç", round(oz["arac"]), "araç"])
+    ws4.append(["Nüfus (üst)", round(oz["nufus"]), "kişi"])
+    ws4.append(["Kişi başı ihtiyaç", round(oz["m2_kisi"], 2), "m² / kişi"])
+    ws4.append(["Ticaret ve merkez alanı", round(oz["merkez_m2"]), "m²"])
+    ws4.append([])
+    ws4.append(["Varsayımlar (panelden değiştirilir)", None, None])
+    for ad, (etiket, birim) in OTOPARK_ETIKETLERI.items():
+        ws4.append([etiket, oz["ayar"][ad], birim])
+    ws4.append([])
+    ws4.append(["Kaynak ve not", OTOPARK_KAYNAK, None])
+    ws4.append(["Sayılan fonksiyonlar", ", ".join(oz["fonksiyonlar"]) or "-", None])
+    ws4["A11"].font = kalin
+    ws4.column_dimensions["A"].width = 44
+    ws4.column_dimensions["B"].width = 16
+    for c in ws4[1]:
+        c.font = kalin
     if not yol.lower().endswith(".xlsx"):
         yol += ".xlsx"
     wb.save(yol)
