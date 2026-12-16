@@ -281,12 +281,220 @@ def test_kademe_kilidi(tmpdir):
     alan.rollBack()
 
 
+def _palet_dugmesi(dock, fonksiyon):
+    return dock._plan_dugmeleri[f"palet:{fonksiyon}"]
+
+
+def _sahte_boyaci(alan, dock, palet):
+    """``PlanAraci._boya`` için sahte araç: palet ve şerit ayarı panelden gelir."""
+    class _Arac:
+        iface = None
+        kaynak = None
+        ad = "Palet: " + palet
+
+        def __init__(self):
+            self.palet = palet
+            self.yogunluk = dock._yogunluk_ayari
+            self.mesajlar = []
+
+        def _plan_krs(self):
+            return alan.crs()
+
+        def _vurgula(self, g):
+            pass
+
+        def _bildir(self, metin):
+            self.mesajlar.append(metin)
+    return _Arac()
+
+
+def test_karma_serit(tmpdir):
+    print("Yoğunluk şeridi karma palet simgesinde: kademe seçilir, boyama KarmaKademe/KonutPayi/YogunlukDeger yazar")
+    from pln3113_nip.maptools.plan_araclari_tool import PlanAraci
+    from pln3113_nip.maptools.mpyy_road_tool import adalara_fonksiyon_ver  # noqa: F401
+    from pln3113_nip.tests.test_dock_qgis import Rig, pump
+    yerlesim = {(0, 0): (ORTA, None)}
+    alan, _cizgi, m = _plan(tmpdir, "karma_serit", yerlesim)
+    rig = Rig()
+    rig.iface.statusBarIface = rig.window.statusBar  # sınama arayüzünde yok; QGIS'te var
+    try:
+        dock = rig.dock
+        pump(0.1)
+        karma_d = _palet_dugmesi(dock, KARMA)
+        konut_d = next(d for k, d in dock._plan_dugmeleri.items() if k.startswith("palet:GELİŞME KONUT"))
+        from qgis.PyQt.QtCore import Qt
+        rig.window.resize(1500, 1800)
+        rig.window.resizeDocks([dock], [340], Qt.Orientation.Horizontal)
+        dock.set_page(dock.plan_page_index)
+        pump(0.3)
+        konut_d.click()
+        pump(0.3)
+        konut_slider = dock.sld_yog.width()
+        _ok("konut kipi, 340 px panel (v1.22.1 düzeni): kaydırıcı en az 45 px",
+            konut_slider >= 45 and dock.cmb_yog_karma.isHidden(), f"kaydırıcı {konut_slider} px, panel {dock.width()}")
+        _ok("konut simgesi: şerit açık, kademe etiketi görünür, karma kademe kutusu gizli",
+            not dock.kutu_yogunluk.isHidden() and not dock.lbl_yog_kademe.isHidden() and dock.cmb_yog_karma.isHidden()
+            and not dock._yog_karma and dock._yog_konut)
+        karma_d.click()
+        pump(0.05)
+        _ok("karma simgesi (ticaret-konut): şerit karma kipinde açılır; kademe kutusu görünür, etiket gizli, konut payı "
+            "düğmesi görünür (%30)",
+            not dock.kutu_yogunluk.isHidden() and dock._yog_karma and not dock._yog_konut
+            and not dock.cmb_yog_karma.isHidden() and dock.lbl_yog_kademe.isHidden()
+            and not dock.btn_yog_pay.isHidden() and dock.btn_yog_pay.text() == "%30",
+            f"karma={dock._yog_karma} cmb_gizli={dock.cmb_yog_karma.isHidden()}")
+        _ok("kademe kutusu: Ek-1e'nin dokuz kademesi (gelişme ve mevcut), varsayılan Orta121-250HA, adı ve aralığı yazar",
+            dock.cmb_yog_karma.count() == 9 and dock.cmb_yog_karma.currentData() == ORTA_KOD
+            and dock.cmb_yog_karma.currentText() == "Orta 121–250", dock.cmb_yog_karma.currentText())
+        _ok("kaydırıcı seçili kademeyle sınırlı (121-250), değer orta noktada",
+            (dock.sld_yog.minimum(), dock.sld_yog.maximum()) == (121, 250) and dock.spn_yog.value() == 186,
+            f"{dock.sld_yog.minimum()}-{dock.sld_yog.maximum()} {dock.spn_yog.value()}")
+        dock.cmb_yog_karma.setCurrentIndex(dock.cmb_yog_karma.findData(YUKSEK_KOD))
+        _ok("kademe değişince kaydırıcı yeni kademede (251-400)",
+            (dock.sld_yog.minimum(), dock.sld_yog.maximum()) == (251, 400), f"{dock.sld_yog.minimum()}")
+        dock.cmb_yog_karma.setCurrentIndex(dock.cmb_yog_karma.findData(ORTA_KOD))
+        ayar = dock._yogunluk_ayari()
+        _ok("şerit ayarı: karma kipi, seçili kademe, konut payı %30; YogunlukDeger anahtarı kapalı (düğme kapalı)",
+            ayar["karma"] and ayar["kademe"] == ORTA_KOD and ayar["karma_pay"] == 30.0 and not ayar["yaz"], str(ayar))
+        pump(0.3)
+        _ok("karma kipi, 340 px panel: kademe kutusu kendi satırında (kaydırıcının üstünde, şerit genişliğinde), "
+            "kaydırıcı en az 80 px",
+            dock.sld_yog.width() >= 80 and dock.cmb_yog_karma.geometry().bottom() < dock.sld_yog.geometry().top()
+            and dock.cmb_yog_karma.width() >= dock.kutu_yogunluk.width() - 8,
+            f"kaydırıcı {dock.sld_yog.width()} px, kutu {dock.cmb_yog_karma.geometry()}")
+
+        # Boyama: yazılacaklar
+        fid = m[(1, 1)].id()
+        nokta = alan.getFeature(fid).geometry().pointOnSurface().asPoint()
+        arac = _sahte_boyaci(alan, dock, KARMA)
+        PlanAraci._boya(arac, nokta)
+        f = alan.getFeature(fid)
+        _ok("boyama (YogunlukDeger kapalı): fonksiyon karma, KarmaKademe seçilen kademe, KonutPayi 30, YogunlukDeger boş",
+            f["fonksiyon"] == KARMA and f["KarmaKademe"] == ORTA_KOD and f["KonutPayi"] == 30.0
+            and not f["YogunlukDeger"], f"{f['fonksiyon']} {f['KarmaKademe']} {f['KonutPayi']} {f['YogunlukDeger']}")
+        _ok("bildirimde kademe ve konut payı geçer", "kademe Orta" in arac.mesajlar[-1] and "konut payı %30" in arac.mesajlar[-1],
+            arac.mesajlar[-1])
+
+        dock.chk_yog_yaz.setChecked(True)
+        dock.cmb_yog_karma.setCurrentIndex(dock.cmb_yog_karma.findData(YUKSEK_KOD))
+        dock.spn_yog.setValue(300)
+        dock.spn_yog_pay.setValue(40)
+        fid2 = m[(2, 1)].id()
+        nokta2 = alan.getFeature(fid2).geometry().pointOnSurface().asPoint()
+        PlanAraci._boya(_sahte_boyaci(alan, dock, KARMA), nokta2)
+        f = alan.getFeature(fid2)
+        _ok("boyama (YogunlukDeger açık, 300, yüksek kademe, pay %40): dördü de yazılır",
+            f["KarmaKademe"] == YUKSEK_KOD and f["KonutPayi"] == 40.0 and f["YogunlukDeger"] == 300.0
+            and f["fonksiyon"] == KARMA, f"{f['KarmaKademe']} {f['KonutPayi']} {f['YogunlukDeger']}")
+
+        dock.spn_yog.setValue(200)  # yüksek kademenin (251-400) dışında
+        fid3 = m[(2, 2)].id()
+        nokta3 = alan.getFeature(fid3).geometry().pointOnSurface().asPoint()
+        onceki = alan.getFeature(fid3)["fonksiyon"]
+        try:
+            PlanAraci._boya(_sahte_boyaci(alan, dock, KARMA), nokta3)
+            engel = False
+        except ValueError as exc:
+            engel = "bu aralığın dışında" in str(exc)
+        f = alan.getFeature(fid3)
+        _ok("seçili kademenin dışındaki değer (200, yüksek) yazılmaz: uyarı, ada değişmez",
+            engel and f["fonksiyon"] == onceki and not f["KarmaKademe"], f"{f['fonksiyon']}")
+
+        dock.cmb_yog_karma.setCurrentIndex(dock.cmb_yog_karma.findData(ORTA_KOD))
+        dock.spn_yog.setValue(200)
+        dock.spn_yog_pay.setValue(0)  # yazma
+        fid4 = m[(0, 2)].id()
+        nokta4 = alan.getFeature(fid4).geometry().pointOnSurface().asPoint()
+        PlanAraci._boya(_sahte_boyaci(alan, dock, KARMA), nokta4)
+        f = alan.getFeature(fid4)
+        _ok("konut payı 'yazma' (0): KonutPayi yazılmaz (boş), kademe ve YogunlukDeger yazılır",
+            not f["KonutPayi"] and f["KarmaKademe"] == ORTA_KOD and f["YogunlukDeger"] == 200.0,
+            f"{f['KonutPayi']} {f['KarmaKademe']} {f['YogunlukDeger']}")
+        dock.spn_yog_pay.setValue(30)
+
+        # Konut simgesi eskisi gibi: YogunlukDeger, KarmaKademe yazmaz
+        konut_d.click()
+        pump(0.05)
+        dock.chk_yog_yaz.setChecked(True)
+        dock.spn_yog.setValue(180)
+        fid5 = m[(1, 2)].id()
+        nokta5 = alan.getFeature(fid5).geometry().pointOnSurface().asPoint()
+        arac5 = _sahte_boyaci(alan, dock, konut_d.property("palet"))
+        PlanAraci._boya(arac5, nokta5)
+        f = alan.getFeature(fid5)
+        _ok("konut simgesi: YogunlukDeger yazılır, KarmaKademe/KonutPayi yazılmaz",
+            f["YogunlukDeger"] == 180.0 and not f["KarmaKademe"] and not f["KonutPayi"],
+            f"{f['YogunlukDeger']} {f['KarmaKademe']}")
+        dock.chk_yog_yaz.setChecked(False)
+        _ok("konut simgesine dönünce karma kutusu yine gizli, kademe etiketi görünür",
+            dock.cmb_yog_karma.isHidden() and not dock.lbl_yog_kademe.isHidden())
+
+        # Öner: karma konut payı ve kademesi hedef önerisine katılır
+        from pln3113_nip.core.plan_bilancosu import hedef_yogunluk_onerisi, plan_bilancosu
+        b = plan_bilancosu(QgsProject.instance())
+        karmalar = [k for k in b.konut if k.karma]
+        sonuc = hedef_yogunluk_onerisi(b.konut, 20000)
+        _ok("Öner: kademeli karma adalar (KarmaKademe dolu, YogunlukDeger boş) öneriye girer, YogunlukDegerli karma sabit kalır",
+            len(karmalar) >= 3 and any(k.anahtar in sonuc["yogunluk"] for k in karmalar if k.deger is None)
+            and not any(k.anahtar in sonuc["yogunluk"] for k in karmalar if k.deger), f"{len(karmalar)}")
+        dock.kutu_yogunluk.setVisible(False)
+    finally:
+        rig.close()
+        QgsProject.instance().clear()
+
+
+def test_karma_serit_resmi(tmpdir):
+    print("Karma palet boyaması resmî şemada: yeni tabloda KarmaKademe ve KonutPayi alanları eklenir ve yazılır")
+    from pln3113_nip.core.nip_workspace import create_nip_workspace, find_mpyy_layer, load_nip_layers
+    from pln3113_nip.maptools.mpyy_road_tool import adalara_fonksiyon_ver, imar_adalari_katmani
+    from pln3113_nip.maptools.plan_araclari_tool import palet_yogunlugu
+    from pln3113_nip.core import plan_araclari as pa
+    from pln3113_nip.tests.test_erisim_qgis import _cizgi
+    from qgis.core import QgsVectorLayerUtils
+    from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
+    project = QgsProject.instance()
+    project.clear()
+    QgsApplication.processEvents()
+    gpkg = os.path.join(tmpdir, "resmi_karma.gpkg")
+    create_nip_workspace(gpkg)
+    load_nip_layers(gpkg, project=project)
+    yo = find_mpyy_layer("Yolorta", project)
+    alanlar = yo.fields()
+    yo.startEditing()
+    for i in range(3):
+        c = 50 + i * 150
+        for pts in ([(-50, c), (400, c)], [(c, -50), (c, 400)]):
+            yo.addFeature(QgsVectorLayerUtils.createFeature(yo, _cizgi(pts), {alanlar.indexOf("YolTip"): "2DereceYol"}))
+    yo.commitChanges()
+    yol_agini_guncelle()
+    ara = imar_adalari_katmani(project, olustur=False)
+    fid = sorted(f.id() for f in ara.getFeatures())[0]
+    f = ara.getFeature(fid)
+    stil = pa.fonksiyon_stili(KARMA, ara)
+    ayar = {"karma": True, "kademe": ORTA_KOD, "karma_pay": 30.0, "yaz": True, "deger": 200.0}
+    parca = palet_yogunlugu(stil, ara, f, ayar)
+    _ok("palet_yogunlugu: karma stil niteliklerine KarmaKademe, KonutPayi, YogunlukDeger girer",
+        stil["nitelik"].get("KarmaKademe") == ORTA_KOD and stil["nitelik"].get("KonutPayi") == 30.0
+        and stil["nitelik"].get("YogunlukDeger") == 200.0 and len(parca) == 3, str(parca))
+    sonuc = pa.stil_uygula(stil, ara, fid)
+    yeni_katman = sonuc["yeni"][0][0] if sonuc["yeni"] else None
+    yeni_f = next(yeni_katman.getFeatures(), None) if yeni_katman is not None else None
+    _ok("resmî şema: ada karma tablosuna taşındı, tabloda KarmaKademe ve KonutPayi alanları var ve dolu",
+        yeni_katman is not None and yeni_katman.fields().indexOf("KarmaKademe") >= 0
+        and yeni_katman.fields().indexOf("KonutPayi") >= 0 and yeni_f is not None
+        and yeni_f["KarmaKademe"] == ORTA_KOD and yeni_f["KonutPayi"] == 30.0,
+        f"{None if yeni_katman is None else yeni_katman.name()}")
+    project.clear()
+
+
 def run_all(tmpdir):
     test_alanlar(tmpdir)
     test_kademe_ata(tmpdir)
     test_nufus(tmpdir)
     test_oneriyi_uygula(tmpdir)
     test_kademe_kilidi(tmpdir)
+    test_karma_serit(tmpdir)
+    test_karma_serit_resmi(tmpdir)
     passed = sum(_RESULTS)
     print("-" * 60)
     print(f"  {passed}/{len(_RESULTS)} passed")

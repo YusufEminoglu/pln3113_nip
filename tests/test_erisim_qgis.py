@@ -167,19 +167,57 @@ def test_el_hesabi(tmpdir):
     except ValueError:
         _ok("geçersiz nüfus kipi reddedilir", True)
 
+    _ok("varsayılan hizmet alanı yöntemi içbükey zarf (İrdeleme gibi), yol tamponu 35 m",
+        s.hizmet_yontemi == 1 and s.tampon_m == 35.0 and er.hizmet_ayari_oku()[0] == 1, str(s.hizmet_yontemi))
+    from pln3113_nip.core import irdeleme as ir
     katmanlar = er.erisim_katmanlari(s, s.krs)
-    erisim_alani, erisemeyen = katmanlar
-    ozellik = {f["kategori"]: f for f in erisim_alani.getFeatures()}
+    erisemeyen = katmanlar[0]
+    adlar = [k.name() for k in katmanlar]
+    esas = {"Açık-yeşil alan", "Eğitim tesisi"}
+    _ok("katmanlar: erişemeyen adalar + park ve eğitim için üçer hizmet alanı katmanı (birleşik, donatı başına, "
+        "MPYY etki çapı), İrdeleme ile aynı yapı; ad ön eki yok",
+        len(katmanlar) == 7 and all(f"{e} · hizmet alanı (birleşik)" in adlar for e in esas)
+        and all(f"{e} · hizmet alanı (donatı başına)" in adlar for e in esas)
+        and all(f"{e} · MPYY etki çapı" in adlar for e in esas)
+        and not any(ad.startswith(ir.ONEK) for ad in adlar), str(adlar))
+    gizli = {k.name(): bool(k.customProperty(ir.GIZLI_OZELLIK)) for k in katmanlar}
+    _ok("birleşik açık, donatı başına ve etki çapı gizli (İrdeleme gibi)",
+        not any(v for ad, v in gizli.items() if "(birleşik)" in ad)
+        and all(v for ad, v in gizli.items() if "(donatı başına)" in ad or "MPYY etki çapı" in ad), str(gizli))
     p_kutu = alan.getFeature(fid["P"]).geometry()
-    _ok("erişim alanı katmanı: park ve eğitim için birer poligon, park alanı K1'in kapısını ve parkı örter",
-        set(ozellik) == {"acik_yesil", "egitim"} and ozellik["acik_yesil"].geometry().intersects(p_kutu)
-        and ozellik["acik_yesil"].geometry().contains(QgsGeometry.fromPointXY(QgsPointXY(X0 + 50, Y0)))
-        and not ozellik["acik_yesil"].geometry().contains(QgsGeometry.fromPointXY(QgsPointXY(X0 + 100, Y0 + 500))),
-        str(sorted(ozellik)))
+    park_birlesik = next(k for k in katmanlar if k.name().startswith("Açık-yeşil") and "(birleşik)" in k.name())
+    birlesim = QgsGeometry.unaryUnion([f.geometry() for f in park_birlesik.getFeatures()])
+    birlesim = QgsGeometry.unaryUnion([f.geometry() for f in park_birlesik.getFeatures()])
+    kutu = birlesim.boundingBox()
+    mesafeler = sorted(round(f["mesafe_m"]) for f in park_birlesik.getFeatures())
+    _ok("park birleşik hizmet alanı (içbükey zarf): 800 m eşiğinin 1/3, 2/3 ve tamamı olmak üzere üç bant halkası; "
+        "alan S1 aksı boyunca uzanır, S2'ye (y = 500) ve ötesine geçmez",
+        mesafeler == [267, 533, 800] and not birlesim.isEmpty() and kutu.xMinimum() < X0 + 50
+        and kutu.xMaximum() > X0 + 1000 and kutu.yMaximum() < Y0 + 400, f"{mesafeler} {kutu.toString()}")
     eksik = sorted(f["eksik_sayisi"] for f in erisemeyen.getFeatures())
     _ok("erişemeyen adalar katmanı: donatısız üç kategori herkeste eksik; K2 +0, K1 +eğitim, K3 +park +eğitim; stilli",
-        erisemeyen.featureCount() == 3 and eksik == [3, 4, 5]
-        and erisemeyen.renderer() is not None and erisim_alani.renderer() is not None, str(eksik))
+        erisemeyen.featureCount() == 3 and eksik == [3, 4, 5] and erisemeyen.renderer() is not None
+        and park_birlesik.renderer() is not None, str(eksik))
+    # Yöntem seçimi: yol tamponu verilince aynı yapı, farklı poligon (konut erişimi yöntemden bağımsız)
+    s_tampon = er.erisim_hesapla(mesafeler={"acik_yesil": 800.0, "egitim": 500.0}, hizmet_yontemi=0, tampon_m=35.0)
+    kt = next(k for k in er.erisim_katmanlari(s_tampon, s_tampon.krs)
+              if k.name().startswith("Açık-yeşil") and "(birleşik)" in k.name())
+    kt_alan = sum(f.geometry().area() for f in kt.getFeatures())
+    ic_alan = sum(f.geometry().area() for f in park_birlesik.getFeatures())
+    tampon_birlesim = QgsGeometry.unaryUnion([f.geometry() for f in kt.getFeatures()])
+    _ok("yol tamponu yöntemi de üç katman kurar; birleşik alan K1'in kapısını ve parkı örter, S2'deki noktayı örtmez; "
+        "poligon içbükey zarftan farklı, konut erişimi aynı",
+        s_tampon.hizmet_yontemi == 0 and kt.featureCount() >= 2
+        and tampon_birlesim.contains(QgsGeometry.fromPointXY(QgsPointXY(X0 + 50, Y0)))
+        and tampon_birlesim.intersects(p_kutu)
+        and not tampon_birlesim.contains(QgsGeometry.fromPointXY(QgsPointXY(X0 + 100, Y0 + 500)))
+        and abs(kt_alan - ic_alan) > 1.0
+        and _yakin(s_tampon.kategori("acik_yesil").nufus_payi, park.nufus_payi, 1e-9), f"{kt_alan:.0f} {ic_alan:.0f}")
+    try:
+        er.erisim_hesapla(hizmet_yontemi=5)
+        _ok("geçersiz hizmet alanı yöntemi reddedilir", False)
+    except ValueError:
+        _ok("geçersiz hizmet alanı yöntemi reddedilir", True)
     satirlar = er.rapor_satirlari(s)
     _ok("rapor satırları: beş kategori, başlık sayısı kadar sütun, park satırı 83,3 %",
         len(satirlar) == 5 and all(len(r) == len(er.RAPOR_BASLIKLARI) for r in satirlar)
@@ -230,6 +268,65 @@ def test_ayarlar():
             ayar.remove(f"{er.AYAR_KOKU}/saglik")
         else:
             ayar.setValue(f"{er.AYAR_KOKU}/saglik", eski)
+
+
+def test_hizmet_ayari_ve_pencere(tmpdir):
+    from qgis.core import QgsSettings
+    from pln3113_nip.core import erisim as er
+    from pln3113_nip.maptools.erisim_penceresi import ErisimPenceresi
+
+    print("Hizmet alanı yöntemi: QgsSettings, pencere varsayılanı içbükey zarf")
+    ayar = QgsSettings()
+    eski = (ayar.value(er.HIZMET_YONTEMI_ANAHTARI, None), ayar.value(er.HIZMET_TAMPONU_ANAHTARI, None))
+    pencere = None
+    try:
+        ayar.remove(er.HIZMET_YONTEMI_ANAHTARI)
+        ayar.remove(er.HIZMET_TAMPONU_ANAHTARI)
+        _ok("ayar yokken yöntem 1 (içbükey zarf), tampon 35 m", er.hizmet_ayari_oku() == (1, 35.0))
+        ayar.setValue(er.HIZMET_YONTEMI_ANAHTARI, "bozuk")
+        _ok("bozuk değer varsayılana döner", er.hizmet_ayari_oku()[0] == 1)
+        ayar.setValue(er.HIZMET_YONTEMI_ANAHTARI, 7)
+        _ok("aralık dışı yöntem (7) varsayılana döner", er.hizmet_ayari_oku()[0] == 1)
+        ayar.remove(er.HIZMET_YONTEMI_ANAHTARI)
+        _el_plani(tmpdir, "pencere")
+        pencere = ErisimPenceresi()
+        yontemler = [pencere.cmb_yontem.itemData(i) for i in range(pencere.cmb_yontem.count())]
+        adlar = [pencere.cmb_yontem.itemText(i) for i in range(pencere.cmb_yontem.count())]
+        _ok("pencere: üç yöntem (yol tamponu, içbükey, dışbükey zarf), varsayılan içbükey; tampon yalnız yol "
+            "tamponunda açık",
+            yontemler == [0, 1, 2] and adlar == ["Yol tamponu", "İçbükey zarf", "Dışbükey zarf"]
+            and pencere.cmb_yontem.currentData() == 1 and not pencere.spn_tampon.isEnabled(), str(adlar))
+        pencere.cmb_yontem.setCurrentIndex(pencere.cmb_yontem.findData(0))
+        _ok("yol tamponu seçilince tampon kutusu açılır", pencere.spn_tampon.isEnabled())
+        pencere.spn_tampon.setValue(60.0)
+        pencere.cmb_yontem.setCurrentIndex(pencere.cmb_yontem.findData(2))
+        pencere.hesapla()
+        sonuc = pencere.sonuc
+        _ok("hesaplayınca seçim kaydedilir (2, 60 m) ve hesaba geçer",
+            er.hizmet_ayari_oku() == (2, 60.0) and sonuc is not None and sonuc.hizmet_yontemi == 2
+            and sonuc.tampon_m == 60.0, str(er.hizmet_ayari_oku()))
+        grup = QgsProject.instance().layerTreeRoot().findGroup(er.GRUP_ADI)
+        dugumler = grup.findLayers() if grup is not None else []
+        gorunur = {d.layer().name(): d.isVisible() for d in dugumler}
+        _ok("projede 'Donatı erişimi' grubu: erişemeyen adalar + park/eğitim için üçer katman; yalnız birleşik açık",
+            len(dugumler) == 7 and gorunur.get("Açık-yeşil alan · hizmet alanı (birleşik)") is True
+            and gorunur.get("Açık-yeşil alan · hizmet alanı (donatı başına)") is False
+            and gorunur.get("Açık-yeşil alan · MPYY etki çapı") is False, str(gorunur))
+        yeni = ErisimPenceresi()
+        _ok("pencere yeniden açılınca son seçimi hatırlar",
+            yeni.cmb_yontem.currentData() == 2 and yeni.spn_tampon.value() == 60.0)
+        yeni.close()
+        yeni.deleteLater()
+    finally:
+        for anahtar, deger in zip((er.HIZMET_YONTEMI_ANAHTARI, er.HIZMET_TAMPONU_ANAHTARI), eski):
+            if deger is None:
+                ayar.remove(anahtar)
+            else:
+                ayar.setValue(anahtar, deger)
+        if pencere is not None:
+            pencere.close()
+            pencere.deleteLater()
+        QgsProject.instance().clear()
 
 
 def test_metrik_degil(tmpdir):
@@ -317,14 +414,16 @@ def test_resmi(tmpdir):
         and park.nufus_payi == 1.0 and egitim.nufus_payi == 1.0 and s.toplam_nufus > 0,
         f"{len(s.adalar)} {park.tesis_sayisi} {egitim.tesis_sayisi} {park.nufus_payi} {egitim.nufus_payi}")
     katmanlar = er.erisim_katmanlari(s, s.krs, kategori="acik_yesil")
-    _ok("resmî şema: katmanlar oluşur (tek kategori süzgeci)", katmanlar[0].featureCount() == 1
-        and katmanlar[1].featureCount() == 0)
+    _ok("resmî şema: katmanlar oluşur (tek kategori süzgeci): erişemeyen adalar boş + park için üç hizmet katmanı",
+        len(katmanlar) == 4 and katmanlar[0].featureCount() == 0 and katmanlar[1].featureCount() >= 1
+        and all(k.name().startswith("Açık-yeşil") for k in katmanlar[1:]), str([k.name() for k in katmanlar]))
     project.clear()
 
 
 def run_all(tmpdir):
     test_el_hesabi(tmpdir)
     test_ayarlar()
+    test_hizmet_ayari_ve_pencere(tmpdir)
     test_metrik_degil(tmpdir)
     test_izgara_birlesik(tmpdir)
     test_resmi(tmpdir)

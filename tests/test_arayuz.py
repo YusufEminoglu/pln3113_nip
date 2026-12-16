@@ -205,6 +205,20 @@ def test_yuzde():
     assert yuzde(math.nan) == "-"
 
 
+def test_yuzde_eksi_isaret_yuzdeden_once():
+    """Eksi değer Türkçe yazımla "-%4,1" olur; "%-4,1" yazılmaz (nüfus sayfası geriye dönük sınama hatası)."""
+    assert yuzde(-4.1, 1) == "-%4,1"
+    assert yuzde(-2.393333, 1) == "-%2,4"
+    assert yuzde(-1234.5, 1) == "-%1.234,5"
+    assert "%-" not in yuzde(-0.5, 3)
+    assert yuzde(-0.04, 1) == "%0,0"          # sıfıra yuvarlanan eksi değer işaretsiz
+    assert yuzde(4.1, 1, isaret=True) == "+%4,1"
+    assert yuzde(-4.1, 1, isaret=True) == "-%4,1"
+    assert yuzde(0, 1, isaret=True) == "%0,0"
+    assert yuzde(0.0003, 1, isaret=True) == "%0,0"
+    assert yuzde(-0.03, 1, oran=True) == "-%3,0"
+
+
 def test_uyari_metni():
     assert uyari_metni([]) == ""
     assert uyari_metni(None) == ""

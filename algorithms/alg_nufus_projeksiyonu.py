@@ -30,6 +30,7 @@ from qgis.core import (
 )
 
 from ..core import projection as pj
+from ..core.arayuz import yuzde
 from ..core.compat import FIELD_DOUBLE, FIELD_INT, FIELD_STRING
 
 GROUP = "07. Nüfus Projeksiyonu, Dağıtım ve Kırılganlık"
@@ -336,7 +337,7 @@ class NufusProjeksiyonuAlgorithm(NufusBaseAlgorithm):
                 summary[r["method"]] = with_econ
                 for w in r["warnings"]:
                     all_warn.append(f"{r['label']}: {w}")
-                bt = "-" if r["backtest_pct"] is None else f"%{r['backtest_pct']:+.2f}"
+                bt = "-" if r["backtest_pct"] is None else yuzde(r['backtest_pct'], 2, isaret=True)
                 r2 = "-" if r["r2"] is None else f"{r['r2']:.4f}"
                 feedback.pushInfo(f"{r['label']}: {target} = {value:,.0f} (R² {r2}, geri test {bt})"
                                   .replace(",", "."))

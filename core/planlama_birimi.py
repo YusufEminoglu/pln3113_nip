@@ -40,6 +40,25 @@ EN_AZ_BOSLUK, EN_COK_BOSLUK, VARSAYILAN_BOSLUK = 5.0, 40.0, 16.0
 # ---------------------------------------------------------------------------
 # Katman
 # ---------------------------------------------------------------------------
+BIRIM_ADI_PARCALARI = ("birim", "mahalle", "bölge")
+
+
+def birim_adayi_mi(katman) -> bool:
+    """Plan bilançosunun planlama birimi kutusunda seçilebilir mi? Evet: eklentinin planlama birimi katmanı,
+    ``BirimNo`` alanı ya da ``Adi`` ile ``Turu`` alanları olan poligon katman, adında birim / mahalle / bölge
+    geçen poligon katman. Plan blokları gibi başka poligonlar (mevcut durum, çalışma alanı sınırı ...) hayır."""
+    from .tire_constants import norm_tr
+    if not isinstance(katman, QgsVectorLayer):
+        return False
+    if katman.customProperty(OZELLIK):
+        return True
+    alanlar = {norm_tr(a) for a in katman.fields().names()}
+    if "BIRIMNO" in alanlar or {"ADI", "TURU"} <= alanlar:
+        return True
+    ad = norm_tr(katman.name())
+    return any(norm_tr(p) in ad for p in BIRIM_ADI_PARCALARI)
+
+
 def _plan_katmani(project):
     """Planın GeoPackage'ını ve KRS'sini veren katman: birleşik alan ya da resmî Yolorta."""
     from .nip_birlesik import birlesik_katman

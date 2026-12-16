@@ -1041,7 +1041,7 @@ def _sosyal(c: _Baglam) -> IrdelemeSonucu:
         raise IrdelemeHatasi(str(hata)) from hata
     c.ilerle(0.8)
     e.kategoriler = [k for k in e.kategoriler if k.anahtar != "acik_yesil"]
-    _alan_k, eksik_k = er.erisim_katmanlari(e, c.krs)
+    eksik_k = er.eksik_adalar_katmani(e, c.krs)
     eksik_k.setName(ONEK + "Sosyal donatıya erişemeyen konut adaları")
     _ = c.ag
     katmanlar = [eksik_k]
@@ -1658,6 +1658,21 @@ def _merkezilik(c: _Baglam) -> IrdelemeSonucu:
     sonuc.uyarilar.append("Yaya merkeziliği: otoyol hariç, her yol iki yönlü yürünür; taşıt ağı için Ulaşım ağı "
                           "irdelemesindeki NAIN ve NACH kullanılır.")
     return sonuc
+
+
+class _HizmetBaglami:
+    """``_hizmet_katmanlari``nın istediği en az bağlam (yaya ağı, ölçek, KRS, yöntem): Plan Çiz donatı erişimi
+    penceresi İrdeleme çalıştırmadan aynı katman kurucusunu kullanır."""
+
+    def __init__(self, ag, olcek: float, krs, yontem: int, tampon_m: float):
+        self.ag, self.olcek, self.krs = ag, olcek, krs
+        self._ayar = (int(yontem), float(tampon_m))
+
+    def hizmet_ayari(self) -> tuple:
+        return self._ayar
+
+    def kontrol(self) -> None:
+        """İptal yok."""
 
 
 PURUZSUZ_M = 10.0    # zarf yöntemlerinde poligon düzeltme: buffer(+x) sonra buffer(-x) (yer metresi)

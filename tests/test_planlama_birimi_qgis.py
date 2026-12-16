@@ -236,9 +236,31 @@ def test_birlesik(tmpdir):
         not any("birimlerin çoğunda konut adası yok" in u for u in genel.uyarilar))
     # Panel: birim kutusunda planın kendi katmanları yok, birim katmanı seçilebilir
     from pln3113_nip.tests.test_dock_qgis import Rig
+    # Birim olmayan poligonlar (plan blokları) ve birim benzeri olanlar
+
+    def _poligon(ad, alanlar=""):
+        k = QgsVectorLayer(f"MultiPolygon?crs={alan.crs().authid()}{alanlar}", ad, "memory")
+        project.addMapLayer(k)
+        return k
+    meri, fiziki, calisma = (_poligon(ad) for ad in ("Meri plan", "Fiziki mevcut durum", "Çalışma alanı sınırı"))
+    mahalle = _poligon("Mahalle sınırları")
+    birimno = _poligon("sayim_bloklari", "&field=BirimNo:string")
+    adi_turu = _poligon("bloklar_x", "&field=Adi:string&field=Turu:string")
+    sadece_adi = _poligon("bloklar_y", "&field=Adi:string")
+    bolge = _poligon("Planlama Bölgesi")
     rig = Rig()
     try:
         rig.dock._bil_bolge_istisnalari()
+        kutu0 = rig.dock.cmb_bil_bolge
+        sunulan0 = {kutu0.layer(i).id() for i in range(kutu0.count()) if kutu0.layer(i) is not None}
+        _ok("birim kutusu: meri plan, fiziki mevcut durum, çalışma alanı sınırı ve alanı olmayan ya da yalnız Adi alanlı "
+            "bloklar listede yok",
+            not ({meri.id(), fiziki.id(), calisma.id(), sadece_adi.id()} & sunulan0), str(sorted(sunulan0)))
+        _ok("birim kutusu: planlama birimleri katmanı, adında mahalle ya da bölge geçen, BirimNo ya da Adi + Turu "
+            "alanı olan poligonlar listede",
+            {katman.id(), mahalle.id(), birimno.id(), adi_turu.id(), bolge.id()} <= sunulan0, str(sorted(sunulan0)))
+        kutu0.setLayer(calisma)
+        _ok("listede olmayan katman seçilemez (kutu boş kalır = plan geneli)", kutu0.currentLayer() is None)
         kutu = rig.dock.cmb_bil_bolge
         kutu.setLayer(alan)
         sunulan = {kutu.layer(i).id() for i in range(kutu.count()) if kutu.layer(i) is not None}

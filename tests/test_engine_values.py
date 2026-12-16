@@ -172,7 +172,12 @@ class TestAuditorFixture(unittest.TestCase):
             self.skipTest("PlanX is not next to the plugin (monorepo only)")
         graphs, syntax = _engine()
         mine = syntax.segment_angular_analysis(graphs.build_segment_graph(T_FIXTURE), None)
-        ref = ps.segment_angular_analysis(pg.build_segment_graph(T_FIXTURE), None)
+        # `planx` may resolve to the PyPI SDK, whose default engine="legacy" keeps the pre-4.23 NAIN
+        # ((NC+2)^1.2/(TD+2)); its directed engine and the PlanX plugin 4.23+ use NC^1.2/(TD+2).
+        try:
+            ref = ps.segment_angular_analysis(pg.build_segment_graph(T_FIXTURE), None, engine="directed")
+        except TypeError:  # PlanX plugin 4.23+: no engine argument, already directed
+            ref = ps.segment_angular_analysis(pg.build_segment_graph(T_FIXTURE), None)
         for key in ("nc", "td", "nain", "choice", "nach"):
             np.testing.assert_allclose(mine[key], ref[key], atol=1e-12, err_msg=key)
 

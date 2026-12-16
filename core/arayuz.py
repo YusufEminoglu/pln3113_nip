@@ -306,11 +306,12 @@ def sayi(x, basamak: int = 0) -> str:
     return metin.replace(",", "\0").replace(".", ",").replace("\0", ".")
 
 
-def yuzde(x, basamak: int = 2, oran: bool = False) -> str:
-    """Türkçe yüzde, işaret sayının önünde: yuzde(36.444) -> "%36,44".
+def yuzde(x, basamak: int = 2, oran: bool = False, isaret: bool = False) -> str:
+    """Türkçe yüzde, işaret yüzde simgesinin önünde: yuzde(36.444) -> "%36,44".
 
     ``x`` yüzde birimindedir (36,44); 0-1 arası oran için ``oran=True`` (yuzde(0.3644, oran=True)
-    -> "%36,44"). Eksi değer "-%5,00" yazılır; boş değer "-".
+    -> "%36,44"). Eksi değer "-%5,00" yazılır (yüzde işaretinden sonra değil); ``isaret=True`` artıyı da
+    yazar ("+%5,00"); boş değer "-".
     """
     d = _ondalik(x)
     if d is None:
@@ -319,7 +320,7 @@ def yuzde(x, basamak: int = 2, oran: bool = False) -> str:
         d = d * 100
     metin = sayi(abs(d), basamak)
     eksi = d < 0 and metin.strip("0,.") != ""
-    return ("-%" if eksi else "%") + metin
+    return ("-%" if eksi else "+%" if isaret and d > 0 and metin.strip("0,.") != "" else "%") + metin
 
 
 def uyari_metni(uyarilar, en_fazla: int = 8) -> str:

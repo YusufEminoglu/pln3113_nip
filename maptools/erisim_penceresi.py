@@ -2,7 +2,9 @@
 """Donatı erişimi penceresi: erişim mesafeleri (kaynaklarıyla), nüfus kipi, sonuç tablosu ve katmanlar.
 
 Hesap core/erisim.py'dedir. Mesafeler düzenlenince QgsSettings'e yazılır; "Varsayılanlar" MPYY md. 12
-değerlerine döndürür. Hesaplanınca erişim alanı ve erişemeyen konut adaları "Donatı erişimi" grubuna eklenir.
+değerlerine döndürür. Hizmet alanı yöntemi (yol tamponu / içbükey zarf / dışbükey zarf) da aynı yerde saklanır
+(varsayılan içbükey zarf, İrdeleme gibi). Hesaplanınca erişemeyen konut adaları ve her donatı için üç hizmet alanı
+katmanı (birleşik / donatı başına / MPYY etki çapı, İrdeleme ile aynı) "Donatı erişimi" grubuna eklenir.
 """
 from __future__ import annotations
 
@@ -86,6 +88,25 @@ class ErisimPenceresi(QDialog):
             self.cmb_nufus.addItem(ad, kod)
         self.cmb_nufus.setToolTip("Ek-2 donatı alanı plan kapasitesine göre ayrıldığı için varsayılan üst nüfustur.")
         form.addRow(QLabel("Nüfus:"), self.cmb_nufus)
+        from ..core.hizmet_alani import TAMPON_M, YONTEMLER
+        yontem, tampon = erisim.hizmet_ayari_oku()
+        self.cmb_yontem = QComboBox()
+        for kod, ad in YONTEMLER:
+            self.cmb_yontem.addItem(ad, kod)
+        self.cmb_yontem.setCurrentIndex(max(0, self.cmb_yontem.findData(yontem)))
+        self.cmb_yontem.setToolTip("Hizmet alanı poligonunun kurulumu (Ağ sayfası 4. İzokron ve İrdeleme ile aynı): "
+                                   "yol tamponu, içbükey zarf (varsayılan) ya da dışbükey zarf. Konut adalarının "
+                                   "erişimi ağ mesafesine göre hesaplanır; yöntem yalnız alan katmanlarını değiştirir.")
+        form.addRow(QLabel("Hizmet alanı yöntemi:"), self.cmb_yontem)
+        self.spn_tampon = QDoubleSpinBox()
+        self.spn_tampon.setRange(5.0, 200.0)
+        self.spn_tampon.setDecimals(0)
+        self.spn_tampon.setSuffix(" m")
+        self.spn_tampon.setValue(tampon if tampon > 0 else TAMPON_M)
+        self.spn_tampon.setToolTip("Yol tamponu yönteminde yolun iki yanındaki tampon genişliği.")
+        form.addRow(QLabel("Yol tamponu:"), self.spn_tampon)
+        self.cmb_yontem.currentIndexChanged.connect(self._yontem_degisti)
+        self._yontem_degisti()
         lay.addLayout(form)
 
         dugmeler = QHBoxLayout()
@@ -116,6 +137,9 @@ class ErisimPenceresi(QDialog):
         lay.addWidget(kaynaklar)
         self.resize(720, 560)
 
+    def _yontem_degisti(self, *_):
+        self.spn_tampon.setEnabled(self.cmb_yontem.currentData() == 0)
+
     def mesafeler(self) -> dict:
         return {k: kutu.value() for k, kutu in self.kutular.items()}
 
@@ -126,6 +150,8 @@ class ErisimPenceresi(QDialog):
     def hesapla(self):
         mesafeler = self.mesafeler()
         erisim.mesafeleri_yaz(mesafeler)
+        yontem, tampon = self.cmb_yontem.currentData(), self.spn_tampon.value()
+        erisim.hizmet_ayari_yaz(yontem, tampon)
         bilanco = None
         if self.bilanco is not None:
             try:
@@ -134,7 +160,7 @@ class ErisimPenceresi(QDialog):
                 bilanco = None
         try:
             self.sonuc = erisim.erisim_hesapla(mesafeler=mesafeler, nufus=self.cmb_nufus.currentData(),
-                                               bilanco=bilanco)
+                                               bilanco=bilanco, hizmet_yontemi=yontem, tampon_m=tampon)
         except ValueError as exc:
             self.sonuc = None
             self.durum.setText(f"Hesaplanamadı: {exc}")

@@ -76,7 +76,7 @@ from qgis.core import (
 )
 from qgis.gui import QgsFieldComboBox, QgsMapLayerComboBox, QgsProjectionSelectionWidget
 
-from .core.arayuz import sayi, sutun_kutusunu_ayarla
+from .core.arayuz import sayi, sutun_kutusunu_ayarla, yuzde
 from .core.compat import (
     FIELD_DOUBLE,
     FIELD_INT,
@@ -1907,9 +1907,10 @@ class TireNipDockWidget(QDockWidget):
         self.cmb_bil_bolge.setAllowEmptyLayer(True)
         self.cmb_bil_bolge.setLayer(None)
         self.cmb_bil_bolge.setToolTip("Planlama birimi (mahalle, bölge) katmanı: donatı ve yol payı yalnız aynı "
-                                      "birimdeki konut adalarına dağıtılır. Boşsa plan geneli. Planın kendi "
-                                      "katmanları (Alanlar, Çizgiler, Noktalar) listede yoktur: her nesnesi ayrı "
-                                      "birim sayılır, pay dağıtılamaz.")
+                                      "birimdeki konut adalarına dağıtılır. Boşsa plan geneli. Yalnız birim "
+                                      "benzeri katmanlar listelenir: Planlama birimleri, BirimNo ya da Adi + Turu "
+                                      "alanı olan ya da adında birim, mahalle, bölge geçen katman. Plan katmanları "
+                                      "ve mevcut durum gibi bloklar yoktur.")
         self._bil_bolge_istisnalari()
         for sinyal in (QgsProject.instance().readProject, QgsProject.instance().layersAdded):
             sinyal.connect(self._bil_bolge_istisnalari)
@@ -2918,6 +2919,7 @@ class TireNipDockWidget(QDockWidget):
         self._yog_kod = None  # şeridin sınırlarını belirleyen konut kademesi kodu
         self._yog_oneri = None
         self._yog_konut = False  # etkin palet simgesi bir konut kademesi mi (YogunlukDeger yalnız konuta yazılır)
+        self._yog_karma = False  # etkin palet simgesi karma (ticaret-konut ...) mı: kademe seçilir, KarmaKademe yazılır
         self.kutu_yogunluk = QFrame()
         self.kutu_yogunluk.setVisible(False)
         v = QVBoxLayout(self.kutu_yogunluk)
@@ -2946,6 +2948,22 @@ class TireNipDockWidget(QDockWidget):
         self.lbl_yog_kademe.setToolTip("Yoğunluk (kişi/ha): seçili konut kademesi.")
         self.lbl_yog_kademe.setWordWrap(False)
         self.lbl_yog_kademe.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
+        from .core.plan_bilancosu import YOGUNLUK_KADEMELERI, kademe_adi, kademe_araligi
+        self.cmb_yog_karma = QComboBox()  # karma kipinde etiketin yerini alır: KarmaKademe seçimi
+        self.cmb_yog_karma.setFont(self.lbl_yog_kademe.font())
+        # Karma kipinde şeridin kendi satırı (satır 0, tam genişlik); konut kipinde gizli, yer tutmaz
+        self.cmb_yog_karma.setStyleSheet("QComboBox { font-size: 8pt; min-height: 18px; }")
+        for kod in YOGUNLUK_KADEMELERI:
+            aralik = kademe_araligi(kod).replace(" kişi/ha", "").replace("-", "–")
+            self.cmb_yog_karma.addItem(f"{kademe_adi(kod)} {aralik}", kod)
+            self.cmb_yog_karma.setItemData(self.cmb_yog_karma.count() - 1,
+                                           f"{kademe_adi(kod)} kademe, {kademe_araligi(kod)}", Qt.ItemDataRole.ToolTipRole)
+        self.cmb_yog_karma.setCurrentIndex(max(0, self.cmb_yog_karma.findData("Orta121-250HA")))
+        self.cmb_yog_karma.setToolTip("Karma alanın yoğunluk kademesi (KarmaKademe): paletle boyanan karma adaya yazılır; "
+                                      "kaydırıcı bu kademenin aralığındadır.")
+        self.cmb_yog_karma.view().setMinimumWidth(self.cmb_yog_karma.view().sizeHintForColumn(0) + 24)
+        self.cmb_yog_karma.setVisible(False)
+        self.cmb_yog_karma.currentIndexChanged.connect(self._yog_karma_kademesi_degisti)
         self.sld_yog = QSlider(Qt.Orientation.Horizontal)
         self.sld_yog.setMinimumWidth(24)
         self.sld_yog.setToolTip("Seçili konut kademesinin Ek-1e aralığında yoğunluk (kişi/ha). Seyrek 1-50; çok yüksek "
@@ -2965,7 +2983,8 @@ class TireNipDockWidget(QDockWidget):
             "Adaya YogunlukDeger de yaz",
             "Adaya YogunlukDeger de yaz: açıkken paletle tıklanan ya da boyanan adaya, fonksiyonla aynı geri alma "
             "adımında, buradaki yoğunluk YogunlukDeger olarak da yazılır. Kapalıyken yalnız fonksiyon verilir "
-            "(kademe aralığı bilançoda kullanılır).", "yaz", True)
+            "(kademe aralığı bilançoda kullanılır). Karma simgede kademe (KarmaKademe) ve konut payı her zaman "
+            "yazılır.", "yaz", True)
         self.btn_yog_yalniz = simge_dugmesi(
             "Yalnız yoğunluk",
             "Yalnız yoğunluk: açıkken haritada konut ya da karma adaya tıklayınca yalnız YogunlukDeger (karma "
@@ -2989,8 +3008,9 @@ class TireNipDockWidget(QDockWidget):
         yazi.setBold(True)
         self.btn_yog_pay.setFont(yazi)
         self.btn_yog_pay.setToolTip(
-            "Karma konut payı (%): Yalnız yoğunluk kipinde karma adaya yazılacak konut payı. Boş bırakılırsa "
-            "%30 varsayılır (MPYY md. 21/10); 0 (yazma) konut payına dokunmaz. Değiştirmek için tıklayın.")
+            "Karma konut payı (%): Karma simgeyle boyanan ya da Yalnız yoğunluk kipinde tıklanan karma adaya yazılacak "
+            "konut payı. Boş bırakılırsa %30 varsayılır (MPYY md. 21/10); 0 (yazma) konut payına dokunmaz. "
+            "Değiştirmek için tıklayın.")
         self.mnu_yog_pay = QMenu(self.btn_yog_pay)
         pay_kutusu = QWidget()
         pay_lay = QHBoxLayout(pay_kutusu)
@@ -3005,6 +3025,7 @@ class TireNipDockWidget(QDockWidget):
         self._yog_pay_etiketi()
         for d in (self.chk_yog_yaz, self.btn_yog_yalniz, self.btn_yog_pay):
             satir.addWidget(d)
+        v.addWidget(self.cmb_yog_karma)  # satır 0 (karma kipinde)
         v.addLayout(satir)
 
         # Satır 2: hedef nüfus, fark, [öner] [öneriyi uygula]
@@ -3025,8 +3046,9 @@ class TireNipDockWidget(QDockWidget):
         self.lbl_yog_durum.setStyleSheet(text_css("subtle", "8pt"))
         self.btn_yog_oner = simge_dugmesi(
             "Öner",
-            "Öner: son bilançodaki konut adalarından, YogunlukDeger'i boş olanlara hedef nüfusu tutturacak tek bir "
-            "oranla kademeleri içinde yoğunluk önerir. Dolu YogunlukDeger sabit kalır. Hiçbir şey yazmaz.", "oner")
+            "Öner: son bilançodaki konut ve karma (konut payı kadar) adalardan, YogunlukDeger'i boş olanlara hedef "
+            "nüfusu tutturacak tek bir oranla kademeleri içinde yoğunluk önerir. Dolu YogunlukDeger sabit kalır. "
+            "Hiçbir şey yazmaz.", "oner")
         self.btn_yog_oner.clicked.connect(self._on_yogunluk_oner)
         self.btn_yog_uygula = simge_dugmesi(
             "Öneriyi uygula",
@@ -3064,38 +3086,60 @@ class TireNipDockWidget(QDockWidget):
 
     def _yogunluk_ayari(self) -> dict:
         """Palet ve Yalnız yoğunluk araçlarının okuduğu şerit ayarı."""
-        return {"yaz": self.chk_yog_yaz.isChecked() and self._yog_konut, "deger": self.spn_yog.value(),
-                "karma_pay": float(self.spn_yog_pay.value()) if self.spn_yog_pay.value() > 0 else None}
+        return {"yaz": self.chk_yog_yaz.isChecked() and (self._yog_konut or self._yog_karma),
+                "deger": self.spn_yog.value(),
+                "karma_pay": float(self.spn_yog_pay.value()) if self.spn_yog_pay.value() > 0 else None,
+                "karma": self._yog_karma, "kademe": self.cmb_yog_karma.currentData()}
+
+    def _yog_kademe_kur(self, kod):
+        """Kaydırıcıyı ve kutuyu ``kod`` kademesinin aralığına kurar (değer orta noktaya gelir)."""
+        from .core.plan_bilancosu import kademe_slider_araligi
+        self._yog_kod = kod
+        en_az, en_cok = kademe_slider_araligi(kod)
+        self.sld_yog.blockSignals(True)
+        self.sld_yog.setRange(int(en_az), int(en_cok))
+        self.sld_yog.blockSignals(False)
+        self.spn_yog.setValue(round((en_az + en_cok) / 2))  # orta nokta
+
+    def _yog_karma_kademesi_degisti(self, *_):
+        if self._yog_karma:
+            self._yog_kademe_kur(self.cmb_yog_karma.currentData())
 
     def _yogunluk_seridi_guncelle(self):
         """Etkin araca göre şeridi gösterir/gizler ve kademe sınırlarını kurar."""
-        from .core.kullanim_sinifi import konut_kademesi
+        from .core.kullanim_sinifi import karma_mi, konut_kademesi
         from .core.plan_araclari import palet_coz
-        from .core.plan_bilancosu import kademe_adi, kademe_araligi, kademe_slider_araligi
+        from .core.plan_bilancosu import kademe_adi, kademe_araligi
         from .maptools.plan_araclari_tool import PlanAraci
         arac = getattr(self, "_plan_araci", None)
         etkin = (arac is not None and isinstance(arac, PlanAraci) and self.iface
                  and self.iface.mapCanvas().mapTool() is arac)
         kod = None
+        karma = False
         if etkin and arac.palet:
-            kk = konut_kademesi(palet_coz(arac.palet)[0])
+            fonk = palet_coz(arac.palet)[0]
+            kk = konut_kademesi(fonk)
             kod = kk.kod if kk is not None and not kk.duzeysiz else None
+            karma = kod is None and karma_mi(fonk)
         yalniz = bool(etkin and arac.kod == "yogunluk")
         self._yog_konut = kod is not None
+        self._yog_karma = karma
         self.btn_yog_yalniz.blockSignals(True)
         self.btn_yog_yalniz.setChecked(yalniz)
         self.btn_yog_yalniz.blockSignals(False)
-        if kod is not None and kod != self._yog_kod:
-            self._yog_kod = kod
-            en_az, en_cok = kademe_slider_araligi(kod)
-            self.sld_yog.blockSignals(True)
-            self.sld_yog.setRange(int(en_az), int(en_cok))
-            self.sld_yog.blockSignals(False)
-            self.spn_yog.setValue(round((en_az + en_cok) / 2))  # orta nokta
+        self.cmb_yog_karma.setVisible(karma)
+        self.lbl_yog_kademe.setVisible(not karma)
+        if karma:
+            kod_k = self.cmb_yog_karma.currentData()
+            if kod_k != self._yog_kod:
+                self._yog_kademe_kur(kod_k)
+        elif kod is not None:
+            if kod != self._yog_kod:
+                self._yog_kademe_kur(kod)
             aralik = kademe_araligi(kod).replace(" kişi/ha", "").replace("-", "–")
             self.lbl_yog_kademe.setText(f"{kademe_adi(kod)} {aralik}")
             self.lbl_yog_kademe.setToolTip(f"Yoğunluk (kişi/ha): {kademe_adi(kod)} kademe, {kademe_araligi(kod)}.")
-        gorunur = kod is not None or yalniz
+        gorunur = kod is not None or karma or yalniz
         if gorunur and not self.spn_yog_hedef.value():
             from .core.ek2_kiyas import ilce_projeksiyon_nufusu
             self.spn_yog_hedef.setValue(int(ilce_projeksiyon_nufusu() or 0))
@@ -3213,16 +3257,22 @@ class TireNipDockWidget(QDockWidget):
             self._on_bilanco()  # nüfus değişti: özet bir kez yenilenir
 
     def _bil_bolge_istisnalari(self, *_):
-        """Planlama birimi kutusundan planın kendi katmanları (ada, çizgi, nokta) çıkarılır: her nesnesi ayrı
-        birim sayılır ve donatı ve yol payı hiçbir konuta dağıtılmaz. Planlama birimleri katmanı seçilebilir kalır."""
+        """Planlama birimi kutusunda yalnız birim benzeri katmanlar kalır (planlama birimleri katmanı, BirimNo ya da
+        Adi + Turu alanlı, adında birim / mahalle / bölge geçen poligonlar). Planın kendi katmanları (ada, çizgi,
+        nokta: her nesnesi ayrı birim olur, pay dağıtılamaz) ve plan blokları gibi başka poligonlar (mevcut durum,
+        çalışma alanı sınırı ...) çıkarılır."""
         from .core import plan_araclari as pa
         from .core.nip_birlesik import birlesik_katman
+        from .core.planlama_birimi import birim_adayi_mi
         if silindi_mi(self):
             return
         proje = QgsProject.instance()
         katmanlar = {}
         for k in list(pa.ada_katmanlari(proje)) + [birlesik_katman(s, proje) for s in ("alan", "cizgi", "nokta")]:
             if k is not None:
+                katmanlar[k.id()] = k
+        for k in proje.mapLayers().values():
+            if isinstance(k, QgsVectorLayer) and k.id() not in katmanlar and not birim_adayi_mi(k):
                 katmanlar[k.id()] = k
         self.cmb_bil_bolge.setExceptedLayerList(list(katmanlar.values()))
         if self.cmb_bil_bolge.currentLayer() is not None and self.cmb_bil_bolge.currentLayer().id() in katmanlar:
@@ -4476,7 +4526,7 @@ class TireNipDockWidget(QDockWidget):
         if result.get("r2") is not None:
             lines.append(f"R² = {sayi(result['r2'], 3)}")
         if result.get("backtest_pct") is not None:
-            lines.append(f"Geriye dönük sınama hatası: %{sayi(result['backtest_pct'], 1)}")
+            lines.append(f"Geriye dönük sınama hatası: {yuzde(result['backtest_pct'], 1)}")
         warnings = [str(w) for w in (result.get("warnings") or [])]
         for warning in warnings:
             lines.append(f"⚠ {html.escape(warning)}")

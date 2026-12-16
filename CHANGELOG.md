@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.23.0] - 2026-12-16
+
+### Düzeltildi
+- **Yoğunluk şeridi karma palet simgelerinde açılmıyordu (`dock.py`, `maptools/plan_araclari_tool.py`, `core/yogunluk_araclari.py`):** ticaret-konut, turizm-ticaret-konut gibi karma simge seçiliyken şerit yalnız konut kademesi bulunursa açılıyordu. Şimdi karma kipinde açılır: kademe yazısının yerinde küçük bir kademe kutusu (gelişme ve mevcut konutun dokuz kademesi, aralığıyla; varsayılan Orta 121–250), kaydırıcı ve kutu seçilen kademeye bağlı, konut payı düğmesi görünür (%30). Karma adayı paletle boyamak fonksiyonla aynı geri alma adımında `KarmaKademe` (seçilen kademe), `KonutPayi` (sıfırdan büyükse) ve yalnız "YogunlukDeger de yaz" açıkken, seçilen kademenin aralığındaysa `YogunlukDeger` yazar; aralık dışı değer yazılmaz ve uyarılır. Birleşik ve resmî şemada alanlar yoksa eklenir (`karma_alanlari_tamamla`, resmîde yeni karma tablosuna da). Öner, karma adaların konut payı kadar kısmını zaten hesaba katıyordu (`KarmaKademe` dolu, `YogunlukDeger` boş karma ada önerilir); düğme ipucu bunu söyler. Karma kipinde kademe kutusu kendi satırındadır; kaydırıcı satırı konut kipindekiyle aynıdır (konut şeridi 1.22.1 ile aynı).
+- **Plan Çiz "Donatı erişimi" hizmet alanı yöntemi:** varsayılan yol tamponuydu, İrdeleme içbükey zarf kullanıyordu. Artık Plan Çiz de içbükey zarf kullanır; pencerede yol tamponu, içbükey zarf ve dışbükey zarf seçilir, yol tamponu genişliğiyle birlikte `QgsSettings`'te (`pln3113_nip/erisim/hizmet_yontemi`, `hizmet_tamponu_m`) hatırlanır. Sonuç katmanları İrdeleme ile aynıdır: erişemeyen konut adaları ve her donatı kategorisi için birleşik, donatı başına (gizli) ve MPYY etki çapı (gizli) katmanları; tek `irdeleme._hizmet_katmanlari` uygulaması kullanılır. Eski tek "Donatı erişim alanları" katmanı ve `KategoriSonucu.erisim_alani` kalktı; `erisim_katmanlari` önce erişemeyen adalar katmanını döndürür, İrdeleme için `eksik_adalar_katmani` ayrıldı.
+- **Plan bilançosu planlama birimi kutusu:** plan dışı her poligon (meri plan, fiziki mevcut durum, çalışma alanı sınırı) seçilebiliyordu. Artık yalnız birim benzeri katmanlar listelenir: eklentinin Planlama birimleri katmanı, `BirimNo` ya da `Adi` + `Turu` alanı olan poligonlar ve adında birim, mahalle ya da bölge geçenler. Boş seçim yine plan geneli.
+- **Nüfus sayfası yüzde yazımı:** "Geriye dönük sınama hatası: %-4,1" artık "-%4,1" yazılır (eksi işareti yüzde işaretinden önce; `arayuz.yuzde`). Aynı yardımcıya geçenler: projeksiyon yöntemlerinin artış oranı ve İller Bankası uyarı metinleri, `nufus_projeksiyonu` geri test günlüğü ("+%1,20" biçimi), senaryo karşılaştırmasının donatı açığı kapanma yüzdeleri. `yuzde` artı işaretli yazım için `isaret=True` aldı.
+
+### Test
+- `test_karma_yogunluk_qgis` (karma şerit kipi, boyama yazımı, kademe sınırı, resmî şema), `test_erisim_qgis` (varsayılan içbükey zarf, üç katman, pencere ve ayar), `test_planlama_birimi_qgis` (birim kutusu süzgeci), `test_arayuz` ve `test_projection` (eksi yüzde yazımı).
+
 ## [1.22.1] - 2026-12-16
 
 1.22.0 etiketi yayımlanmadı: QGIS Hub güvenlik taraması dock.py içindeki boş bir try/except bloğunu engelliyordu (contextlib.suppress ile değiştirildi, davranış aynı). 1.22.1 aynı içeriği taşır.

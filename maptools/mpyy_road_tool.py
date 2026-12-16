@@ -945,10 +945,14 @@ def adalara_fonksiyon_ver(fonksiyon: str, project=None, hedefler=None, ek_niteli
     kosullar = json.loads(satir["kosullar"])
     ek = dict(ek_nitelik or {})
     toplam = sum(len(fidler) for _k, fidler in secim)
+    karma_yaz = any(a in ek for a in ("KarmaKademe", "KonutPayi"))
 
     from ..core.nip_birlesik import birlesik_katman
     alan = birlesik_katman("alan", project)
     if alan is not None:
+        if karma_yaz:  # eski veritabanında alanlar yoksa eklenir
+            from ..core.nip_workspace import karma_alanlari_tamamla
+            karma_alanlari_tamamla(alan)
         degerler = {**ek, "fonksiyon": fonksiyon, "ust_grup": satir["detay_sinifi"],
                     "alt_sinif": satir["detay_alt_sinifi"], "mpyy_tur": tur, **kosullar}
         degerler = {alan.fields().indexOf(k): v for k, v in degerler.items() if alan.fields().indexOf(k) >= 0}
@@ -964,6 +968,9 @@ def adalara_fonksiyon_ver(fonksiyon: str, project=None, hedefler=None, ek_niteli
     hedef = find_mpyy_layer(tur, project)
     if hedef is None:
         raise ValueError(f"{tur} tablosu projede yüklü değil.")
+    if karma_yaz:  # resmî şemada yeni tablonun karma alanları yoksa eklenir
+        from ..core.nip_workspace import karma_alanlari_tamamla
+        karma_alanlari_tamamla(hedef)
     alanlar = hedef.fields()
     kodlar = {alanlar.indexOf(k): v for k, v in {**ek, **kosullar}.items() if alanlar.indexOf(k) >= 0}
     cok = QgsWkbTypes.isMultiType(hedef.wkbType())

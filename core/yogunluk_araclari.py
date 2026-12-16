@@ -169,20 +169,22 @@ def ata_metni(sonuc: dict, yaricap_m: float = VARSAYILAN_YARICAP_M) -> str:
     return "; ".join(parcalar) + "."
 
 
-def kademe_uyarisi(katman, f, sinif, deger):
+def kademe_uyarisi(katman, f, sinif, deger, kod=None):
     """Adaya yazılacak ``deger`` (kişi/ha) adanın kademe aralığının dışındaysa uyarı metni, değilse None.
 
     Konut adasında kademe konut kodu alanından, karma adada KarmaKademe'den okunur; kod boşsa ya da
-    kademe bilinmiyorsa kısıt yoktur. ``f`` kod sütunlarını taşımalıdır."""
+    kademe bilinmiyorsa kısıt yoktur. ``f`` kod sütunlarını taşımalıdır. ``kod``: verilirse alan yerine
+    o kademe denetlenir (palet karma adaya kademeyi de yazarken seçilen kademe)."""
     from .plan_bilancosu import YOGUNLUK_KADEMELERI
     if deger is None:
         return None
-    alanlar = katman.fields()
-    if sinif == "karma":
-        i = alanlar.indexOf(KARMA_KADEME_ALANI)
-    else:
-        i = alanlar.indexOf(KONUT_TURLERI.get(_tur(katman, f), ""))
-    kod = f.attribute(i) if i >= 0 else None
+    if kod is None:
+        alanlar = katman.fields()
+        if sinif == "karma":
+            i = alanlar.indexOf(KARMA_KADEME_ALANI)
+        else:
+            i = alanlar.indexOf(KONUT_TURLERI.get(_tur(katman, f), ""))
+        kod = f.attribute(i) if i >= 0 else None
     if pa._bos(kod) or str(kod) not in YOGUNLUK_KADEMELERI:
         return None
     alt, ust = YOGUNLUK_KADEMELERI[str(kod)]

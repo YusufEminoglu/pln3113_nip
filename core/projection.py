@@ -30,6 +30,8 @@ from __future__ import annotations
 import math
 import re
 
+from .arayuz import yuzde
+
 METHODS = ("aritmetik", "geometrik", "iller_bankasi", "regresyon", "polinom", "lojistik")
 
 METHOD_LABELS = {
@@ -229,7 +231,7 @@ def _m_aritmetik(ys, ps, opts):
 def _m_geometrik(ys, ps, opts):
     r = (ps[-1] / ps[0]) ** (1.0 / (ys[-1] - ys[0])) - 1.0
     y1, p1 = ys[-1], ps[-1]
-    return (lambda t: p1 * (1.0 + r) ** (t - y1)), {"r": r}, f"r = %{100 * r:.3f} / yıl", []
+    return (lambda t: p1 * (1.0 + r) ** (t - y1)), {"r": r}, f"r = {yuzde(100 * r, 3)} / yıl", []
 
 
 def _m_iller_bankasi(ys, ps, opts):
@@ -240,12 +242,12 @@ def _m_iller_bankasi(ys, ps, opts):
     raw = ((ps[-1] / ps[0]) ** (1.0 / (ys[-1] - ys[0])) - 1.0) * 100.0
     rate = min(upper, max(lower, raw))
     warnings = []
-    text = f"a = %{rate:.2f} / yıl"
+    text = f"a = {yuzde(rate, 2)} / yıl"
     if abs(rate - raw) > 1e-12:
         warnings.append(
-            f"İller Bankası: hesaplanan yıllık artış hızı %{raw:.3f}, "
-            f"%{lower:g}-%{upper:g} aralığına çekildi (%{rate:.2f} kullanıldı).")
-        text += f" (hesaplanan %{raw:.3f} sınırlandı)"
+            f"İller Bankası: hesaplanan yıllık artış hızı {yuzde(raw, 3)}, "
+            f"{yuzde(lower, 1)} ile {yuzde(upper, 1)} aralığına çekildi ({yuzde(rate, 2)} kullanıldı).")
+        text += f" (hesaplanan {yuzde(raw, 3)} sınırlandı)"
     y1, p1 = ys[-1], ps[-1]
     params = {"a_yuzde": rate, "a_hesaplanan_yuzde": raw, "sinirlandi": abs(rate - raw) > 1e-12}
     return (lambda t: p1 * (1.0 + rate / 100.0) ** (t - y1)), params, text, warnings

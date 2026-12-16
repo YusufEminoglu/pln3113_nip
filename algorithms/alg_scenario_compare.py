@@ -27,7 +27,7 @@ from qgis.core import (
     QgsWkbTypes,
 )
 
-from ..core.arayuz import sayi
+from ..core.arayuz import sayi, yuzde
 from ..core.erisim import ERISIM_ADIMI
 from ..core.planx_engine import baglanti, graphs, isochrone, syntax
 from ..core.planx_engine.planx_base import (
@@ -514,8 +514,8 @@ class ScenarioCompareAlgorithm(PlanXBaseAlgorithm):
                 pct_a = (cov_a / total_dem) * 100.0
                 pct_b = (cov_b / total_dem) * 100.0
                 rows.append((
-                    "Donatı Açığı Kapanma (800m)", f"%{pct_a:.1f}", f"%{pct_b:.1f}",
-                    f"%{pct_b - pct_a:+.1f}",
+                    "Donatı Açığı Kapanma (800m)", yuzde(pct_a, 1), yuzde(pct_b, 1),
+                    yuzde(pct_b - pct_a, 1, isaret=True),
                     "Yeni yol ağı sayesinde donatı erişilebilirliğindeki artış"
                 ))
 

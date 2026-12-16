@@ -283,6 +283,34 @@ def hat_simgesi(fonksiyon: str | None, boyut: int = 28, renk: str = "#1f2937") -
     return simge
 
 
+def palet_yogunlugu(stil, katman, f, ayar) -> list:
+    """Palet boyarken stile yoğunluk niteliklerini ekler (fonksiyonla aynı geri alma adımında yazılır) ve
+    bildirim parçalarını döndürür. Konut kademesinde: YogunlukDeger (şerit açıksa). Karma simgede: KarmaKademe
+    (seçilen kademe), KonutPayi (>0 ise) ve YogunlukDeger (şerit açıksa, seçilen kademenin aralığında)."""
+    from ..core.yogunluk_araclari import kademe_uyarisi
+    from ..core.plan_bilancosu import kademe_adi
+    if not ayar:
+        return []
+    nitelik, parca = stil["nitelik"], []
+    karma = bool(ayar.get("karma"))
+    deger = float(ayar["deger"]) if ayar.get("yaz") else None
+    if karma:
+        kod = ayar.get("kademe")
+        uyari = kademe_uyarisi(katman, f, "karma", deger, kod=kod) if kod else None
+        if uyari:  # kademe dışı değer sessizce yazılmaz
+            raise ValueError(uyari)
+        if kod:
+            nitelik["KarmaKademe"] = kod
+            parca.append(f"kademe {kademe_adi(kod)}")
+        if ayar.get("karma_pay"):
+            nitelik["KonutPayi"] = float(ayar["karma_pay"])
+            parca.append(f"konut payı %{float(ayar['karma_pay']):g}")
+    if deger is not None and (karma or katman.fields().indexOf("YogunlukDeger") >= 0):
+        nitelik["YogunlukDeger"] = deger
+        parca.append(f"YogunlukDeger = {deger:g}")
+    return parca
+
+
 class PlanAraci(QgsMapTool):
     mesaj = pyqtSignal(str)
 
@@ -765,11 +793,9 @@ class PlanAraci(QgsMapTool):
         if self.palet:
             stil = pa.fonksiyon_stili(self.palet, katman)
             ayar = self.yogunluk() if self.yogunluk else None
-            if ayar and ayar.get("yaz") and katman.fields().indexOf("YogunlukDeger") >= 0:
-                stil["nitelik"]["YogunlukDeger"] = float(ayar["deger"])  # fonksiyonla aynı geri alma adımında
+            parca = palet_yogunlugu(stil, katman, f, ayar)
             pa.stil_uygula(stil, katman, f.id())
-            yazilan = f", YogunlukDeger = {float(ayar['deger']):g}" if ayar and ayar.get("yaz") else ""
-            self._bildir(f"Ada: {self.ad.removeprefix('Palet: ')}{yazilan}.")
+            self._bildir(f"Ada: {self.ad.removeprefix('Palet: ')}" + "".join(f", {x}" for x in parca) + ".")
             return
         if self.kaynak is None:
             self.kaynak = pa.stil_al(katman, f)

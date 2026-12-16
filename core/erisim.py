@@ -39,6 +39,9 @@ ERISIM_ADIMI = 40.0       # m: Ağ sayfası araçlarında poligon donatı sını
 EN_COK_ERISIM = 64        # bir donatı adasında en çok erişim noktası (köşeler dahil)
 NUFUS_KIPLERI = ("ust", "alt", "orta")
 GRUP_ADI = "Donatı erişimi"
+HIZMET_YONTEMI_ANAHTARI = f"{AYAR_KOKU}/hizmet_yontemi"
+HIZMET_TAMPONU_ANAHTARI = f"{AYAR_KOKU}/hizmet_tamponu_m"
+VARSAYILAN_HIZMET_YONTEMI = 1   # içbükey zarf: İrdeleme varsayılanıyla aynı (0 yol tamponu, 2 dışbükey zarf)
 
 # Ek-2 kategorisi -> (erişim kategorisi anahtarı, görünen ad)
 KATEGORILER = (
@@ -117,6 +120,34 @@ def mesafeleri_yaz(mesafeler: dict, ayarlar=None) -> None:
             ayarlar.setValue(f"{AYAR_KOKU}/{k}", float(v))
 
 
+def hizmet_ayari_oku(ayarlar=None) -> tuple:
+    """(yöntem, tampon m): erişim alanı poligonu yöntemi (0 yol tamponu, 1 içbükey, 2 dışbükey zarf) ve yol tamponu
+    genişliği; QgsSettings'te saklıdır, geçersiz ya da boşsa İrdeleme varsayılanı (içbükey zarf, 35 m)."""
+    from .hizmet_alani import TAMPON_M
+    if ayarlar is None:
+        from qgis.core import QgsSettings
+        ayarlar = QgsSettings()
+    try:
+        yontem = int(ayarlar.value(HIZMET_YONTEMI_ANAHTARI, VARSAYILAN_HIZMET_YONTEMI))
+    except (TypeError, ValueError):
+        yontem = VARSAYILAN_HIZMET_YONTEMI
+    if yontem not in (0, 1, 2):
+        yontem = VARSAYILAN_HIZMET_YONTEMI
+    try:
+        tampon = float(ayarlar.value(HIZMET_TAMPONU_ANAHTARI, TAMPON_M))
+    except (TypeError, ValueError):
+        tampon = TAMPON_M
+    return yontem, (tampon if tampon > 0 else TAMPON_M)
+
+
+def hizmet_ayari_yaz(yontem: int, tampon_m: float, ayarlar=None) -> None:
+    if ayarlar is None:
+        from qgis.core import QgsSettings
+        ayarlar = QgsSettings()
+    ayarlar.setValue(HIZMET_YONTEMI_ANAHTARI, int(yontem))
+    ayarlar.setValue(HIZMET_TAMPONU_ANAHTARI, float(tampon_m))
+
+
 def tesis_mesafe_anahtari(kategori: str, alt: str | None) -> str:
     """Ek-2 kategorisi ve alt kullanımından erişim mesafesi anahtarı."""
     anahtar = next(a for k, a, _ad in KATEGORILER if k == kategori)
@@ -167,7 +198,6 @@ class KategoriSonucu:
     endeks_medyan: float = 0.0
     endeks_en_yuksek: float = 0.0
     erisilemeyen: list = field(default_factory=list)   # erişemeyen konut adalarının anahtarları
-    erisim_alani: object = None    # QgsGeometry
 
 
 @dataclass
@@ -186,6 +216,12 @@ class ErisimSonucu:
     uyarilar: list = field(default_factory=list)
     grup_nufusu: float = 0.0       # Ek-2 nüfus grubunu seçen nüfus (ilçe projeksiyon nüfusu, K4)
     grup_etiketi: str = ""         # Ek-2 nüfus grubu, ör. "75.001-150.000"
+    # Hizmet alanı katmanları için: yaya ağı, donatı adaları (kategori anahtarı -> sözlükler), ölçek ve yöntem
+    ag: object = None
+    tesisler: dict = field(default_factory=dict)
+    olcek: float = 1.0
+    hizmet_yontemi: int = VARSAYILAN_HIZMET_YONTEMI
+    tampon_m: float = 35.0
 
     def kategori(self, anahtar: str):
         return next((k for k in self.kategoriler if k.anahtar == anahtar), None)
@@ -405,8 +441,8 @@ def _medyan(degerler: list) -> float:
 
 
 def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "ust", bilanco=None,
-                   eslesmeler: dict | None = None, grup_nufusu: int | None = None, hizmet_yontemi: int = 0,
-                   tampon_m: float = 35.0) -> ErisimSonucu:
+                   eslesmeler: dict | None = None, grup_nufusu: int | None = None, hizmet_yontemi: int | None = None,
+                   tampon_m: float | None = None) -> ErisimSonucu:
     """Konut adalarının donatı kategorilerine yaya erişimi ve 2SFCA sunum endeksi.
 
     ``mesafeler``: anahtar -> m (verilmeyenler QgsSettings ya da varsayılan; anahtarlar ``MESAFELER``).
@@ -416,7 +452,8 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
     ``grup_nufusu``: Ek-2 standardının nüfus grubunu seçen ilçe projeksiyon nüfusu (karar K4); verilmezse
     projede saklanan değer (NİP & DOP ve Ek-2 Kıyas'taki kutu), o da yoksa planın üst nüfusu (uyarıyla).
     Nüfus kipi grubu değiştirmez. ``hizmet_yontemi`` (0 yol tamponu, 1 içbükey, 2 dışbükey zarf) ve ``tampon_m``:
-    erişim alanı poligonu (Ağ sayfası 4. İzokron aracıyla aynı; İrdeleme ayarları).
+    ``erisim_katmanlari``ndaki hizmet alanı poligonları (Ağ sayfası 4. İzokron aracıyla aynı; verilmezse
+    QgsSettings, o da yoksa İrdeleme gibi içbükey zarf).
     Hata: ErisimHatasi (ada katmanı ya da yürünebilir yol yok, KRS metrik değil)."""
     from qgis.core import QgsCoordinateTransform, QgsGeometry, QgsProject
 
@@ -431,6 +468,11 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
     t0 = time.perf_counter()
     if nufus not in NUFUS_KIPLERI:
         raise ValueError(f"nufus 'ust', 'alt' ya da 'orta' olmalı: {nufus!r}")
+    kayitli_yontem, kayitli_tampon = hizmet_ayari_oku()
+    hizmet_yontemi = kayitli_yontem if hizmet_yontemi is None else int(hizmet_yontemi)
+    tampon_m = kayitli_tampon if tampon_m is None else float(tampon_m)
+    if hizmet_yontemi not in (0, 1, 2):
+        raise ValueError(f"hizmet_yontemi 0 (yol tamponu), 1 (içbükey zarf) ya da 2 (dışbükey zarf) olmalı: {hizmet_yontemi!r}")
     project = project or QgsProject.instance()
     katmanlar = pa.ada_katmanlari(project)
     if not katmanlar:
@@ -512,7 +554,7 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
             tesisler[ek2_anahtar[hedef[0]]].append({
                 "anahtar": (_alt(katman).id(), f.id()), "fonksiyon": fonksiyon, "ada_no": ada_no(katman, f),
                 "arz": olcer.measureArea(f.geometry()), "geometri": krs_ye(katman, f.geometry()),
-                "mesafe_anahtari": tesis_mesafe_anahtari(hedef[0], hedef[1])})
+                "mesafe_anahtari": tesis_mesafe_anahtari(hedef[0], hedef[1]), "ek2": hedef[0], "alt": hedef[1]})
 
     # Yaya ağı ve ön cephe servis noktaları (Ağ sayfası "7. Ön cephe" ile aynı işlev: core/on_cephe.py)
     import numpy as np
@@ -530,6 +572,8 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
     if duzeltme:
         sonuc.uyarilar.append("Yol ağı hesaptan önce hazırlandı (plan veritabanı değişmedi): " + duzeltme + ".")
     sonuc.dugum, sonuc.kenar = ag.graf.num_nodes, ag.graf.num_edges
+    sonuc.ag, sonuc.olcek, sonuc.hizmet_yontemi, sonuc.tampon_m = ag, olcek, hizmet_yontemi, tampon_m
+    sonuc.tesisler = tesisler
     tum_tesis = [t for liste in tesisler.values() for t in liste]
     on_cepheler = on_cephe_bul([a.geometri for a in adalar] + [t["geometri"] for t in tum_tesis], ag.index, olcek,
                                ON_CEPHE_AZAMI_M).noktalar
@@ -594,8 +638,6 @@ def erisim_hesapla(project=None, mesafeler: dict | None = None, nufus: str = "us
         if endeksler:
             ks.endeks_en_dusuk, ks.endeks_en_yuksek = min(endeksler), max(endeksler)
             ks.endeks_medyan = _medyan(endeksler)
-        ks.erisim_alani = (ag.esikli_alan([t["erisim"] for t in liste], sinirlar, hizmet_yontemi, tampon_m)
-                           if liste else None) or QgsGeometry()
         sonuc.kategoriler.append(ks)
         if not liste:
             sonuc.uyarilar.append(f"{ad}: planda bu kategoride yerel donatı adası yok")
@@ -634,52 +676,25 @@ _RENKLER = {"egitim": "#2F6DB5", "saglik": "#D7263D", "acik_yesil": "#3E9B4F", "
             "sosyal_kulturel": "#E07A3F"}
 
 
-def _dolgu(renk: str, saydamlik: int, cizgi: str, kalinlik: float):
-    from qgis.core import QgsFillSymbol
-    r, g, b = int(renk[1:3], 16), int(renk[3:5], 16), int(renk[5:7], 16)
-    return QgsFillSymbol.createSimple({"color": f"{r},{g},{b},{saydamlik}", "outline_color": cizgi,
-                                       "outline_width": str(kalinlik), "outline_width_unit": "MM"})
+def _geo(g, don):
+    from qgis.core import QgsGeometry
+    g = QgsGeometry(g)
+    if don is not None:
+        g.transform(don)
+    g.convertToMultiType()
+    return g
 
 
-def erisim_katmanlari(sonuc: ErisimSonucu, krs=None, kategori: str | None = None) -> list:
-    """[erişim alanları, erişemeyen konut adaları] stilli bellek katmanları.
+def eksik_adalar_katmani(sonuc: ErisimSonucu, krs=None, kategori: str | None = None):
+    """Donatıya erişemeyen konut adaları (stilli bellek katmanı).
 
-    ``kategori``: yalnız o kategori (anahtar, ör. "egitim"); None: hepsi. Erişemeyen adalar katmanında
-    her konut adası bir kez durur: eksik kategoriler ``eksik``te, her kategorinin en yakın donatı
-    mesafesi ``m_<anahtar>``, sunum endeksi ``e_<anahtar>`` alanında."""
-    from qgis.core import (QgsCoordinateTransform, QgsFeature, QgsGeometry, QgsProject, QgsRuleBasedRenderer,
-                           QgsVectorLayer)
+    ``kategori``: yalnız o kategori (anahtar, ör. "egitim"); None: hepsi. Her konut adası bir kez durur:
+    eksik kategoriler ``eksik``te, her kategorinin en yakın donatı mesafesi ``m_<anahtar>``, sunum endeksi
+    ``e_<anahtar>`` alanında."""
+    from qgis.core import QgsCoordinateTransform, QgsFeature, QgsFillSymbol, QgsProject, QgsRuleBasedRenderer, QgsVectorLayer
     krs = krs or sonuc.krs
     don = QgsCoordinateTransform(sonuc.krs, krs, QgsProject.instance()) if krs != sonuc.krs else None
-
-    def geo(g):
-        g = QgsGeometry(g)
-        if don is not None:
-            g.transform(don)
-        g.convertToMultiType()
-        return g
-
     secili = [k for k in sonuc.kategoriler if kategori is None or k.anahtar == kategori]
-    alan = QgsVectorLayer(f"MultiPolygon?crs={krs.authid()}&field=kategori:string(30)&field=donati:string(60)"
-                          "&field=mesafe_m:double&field=tesis:integer&field=nufus_payi:double"
-                          "&field=endeks:double", "Donatı erişim alanları", "memory")
-    nesneler = []
-    for k in secili:
-        if k.erisim_alani is None or k.erisim_alani.isEmpty():
-            continue
-        f = QgsFeature(alan.fields())
-        f.setGeometry(geo(k.erisim_alani))
-        f.setAttributes([k.anahtar, k.ad, k.mesafe_m, k.tesis_sayisi, round(100.0 * k.nufus_payi, 1),
-                         round(k.endeks_ortalama, 3)])
-        nesneler.append(f)
-    alan.dataProvider().addFeatures(nesneler)
-    kok = QgsRuleBasedRenderer.Rule(None)
-    for k in secili:
-        renk = _RENKLER.get(k.anahtar, "#4B5563")
-        kok.appendChild(QgsRuleBasedRenderer.Rule(_dolgu(renk, 45 if kategori is None else 70, renk, 0.3), 0, 0,
-                                                  f"\"kategori\" = '{k.anahtar}'", f"{k.ad} ({k.mesafe_m:,.0f} m)"))
-    alan.setRenderer(QgsRuleBasedRenderer(kok))
-
     alan_tanimi = "&field=ada_no:string(20)&field=fonksiyon:string(120)&field=nufus:double&field=eksik:string(200)"
     alan_tanimi += "&field=eksik_sayisi:integer"
     for k in sonuc.kategoriler:
@@ -693,7 +708,7 @@ def erisim_katmanlari(sonuc: ErisimSonucu, krs=None, kategori: str | None = None
         if not eksik:
             continue
         f = QgsFeature(adalar.fields())
-        f.setGeometry(geo(a.geometri))
+        f.setGeometry(_geo(a.geometri, don))
         degerler = [a.ada_no, a.fonksiyon, round(a.nufus, 1), ", ".join(adlar[e] for e in eksik), len(eksik)]
         for k in sonuc.kategoriler:
             m = a.mesafe.get(k.anahtar)
@@ -705,9 +720,58 @@ def erisim_katmanlari(sonuc: ErisimSonucu, krs=None, kategori: str | None = None
     for ifade, renk, etiket in (("\"eksik_sayisi\" >= 3", "#B42318", "Üç ya da daha çok donatıya erişemiyor"),
                                 ("\"eksik_sayisi\" = 2", "#E07A3F", "İki donatıya erişemiyor"),
                                 ("\"eksik_sayisi\" = 1", "#F2C200", "Bir donatıya erişemiyor")):
-        kok.appendChild(QgsRuleBasedRenderer.Rule(_dolgu(renk, 170, "#FFFFFF", 0.2), 0, 0, ifade, etiket))
+        r, g, b = int(renk[1:3], 16), int(renk[3:5], 16), int(renk[5:7], 16)
+        sembol = QgsFillSymbol.createSimple({"color": f"{r},{g},{b},170", "outline_color": "#FFFFFF",
+                                             "outline_width": "0.2", "outline_width_unit": "MM"})
+        kok.appendChild(QgsRuleBasedRenderer.Rule(sembol, 0, 0, ifade, etiket))
     adalar.setRenderer(QgsRuleBasedRenderer(kok))
-    return [alan, adalar]
+    return adalar
+
+
+def erisim_katmanlari(sonuc: ErisimSonucu, krs=None, kategori: str | None = None) -> list:
+    """[erişemeyen konut adaları] + her donatı kategorisi için İrdeleme ile aynı üç hizmet alanı katmanı: birleşik
+    (halkalı bantlar, açık), donatı başına (gizli) ve MPYY etki çapı (gizli). Hizmet alanı poligonları
+    ``sonuc.hizmet_yontemi`` (varsayılan içbükey zarf) ve ``sonuc.tampon_m`` ile kurulur; katmanları kuran işlev
+    İrdeleme'nin ``_hizmet_katmanlari``dır (tek uygulama). ``kategori``: yalnız o kategori; None: hepsi."""
+    from . import irdeleme as ir
+    from qgis.core import QgsCoordinateTransform, QgsProject
+    krs = krs or sonuc.krs
+    adalar = eksik_adalar_katmani(sonuc, krs, kategori)
+    katmanlar = [adalar]
+    if sonuc.ag is None:
+        return katmanlar
+    don = QgsCoordinateTransform(sonuc.krs, krs, QgsProject.instance()) if krs != sonuc.krs else None
+    baglam = ir._HizmetBaglami(sonuc.ag, sonuc.olcek, sonuc.krs, sonuc.hizmet_yontemi, sonuc.tampon_m)
+    for k in sonuc.kategoriler:
+        if kategori is not None and k.anahtar != kategori:
+            continue
+        tesisler = [ir._Tesis(t["anahtar"], t["fonksiyon"], t["ada_no"], t["arz"], t["geometri"], t["ek2"], t["alt"],
+                              k.anahtar, t["mesafe_anahtari"], t["on_cephe"], t["erisim"])
+                    for t in sonuc.tesisler.get(k.anahtar, [])]
+        if not tesisler:
+            continue
+        hs = ir._hizmet_katmanlari(
+            baglam, "", k.anahtar, tesisler,
+            lambda t: [sonuc.mesafeler[t.mesafe_anahtari] * f for f in ir.BANT_ESIKLERI],
+            lambda t: [sonuc.mesafeler[t.mesafe_anahtari]])
+        for katman in hs.katmanlar:
+            katman.setName(katman.name().removeprefix(ir.ONEK))
+            if don is not None:
+                _krse_cevir(katman, don, krs)
+        katmanlar += hs.katmanlar
+    return katmanlar
+
+
+def _krse_cevir(katman, don, krs) -> None:
+    """Bellek katmanının geometrilerini ``don`` ile ``krs``ye çevirir (katman KRS'si de değişir)."""
+    from qgis.core import QgsGeometry
+    katman.startEditing()
+    for f in katman.getFeatures():
+        g = QgsGeometry(f.geometry())
+        g.transform(don)
+        katman.changeGeometry(f.id(), g)
+    katman.commitChanges()
+    katman.setCrs(krs)
 
 
 def projeye_ekle(katmanlar: list, grup_adi: str = GRUP_ADI):
@@ -722,12 +786,14 @@ def projeye_ekle(katmanlar: list, grup_adi: str = GRUP_ADI):
         if dugum.layer() is not None:
             project.removeMapLayer(dugum.layer().id())
     grup.removeAllChildren()
+    from .irdeleme import GIZLI_OZELLIK
     for k in katmanlar:
         project.addMapLayer(k, False)
-        grup.addLayer(k)
+        dugum = grup.addLayer(k)
+        dugum.setItemVisibilityChecked(not k.customProperty(GIZLI_OZELLIK))  # donatı başına ve etki çapı kapalı
     return grup
 
 
-__all__ = ["erisim_hesapla", "erisim_katmanlari", "rapor_satirlari", "projeye_ekle", "mesafeleri_oku",
+__all__ = ["erisim_hesapla", "erisim_katmanlari", "eksik_adalar_katmani", "hizmet_ayari_oku", "hizmet_ayari_yaz", "rapor_satirlari", "projeye_ekle", "mesafeleri_oku",
            "mesafeleri_yaz", "varsayilan_mesafeler", "MESAFELER", "KAYNAKLAR", "RAPOR_BASLIKLARI",
            "ErisimHatasi", "ErisimSonucu", "KategoriSonucu", "KonutErisimi", "YayaAgi"]

@@ -34,6 +34,14 @@ class TestTrendMethods(unittest.TestCase):
         r = pj.project_trend([2000, 2010, 2020], [100, 121, 150], "geometrik", 2030)
         self.assertAlmostEqual(r["backtest_pct"], -2.393333, places=5)
 
+    def test_negatif_oran_eksi_yuzdeden_once(self):
+        # azalan nüfus: oran ve uyarı metinlerinde "-%0,xxx" yazılır, "%-0,xxx" değil
+        r = pj.project_trend([2000, 2010, 2020], [1000, 900, 800], "geometrik", 2030)
+        self.assertIn("r = -%", r["params_text"])
+        self.assertNotIn("%-", r["params_text"])
+        ib = pj.project_trend([2000, 2020], [1100, 1000], "iller_bankasi", 2030, ib_lower=-1.0)
+        self.assertNotIn("%-", ib["params_text"] + " ".join(ib["warnings"]))
+
     def test_iller_bankasi_lower_clamp(self):
         # 1000 -> 1100 / 20 yıl: %0.4777 -> %1; 2030 = 1100 × 1.01^10 = 1215.08
         r = pj.project_trend([2000, 2020], [1000, 1100], "iller_bankasi", 2030)
