@@ -1513,8 +1513,60 @@ def _eklentinin(layer, project: QgsProject) -> bool:
     return grup is not None and grup.findLayer(layer.id()) is not None
 
 
+_PAKET_ADI = "Katmanları paketle"
+_ONAR_YOLU = ("Veritabanı > 3. 'Veritabanını onar ve içe aktar…' ile dosyayı onarın; plan temiz bir veritabanına "
+              "doğru tablo adları, katalog, stil ve formlarla aktarılır.")
+_IPUCU_BAKILAN: set = set()  # bu oturumda bakılan dosyalar (her dosya bir kez taranır)
+
+
+def paket_ipucu(gpkg: str, tablo: str) -> str | None:
+    """Tablo adları değişmiş birleşik plan dosyası (QGIS 'Katmanları paketle': nip_alan "Alanlar" ...) için onarım
+    ipucu; tablo böyle bir dosyanın plan tablosu değilse None."""
+    from .plan_birlestir import _tablolar, yeniden_adlandirilmis_tablolar
+    if not gpkg.lower().endswith(".gpkg") or not os.path.isfile(gpkg):
+        return None
+    try:
+        tablolar = _tablolar(gpkg)
+        if any(s["tablo"] in tablolar for s in SINIFLAR.values()):
+            return None
+        eslesme = yeniden_adlandirilmis_tablolar(gpkg, tablolar)
+    except sqlite3.Error:
+        return None
+    if tablo not in eslesme.values() or not ({"nip_alan", "nip_cizgi"} & set(eslesme)):
+        return None
+    adlar = ", ".join(f"'{g}'" for _b, g in sorted(eslesme.items()))
+    return (f"{Path(gpkg).name}: plan tablolarının adı değişmiş ({adlar}; QGIS '{_PAKET_ADI}' katman adını tablo "
+            f"adı yapar). Eklenti bu dosyayı doğrudan açamaz. {_ONAR_YOLU}")
+
+
+def _paket_ipucu_ver(layer) -> None:
+    """Sürüklenen katman adı değişmiş bir plan tablosuysa dosya başına bir kez ipucu."""
+    try:
+        if not isinstance(layer, QgsVectorLayer) or layer.providerType() != "ogr":
+            return
+        gpkg, tablo = _gpkg_ve_tablo(layer.source())
+    except RuntimeError:  # katman zamanlayıcıdan önce silindi
+        return
+    anahtar = os.path.normcase(os.path.realpath(gpkg)) if gpkg and gpkg.lower().endswith(".gpkg") else ""
+    if not anahtar or anahtar in _IPUCU_BAKILAN:
+        return
+    _IPUCU_BAKILAN.add(anahtar)
+    ipucu = paket_ipucu(gpkg, tablo)
+    if ipucu is None:
+        return
+    with contextlib.suppress(Exception):
+        from qgis.utils import iface
+        if iface is not None and iface.messageBar() is not None:
+            iface.messageBar().pushWarning("PLN3113", ipucu)
+
+
 def _surukle_birak_eklendi(layer) -> None:
-    if _YUKLENIYOR[0] or _eklenti_gitti() or not _birlesik_tablo_mu(layer):
+    if _YUKLENIYOR[0] or _eklenti_gitti():
+        return
+    if not _birlesik_tablo_mu(layer):
+        with contextlib.suppress(RuntimeError):
+            if not _OKUNUYOR[0]:
+                QTimer.singleShot(0, lambda lyr=layer: _paket_ipucu_ver(lyr))
         return
     with contextlib.suppress(RuntimeError):
         if layer.customProperty(YUKLEME_PROPERTY):
@@ -1592,6 +1644,10 @@ def birlesik_dosyayi_duzenle(gpkg: str, project: QgsProject | None = None, yeni:
     project = project or QgsProject.instance()
     gpkg = str(Path(gpkg).resolve())
     if not QgsVectorLayer(f"{gpkg}|layername={KATALOG}", KATALOG, "ogr").isValid():
+        from .plan_birlestir import _birlesik_imzasi
+        if os.path.isfile(gpkg) and _birlesik_imzasi(gpkg, SINIFLAR["alan"]["tablo"]):
+            return {"uyari": f"{Path(gpkg).name}: plan tabloları var ama fonksiyon kataloğu yok (dosya QGIS "
+                             f"'{_PAKET_ADI}' ile kaydedilmiş olabilir). {_ONAR_YOLU}"}
         return None
     tablolar = {s["tablo"] for s in SINIFLAR.values()} | set(_KATALOG_TABLOLARI)
     ayni = []

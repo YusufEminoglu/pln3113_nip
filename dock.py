@@ -8247,11 +8247,12 @@ class TireNipDockWidget(QDockWidget):
         self.chk_od_routes.setChecked(True)
         f_od.addRow(self.chk_od_routes)
         self.chk_od_desire = QCheckBox("Arzu hatları ve engeller")
-        self.chk_od_desire.setToolTip("Kuş uçuşu arzu hatlarını ve sapma oranını üretir; 1,35 ve üstü engel sayılır.")
+        self.chk_od_desire.setToolTip("Kuş uçuşu arzu hatlarını ve sapma oranını üretir; 1,5 ve üstü engel sayılır "
+                                      "(Hess ve ark. 1997, Dill 2004; İrdeleme OD matrisiyle aynı eşik).")
         self.chk_od_desire.setChecked(True)
         f_od.addRow(self.chk_od_desire)
         l_od.addLayout(f_od)
-        l_od.addWidget(ipucu_etiketi("Sapma oranı = ağ mesafesi ÷ kuş uçuşu mesafe; 1,35 ve üstü kopukluk ya da "
+        l_od.addWidget(ipucu_etiketi("Sapma oranı = ağ mesafesi ÷ kuş uçuşu mesafe; 1,5 ve üstü kopukluk ya da "
                                      "engel işaretidir."))
         self.btn_run_od = QPushButton("OD rotalarını üret")
         self.btn_run_od.setToolTip("OD mesafe matrisini, rotaları ve arzu hatlarını üretir.")
@@ -8685,7 +8686,7 @@ class TireNipDockWidget(QDockWidget):
         engel = self._ag_say(matris, "is_barrier", 1)
         kopuk = self._ag_say(matris, "ulasilamaz", 1)
         metin = (f"OD matrisi tamamlandı: {sayi(satir)} çift.\n"
-                 f"Sapma oranı 1,35 ve üstü olan {sayi(engel - kopuk)} çift engel sayıldı "
+                 f"Sapma oranı 1,5 ve üstü olan {sayi(engel - kopuk)} çift engel sayıldı "
                  "(arzu hatlarında kırmızı kesikli).")
         if kopuk:
             metin += f"\n{sayi(kopuk)} çift yol ağı üzerinden ulaşılamaz (ulasilamaz = 1)."

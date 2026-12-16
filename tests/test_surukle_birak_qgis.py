@@ -191,6 +191,38 @@ def run_all(tmp):
         nb.birlesik_dosyayi_duzenle(os.path.join(tmp, "yok.gpkg"), project) is None)
     project.clear()
     nb.baglantilari_coz()
+
+    # 7. Kataloğu silinmiş plan dosyası: sessiz kalmaz, onar penceresini önerir
+    from osgeo import ogr
+    katalogsuz = os.path.join(tmp, "katalogsuz.gpkg")
+    shutil.copyfile(gpkg, katalogsuz)
+    ds = ogr.Open(katalogsuz, 1)
+    for i in range(ds.GetLayerCount() - 1, -1, -1):
+        if ds.GetLayerByIndex(i).GetName() in ("nip_fonksiyon_katalogu", "nip_ust_gruplar", "nip_alt_siniflar"):
+            ds.DeleteLayer(i)
+    ds = None
+    sonuc = nb.birlesik_dosyayi_duzenle(katalogsuz, project)
+    _ok("kataloğu olmayan plan dosyası: uyarı ve 'Veritabanını onar' önerisi",
+        sonuc is not None and "fonksiyon kataloğu yok" in sonuc.get("uyari", "")
+        and "Veritabanını onar" in sonuc["uyari"], str(sonuc))
+
+    # 8. 'Katmanları paketle' ile adı değişmiş tablolar: ipucu metni
+    from qgis.core import QgsCoordinateTransformContext, QgsVectorFileWriter
+    paket = os.path.join(tmp, "paket.gpkg")
+    for i, (tablo, ad) in enumerate((("nip_alan", "Alanlar"), ("nip_cizgi", "Çizgiler"))):
+        lyr = QgsVectorLayer(f"{gpkg}|layername={tablo}", ad, "ogr")
+        sec = QgsVectorFileWriter.SaveVectorOptions()
+        sec.driverName, sec.layerName = "GPKG", ad
+        sec.actionOnExistingFile = (QgsVectorFileWriter.ActionOnExistingFile.CreateOrOverwriteFile if i == 0
+                                    else QgsVectorFileWriter.ActionOnExistingFile.CreateOrOverwriteLayer)
+        QgsVectorFileWriter.writeAsVectorFormatV3(lyr, paket, QgsCoordinateTransformContext(), sec)
+        del lyr
+    ipucu = nb.paket_ipucu(paket, "Alanlar")
+    _ok("paketlenmiş dosya: 'Alanlar' için ipucu, tablo adları ve onar önerisi",
+        ipucu is not None and "'Alanlar'" in ipucu and "Katmanları paketle" in ipucu and "Veritabanını onar" in ipucu,
+        str(ipucu))
+    _ok("ipucu yalnız plan tablosunda: eklentinin kendi dosyası ve var olmayan dosya için yok",
+        nb.paket_ipucu(gpkg, "nip_alan") is None and nb.paket_ipucu(os.path.join(tmp, "yok.gpkg"), "x") is None)
     return all(_RESULTS)
 
 

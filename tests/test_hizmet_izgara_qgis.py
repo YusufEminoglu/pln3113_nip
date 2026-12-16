@@ -254,9 +254,14 @@ def test_irdeleme_bolunmus_ve_disk(tmpdir):
     per = next(k for k in y.katmanlar if "(donatı başına)" in k.name())
     cember = next(k for k in y.katmanlar if "MPYY etki çapı" in k.name())
     bantlar = sorted({f["mesafe_m"] for f in per.getFeatures()})
-    _ok("donatı başına: 2 park x bantlar nesne; etki çapı katmanı 'çokgen' adlı ve poligon tamponu (daire değil)",
-        per.featureCount() == 2 * len(bantlar) and "(çokgen)" in cember.name()
-        and all(f.geometry().area() > 3.1416 * (f["yaricap_m"] ** 2) * 1.05 for f in cember.getFeatures()),
+    # 1.26: etki çapı donatının tek noktalı (klasik) ön cephesinden tam dairedir (alan π r², merkez ön cephe)
+    _ok("donatı başına: 2 park x bantlar nesne; etki çapı katmanı 'daire' adlı, ön cepheden tam daire",
+        per.featureCount() == 2 * len(bantlar) and "(daire)" in cember.name()
+        and all(abs(f.geometry().area() - 3.14159265 * f["yaricap_m"] ** 2) < 0.002 * 3.14159265 * f["yaricap_m"] ** 2
+                for f in cember.getFeatures())
+        and sorted((round(f.geometry().boundingBox().center().x(), 1), round(f.geometry().boundingBox().center().y(), 1))
+                   for f in cember.getFeatures())
+        == sorted((round(t.on_cephe.nokta[0], 1), round(t.on_cephe.nokta[1], 1)) for t in c.tesisler),
         f"{per.featureCount()} {len(bantlar)}")
     halkalar = {f["mesafe_m"]: f.geometry() for f in birlesik.getFeatures()}
     disk, onceki = {}, None

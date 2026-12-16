@@ -576,7 +576,11 @@ def test_resmi(tmpdir):
     ctx = QgsRenderContext()
     r.startRender(ctx, platform.fields())
     ornek = next(platform.getFeatures())
-    anahtar = next(iter(r.legendKeysForFeature(ornek, ctx)))
+    # legendKeysForFeature bir kümedir: nesne üst ve alt kurala birden uyarsa sırası çalıştırmadan çalıştırmaya
+    # değişir (karma tohumu). Her zaman alt (yaprak) kural silinir; üst kural silinince tür başka kuralla çizilir.
+    kurallar = {k.ruleKey(): k for k in [r.rootRule()] + list(r.rootRule().descendants())}
+    anahtar = sorted(r.legendKeysForFeature(ornek, ctx),
+                     key=lambda a: (bool(kurallar[a].children()) if a in kurallar else True, a))[0]
     r.stopRender(ctx)
     for ust in [r.rootRule()] + list(r.rootRule().descendants()):
         for c in list(ust.children()):

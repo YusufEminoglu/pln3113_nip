@@ -342,3 +342,22 @@ def test_rapor_otopark_sayfasi(tmp_path):
     assert degerler["Plandaki otopark alanı"] == 1000 and degerler["Tahmini ihtiyaç"] == 1200
     assert degerler["Araç sahipliği"] == 200.0 and degerler["Kaynak ve not"] == OTOPARK_KAYNAK
     assert "Ek-2 (NİP)" in wb.sheetnames
+
+
+def test_mevzuat_nufusu_ve_deger_durumu():
+    from pln3113_nip.core.plan_bilancosu import (DEGER_ALTINDA, DEGER_GIRILMEDI, DEGER_ICINDE, DEGER_KADEMESIZ,
+                                                 DEGER_USTUNDE, deger_durumu, mevzuat_nufusu)
+    # 2 ha brüt, orta kademe 121-250: 242 - 500 kişi (YogunlukDeger ne olursa olsun)
+    assert mevzuat_nufusu("Orta121-250HA", 20000.0) == (121.0, 250.0, 242.0, 500.0)
+    # seyrek: alt sınır yok (0); çok yüksek: üst sınır yok
+    assert mevzuat_nufusu("Seyrek50HAAltinda", 10000.0) == (0.0, 50.0, 0.0, 50.0)
+    assert mevzuat_nufusu("CokYuksek401HAUstunde", 10000.0) == (401.0, None, 401.0, None)
+    assert mevzuat_nufusu(None, 10000.0) == (None, None, None, None)
+    assert deger_durumu("Orta121-250HA", 200) == DEGER_ICINDE
+    assert deger_durumu("Orta121-250HA", "121") == DEGER_ICINDE
+    assert deger_durumu("Orta121-250HA", 100) == DEGER_ALTINDA
+    assert deger_durumu("Orta121-250HA", 300) == DEGER_USTUNDE
+    assert deger_durumu("CokYuksek401HAUstunde", 900) == DEGER_ICINDE
+    assert deger_durumu("Orta121-250HA", None) == deger_durumu("Orta121-250HA", "") == DEGER_GIRILMEDI
+    assert deger_durumu("Orta121-250HA", 0) == deger_durumu("Orta121-250HA", "x") == DEGER_GIRILMEDI
+    assert deger_durumu(None, 200) == DEGER_KADEMESIZ

@@ -150,6 +150,43 @@ def _kisa(v) -> str:
     return metin.rstrip("0").rstrip(",") if "," in metin else metin
 
 
+def mevzuat_nufusu(kod, brut_m2: float) -> tuple:
+    """Kademenin Ek-1e aralığına göre nüfus, YogunlukDeger'den bağımsız: (alt kişi/ha, üst kişi/ha, alt nüfus,
+    üst nüfus). Seyrek kademenin alt sınırı yoktur (0 sayılır); çok yüksek kademenin üst sınırı yoktur (None).
+    Kademe yoksa hepsi None."""
+    alt, ust = YOGUNLUK_KADEMELERI.get(str(kod) if kod else "", (None, None))
+    if alt is None and ust is None:
+        return None, None, None, None
+    ha = max(0.0, float(brut_m2)) / 1e4
+    alt = 0.0 if alt is None else float(alt)
+    return alt, ust, ha * alt, None if ust is None else ha * float(ust)
+
+
+DEGER_GIRILMEDI = "girilmedi"
+DEGER_ICINDE = "kademe aralığında"
+DEGER_ALTINDA = "kademenin altında"
+DEGER_USTUNDE = "kademenin üstünde"
+DEGER_KADEMESIZ = "kademe yok"
+
+
+def deger_durumu(kod, deger) -> str:
+    """YogunlukDeger'in kademenin Ek-1e aralığına göre durumu (aralık dışı değer hesapta yine kullanılır, karar K8)."""
+    try:
+        d = float(deger) if deger not in (None, "") else None
+    except (TypeError, ValueError):
+        d = None
+    if d is None or d <= 0:
+        return DEGER_GIRILMEDI
+    alt, ust = YOGUNLUK_KADEMELERI.get(str(kod) if kod else "", (None, None))
+    if alt is None and ust is None:
+        return DEGER_KADEMESIZ
+    if alt is not None and d < alt:
+        return DEGER_ALTINDA
+    if ust is not None and d > ust:
+        return DEGER_USTUNDE
+    return DEGER_ICINDE
+
+
 def _aralik_disi(d, kod) -> bool:
     alt, ust = YOGUNLUK_KADEMELERI[str(kod)]
     return (alt is not None and d < alt) or (ust is not None and d > ust)

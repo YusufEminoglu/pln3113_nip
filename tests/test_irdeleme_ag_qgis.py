@@ -373,6 +373,12 @@ def test_merkezilik_ve_od(tmpdir):
             bool((od_cok["mesafe"] <= od["mesafe"] + 1e-6).all()) and set(od_cok["rotalar"]) <= set(od["rotalar"]),
             f"{float((od['mesafe'] - od_cok['mesafe']).max()):.1f} m kazanç")
 
+    from pln3113_nip.algorithms.alg_od_matrix import ENGEL_ESIGI, ODCostMatrixAlgorithm
+    alg = ODCostMatrixAlgorithm()
+    alg.initAlgorithm()
+    _ok("Ağ sayfası OD engel eşiği = İrdeleme dolambaç eşiği (1,5), Processing varsayılanı da",
+        ENGEL_ESIGI == ir.DOLAMBAC_ESIGI == 1.5
+        and alg.parameterDefinition(alg.BARRIER_RATIO).defaultValue() == 1.5)
     o = ir.calistir("od")
     rota_k = next(k for k in o.katmanlar if "OD rotaları" in k.name())
     konut_k = next(k for k in o.katmanlar if "OD:" in k.name())

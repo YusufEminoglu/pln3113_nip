@@ -307,19 +307,22 @@ def style_space_syntax(layer: QgsVectorLayer, field_name: str = "NACH_800") -> N
                "En yüksek (omurga)"))
 
 
-def style_detour_barrier(layer: QgsVectorLayer) -> None:
-    """Detour ratio > 1.35 olan bariyerli arzu hatlarını vurgular.
+def style_detour_barrier(layer: QgsVectorLayer, esik: float | None = None) -> None:
+    """Sapma oranı ``esik`` (varsayılan alg_od_matrix.ENGEL_ESIGI) ve üstü olan bariyerli arzu hatlarını vurgular.
 
     v1.15: OD çıktısında ``durum`` sütunu varsa onunla çizilir: doğrudan erişim, engel, ağ üzerinden
     ulaşılamaz ve kesme sınırı ötesi (engel sayılmaz, gri) ayrı renklerdir."""
     if not layer or not layer.isValid():
         return
+    from ..algorithms.alg_od_matrix import ENGEL_ESIGI
+    from .arayuz import sayi
+    esik_metni = sayi(ENGEL_ESIGI if esik is None else float(esik), 2)
     if layer.fields().indexOf("durum") >= 0:
         from ..algorithms.alg_od_matrix import (DURUM_DOGRUDAN, DURUM_ENGEL, DURUM_ESIK_OTESI,
                                                 DURUM_ULASILAMAZ)
         categories = [
             QgsRendererCategory(DURUM_ENGEL, QgsLineSymbol.createSimple(
-                {"line_color": "#dc2626", "line_width": "0.75", "line_style": "dash"}), "Engel (sapma oranı 1,35 ve üstü)"),
+                {"line_color": "#dc2626", "line_width": "0.75", "line_style": "dash"}), f"Engel (sapma oranı {esik_metni} ve üstü)"),
             QgsRendererCategory(DURUM_ULASILAMAZ, QgsLineSymbol.createSimple(
                 {"line_color": "#7f1d1d", "line_width": "0.60", "line_style": "dot"}), "Ağ üzerinden ulaşılamaz"),
             QgsRendererCategory(DURUM_DOGRUDAN, QgsLineSymbol.createSimple(
@@ -334,12 +337,12 @@ def style_detour_barrier(layer: QgsVectorLayer) -> None:
         QgsRendererCategory(
             "1",
             QgsLineSymbol.createSimple({"line_color": "#dc2626", "line_width": "0.75", "line_style": "dash"}),
-            "Bariyerli Hat (Detour > 1.35)"
+            f"Bariyerli hat (sapma oranı {esik_metni} ve üstü)"
         ),
         QgsRendererCategory(
             "0",
             QgsLineSymbol.createSimple({"line_color": "#10b981", "line_width": "0.35", "line_style": "solid"}),
-            "Doğrudan Erişim (Detour <= 1.35)"
+            f"Doğrudan erişim (sapma oranı {esik_metni} altı)"
         ),
     ]
     layer.setRenderer(QgsCategorizedSymbolRenderer("is_barrier", categories))

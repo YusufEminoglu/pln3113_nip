@@ -593,6 +593,32 @@ def test_ada_kunyesi(tmpdir):
     _ok("künye: en yakın toplanma alanı (parklar dahil): K1 -> A 120 m, K2 -> P 170 m; donatıda boş",
         _yakin(k1["toplanma_m"], 120.0, 1.0) and _yakin(k2["toplanma_m"], 170.0, 1.0) and _bos(p["toplanma_m"]),
         f"{k1['toplanma_m']} {k2['toplanma_m']}")
+    _ok("künye: YogunlukDeger girilse de mevzuat aralığı: K1 (200, orta 121-250) aralıkta, mevzuat nüfusu brüt x "
+        "121 ile brüt x 250; K2 boş: girilmedi",
+        k1["deger_durumu"] == "kademe aralığında" and _yakin(k1["mevzuat_alt_nufus"], k1["brut_m2"] * 121.0 / 1e4, 0.2)
+        and _yakin(k1["mevzuat_ust_nufus"], k1["brut_m2"] * 250.0 / 1e4, 0.2) and k2["deger_durumu"] == "girilmedi"
+        and _yakin(k2["mevzuat_ust_nufus"], k2["ust_nufus"], 0.2),
+        f"{k1['deger_durumu']} {k1['mevzuat_alt_nufus']} {k1['mevzuat_ust_nufus']} {k2['deger_durumu']}")
+    aks = _katman(s, "yol parçasına yüklenen emisyon")
+    _ok("künye: kişi başı yeşil (Kişi başı erişilebilir yeşil ile aynı) ve emisyonun ön cephe yol parçasına yüklenmesi",
+        k1["kisi_basi_yesil_m2"] is not None and _yakin(
+            k1["kisi_basi_yesil_m2"], next(f["kisi_basi_m2"] for f in ir.calistir("yesil_kisibasi").katmanlar[0]
+                                           .getFeatures() if _yakin(f["nufus"], k1["ust_nufus"], 0.2)), 0.01)
+        and aks is not None and _yakin(sum(f["co2_kg_gun"] for f in aks.getFeatures()),
+                                       sum(f["co2_kg_gun"] for f in k.getFeatures() if f["arac_yolculuk"] > 0), 0.1),
+        f"{k1['kisi_basi_yesil_m2']} {aks.featureCount() if aks else None}")
+    ko = ir.calistir("konut")
+    oz_ko = _ozet(ko)
+    kk = {f["ada_no"] if f["ada_no"] else f["fonksiyon"]: f for f in ko.katmanlar[0].getFeatures()}
+    k1k = next(f for f in ko.katmanlar[0].getFeatures() if _yakin(f["yogunluk_deger"] or 0, 200.0, 1e-6))
+    _ok("konut yoğunluğu: hesap nüfusu YogunlukDeger'le, yanında mevzuat alt-üst nüfusu ve değer durumu; özet satırı",
+        _yakin(k1k["alt_nufus"], k1k["ust_nufus"], 0.1) and k1k["mevzuat_alt_nufus"] < k1k["alt_nufus"]
+        < k1k["mevzuat_ust_nufus"] and k1k["deger_durumu"] == "kademe aralığında"
+        and _yakin(k1k["mevzuat_alt_ha"], 121.0, 1e-6) and _yakin(k1k["mevzuat_ust_ha"], 250.0, 1e-6)
+        and oz_ko["YogunlukDeger kademe aralığı dışında"] == "0 ada"
+        and "Mevzuat aralığına göre nüfus (MPYY Ek-1e kademe sınırları)" in oz_ko
+        and ko.tablo_basliklari[14].startswith("Mevzuat alt") and len(ko.tablo[0]) == len(ko.tablo_basliklari),
+        f"{k1k['alt_nufus']} {k1k['mevzuat_alt_nufus']} {k1k['mevzuat_ust_nufus']} {oz_ko} {len(kk)}")
     kat = ak.KUNYE_VARSAYILANLARI
     _ok("künye: CO2 = araç yolculuğu x 10 km x 182 g/km; su = nüfus x 120 l; okul çağı = nüfus x paylar toplamı",
         _yakin(k1["co2_kg_gun"], k1["arac_yolculuk"] * 10.0 * 0.182, 0.02)

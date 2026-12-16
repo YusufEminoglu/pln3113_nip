@@ -4,7 +4,7 @@
 PLN3113 - Tire NİP Analiz Stüdyosu
 
 Konut mahalleleri (orijin) ile MİA, sanayi ve hastane/otogar (destinasyon) ilişkisi.
-Metrik: Detour Ratio (Ağ Mesafesi / Kuş Uçuşu). 1.35 üzeri akslarda engel (barrier) analizi.
+Metrik: Detour Ratio (Ağ Mesafesi / Kuş Uçuşu). ENGEL_ESIGI (1,5) ve üstü çiftlerde engel (barrier) analizi.
 """
 from __future__ import annotations
 
@@ -51,6 +51,12 @@ DURUM_ULASILAMAZ = "Ulaşılamaz"
 DURUM_ESIK_OTESI = "Eşik ötesi"
 
 
+# Engel eşiği (sapma oranı = ağ mesafesi / kuş uçuşu): güzergâh doğrusallığı çalışmalarında 1,5'e kadar kabul
+# edilebilir (Hess, Moudon ve Matlick 1997; Dill 2004). İrdeleme OD matrisinin "dolambaçlı" eşiğiyle aynıdır
+# (core/irdeleme.DOLAMBAC_ESIGI); 1.26.2'ye kadar Ağ sayfasında 1,35 idi ve düzenli ızgarada köşegen çiftlerin
+# yaklaşık yarısını engel sayıyordu.
+ENGEL_ESIGI = 1.5
+
 class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
     NETWORK = "NETWORK"
     ORIGINS = "ORIGINS"
@@ -79,8 +85,9 @@ class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
             "uçuşu arzu hatları ve en kısa ağ rotaları üretir.\n\n"
             "- Başlangıç noktaları: konut mahalleleri, ada ağırlık merkezleri ya da nüfus yoğunluk odakları.\n"
             "- Hedef noktaları: MİA (merkezi iş alanı), sanayi, hastane, terminal ve otogar.\n"
-            "- Sapma oranı = ağ mesafesi / kuş uçuşu mesafe; 1,35 ve üstü çiftler kritik engel sayılır "
-            "(demiryolu, dere ya da topoğrafik kopuklukları gösterir).\n\n"
+            "- Sapma oranı = ağ mesafesi / kuş uçuşu mesafe; varsayılan olarak 1,5 ve üstü çiftler engel sayılır "
+            "(demiryolu, dere ya da topoğrafik kopuklukları gösterir; Hess ve ark. 1997, Dill 2004; İrdeleme OD "
+            "matrisiyle aynı eşik).\n\n"
             "Maliyet alanı boşsa yol uzunluğu (m) kullanılır; hazır cost_fwd/cost_rev sütunları "
             "kendiliğinden kullanılmaz, geometriyle uyuşmuyorlarsa uyarılır. Tek yön sütunu (dir_code: 1 "
             "çizim yönünde, -1 ters yönde tek yön) taşıt ağı olarak uygulanır; yaya OD'si için dir_code'suz "
@@ -154,9 +161,9 @@ class ODCostMatrixAlgorithm(PlanXBaseAlgorithm):
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.BARRIER_RATIO,
-                "Engel eşiği: sapma oranı (varsayılan 1,35)",
+                "Engel eşiği: sapma oranı (varsayılan 1,5)",
                 QgsProcessingParameterNumber.Type.Double,
-                1.35,
+                ENGEL_ESIGI,
                 minValue=1.0,
                 maxValue=5.0
             )

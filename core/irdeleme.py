@@ -59,6 +59,7 @@ Space Syntax 3(2), 155-193.
 """
 from __future__ import annotations
 
+import contextlib
 import math
 import time
 from dataclasses import dataclass, field
@@ -1324,7 +1325,7 @@ def _kademe_etiketi(k) -> str:
 
 
 def _konut(c: _Baglam) -> IrdelemeSonucu:
-    from .plan_bilancosu import kademe_araligi
+    from .plan_bilancosu import DEGER_ALTINDA, DEGER_USTUNDE, deger_durumu, kademe_araligi, mevzuat_nufusu
     sonuc = IrdelemeSonucu("konut", _BASLIK["konut"])
     konutlar = c.konutlar
     if not konutlar:
@@ -1332,11 +1333,14 @@ def _konut(c: _Baglam) -> IrdelemeSonucu:
     sonuc.uyarilar += list(c.bilanco.uyarilar)
     kolon = [("ada_no", "s"), ("fonksiyon", "s"), ("tur", "s"), ("kademe", "s"), ("kademe_araligi", "s"),
              ("yogunluk_deger", "d"), ("alan_ha", "d"), ("konut_alani_ha", "d"), ("brut_alan_ha", "d"),
-             ("brut_yogunluk", "d"), ("net_yogunluk", "d"), ("alt_nufus", "d"), ("ust_nufus", "d")]
+             ("brut_yogunluk", "d"), ("net_yogunluk", "d"), ("alt_nufus", "d"), ("ust_nufus", "d"),
+             ("deger_durumu", "s"), ("mevzuat_alt_ha", "d"), ("mevzuat_ust_ha", "d"), ("mevzuat_alt_nufus", "d"),
+             ("mevzuat_ust_nufus", "d")]
     katman = _bellek_katmani("MultiPolygon", "Konut yoğunluğu", c.krs, kolon)
     satirlar, tablo = [], []
     kademe_ozeti = {}
-    toplam = {"alan": 0.0, "konut": 0.0, "brut": 0.0, "alt": 0.0, "ust": 0.0}
+    toplam = {"alan": 0.0, "konut": 0.0, "brut": 0.0, "alt": 0.0, "ust": 0.0, "m_alt": 0.0, "m_ust": 0.0}
+    m_ust_sinirsiz, disarida = [], []
     for k in konutlar:
         b = k.k
         brut_ha, konut_ha = b.brut_m2 / 1e4, b.konut_alani_m2 / 1e4
@@ -1344,12 +1348,24 @@ def _konut(c: _Baglam) -> IrdelemeSonucu:
         net_y = b.ust_nufus / konut_ha if konut_ha > 0 else 0.0
         kad = _kademe_etiketi(b)
         tur = "Karma konut" if b.karma else "Konut"
+        m_alt_ha, m_ust_ha, m_alt, m_ust = mevzuat_nufusu(b.kod, b.brut_m2)
+        durum = deger_durumu(b.kod, b.deger)
+        if durum in (DEGER_ALTINDA, DEGER_USTUNDE):
+            disarida.append(k.ada_no or f"#{k.anahtar[1]}")
         satir = [k.ada_no, k.fonksiyon, tur, kad, kademe_araligi(b.kod) or None,
                  None if b.deger in (None, "") else float(b.deger), round(b.alan_m2 / 1e4, 3), round(konut_ha, 3),
-                 round(brut_ha, 3), round(brut_y, 1), round(net_y, 1), round(b.alt_nufus, 1), round(b.ust_nufus, 1)]
+                 round(brut_ha, 3), round(brut_y, 1), round(net_y, 1), round(b.alt_nufus, 1), round(b.ust_nufus, 1),
+                 durum, m_alt_ha, m_ust_ha, None if m_alt is None else round(m_alt, 1),
+                 None if m_ust is None else round(m_ust, 1)]
         satirlar.append((_geo(k.geom), satir))
-        tablo.append([k.ada_no or "", k.fonksiyon, tur, kad, satir[4], satir[5], satir[6], satir[7], satir[8],
-                      satir[9], satir[10], round(b.alt_nufus), round(b.ust_nufus)])
+        tablo.append([k.ada_no or "", k.fonksiyon, tur, kad, satir[4], satir[5], durum, satir[6], satir[7], satir[8],
+                      satir[9], satir[10], round(b.alt_nufus), round(b.ust_nufus),
+                      None if m_alt is None else round(m_alt), None if m_ust is None else round(m_ust)])
+        toplam["m_alt"] += m_alt or 0.0
+        if m_ust is None and m_alt is not None:
+            m_ust_sinirsiz.append(k.ada_no or f"#{k.anahtar[1]}")
+        else:
+            toplam["m_ust"] += m_ust or 0.0
         o = kademe_ozeti.setdefault(kad, [0, 0.0, 0.0])
         o[0] += 1
         o[1] += konut_ha
@@ -1372,10 +1388,12 @@ def _konut(c: _Baglam) -> IrdelemeSonucu:
     ])
     _etiketle(katman, "coalesce(\"ada_no\", '') || ' / ' || to_string(round(\"ust_nufus\"))")
     sonuc.katmanlar = [katman]
-    sonuc.tablo_basliklari = ["Ada no", "Fonksiyon", "Tür", "Kademe", "Kademe aralığı", "YogunlukDeger (kişi/ha)",
-                              "Ada alanı (ha)", "Konut alanı (ha)", "Brüt alan (ha)", "Brüt yoğunluk (kişi/ha)",
-                              "Net yoğunluk (kişi/ha)", "Alt nüfus", "Üst nüfus"]
-    sonuc.tablo = sorted(tablo, key=lambda r: -r[-1])
+    sonuc.tablo_basliklari = ["Ada no", "Fonksiyon", "Tür", "Kademe", "Kademe aralığı (MPYY Ek-1e)",
+                              "YogunlukDeger (kişi/ha)", "YogunlukDeger durumu", "Ada alanı (ha)", "Konut alanı (ha)",
+                              "Brüt alan (ha)", "Brüt yoğunluk (kişi/ha)", "Net yoğunluk (kişi/ha)",
+                              "Alt nüfus (hesap)", "Üst nüfus (hesap)", "Mevzuat alt nüfus (kademe sınırı)",
+                              "Mevzuat üst nüfus (kademe sınırı)"]
+    sonuc.tablo = sorted(tablo, key=lambda r: -r[13])
     sonuc.ozet = [
         ("Konut ve karma adası", _s(len(konutlar))),
         ("Konut alanı", f"{_s(toplam['konut'], 1)} ha"),
@@ -1384,6 +1402,11 @@ def _konut(c: _Baglam) -> IrdelemeSonucu:
         ("Alt nüfus", _s(toplam["alt"])),
         ("Brüt yoğunluk (planın ortalaması)", f"{_s(toplam['ust'] / toplam['brut'] if toplam['brut'] else 0)} kişi/ha"),
         ("Net yoğunluk (planın ortalaması)", f"{_s(toplam['ust'] / toplam['konut'] if toplam['konut'] else 0)} kişi/ha"),
+        ("Mevzuat aralığına göre nüfus (MPYY Ek-1e kademe sınırları)",
+         f"{_s(toplam['m_alt'])} - {_s(toplam['m_ust'])}" + (" ve üstü (üst sınırı olmayan kademe)" if m_ust_sinirsiz
+                                                            else "")),
+        ("YogunlukDeger kademe aralığı dışında", f"{_s(len(disarida))} ada" + (f" ({', '.join(disarida[:10])})"
+                                                                               if disarida else "")),
     ]
     for ad, _r in _KADEME_RENKLERI:
         if ad in kademe_ozeti:
@@ -1464,7 +1487,8 @@ def _ada_kunyesi(c: _Baglam) -> IrdelemeSonucu:
     from .mpyy_road import _alt
     from .nip_calculator import ada_dop_sinifi, ada_istihdam, ada_yolculuk
     from .nip_workspace import MPYY_TYPE_PROPERTY
-    from .plan_bilancosu import _olcer, kademe_araligi, otopark_ayarlari, yerel_donati_mi
+    from .plan_bilancosu import (_olcer, deger_durumu, kademe_araligi, mevzuat_nufusu, otopark_ayarlari,
+                                 yerel_donati_mi)
     from .tire_constants import OKUL_CAGI_PAYLARI, resolve_nip_density
 
     sonuc = IrdelemeSonucu("ada_kunyesi", _BASLIK["ada_kunyesi"])
@@ -1492,6 +1516,24 @@ def _ada_kunyesi(c: _Baglam) -> IrdelemeSonucu:
                 d = float(m[:, i].min()) if k.erisim else math.inf
                 if math.isfinite(d):
                     toplanma[k.anahtar] = d
+    # kişi başı erişilebilir yeşil: "Kişi başı erişilebilir yeşil" irdelemesinin değeri (katman konut sırasıyla)
+    yesil_kb = {}
+    if konut_i:
+        try:
+            ys = _yesil_kisibasi(c)
+            for k_, f_ in zip(c.konutlar, sorted(ys.katmanlar[0].getFeatures(), key=lambda f: f.id())):
+                yesil_kb[k_.anahtar] = f_["kisi_basi_m2"]
+        except IrdelemeHatasi as hata:
+            sonuc.uyarilar.append(f"Kişi başı yeşil hesaplanamadı: {hata}")
+    # ön cephe yol parçası (emisyonun yükleneceği aks): ağa bağlanan adalar
+    on_cephe = {}
+    with contextlib.suppress(IrdelemeHatasi, ValueError):
+        _ = c.ag
+        for liste in (c.konutlar, c.tesisler, c.ticaret, c.afet):
+            for a_ in liste:
+                if a_.on_cephe is not None:
+                    on_cephe.setdefault(a_.anahtar, a_.on_cephe)
+    aks_yuk = {}   # kenar -> [CO2 kg, araç yolculuğu, ada sayısı]
     meri, meri_u = _kiyas_nufuslari(c, "meri")
     fiziki, fiziki_u = _kiyas_nufuslari(c, "fiziki")
     for u in (meri_u, fiziki_u):
@@ -1500,12 +1542,13 @@ def _ada_kunyesi(c: _Baglam) -> IrdelemeSonucu:
 
     kolon = [("ada_no", "s"), ("fonksiyon", "s"), ("mpyy_tur", "s"), ("alan_m2", "d"), ("kademe", "s"),
              ("yogunluk", "d"), ("yogunluk_kaynagi", "s"), ("nufus", "d"), ("alt_nufus", "d"), ("ust_nufus", "d"),
-             ("istihdam", "i"), ("arac_yolculuk", "d"), ("yaya_yolculuk", "d"), ("dop_sinifi", "s"), ("dop_girer", "s"),
+             ("deger_durumu", "s"), ("mevzuat_alt_nufus", "d"), ("mevzuat_ust_nufus", "d"), ("istihdam", "i"), ("arac_yolculuk", "d"), ("yaya_yolculuk", "d"), ("dop_sinifi", "s"), ("dop_girer", "s"),
              ("brut_bileseni", "s"), ("brut_m2", "d"), ("donati_payi_m2", "d"), ("yol_payi_m2", "d"),
              ("meri_nufus", "d"), ("artis_meri", "d"), ("fiziki_nufus", "d"), ("artis_fiziki", "d"),
              ("okul_cagi", "d"), ("su_m3_gun", "d"), ("atiksu_m3_gun", "d"), ("kati_atik_kg_gun", "d"),
              ("otomobil", "d"), ("genel_otopark_m2", "d"), ("tasit_km_gun", "d"), ("co2_kg_gun", "d"),
-             ("nox_kg_gun", "d"), ("pm_kg_gun", "d"), ("toplanma_m", "d"), ("kaynak_fid", "i")]
+             ("nox_kg_gun", "d"), ("pm_kg_gun", "d"), ("toplanma_m", "d"), ("kisi_basi_yesil_m2", "d"),
+             ("kaynak_fid", "i")]
     katman = _bellek_katmani("MultiPolygon", "Ada künyesi", c.krs, kolon)
     satirlar, tablo = [], []
     t = dict.fromkeys(("alan", "nufus", "ust", "istihdam", "arac", "yaya", "dop_m2", "meri", "fiziki", "okul",
@@ -1539,7 +1582,7 @@ def _ada_kunyesi(c: _Baglam) -> IrdelemeSonucu:
             dop_girer = ak.dop_girer_mi(dop_durumu, dop_turu)
             kavsak = i_kavsak >= 0 and not _tr_bos(f.attribute(i_kavsak))
             k = konut_k.get(anahtar)
-            nufus = alt_n = ust_n = brut = d_pay = y_pay = None
+            nufus = alt_n = ust_n = brut = d_pay = y_pay = m_alt = m_ust = durum = None
             kademe = yog = kaynak = None
             if k is not None:
                 gecerli = _pozitif_mi(k.deger) and abs(k.alt - k.ust) < 1e-9
@@ -1549,6 +1592,8 @@ def _ada_kunyesi(c: _Baglam) -> IrdelemeSonucu:
                 yog = float(k.ust) if gecerli else (k.alt + k.ust) / 2.0
                 kademe = _kademe_etiketi(k) + (f" ({kademe_araligi(k.kod)})" if kademe_araligi(k.kod) else "")
                 alt_n, ust_n, brut = k.alt_nufus, k.ust_nufus, k.brut_m2
+                _a, _u, m_alt, m_ust = mevzuat_nufusu(k.kod, k.brut_m2)
+                durum = deger_durumu(k.kod, k.deger)
                 d_pay, y_pay = ak.kendi_paylari(k.brut_m2, k.konut_alani_m2, b.donati_m2, b.ic_yol_m2)
                 bilesen = ak.BRUT_KARMA if k.karma else ak.BRUT_KONUT
             elif kavsak:
@@ -1566,10 +1611,19 @@ def _ada_kunyesi(c: _Baglam) -> IrdelemeSonucu:
             oto, _genel_arac, oto_m2 = ak.otopark(n0, otopark_ayar)
             km, co2, nox, pm = ak.emisyon(arac, katsayi)
             top_m = toplanma.get(anahtar)
+            yesil_m = yesil_kb.get(anahtar)
+            oc = on_cephe.get(anahtar)
+            if oc is not None and arac > 0:
+                y = aks_yuk.setdefault(int(oc.kenar), [0.0, 0.0, 0])
+                y[0] += co2
+                y[1] += arac
+                y[2] += 1
             satir = [no, fonksiyon or "FONKSİYONU SEÇİLMEMİŞ", tur, round(alan, 1), kademe,
                      None if yog is None else round(yog, 1), kaynak,
                      None if nufus is None else round(nufus, 1), None if alt_n is None else round(alt_n, 1),
-                     None if ust_n is None else round(ust_n, 1), int(istihdam), round(arac, 1), round(yaya, 1),
+                     None if ust_n is None else round(ust_n, 1), durum,
+                     None if m_alt is None else round(m_alt, 1), None if m_ust is None else round(m_ust, 1),
+                     int(istihdam), round(arac, 1), round(yaya, 1),
                      ak.dop_sinifi_adi(dop_turu, taninmadi), "evet" if dop_girer else "hayır", bilesen,
                      None if brut is None else round(brut, 1), None if d_pay is None else round(d_pay, 1),
                      None if y_pay is None else round(y_pay, 1),
@@ -1579,7 +1633,8 @@ def _ada_kunyesi(c: _Baglam) -> IrdelemeSonucu:
                      None if fiz_n is None else round(ust0 - fiz_n, 1),
                      round(okul, 1), round(su, 2), round(atiksu, 2), round(atik, 1), round(oto, 1), round(oto_m2, 1),
                      round(km, 1), round(co2, 2), round(nox, 4), round(pm, 5),
-                     None if top_m is None else round(top_m, 1), f.id()]
+                     None if top_m is None else round(top_m, 1), None if yesil_m is None else round(yesil_m, 2),
+                     f.id()]
             satirlar.append((_geo(g), satir))
             tablo.append(satir[:2] + satir[4:-1])
             t["alan"] += alan
@@ -1629,14 +1684,29 @@ def _ada_kunyesi(c: _Baglam) -> IrdelemeSonucu:
     _stiller(katman, stiller)
     _etiketle(katman, "coalesce(\"ada_no\", '')", 7.0)
     sonuc.katmanlar = [katman]
+    if aks_yuk:
+        from qgis.core import QgsGeometry, QgsPointXY
+        aks_k = _bellek_katmani("LineString", "Ada künyesi: yol parçasına yüklenen emisyon", c.krs,
+                                [("kenar", "i"), ("co2_kg_gun", "d"), ("arac_yolculuk", "d"), ("ada_sayisi", "i")])
+        parcalar = c.ag.parcalar
+        aks_sat = [(QgsGeometry.fromPolylineXY([QgsPointXY(float(x), float(y_)) for x, y_ in parcalar[e]]),
+                    [e, round(v[0], 2), round(v[1], 1), v[2]]) for e, v in sorted(aks_yuk.items())]
+        _doldur(aks_k, aks_sat)
+        _aralikli(aks_k, "co2_kg_gun", _nicel_araliklar([v[1][1] for v in aks_sat], 5, sicak, 1, "kg"), "line", 1.2,
+                  255)
+        sonuc.katmanlar.append(aks_k)
+        sonuc.uyarilar.append("Emisyonun yol parçasına yüklenmesi varsayımdır: her adanın araç yolculuğu ve CO2'si "
+                              "ön cephesinin bağlandığı yol parçasına yazılır (yolculuğun geri kalan güzergâhı "
+                              "dağıtılmaz).")
     basliklar = ["Ada no", "Fonksiyon", "Kademe", "Yoğunluk (kişi/ha)", "Yoğunluk kaynağı", "Nüfus (YogunlukDeger)",
-                 "Alt nüfus", "Üst nüfus", "İstihdam", "Araç yolculuğu (/gün)", "Yaya yolculuğu (/gün)", "DOP sınıfı",
+                 "Alt nüfus", "Üst nüfus", "YogunlukDeger durumu", "Mevzuat alt nüfus (kademe sınırı)",
+                 "Mevzuat üst nüfus (kademe sınırı)", "İstihdam", "Araç yolculuğu (/gün)", "Yaya yolculuğu (/gün)", "DOP sınıfı",
                  "DOP'a girer mi", "Brüt yapı bileşeni", "Brüt yapı alanı (m²)", "Donatı payı (m²)",
                  "İç yol payı (m²)", "Meri plan nüfusu (alan ağırlıklı)", "Artış (meri plana göre)",
                  "Fiziki mevcut nüfus (alan ağırlıklı)", "Artış (fiziki mevcuda göre)", "Okul çağı nüfusu",
                  "Su (m³/gün)", "Atık su (m³/gün)", "Katı atık (kg/gün)", "Tahmini otomobil",
                  "Genel otopark ihtiyacı (m²)", "Taşıt-km (/gün)", "CO2 (kg/gün)", "NOx (kg/gün)", "PM2,5 (kg/gün)",
-                 "En yakın toplanma alanı (m)"]
+                 "En yakın toplanma alanı (m)", "Kişi başı erişilebilir yeşil (m²/kişi)"]
     sonuc.tablo_basliklari = basliklar
     sonuc.tablo = tablo
     sonuc.uyarilar.append(ak.varsayim_metni(katsayi))
@@ -1675,6 +1745,10 @@ def _ada_kunyesi(c: _Baglam) -> IrdelemeSonucu:
         ("Taşıt-km ve CO2 (varsayım)", f"{_s(t['km'])} km / {_s(t['co2'] / 1000.0, 2)} t CO2 günde"),
         ("NOx / PM2,5 (varsayım)", f"{_s(t['nox'], 1)} / {_s(t['pm'], 2)} kg/gün"),
     ]
+    if aks_yuk:
+        en = max(aks_yuk.values(), key=lambda v: v[0])
+        sonuc.ozet.append(("En çok emisyon yüklenen yol parçası (ön cephe, varsayım)",
+                           f"{_s(en[0], 1)} kg CO2/gün ({_s(en[2])} ada)"))
     return sonuc
 
 
@@ -2738,8 +2812,8 @@ def _izokron(c: _Baglam) -> IrdelemeSonucu:
 # ---------------------------------------------------------------------------
 # Güzergâh doğrusallığı (route directness; sapma = ağ mesafesi / kuş uçuşu): Hess, Moudon ve Matlick 1997
 # "Neighborhood Pedestrian Environment" (yaya yolculuklarında doğrusallık oranı); Dill 2004 "Measuring network
-# connectivity for bicycling and walking" (1,5 ve altı kabul edilebilir). Ağ sayfası OD aracının 1,35 değeri
-# yalnız Ağ sayfasında kalır; İrdeleme 1,5 kullanır ve Ayarlar'dan değiştirilir.
+# connectivity for bicycling and walking" (1,5 ve altı kabul edilebilir). Ağ sayfası OD aracının engel eşiği de
+# 1,5'tir (alg_od_matrix.ENGEL_ESIGI; 1.26.2'ye kadar 1,35); İrdeleme'de Ayarlar'dan değiştirilir.
 DOLAMBAC_ESIGI = 1.5
 DOGRUDAN_ESIGI = 1.2
 GUZERGAH_SINIFLARI = ("doğrudan", "kabul edilebilir", "dolambaçlı")
