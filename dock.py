@@ -1956,9 +1956,8 @@ class TireNipDockWidget(QDockWidget):
         satir_pay.addWidget(self.chk_bil_donati)
         satir_pay.addWidget(self.chk_bil_yol)
         satir_pay.addStretch(1)
-        self.btn_otopark_varsayim = QToolButton()
-        self.btn_otopark_varsayim.setText("Otopark varsayımları…")
-        self.btn_otopark_varsayim.setAutoRaise(True)
+        self.btn_otopark_varsayim = QPushButton("Otopark varsayımları…")
+        self.btn_otopark_varsayim.setObjectName("SecondaryButton")
         self.btn_otopark_varsayim.setCursor(_POINTING_HAND)
         self.btn_otopark_varsayim.setToolTip(
             "Genel otopark ihtiyacının tahmini için varsayımlar: araç sahipliği, genel otoparkta karşılanan pay, "
@@ -1966,7 +1965,6 @@ class TireNipDockWidget(QDockWidget):
             "ihtiyacı. Otopark Yönetmeliği bölge ve genel otoparkı ihtiyaca göre plana bırakır, nüfusa bağlı yasal "
             "standart yoktur: sonuç yasal gereklilik değil, tahmindir.")
         self.btn_otopark_varsayim.clicked.connect(self._on_otopark_varsayim)
-        satir_pay.addWidget(self.btn_otopark_varsayim)
         lay_bil.addLayout(satir_pay)
         self.lbl_bilanco = QLabel("Planı çizip Hesapla'ya basın.")
         self.lbl_bilanco.setWordWrap(True)
@@ -2004,6 +2002,7 @@ class TireNipDockWidget(QDockWidget):
         lay_bil.addWidget(self.btn_bilanco)
         lay_bil.addWidget(self.btn_karma_ata)
         lay_bil.addWidget(self.btn_bilanco_rapor)
+        lay_bil.addWidget(self.btn_otopark_varsayim)
         lay_bil.addWidget(self.btn_erisim)
 
         # Plan ölçeği ve pafta: plan sınırını kaplayan paftalar, her biri PDF ve QGIS düzeni.
