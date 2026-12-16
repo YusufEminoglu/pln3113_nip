@@ -2714,6 +2714,32 @@
                 <li>Aynı adlı bir düzen Düzen Yöneticisi'nde varsa yenisiyle değiştirilir; paftaları yeniden üretmek eski düzenleri çoğaltmaz.</li>
             </ul>
 
+            <h4 id="t-teslim">Plan teslim raporu</h4>
+            <p>
+                <kbd>Plan teslim raporu…</kbd> teslim edilecek raporu tek dosyada toplar. Dosya adını verince iki dosya yazılır: tarayıcıda açılan bir HTML
+                (biçimi, haritası ve tabloları dosyanın içindedir; başka dosya gerekmez, internet bağlantısı gerekmez) ve aynı adla, bölüm başına bir sayfalık
+                bir Excel çalışma kitabı. HTML yazılınca tarayıcıda açılır; Ctrl+P ile A4'e basılır ya da PDF olarak kaydedilir (her bölüm yeni sayfada başlar,
+                tablo başlıkları her sayfada yinelenir).
+            </p>
+            <ol class="step-list">
+                <li>Planı kaydedin; isterseniz önce NİP &amp; DOP, Ek-2 Kıyas ve İrdeleme sayfalarında hesaplayın.</li>
+                <li><kbd>Plan teslim raporu…</kbd> düğmesine basın ve dosya adını verin.</li>
+                <li>Bu oturumda çalıştırılmamış irdelemeler önce çalıştırılır (İptal düğmeli ilerleme penceresi açılır, katmanlar İrdeleme grubuna eklenir).</li>
+            </ol>
+            <p>Raporun bölümleri:</p>
+            <ul class="bullet-list">
+                <li>Künye: plan adı, ölçek, tarih, koordinat sistemi, plan onama sınırının alanı ve görünür katmanlarla çizilmiş plan haritası.</li>
+                <li>Plan bilançosu: kullanım alanları, yüzdeleri ve brüt yapı alanının bileşenleri (yukarıdaki Hesapla ile aynı hesap).</li>
+                <li>Nüfus ve yoğunluk: alt ve üst nüfus; net (konut alanı), brüt (brüt yapı alanı) ve plan geneli yoğunluk; planlama birimi seçiliyse birim bazında.</li>
+                <li>DOP hesabı: NİP &amp; DOP tablosunun satırları, oran ve yüzde 45 yasal tavanla karşılaştırma. NİP &amp; DOP sayfası çalıştırılmadıysa DOP plan veritabanından varsayılan ayarlarla hesaplanır ve rapor bunu yazar.</li>
+                <li>Ek-2 donatı yeterliliği: kategori başına alan, ihtiyaç ve fark (üst nüfusla).</li>
+                <li>Ek-2 Kıyas: Ek-2 Kıyas sayfasında senaryolar hesaplandıysa NİP kademesi kıyası; hesaplanmadıysa "Hesaplanmadı" notu.</li>
+                <li>İrdeleme özetleri: her irdelemenin özet satırları ve uyarıları.</li>
+                <li>Plan denetimi bulguları: plan denetimi ve e-Plan ön denetiminin bulguları, tür ve düzey sayılarıyla. Eklentiye yeni bir denetim eklendiğinde rapora kendiliğinden girer.</li>
+                <li>Varsayımlar: karma alanda konut payı, yoğunluk kademeleri, donatı ve iç yol payı, ilçe projeksiyon nüfusu, yürüme eşikleri, İrdeleme ayarları ve denetim eşikleri.</li>
+            </ul>
+            <p>Sayılar eklentinin kendi hesaplarından gelir; raporu planı değiştirdikten sonra yeniden üretin.</p>
+
             <h4 id="t-surum">Plan sürümleri</h4>
             <p>
                 <kbd>Sürüm kaydet</kbd> planın şimdiki halini, kaydedilmemiş düzenlemeler dahil, plan dosyasının yanına tarih-saatli ayrı bir GeoPackage olarak
