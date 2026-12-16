@@ -367,8 +367,14 @@ class ServiceAreasAlgorithm(PlanXBaseAlgorithm):
             discs = []
             sure = round(float(brk) / (4800.0 / 60.0), 1)
             for i in range(n_fac):
-                disc = (fac_geoms[i].buffer(brk * unit, 64) if fac_geoms is not None
-                        else QgsGeometry.fromPointXY(QgsPointXY(*f_xy[i])).buffer(brk * unit, 64))
+                # çokgen donatıda daire, ön cephe bulucunun tek noktalı (klasik) ön cephesinden (İrdeleme ile aynı);
+                # yola uzak donatıda ada içindeki noktadan
+                if fac_geoms is not None:
+                    merkez = (QgsPointXY(*girisler[i][0].nokta) if girisler[i]
+                              else fac_geoms[i].pointOnSurface().asPoint())
+                else:
+                    merkez = QgsPointXY(*f_xy[i])
+                disc = QgsGeometry.fromPointXY(merkez).buffer(brk * unit, 64)
                 discs.append(disc)
                 circle_area[(labels[i], brk)] = float(disc.area()) * area_scale
                 if per_facility:

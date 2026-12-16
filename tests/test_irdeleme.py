@@ -147,12 +147,13 @@ def test_boyut_uyusmazligi():
 
 def test_tanimlar():
     kodlar = [k for k, *_ in ir.IRDELEMELER]
-    assert len(kodlar) == len(set(kodlar)) == 13
+    assert len(kodlar) == len(set(kodlar)) == 14
     assert set(kodlar) == {"ulasim", "merkezilik", "yesil", "sosyal", "e2sfca", "yesil_kisibasi", "izokron", "od",
-                           "konut", "okul_kapasite", "ticaret", "birim_ek2", "afet"}
+                           "konut", "okul_kapasite", "ticaret", "birim_ek2", "afet", "ada_kunyesi"}
+    assert kodlar.index("ada_kunyesi") == kodlar.index("konut") + 1
     gruplar = {k: g for k, _b, _a, g in ir.IRDELEMELER}
     assert gruplar["merkezilik"] == "Ağ" and gruplar["od"] == "Erişim" and gruplar["izokron"] == "Erişim"
-    assert gruplar["afet"] == "Erişim" and kodlar[-1] == "birim_ek2"
+    assert gruplar["afet"] == "Erişim" and gruplar["ada_kunyesi"] == "Konut" and kodlar[-1] == "birim_ek2"
     assert all(len(t) == 4 and t[3] in {"Ağ", "Erişim", "Konut", "İlişkiler"} for t in ir.IRDELEMELER)
     assert all(t[1] and t[2] for t in ir.IRDELEMELER)
     assert issubclass(ir.IrdelemeHatasi, ValueError) and issubclass(ir.IrdelemeIptal, Exception)
@@ -168,9 +169,27 @@ def test_varsayilan_ayarlar():
     assert birlesik["azalma"] == "gauss" and birlesik["e2sfca_esik_m"]["saglik"] == 750
     assert birlesik["e2sfca_esik_m"]["egitim"] == 500
     assert a["e2sfca_esik_m"]["saglik"] == 500                          # varsayılanlar değişmedi
-    # afet: 500 m ve 1,5 m²/kişi varsayımdır (mevzuatta sabit değer yok); yalnız ayrılmış alanlar sayılır
-    assert a["afet_esik_m"] == 500.0 and a["afet_kisi_basi_m2"] == 1.5 and a["afet_yesil_dahil"] is False
-    assert "JICA" in ir.AFET_KAYNAGI and "Mevzuatta sabit değer yok" in ir.AFET_KAYNAGI
+    # afet: literatür değerleri (mevzuatta sabit değil); parklar varsayılan toplanma, 10 ha ve üstü barınma
+    assert a["afet_esik_m"] == 500.0 and a["afet_kisi_basi_m2"] == 1.5 and a["afet_yesil_toplanma"] is True
+    assert a["afet_barinma_esik_ha"] == 10.0 and a["afet_barinma_kisi_basi_m2"] == 45.0
+    assert a["afet_barinma_mesafe_m"] == 2000.0 and "afet_yesil_dahil" not in a
+    assert "JICA" in ir.AFET_KAYNAGI and "Çınar" in ir.AFET_KAYNAGI
+    assert "Sphere" in ir.BARINMA_KAYNAGI and "MLIT" in ir.BARINMA_KAYNAGI and "Türk mevzuatı değil" in ir.BARINMA_KAYNAGI
+    assert ir.AFET_UYARI_ONEKI.startswith("Mevzuatta sabit değil; literatür")
+    # 1.25 anahtarı afet_yesil_dahil hâlâ okunur; yeni anahtar verilmişse o geçerli
+    assert ir._ayarlari_birlestir({"afet_yesil_dahil": False})["afet_yesil_toplanma"] is False
+    assert "afet_yesil_dahil" not in ir._ayarlari_birlestir({"afet_yesil_dahil": False})
+    assert ir._ayarlari_birlestir({"afet_yesil_dahil": False, "afet_yesil_toplanma": True})["afet_yesil_toplanma"]
+
+
+def test_barinma_alanlari():
+    from types import SimpleNamespace as N
+    adaylar = [N(alt="yesil", alan_m2=120_000.0), N(alt="yesil", alan_m2=99_999.0), N(alt="yesil", alan_m2=100_000.0),
+               N(alt="toplanma", alan_m2=200_000.0), N(alt="barinma", alan_m2=5_000.0)]
+    secilen = ir._barinma_alanlari(adaylar, 10.0)
+    # 10 ha ve üstü park ile ayrılmış barınma alanı (büyüklükten bağımsız); toplanma alanı barınma sayılmaz
+    assert [t.alan_m2 for t in secilen] == [120_000.0, 100_000.0, 5_000.0]
+    assert [t.alan_m2 for t in ir._barinma_alanlari(adaylar, 1.0)] == [120_000.0, 99_999.0, 100_000.0, 5_000.0]
 
 
 def test_guzergah_sinifi_ve_okul_cagi_paylari():

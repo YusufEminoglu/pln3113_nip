@@ -183,7 +183,7 @@ def test_el_hesabi(tmpdir):
         "MPYY etki çapı), İrdeleme ile aynı yapı; ad ön eki yok",
         len(katmanlar) == 7 and all(f"{e} · hizmet alanı (birleşik)" in adlar for e in esas)
         and all(f"{e} · hizmet alanı (donatı başına)" in adlar for e in esas)
-        and all(f"{e} · MPYY etki çapı (çokgen)" in adlar for e in esas)
+        and all(f"{e} · MPYY etki çapı (daire)" in adlar for e in esas)
         and not any(ad.startswith(ir.ONEK) for ad in adlar), str(adlar))
     gizli = {k.name(): bool(k.customProperty(ir.GIZLI_OZELLIK)) for k in katmanlar}
     _ok("birleşik açık, donatı başına ve etki çapı gizli (İrdeleme gibi)",
@@ -335,7 +335,7 @@ def test_hizmet_ayari_ve_pencere(tmpdir):
         _ok("projede 'Donatı erişimi' grubu: erişemeyen adalar + park/eğitim için üçer katman; yalnız birleşik açık",
             len(dugumler) == 7 and gorunur.get("Açık-yeşil alan · hizmet alanı (birleşik)") is True
             and gorunur.get("Açık-yeşil alan · hizmet alanı (donatı başına)") is False
-            and gorunur.get("Açık-yeşil alan · MPYY etki çapı (çokgen)") is False, str(gorunur))
+            and gorunur.get("Açık-yeşil alan · MPYY etki çapı (daire)") is False, str(gorunur))
         yeni = ErisimPenceresi()
         _ok("pencere yeniden açılınca son seçimi hatırlar",
             yeni.cmb_yontem.currentData() == 2 and yeni.spn_tampon.value() == 60.0 and yeni.spn_tasma.value() == 30.0)

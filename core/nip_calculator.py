@@ -377,6 +377,60 @@ KAVSAK_ALANI = "KavsakTuru"  # plan_araclari.KAVSAK_ALANI: kavşak adası iç yo
 ASGARI_TANINAN_PAY = 0.5  # panel ve algoritma: alanın yarısından azı tanınırsa koşu reddedilir
 
 
+def ada_dop_sinifi(fonk_val: str, tur_val=None, dop_rules: dict | None = None) -> tuple:
+    """Bir adanın (DOP durumu, DOP türü, DOP kuralına uymadı mı): kurallar tablosu (``dop_rules``, norm_tr ya da ham
+    ad anahtarlı) varsa onun seçimi, yoksa kullanim_sinifi.dop_turu. NİP & DOP motoru ve İrdeleme ada künyesi
+    aynı işlevi kullanır."""
+    dop_rules = dop_rules or {}
+    dop_rule = (dop_rules.get(norm_tr(fonk_val)) or dop_rules.get(fonk_val)) if fonk_val else None
+    if not fonk_val:
+        # Fonksiyonu seçilmemiş ada ne kamu ne özeldir: DOP kesintisine ve tahsise girmez.
+        return "DOP İÇİ", FONKSIYONSUZ_DOP_TURU, False
+    if dop_rule is not None:
+        if not dop_rule.get("include", True):
+            return "DOP DIŞI", "DOP DIŞI (HARİÇ)", False
+        custom_turu = dop_rule.get("dop_turu")
+        if custom_turu and "HARİÇ" not in custom_turu.upper() and "HARIC" not in norm_tr(custom_turu):
+            return "DOP İÇİ", custom_turu, False
+        varsayilan = kullanim_dop_turu(fonk_val, tur_val)
+        return "DOP İÇİ", varsayilan if varsayilan != "DOP DIŞI (HARİÇ)" else "DOP İÇİ - KAMU (KESİNTİ)", False
+    dop_turu = kullanim_dop_turu(fonk_val, tur_val)
+    return ("DOP DIŞI" if dop_turu == "DOP DIŞI (HARİÇ)" else "DOP İÇİ", dop_turu,
+            dop_taninmadi_mi(fonk_val, tur_val))
+
+
+def ada_istihdam(fonk_str: str, alan_m2: float, kategori: str = "", emp_rules: dict | None = None) -> int:
+    """Adanın tahmini istihdamı: kurallar tablosu (``emp_rules``) ya da varsayılan (get_employment_for_function)."""
+    emp_rules = emp_rules or {}
+    emp_rule = (emp_rules.get(norm_tr(fonk_str)) or emp_rules.get(fonk_str)) if fonk_str else None
+    if emp_rule is not None:
+        if not emp_rule.get("include", True):
+            return 0
+        c_std = emp_rule.get("m2_per_worker")
+        c_eff = emp_rule.get("eff", 1.0)
+        if c_std and c_std > 0:
+            return max(0, int((alan_m2 * c_eff) / c_std))
+    return get_employment_for_function(fonk_str, alan_m2, kategori)
+
+
+def ada_yolculuk(fonk_str: str, alan_m2: float, kategori: str = "", trip_rules: dict | None = None) -> tuple:
+    """Adanın günlük (araç, yaya) yolculuğu: kurallar tablosu (``trip_rules``) ya da varsayılan
+    (get_trips_for_function)."""
+    trip_rules = trip_rules or {}
+    tr_rule = (trip_rules.get(norm_tr(fonk_str)) or trip_rules.get(fonk_str)) if fonk_str else None
+    if tr_rule is None:
+        return get_trips_for_function(fonk_str, alan_m2, kategori)
+    inc_arac = tr_rule.get("include_arac", True)
+    inc_yaya = tr_rule.get("include_yaya", True)
+    r_arac = tr_rule.get("rate_arac")
+    r_yaya = tr_rule.get("rate_yaya")
+    def_arac, def_yaya = get_trips_for_function(fonk_str, alan_m2, kategori)
+    units = alan_m2 / 100.0
+    arac = round(units * r_arac, 1) if (inc_arac and r_arac is not None) else (def_arac if inc_arac else 0.0)
+    yaya = round(units * r_yaya, 1) if (inc_yaya and r_yaya is not None) else (def_yaya if inc_yaya else 0.0)
+    return arac, yaya
+
+
 def _bos(v) -> bool:
     return v is None or (hasattr(v, "isNull") and v.isNull()) or str(v).strip() in ("", "NULL")
 
@@ -623,30 +677,9 @@ class NipCalculatorEngine:
             kategori = resolve_nip_density(fonk_val)[2]
 
             # DOP ve Kamu - Özel Sınıflandırması (Kullanıcı Kuralı veya Varsayılan)
-            fn = norm_tr(fonk_val)
-            dop_rule = dop_rules.get(fn) or dop_rules.get(fonk_val)
-            if not fonk_val:
-                # Fonksiyonu seçilmemiş ada ne kamu ne özeldir: DOP kesintisine ve tahsise girmez.
-                dop_durumu = "DOP İÇİ"
-                dop_turu = FONKSIYONSUZ_DOP_TURU
-            elif dop_rule is not None:
-                inc_dop = dop_rule.get("include", True)
-                if not inc_dop:
-                    dop_durumu = "DOP DIŞI"
-                    dop_turu = "DOP DIŞI (HARİÇ)"
-                else:
-                    dop_durumu = "DOP İÇİ"
-                    custom_turu = dop_rule.get("dop_turu")
-                    if custom_turu and "HARİÇ" not in custom_turu.upper() and "HARIC" not in norm_tr(custom_turu):
-                        dop_turu = custom_turu
-                    else:
-                        varsayilan = kullanim_dop_turu(fonk_val, tur_val)
-                        dop_turu = varsayilan if varsayilan != "DOP DIŞI (HARİÇ)" else "DOP İÇİ - KAMU (KESİNTİ)"
-            else:
-                dop_turu = kullanim_dop_turu(fonk_val, tur_val)
-                dop_durumu = "DOP DIŞI" if dop_turu == "DOP DIŞI (HARİÇ)" else "DOP İÇİ"
-                if fonk_val not in taninmayan_dop and dop_taninmadi_mi(fonk_val, tur_val):
-                    taninmayan_dop.append(fonk_val)
+            dop_durumu, dop_turu, taninmadi = ada_dop_sinifi(fonk_val, tur_val, dop_rules)
+            if taninmadi and fonk_val not in taninmayan_dop:
+                taninmayan_dop.append(fonk_val)
 
             item = {
                 "feat": feat,
@@ -759,37 +792,9 @@ class NipCalculatorEngine:
         for item in parsed_items:
             toplam_plan_alani_ha += item["alan_ha"]
             fonk_str = item["fonk_raw"]
-            fn = norm_tr(fonk_str)
-
-            emp_rule = emp_rules.get(fn) or emp_rules.get(fonk_str)
-            if emp_rule is not None:
-                if not emp_rule.get("include", True):
-                    item["istihdam"] = 0
-                else:
-                    c_std = emp_rule.get("m2_per_worker")
-                    c_eff = emp_rule.get("eff", 1.0)
-                    if c_std and c_std > 0:
-                        item["istihdam"] = max(0, int((item["alan_m2"] * c_eff) / c_std))
-                    else:
-                        item["istihdam"] = get_employment_for_function(fonk_str, item["alan_m2"], item["kategori"])
-            else:
-                item["istihdam"] = get_employment_for_function(fonk_str, item["alan_m2"], item["kategori"])
-
-            tr_rule = trip_rules.get(fn) or trip_rules.get(fonk_str)
-            if tr_rule is not None:
-                inc_arac = tr_rule.get("include_arac", True)
-                inc_yaya = tr_rule.get("include_yaya", True)
-                r_arac = tr_rule.get("rate_arac")
-                r_yaya = tr_rule.get("rate_yaya")
-                def_arac, def_yaya = get_trips_for_function(fonk_str, item["alan_m2"], item["kategori"])
-                units = item["alan_m2"] / 100.0
-
-                item["gunluk_arac"] = round(units * r_arac, 1) if (inc_arac and r_arac is not None) else (def_arac if inc_arac else 0.0)
-                item["gunluk_yaya"] = round(units * r_yaya, 1) if (inc_yaya and r_yaya is not None) else (def_yaya if inc_yaya else 0.0)
-            else:
-                arac, yaya = get_trips_for_function(fonk_str, item["alan_m2"], item["kategori"])
-                item["gunluk_arac"] = arac
-                item["gunluk_yaya"] = yaya
+            item["istihdam"] = ada_istihdam(fonk_str, item["alan_m2"], item["kategori"], emp_rules)
+            item["gunluk_arac"], item["gunluk_yaya"] = ada_yolculuk(fonk_str, item["alan_m2"], item["kategori"],
+                                                                    trip_rules)
 
         adalar_toplam_m2 = toplam_plan_alani_ha * 10000.0
         adalar_toplam_ha = toplam_plan_alani_ha

@@ -181,3 +181,22 @@ def test_html_yaz(tmp_path):
     yol = tr.html_yaz(str(tmp_path / "teslim"), _rapor(), "1.24.0")
     metin = Path(yol).read_text(encoding="utf-8")
     assert yol.endswith(".html") and "v1.24.0" in metin and "&lt;" not in tr.BASLIKLAR["kunye"]
+
+
+def test_afet_varsayim_satirlari():
+    satirlar = {k: (d, kay) for k, d, kay in tr.afet_varsayim_satirlari()}
+    assert satirlar["Afet toplanma yürüme eşiği"][0] == "500 m"
+    assert satirlar["Afet toplanma alanında kişi başı alan"][0] == "1,5 m²/kişi"
+    assert satirlar["Parklar afet toplanma alanı sayılır"][0] == "evet"
+    assert satirlar["Geçici barınma alanı büyüklük eşiği (park)"][0] == "10,0 ha"
+    assert satirlar["Barınma alanında kişi başı alan"][0] == "45,0 m²/kişi"
+    assert satirlar["Barınma alanına ağ mesafesi sınıf sınırı"][0] == "2.000 m"
+    # literatür değerleri kaynağıyla ve "mevzuatta sabit değil" diye yazılır
+    for konu in ("Afet toplanma yürüme eşiği", "Afet toplanma alanında kişi başı alan",
+                 "Geçici barınma alanı büyüklük eşiği (park)", "Barınma alanında kişi başı alan"):
+        assert satirlar[konu][1].startswith("Mevzuatta sabit değil; literatür değeri ("), konu
+    assert "Sphere" in satirlar["Barınma alanında kişi başı alan"][1]
+    # kullanıcı ayarı ve 1.25 anahtarı
+    a = {k: d for k, d, _ in tr.afet_varsayim_satirlari({"afet_barinma_esik_ha": 5.0, "afet_yesil_dahil": False})}
+    assert a["Geçici barınma alanı büyüklük eşiği (park)"] == "5,0 ha" and a["Parklar afet toplanma alanı sayılır"] == "hayır"
+    assert any(k == "Barınma alanında kişi başı alan" for k, *_ in tr.varsayim_satirlari())

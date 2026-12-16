@@ -166,7 +166,7 @@ def topla(c) -> OnKontrol:
     from . import plan_araclari as pa
     from .ek2_kiyas import BELIRSIZ
     from .erisim import _istek, _metrik_mi
-    from .kullanim_sinifi import afet_alani_turu, dop_taninmadi_mi
+    from .kullanim_sinifi import afet_alani_turu, afet_lojistik_mi, dop_taninmadi_mi
     from .mpyy_road import _alt
     c.hazirla()
     ok = OnKontrol()
@@ -198,7 +198,8 @@ def topla(c) -> OnKontrol:
             i_tur = alanlar.indexOf("mpyy_tur")
             tur = f.attribute(i_tur) if i_tur >= 0 else None
             tur = None if pa._bos(tur) else str(tur)
-            if dop_taninmadi_mi(fonksiyon, tur) and afet_alani_turu(fonksiyon, tur) is None:
+            if dop_taninmadi_mi(fonksiyon, tur) and afet_alani_turu(fonksiyon, tur) is None \
+                    and not afet_lojistik_mi(fonksiyon, tur):
                 taninmayan.add(fonksiyon)
         if gecersiz:
             ok.gecersiz[f"Ada katmanı ({alt.name()})"] = gecersiz

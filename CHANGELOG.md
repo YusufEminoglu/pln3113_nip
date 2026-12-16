@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.26.0] - 2026-12-16
+
+### Eklendi
+- **İrdeleme "Ada künyesi" (Konut grubu; `core/irdeleme.py`, yeni `core/ada_kunyesi.py`):** planın bütün adaları için tek satır, katman (adlı stiller), tablo ve Excel. Nüfus brüt yapı alanı x YogunlukDeger (boşsa kademe ortası, uyarıyla), istihdam ve günlük araç/yaya yolculuğu NİP & DOP'un işlevleriyle (kurallar kutusu açıksa onun değerleri), DOP sınıfı ve DOP esas alanına girişi, brüt yapı bileşeni ve konut adasına düşen donatı ve iç yol payı (plan bilançosuyla aynı), Ek-2 Kıyas sekmelerindeki meri plan ve mevcut durum katmanlarına göre alan ağırlıklı nüfus artışı, okul çağı nüfusu, su, atık su, katı atık, tahmini otomobil ve genel otopark, taşıt-km ve CO2/NOx/PM2,5, en yakın toplanma alanına ağ mesafesi. Su, atık, yolculuk uzunluğu ve salım katsayıları literatür değeri, kaynaklarıyla (İller Bankası 2013, TÜİK 2024, JICA ve İBB, EMEP/EEA 2023); Ayarlar'da "Ada künyesi varsayımları" ve teslim raporunun Varsayımlar bölümünde.
+- `nip_calculator.ada_dop_sinifi`, `ada_istihdam`, `ada_yolculuk`: NİP & DOP motorunun ada başına kural uygulaması tek işlevde (motor ve ada künyesi aynı işlevi kullanır); `ek2_kiyas_qgis.katman_nip_hesabi` ada satırlarını da verir.
+
+### Değişti
+- **İrdeleme "Afet toplanma ve barınma alanları" (`core/irdeleme.py`, `core/kullanim_sinifi.py`, `dock.py`):**
+  - Parklar (park, çocuk bahçesi, oyun alanı, rekreasyon, meydan ...) varsayılan olarak toplanma alanıdır; mezarlık, kent ormanı, ağaçlandırma, pasif ve ekolojik yeşil sayılmaz. Ayar "Parkları toplanma alanı say" (eski `afet_yesil_dahil` anahtarı motor ayarında okunur; projede saklanan 1.25 değeri okunmaz).
+  - MPYY "AFET ARAMA KURTARMA HİZMET LOJİSTİK MERKEZLERİ ALANI" artık toplanma alanı sayılmaz: hizmet ve lojistik alanıdır, sayısı yalnız bilgi olarak yazılır.
+  - Yeni: geçici barınma (çadırkent) alanları. Büyüklük eşiğini (varsayılan 10 ha) aşan parklar ve adında BARINMA ya da ÇADIRKENT geçen ayrılmış alanlar. Barınma kapasitesi (alan / 45 m²/kişi), konut nüfusunu karşılama oranı, konut adalarından en yakın barınma alanına ağ mesafesi (nüfus ağırlıklı ortalama ve en büyük), 2 km'den uzak nüfus payı, en yakına atanan nüfusla yük; "Afet geçici barınma alanları" katmanı, konut katmanında `barinma_m` sütunu. Eşiği aşan park yoksa bulgu (en büyük park ve park toplamıyla).
+  - Ölçütler literatürden, kaynağıyla; her çıktıda "Mevzuatta sabit değil; literatür değeri (kaynak)". Toplanma 1,5 m²/kişi brüt (JICA ve İBB 2002, Vol. 2 s. 10-26) ve 500 m (Çınar, Akgün ve Maral 2018, Planlama 28(2); 1.25'teki JICA atfı düzeltildi). Barınma 45 m²/kişi (Sphere Handbook 2018, Shelter std. 2), 10 ha (Japonya MLIT geniş alan tahliye yeri normu; Türk mevzuatı değil), 2 km (NILIM benzetmesi, yalnız bilgi).
+  - İrdeleme Ayarlar'da üç yeni kutu: barınma alanı eşiği (ha), barınma kişi başı (m²/kişi), barınma mesafesi (m); ipuçlarında alternatif değerler ve kaynakları.
+- **Etki çapı tam daire (`core/irdeleme.py`; İrdeleme ve Plan Çiz donatı erişimi):** "MPYY etki çapı" katmanı artık donatı poligonunun tamponu değil, ön cephe bulucunun adaya verdiği tek noktalı (klasik) ön cepheden mevzuat yarıçapında tam dairedir (ada yola uzaksa ada içindeki noktadan). Katman adı "(daire)"; pedshed paydası da aynı daire.
+- **İrdeleme Ayarlar Ağ sayfasının kutularıyla (`dock.py`):** "İzokron" ve "OD matrisi" başlıkları; Ağ sayfasındaki adlarla "Yürüme eşikleri (m)", "İzokron yöntemi", "En kısa yol rotalarını üret", "Arzu hatları ve engeller". Değerler İrdeleme için ayrı saklanır. OD irdelemesine kuş uçuşu arzu hatları katmanı eklendi (`od_rotalar`, `od_arzu_hatlari`). İzokron yöntemi ipucundaki yanlış varsayılan (içbükey zarf) düzeltildi: varsayılan ağ ızgarası.
+- Plan teslim raporunun Varsayımlar bölümünde afet toplanma ve barınma ölçütleri kaynaklarıyla (`core/teslim_raporu.py`, `afet_varsayim_satirlari`).
+- Veri ön kontrolü afet lojistik merkezini tanınmayan ad saymaz.
+
 ## [1.25.0] - 2026-12-16
 
 1.24.0 etiketlendi ama eklenti deposuna yüklenmedi; 1.25.0 onun bütün içeriğini de taşır.

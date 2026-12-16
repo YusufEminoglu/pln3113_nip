@@ -13,10 +13,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from pln3113_nip.core import erisim as er  # noqa: E402
 from pln3113_nip.core import on_kontrol as ok  # noqa: E402
 from pln3113_nip.core.kullanim_sinifi import (  # noqa: E402
-    AFET_LOJISTIK,
+    AFET_BARINMA,
     AFET_TOPLANMA,
     AFET_YESIL,
     afet_alani_turu,
+    afet_lojistik_mi,
     dop_taninmadi_mi,
 )
 
@@ -71,11 +72,22 @@ def test_afet_alani_tanima():
     assert afet_alani_turu("AFET TOPLANMA ALANI") == AFET_TOPLANMA
     assert afet_alani_turu("ACİL DURUM TOPLANMA ALANI") == AFET_TOPLANMA
     assert afet_alani_turu("AFET VE ACİL DURUM TOPLANMA ALANI") == AFET_TOPLANMA
-    assert afet_alani_turu("AFET ARAMA KURTARMA HİZMET LOJİSTİK MERKEZLERİ ALANI") == AFET_LOJISTIK
-    assert afet_alani_turu("Lojistik", "AfetHizmetAlani") == AFET_LOJISTIK
-    # park yalnız ayar açıkken; pasif yeşil, mezarlık, statü ve itfaiye hiç
-    assert afet_alani_turu("PARK VE YEŞİL ALAN") is None
+    # MPYY afet hizmet (arama kurtarma lojistik) alanı toplanma alanı değildir, yalnız bilgi olarak sayılır
+    assert afet_alani_turu("AFET ARAMA KURTARMA HİZMET LOJİSTİK MERKEZLERİ ALANI") is None
+    assert afet_alani_turu("Lojistik", "AfetHizmetAlani") is None
+    assert afet_lojistik_mi("AFET ARAMA KURTARMA HİZMET LOJİSTİK MERKEZLERİ ALANI")
+    assert afet_lojistik_mi("Lojistik", "AfetHizmetAlani")
+    assert not afet_lojistik_mi("AFET TOPLANMA ALANI") and not afet_lojistik_mi("PARK") and not afet_lojistik_mi("")
+    # ayrılmış geçici barınma (çadırkent) alanı
+    assert afet_alani_turu("AFET BARINMA ALANI") == AFET_BARINMA
+    assert afet_alani_turu("AFET ÇADIRKENT ALANI") == AFET_BARINMA
+    assert afet_alani_turu("YAŞLI BARINMA EVİ", "SosyalAlan") is None
+    # park varsayılan toplanma; ayar kapalıyken değil; pasif yeşil, mezarlık, kent ormanı, statü ve itfaiye hiç
+    assert afet_alani_turu("PARK VE YEŞİL ALAN") == AFET_YESIL
+    assert afet_alani_turu("PARK VE YEŞİL ALAN", yesil_dahil=False) is None
     assert afet_alani_turu("PARK VE YEŞİL ALAN", yesil_dahil=True) == AFET_YESIL
+    assert afet_alani_turu("ÇOCUK BAHÇESİ") == AFET_YESIL
+    assert afet_alani_turu("KENT ORMANI") is None and afet_alani_turu("AĞAÇLANDIRILACAK ALAN") is None
     assert afet_alani_turu("MİLLET BAHÇESİ", yesil_dahil=True) == AFET_YESIL
     assert afet_alani_turu("PASİF YEŞİL ALAN", yesil_dahil=True) is None
     assert afet_alani_turu("MEZARLIK ALANI", yesil_dahil=True) is None

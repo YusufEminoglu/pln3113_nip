@@ -18,10 +18,13 @@ El hesabı planı (birleşik şema, test_erisim_qgis ile aynı, koordinatlar X0,
   alanı A x 150..250 ("AFET TOPLANMA ALANI", serbest metin), park P x 600..700 (hepsi y 10..110). Yerel donatı yalnız
   park (1 ha; toplanma alanı Ek-2 donatısı değildir): brüt 1,5 ha, nüfus 300 + 300. Mesafe (konut ön cephesi 10 m +
   yol + girişin yola 10 m'si): K1 -> A 10 + 100 + 10 = 120 m, K2 -> A 10 + 600 + 10 = 620 m (500 m eşiği dışında),
-  K2 -> P 10 + 150 + 10 = 170 m, K1 -> P 570 m. Varsayılan (yalnız ayrılmış alan): erişen nüfus %50, erişemeyen 1 / 2,
-  K1 kişi başı 10.000 / 300 = 33,33 m², kapasite 10.000 / 1,5 = 6.667 kişi, paylaşımlı yük 300 / 6.667 = 0,045.
-  Açık-yeşil dahil: K2 parka erişir: %100, iki alan, her biri 33,33 m²/kişi. Kişi başı ölçüt 40 m²: kapasite 250,
-  yük 300 / 250 = 1,2 (aşırı yüklü), K1 "Alan yetersiz" (33,3 < 40).
+  K2 -> P 10 + 150 + 10 = 170 m, K1 -> P 570 m. Parklar sayılmazsa (yalnız ayrılmış alan): erişen nüfus %50,
+  erişemeyen 1 / 2, K1 kişi başı 10.000 / 300 = 33,33 m², kapasite 10.000 / 1,5 = 6.667 kişi, paylaşımlı yük
+  300 / 6.667 = 0,045. Varsayılan (park da toplanma, 1.26): K2 parka erişir: %100, iki alan, her biri 33,33 m²/kişi.
+  Kişi başı ölçüt 40 m²: kapasite 250, yük 300 / 250 = 1,2 (aşırı yüklü), K1 "Alan yetersiz" (33,3 < 40).
+  Barınma: P 1 ha < 10 ha eşiği -> barınma alanı yok (bulgu). Eşik 0,5 ha: P barınma; kapasite 10.000 / 45 = 222,2
+  kişi, karşılama 222,2 / 600 = %37,0; ağ mesafesi K1 570, K2 170 m, nüfus ağırlıklı ortalama 370, en büyük 570;
+  en yakına atanan 600, yük 2,7. 30 m²/kişi: 333 kişi (%55,6). A lojistik merkezi olursa toplanma sayılmaz.
 
 Çalıştırma (monorepo kökünden, offscreen):
     python-qgis-ltr.bat -m pln3113_nip.tests.test_irdeleme_qgis
@@ -187,9 +190,9 @@ def test_el_hesabi(tmpdir):
     alan, cizgi, fid = _el_plani(tmpdir)
     ok, neden = ir.plan_hazir_mi()
     _ok("plan hazır", ok, neden)
-    _ok("IRDELEMELER: on üç kod (afet yeni, Erişim grubunda), grup adları", [k for k, *_ in ir.IRDELEMELER] ==
+    _ok("IRDELEMELER: on dört kod (ada künyesi Konut grubunda), grup adları", [k for k, *_ in ir.IRDELEMELER] ==
         ["ulasim", "merkezilik", "yesil", "sosyal", "e2sfca", "yesil_kisibasi", "izokron", "od", "afet", "konut",
-         "okul_kapasite", "ticaret", "birim_ek2"]
+         "ada_kunyesi", "okul_kapasite", "ticaret", "birim_ek2"]
         and {g for *_, g in ir.IRDELEMELER} == {"Ağ", "Erişim", "Konut", "İlişkiler"})
     esik = {"e2sfca_esik_m": {"acik_yesil": 800.0}}
 
@@ -365,21 +368,21 @@ def test_el_hesabi(tmpdir):
         _ok("birim yokken birim_ek2 IrdelemeHatasi", False)
     except ir.IrdelemeHatasi as hata:
         _ok("birim yokken birim_ek2 IrdelemeHatasi", "birim" in str(hata).lower(), str(hata))
-    # --- afet (el planında afet alanı yok: bulgu; park dahil edilince K1 ve K2 erişir) --------------------
-    af = ir.calistir("afet")
-    _ok("afet: planda toplanma alanı yok -> hata değil, bulgu; erişen nüfus %0, konut katmanı hepsi Erişemez",
+    # --- afet (el planında ayrılmış afet alanı yok; park varsayılan toplanma: K1 ve K2 erişir) -------------
+    af = ir.calistir("afet", ayarlar={"afet_yesil_toplanma": False})
+    _ok("afet, açık-yeşil sayılmazsa toplanma alanı yok -> hata değil, bulgu; erişen nüfus %0, hepsi Erişemez",
         _ozet(af)["Afet toplanma alanı"] == "yok (bulgu)" and _ozet(af)["Erişen nüfus payı"] == "%0,0"
         and any(u.startswith("Bulgu: planda afet toplanma alanı yok") for u in af.uyarilar)
         and len(af.katmanlar) == 1 and set(_degerler(af.katmanlar[0], "durum")) == {"Erişemez"}, str(_ozet(af)))
-    afy = ir.calistir("afet", ayarlar={"afet_yesil_dahil": True})
-    _ok("afet, açık-yeşil dahil: park toplanma alanı; K1 270 m, K2 370 m erişir, K3 erişemez (%83,3)",
+    afy = ir.calistir("afet")
+    _ok("afet (varsayılan): park toplanma alanı; K1 270 m, K2 370 m erişir, K3 erişemez (%83,3)",
         _ozet(afy)["Erişen nüfus payı"] == "%83,3" and _ozet(afy)["Erişemeyen konut adası"] == "1 / 3"
         and sorted(round(m) for m in _degerler(afy.katmanlar[0], "mesafe_m") if not _bos(m)) == [270, 370],
         str(_ozet(afy)))
 
     hepsi = ir.tumunu_calistir()
-    _ok("tumunu_calistir: on üç sonuç, birim yok için uyarı satırı (boş katman), diğerleri katmanlı",
-        len(hepsi) == 13 and not hepsi[-1].katmanlar and "Çalıştırılamadı" in hepsi[-1].uyarilar[0]
+    _ok("tumunu_calistir: on dört sonuç, birim yok için uyarı satırı (boş katman), diğerleri katmanlı",
+        len(hepsi) == 14 and not hepsi[-1].katmanlar and "Çalıştırılamadı" in hepsi[-1].uyarilar[0]
         and all(s.katmanlar for s in hepsi[:-1]), str([(s.kod, len(s.katmanlar)) for s in hepsi]))
     # Birim yok ama plan onama sınırı var: sınır tek birim sayılır, uyarılır
     from pln3113_nip.core import plan_bilancosu as pbl
@@ -422,14 +425,15 @@ def _afet_plani(tmpdir, ad="afet"):
 def test_afet(tmpdir):
     from pln3113_nip.core import irdeleme as ir
 
-    print("Afet toplanma alanı erişimi: el hesabı")
+    print("Afet toplanma ve barınma alanları: el hesabı")
     _afet_plani(tmpdir)
-    s = ir.calistir("afet")
+    # yalnız ayrılmış alan (1.25 varsayılanı; parklar sayılmaz)
+    s = ir.calistir("afet", ayarlar={"afet_yesil_toplanma": False})
     oz = _ozet(s)
     ada = _katman(s, "Konut adaları afet")
     k1 = _satir(ada, durum="Yeterli")
     k2 = _satir(ada, durum="Erişemez")
-    _ok("afet (varsayılan): bir ayrılmış alan; erişen nüfus %50, erişemeyen 300, 1 / 2 ada",
+    _ok("afet (parklar sayılmaz): bir ayrılmış alan; erişen nüfus %50, erişemeyen 300, 1 / 2 ada",
         oz["Afet toplanma alanı"] == "1 (afet toplanma alanı 1)" and oz["Erişen nüfus payı"] == "%50,0"
         and oz["Erişemeyen nüfus"] == "300" and oz["Erişemeyen konut adası"] == "1 / 2", str(oz))
     _ok("afet: K1 -> A 120 m, kişi başı 33,33 m²; K2 erişemez (620 m > 500 m)",
@@ -442,43 +446,174 @@ def test_afet(tmpdir):
         al.featureCount() == 1 and _yakin(a["kapasite_kisi"], 6666.7, 0.1) and _yakin(a["talep_nufus"], 300.0, 0.1)
         and _yakin(a["paylasimli_yuk"], 0.045, 1e-3) and a["tur"] == "Afet toplanma alanı"
         and oz["Toplam kapasite (alan / kişi başı ölçüt)"] == "6.667 kişi", f"{a['kapasite_kisi']} {a['paylasimli_yuk']}")
-    _ok("afet: yeşil ile aynı makine (birleşik halka, donatı başına, etki çapı) ve varsayım uyarısı",
+    _ok("afet: yeşil ile aynı makine (birleşik halka, donatı başına, etki çapı) ve literatür uyarısı (kaynaklı)",
         _katman(s, "hizmet alanı (birleşik)").featureCount() == 3 and _katman(s, "hizmet alanı (donatı başına)") is not None
         and _katman(s, "etki çapı, kuş uçuşu") is not None and "Disk (kümülatif)" in
         _katman(s, "hizmet alanı (birleşik)").styleManager().styles()
-        and any("varsayımdır" in u and "JICA" in u for u in s.uyarilar)
-        and oz["Yürüme eşiği (varsayım, Ayarlar)"] == "500 m", [k.name() for k in s.katmanlar])
-    _ok("afet tablosu: iki konut + bir toplanma alanı satırı", len(s.tablo) == 3 and s.tablo[-1][0] == "Toplanma alanı")
-    y = ir.calistir("afet", ayarlar={"afet_yesil_dahil": True})
+        and any(u.startswith(ir.AFET_UYARI_ONEKI) and "JICA" in u for u in s.uyarilar)
+        and any(u.startswith(ir.AFET_UYARI_ONEKI) and "Sphere" in u for u in s.uyarilar)
+        and oz["Yürüme eşiği (literatür, Ayarlar)"] == "500 m", [k.name() for k in s.katmanlar])
+    cap = next(_katman(s, "etki çapı, kuş uçuşu (daire)").getFeatures())
+    kutu = cap.geometry().boundingBox()
+    _ok("etki çapı tam daire: ön cepheden 500 m, alan π x 500² = 78,54 ha, 1.000 x 1.000 m, merkez A'nın ön cephesi",
+        _yakin(cap["alan_ha"], 78.54, 0.05) and _yakin(kutu.width(), 1000.0, 1.0) and _yakin(kutu.height(), 1000.0, 1.0)
+        and _yakin(kutu.center().x() - X0, 200.0, 1.0) and _yakin(kutu.center().y() - Y0, 10.0, 1.0),
+        f"{cap['alan_ha']} {kutu.width()} {kutu.height()} {kutu.center().x() - X0} {kutu.center().y() - Y0}")
+    _ok("afet tablosu: iki konut + bir toplanma alanı satırı, barınma mesafesi sütunu",
+        len(s.tablo) == 3 and s.tablo[-1][0] == "Toplanma alanı" and len(s.tablo_basliklari) == 10
+        and all(len(r) == 10 for r in s.tablo))
+
+    # varsayılan: park da toplanma alanı; 1 ha park 10 ha eşiğinin altında, barınma yok (bulgu)
+    y = ir.calistir("afet")
     oy = _ozet(y)
-    _ok("afet, açık-yeşil dahil: iki alan, K2 parka 170 m, erişen %100, nüfus ağırlıklı 33,3 m²/kişi",
-        oy["Afet toplanma alanı"].startswith("2 ") and oy["Erişen nüfus payı"] == "%100,0"
+    _ok("afet (varsayılan): park toplanma alanı; iki alan, K2 parka 170 m, erişen %100, nüfus ağırlıklı 33,3 m²/kişi",
+        oy["Afet toplanma alanı"] == "2 (afet toplanma alanı 1, açık-yeşil alan 1)" and oy["Erişen nüfus payı"] == "%100,0"
         and _yakin(_satir(_katman(y, "Konut adaları afet"), alan_sayisi=1, durum="Yeterli")["mesafe_m"], 120.0, 1.0)
         and sorted(round(m) for m in _degerler(_katman(y, "Konut adaları afet"), "mesafe_m")) == [120, 170]
         and oy["Kişi başı erişilebilir toplanma alanı (nüfus ağırlıklı)"] == "33,3 m²/kişi", str(oy))
-    d = ir.calistir("afet", ayarlar={"afet_kisi_basi_m2": 40.0})
+    _ok("afet (varsayılan): 10 ha ve üstü park yok -> barınma bulgusu, en büyük park 1,00 ha, kapasite 0",
+        oy["Barınma alanı (eşik literatür, Ayarlar)"] == "yok, ≥ 10 ha (bulgu)"
+        and oy["Barınma kapasitesi (alan / kişi başı ölçüt)"] == "0 kişi (45 m²/kişi)"
+        and oy["Barınma kapasitesinin konut nüfusunu karşılama oranı"] == "%0,0"
+        and any(u.startswith("Bulgu: planda 10 ha") and "1,00 ha" in u for u in y.uyarilar)
+        and _katman(y, "barınma") is None and all(_bos(m) for m in _degerler(_katman(y, "Konut adaları afet"),
+                                                                             "barinma_m")), str(oy))
+    # barınma eşiği 0,5 ha: park P (10.000 m²; elipsoit ölçüsü 1 ha'nın kıl altında) geçici barınma alanı
+    b = ir.calistir("afet", ayarlar={"afet_barinma_esik_ha": 0.5})
+    ob = _ozet(b)
+    bk = _katman(b, "Afet geçici barınma alanları")
+    bf = next(bk.getFeatures()) if bk else None
+    _ok("barınma (0,5 ha): P barınma alanı; kapasite 10.000 / 45 = 222,2 kişi, en yakına atanan 600, yük 2,7",
+        bk is not None and bk.featureCount() == 1 and _yakin(bf["kapasite_kisi"], 222.2, 0.1)
+        and _yakin(bf["atanan_nufus"], 600.0, 0.1) and bf["atanan_ada"] == 2 and _yakin(bf["yuk"], 2.7, 1e-3)
+        and _yakin(bf["alan_ha"], 1.0, 1e-3) and bf["tur"] == "Açık-yeşil alan", str(ob))
+    _ok("barınma (0,5 ha): karşılama %37,0; ağ mesafesi K1 570 m, K2 170 m; ortalama 370, en büyük 570; 2 km'den uzak %0",
+        ob["Barınma alanı (eşik literatür, Ayarlar)"] == "1 (≥ 0,5 ha)"
+        and ob["Barınma kapasitesi (alan / kişi başı ölçüt)"] == "222 kişi (45 m²/kişi)"
+        and ob["Barınma kapasitesinin konut nüfusunu karşılama oranı"] == "%37,0"
+        and ob["Barınma alanına ağ mesafesi (nüfus ağırlıklı ortalama)"] == "370 m"
+        and ob["Barınma alanına ağ mesafesi (en büyük)"] == "570 m"
+        and ob["Barınma alanına 2.000 m'den uzak nüfus payı (benzetme)"] == "%0,0"
+        and ob["Aşırı yüklü barınma alanı (en yakına atanan nüfus / kapasite > 1)"] == "1 / 1"
+        and sorted(round(m) for m in _degerler(_katman(b, "Konut adaları afet"), "barinma_m")) == [170, 570]
+        and any(r[0] == "Barınma alanı" for r in b.tablo), str(ob))
+    b = ir.calistir("afet", ayarlar={"afet_barinma_esik_ha": 0.5, "afet_barinma_kisi_basi_m2": 30.0,
+                                     "afet_barinma_mesafe_m": 400.0})
+    ob = _ozet(b)
+    _ok("barınma, 30 m²/kişi ve 400 m: kapasite 333 kişi (%55,6), K1 (570 m) 400 m'den uzak: %50",
+        ob["Barınma kapasitesi (alan / kişi başı ölçüt)"] == "333 kişi (30 m²/kişi)"
+        and ob["Barınma kapasitesinin konut nüfusunu karşılama oranı"] == "%55,6"
+        and ob["Barınma alanına 400 m'den uzak nüfus payı (benzetme)"] == "%50,0", str(ob))
+    d = ir.calistir("afet", ayarlar={"afet_kisi_basi_m2": 40.0, "afet_yesil_toplanma": False})
     od = _ozet(d)
     a = next(_katman(d, "kapasite").getFeatures())
     _ok("afet, 40 m²/kişi: kapasite 250, yük 1,2 (aşırı yüklü), K1 'Alan yetersiz'",
         _yakin(a["kapasite_kisi"], 250.0, 0.1) and _yakin(a["paylasimli_yuk"], 1.2, 1e-3)
         and od["Aşırı yüklü toplanma alanı (paylaşımlı yük > 1)"] == "1 / 1"
         and _satir(_katman(d, "Konut adaları afet"), durum="Alan yetersiz") is not None, str(od))
-    d = ir.calistir("afet", ayarlar={"afet_esik_m": 700.0})
+    d = ir.calistir("afet", ayarlar={"afet_esik_m": 700.0, "afet_yesil_toplanma": False})
     _ok("afet, eşik 700 m: K2 de A'ya erişir (620 m), erişen %100", _ozet(d)["Erişen nüfus payı"] == "%100,0", str(_ozet(d)))
-    try:
-        ir.calistir("afet", ayarlar={"afet_esik_m": -5})
-        _ok("negatif afet eşiği reddedilir", False)
-    except ir.IrdelemeHatasi:
-        _ok("negatif afet eşiği reddedilir", True)
-    # MPYY katalog adı (afet hizmet / lojistik merkezi) da sayılır, ayrı türle
+    # 1.25 anahtarı hâlâ okunur
+    e = ir.calistir("afet", ayarlar={"afet_yesil_dahil": False})
+    _ok("eski ayar afet_yesil_dahil=False: parklar sayılmaz", _ozet(e)["Erişen nüfus payı"] == "%50,0", str(_ozet(e)))
+    for kotu in ({"afet_esik_m": -5}, {"afet_barinma_esik_ha": -1}, {"afet_barinma_kisi_basi_m2": "x"}):
+        try:
+            ir.calistir("afet", ayarlar=kotu)
+            _ok(f"geçersiz afet ayarı reddedilir: {kotu}", False)
+        except ir.IrdelemeHatasi:
+            _ok(f"geçersiz afet ayarı reddedilir: {kotu}", True)
+    # MPYY katalog adı (afet hizmet / lojistik merkezi) toplanma alanı DEĞİL: yalnız bilgi
     from pln3113_nip.maptools.mpyy_road_tool import adalara_fonksiyon_ver
     alan, _c, fid = _afet_plani(tmpdir, "afet2")
     adalara_fonksiyon_ver("AFET ARAMA KURTARMA HİZMET LOJİSTİK MERKEZLERİ ALANI", QgsProject.instance(),
                           hedefler=[(alan, [fid["A"]])])
     lj = ir.calistir("afet")
-    _ok("afet: MPYY afet hizmet (lojistik) alanı da toplanma alanı sayılır, türü ayrı ve uyarılı",
-        _ozet(lj)["Erişen nüfus payı"] == "%50,0" and next(_katman(lj, "kapasite").getFeatures())["tur"]
-        == "Afet hizmet (lojistik) alanı" and any("LOJİSTİK" in u for u in lj.uyarilar), str(_ozet(lj)))
+    olj = _ozet(lj)
+    _ok("afet: MPYY afet hizmet (lojistik) alanı toplanma sayılmaz; yalnız park: K2 170 m erişir, K1 570 m erişemez (%50)",
+        olj["Erişen nüfus payı"] == "%50,0" and olj["Afet toplanma alanı"] == "1 (açık-yeşil alan 1)"
+        and olj["Afet hizmet (lojistik) alanı, sayılmadı (bilgi)"] == "1"
+        and next(_katman(lj, "kapasite").getFeatures())["tur"] == "Açık-yeşil alan"
+        and any("LOJİSTİK" in u and "sayılmadı" in u for u in lj.uyarilar), str(olj))
+    lj0 = ir.calistir("afet", ayarlar={"afet_yesil_toplanma": False})
+    _ok("afet: lojistik alanı ve parklar sayılmazsa toplanma alanı yok (bulgu)",
+        _ozet(lj0)["Afet toplanma alanı"] == "yok (bulgu)", str(_ozet(lj0)))
+
+
+def test_ada_kunyesi(tmpdir):
+    from qgis.core import NULL
+
+    from pln3113_nip.core import ada_kunyesi as ak
+    from pln3113_nip.core import irdeleme as ir
+    from pln3113_nip.core.ek2_kiyas_qgis import katman_nip_hesabi
+    from pln3113_nip.core.plan_bilancosu import plan_bilancosu
+
+    print("Ada künyesi: el planı (afet planı; K2'nin YogunlukDeger'i boş)")
+    alan, _c, fid = _afet_plani(tmpdir, "kunye")
+    alan.startEditing()
+    alan.changeAttributeValue(fid["K2"], alan.fields().indexOf("YogunlukDeger"), NULL)
+    alan.commitChanges()
+    s = ir.calistir("ada_kunyesi", ayarlar={"kiyas_katmanlari": {"meri": (alan.id(), "fonksiyon")}})
+    k = _katman(s, "Ada künyesi")
+    satir = {f["kaynak_fid"]: f for f in k.getFeatures()}
+    k1, k2, a, p = (satir[fid[x]] for x in ("K1", "K2", "A", "P"))
+    _ok("künye: bütün adalar (4), tablo ada başına tek satır, başlık sayısı satır uzunluğuna eşit",
+        k.featureCount() == 4 and len(s.tablo) == 4 and all(len(r) == len(s.tablo_basliklari) for r in s.tablo),
+        str(k.featureCount()))
+    _ok("künye: K1 YogunlukDeger 200 -> nüfus = üst nüfus (brüt x 200), kaynak YogunlukDeger",
+        k1["yogunluk_kaynagi"] == "YogunlukDeger" and _yakin(k1["yogunluk"], 200.0, 1e-6)
+        and _yakin(k1["nufus"], k1["ust_nufus"], 0.1) and _yakin(k1["nufus"], k1["brut_m2"] * 200.0 / 1e4, 0.2),
+        f"{k1['nufus']} {k1['ust_nufus']}")
+    _ok("künye: K2 YogunlukDeger boş -> kademe ortası (alt + üst) / 2, uyarılır",
+        k2["yogunluk_kaynagi"] == "kademe ortası" and k2["alt_nufus"] < k2["ust_nufus"]
+        and _yakin(k2["nufus"], (k2["alt_nufus"] + k2["ust_nufus"]) / 2.0, 0.2)
+        and any(u.startswith("YogunlukDeger boş: kademe ortası") for u in s.uyarilar),
+        f"{k2['alt_nufus']} {k2['nufus']} {k2['ust_nufus']}")
+    # NİP & DOP motoruyla birebir: istihdam, yolculuk, DOP türü, üst nüfus (meri olarak aynı katman verildi)
+    items = {it["fid"]: it for it in katman_nip_hesabi(alan, "fonksiyon")[0]}
+    ayni = all(satir[i]["istihdam"] == items[i]["istihdam"] and _yakin(satir[i]["arac_yolculuk"], items[i]["gunluk_arac"], 0.05)
+               and _yakin(satir[i]["yaya_yolculuk"], items[i]["gunluk_yaya"], 0.05)
+               and satir[i]["dop_sinifi"].startswith(ak.dop_sinifi_adi(items[i]["dop_turu"]))
+               for i in items)
+    _ok("künye: istihdam, araç ve yaya yolculuğu, DOP sınıfı NİP & DOP motoruyla birebir aynı", ayni,
+        str([(i, satir[i]["istihdam"], items[i]["istihdam"], satir[i]["dop_sinifi"], items[i]["dop_turu"]) for i in items]))
+    b = plan_bilancosu()
+    bk = {kk.anahtar[1]: kk for kk in b.konut}
+    _ok("künye: brüt yapı bileşenleri plan bilançosuyla aynı (konut, park yerel donatı payı, toplanma alanı girmez); "
+        "konut alanı + donatı payı + yol payı = brüt",
+        k1["brut_bileseni"] == "konut" and p["brut_bileseni"] == "yerel donatı payı" and a["brut_bileseni"] == "girmez"
+        and _yakin(k1["brut_m2"], bk[fid["K1"]].brut_m2, 0.1)
+        and _yakin(bk[fid["K1"]].konut_alani_m2 + k1["donati_payi_m2"] + k1["yol_payi_m2"], k1["brut_m2"], 0.2)
+        and k1["donati_payi_m2"] > 0 and _bos(p["brut_m2"]),
+        f"{k1['brut_bileseni']} {p['brut_bileseni']} {a['brut_bileseni']} {k1['donati_payi_m2']} {k1['yol_payi_m2']}")
+    _ok("künye: meri (aynı katman) alan ağırlıklı nüfus = NİP üst nüfusu; artış = üst - meri; mevcut seçilmedi",
+        _yakin(k1["meri_nufus"], items[fid["K1"]]["ust_nufus"], 0.5)
+        and _yakin(k1["artis_meri"], k1["ust_nufus"] - k1["meri_nufus"], 0.2)
+        and _yakin(p["meri_nufus"], 0.0, 1e-6) and _bos(k1["fiziki_nufus"])
+        and any("Fiziki mevcut durum katmanı seçilmedi" in u for u in s.uyarilar), f"{k1['meri_nufus']}")
+    _ok("künye: en yakın toplanma alanı (parklar dahil): K1 -> A 120 m, K2 -> P 170 m; donatıda boş",
+        _yakin(k1["toplanma_m"], 120.0, 1.0) and _yakin(k2["toplanma_m"], 170.0, 1.0) and _bos(p["toplanma_m"]),
+        f"{k1['toplanma_m']} {k2['toplanma_m']}")
+    kat = ak.KUNYE_VARSAYILANLARI
+    _ok("künye: CO2 = araç yolculuğu x 10 km x 182 g/km; su = nüfus x 120 l; okul çağı = nüfus x paylar toplamı",
+        _yakin(k1["co2_kg_gun"], k1["arac_yolculuk"] * 10.0 * 0.182, 0.02)
+        and _yakin(k1["su_m3_gun"], k1["nufus"] * kat["su_l_kisi_gun"] / 1000.0, 0.02)
+        and _yakin(k1["okul_cagi"], k1["nufus"] * 0.22, 0.2)
+        and any(u.startswith(ak.UYARI_ONEKI) and "EMEP/EEA" in u for u in s.uyarilar),
+        f"{k1['co2_kg_gun']} {k1['arac_yolculuk']}")
+    _ok("künye: adlı stiller (nüfus, istihdam, DOP sınıfı, brüt yapı bileşeni, meri artışı, CO2)",
+        {"Nüfus (YogunlukDeger)", "İstihdam", "DOP sınıfı", "Brüt yapı bileşeni", "Nüfus artışı (meri plana göre)",
+         "CO2 (kg/gün)"} <= set(k.styleManager().styles()), str(k.styleManager().styles()))
+    # kurallar tablosu: parka 100 m²/çalışan verilirse künye 10.000 / 100 = 100 kişi yazar
+    from pln3113_nip.core.tire_constants import norm_tr
+    kural = {"employment": {norm_tr(p["fonksiyon"]): {"include": True, "m2_per_worker": 100.0, "eff": 1.0}}}
+    s2 = ir.calistir("ada_kunyesi", ayarlar={"nip_kurallari": kural})
+    p2 = next(f for f in _katman(s2, "Ada künyesi").getFeatures() if f["kaynak_fid"] == fid["P"])
+    _ok("künye: NİP & DOP kurallar tablosu verilirse onun değeri (park 100 m²/çalışan -> yaklaşık 100 kişi)",
+        p["istihdam"] == 0 and 99 <= p2["istihdam"] <= 100 and any("kurallar kutusundaki" in u for u in s2.uyarilar), str(p2["istihdam"]))
+    s3 = ir.calistir("ada_kunyesi", ayarlar={"kunye_katsayilari": {"yolculuk_km": 5.0}})
+    k13 = next(f for f in _katman(s3, "Ada künyesi").getFeatures() if f["kaynak_fid"] == fid["K1"])
+    _ok("künye: katsayı ayarı (5 km) emisyonu yarıya indirir", _yakin(k13["co2_kg_gun"], k1["co2_kg_gun"] / 2.0, 0.02),
+        f"{k13['co2_kg_gun']}")
 
 
 def test_on_kontrol(tmpdir):
@@ -637,6 +772,7 @@ def run_all(tmpdir):
     test_yalitilmis_cift(tmpdir)
     test_kopuk_ve_iptal(tmpdir)
     test_afet(tmpdir)
+    test_ada_kunyesi(tmpdir)
     test_on_kontrol(tmpdir)
     passed = sum(_RESULTS)
     print("-" * 60)

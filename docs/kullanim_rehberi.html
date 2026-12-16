@@ -1320,8 +1320,8 @@
       <ul class="bullet-list">
         <li><em>Çok girişli başlangıç</em>: donatı poligonunun sınırı 20 m aralıkla örneklenir, yola 100 m içinde kalan her nokta en yakın yol aksına oturtulur. Klasik ön cephe noktası her zaman ilk giriştir. Bütün girişler aynı anda, bağlanma yürüyüşleriyle birlikte başlangıçtır; konut adasının donatıya mesafesi girişlerin en yakınıyla ölçülür. Bu kural yeşil, sosyal donatı, E2SFCA, kişi başı yeşil, okul kapasitesi, ticaret, izokron, OD ve Plan Çiz donatı erişiminde aynıdır, bu yüzden sayılar birbiriyle tutarlıdır.</li>
         <li><em>Halka ve disk</em>: birleşik katman bantları çakışmayan halkalar olarak çizer (Esri'deki halkalı bantlar). Katmanın ikinci adlı stili <em>Disk (kümülatif)</em> aynı bantları iç bandı da örten diskler olarak boyar (Esri'deki dolu bantlar). Tesis poligonunun kendisi ilk bandın içindedir.</li>
-        <li><em>Bölünmüş donatı başına katman</em>: her konum yürüme maliyeti en düşük olan donatıya verilir, böylece donatı başına nesneler çakışmaz ve birleşik alanı birebir örter. Pedshed oranı her donatının kendi havza alanının, poligonunun mevzuat yarıçapındaki tamponuna bölümüdür.</li>
-        <li><em>MPYY etki çapı (çokgen)</em>: tesis poligonunun yarıçap kadar tamponu. Girişler bütün cephe olduğundan etki alanı da bütün cepheden ölçülür; ön cephe noktası çevresindeki daire eski, yetersiz karşılaştırmaydı.</li>
+        <li><em>Bölünmüş donatı başına katman</em>: her konum yürüme maliyeti en düşük olan donatıya verilir, böylece donatı başına nesneler çakışmaz ve birleşik alanı birebir örter. Pedshed oranı her donatının kendi havza alanının, etki çapı dairesinin alanına bölümüdür.</li>
+        <li><em>MPYY etki çapı (daire)</em>: ön cephe bulucunun adaya verdiği tek noktalı (klasik) ön cepheden, mevzuat yarıçapında tam daire (kuş uçuşu). Ada yola uzaksa daire ada içindeki bir noktadan çizilir. Hizmet alanı bütün cepheden yürür; daire ise tek bir ölçüm noktasından mevzuat çapını gösterir. Pedshed oranının paydası da bu dairedir.</li>
         <li><em>Yoldan taşma</em>: ağ ızgarası yönteminde alanın yoldan en çok ne kadar taşabildiği (Esri'deki kırpma mesafesinin karşılığı). Varsayılan 50 m; İrdeleme Ayarlar'daki ve Donatı erişimi penceresindeki <em>Yoldan taşma</em> kutusundan değiştirilir ve hatırlanır.</li>
       </ul>
       <p>Ağ sayfasının 4. İzokron aracı nokta donatıda eskisi gibi çalışır. Poligon donatı katmanı verildiğinde <em>Çokgen tesis: bütün cephe</em> seçeneği (varsayılan açık) aynı çok girişli kuralı uygular ve İrdeleme ile aynı alanı üretir. Cephe girişleri ayarlar arasında <code>cephe_giris_adimi_m</code> ile (varsayılan 20 m; 0 verilirse yalnız klasik ön cephe noktası) kapatılır.</p>
@@ -3171,19 +3171,47 @@
                 Düğmeler:
             </p>
             <ul class="bullet-list">
-                <li><span class="ui-tag">Afet toplanma</span> &rarr; afet toplanma alanlarının yürüme hizmet alanı (yeşil erişimiyle aynı ağ ve
-                    hizmet alanı yapısı: bütün cephe girişleri, birleşik halka ve disk stilleri, donatı başına ve kuş uçuşu etki çapı katmanları).
-                    Toplanma alanı, fonksiyon adında TOPLANMA geçen alandır (ör. AFET TOPLANMA ALANI, ACİL DURUM TOPLANMA ALANI; MPYY
-                    kataloğunda bu ad yoktur, serbest metinle yazılır) ve MPYY afet hizmet alanıdır (AFET ARAMA KURTARMA HİZMET LOJİSTİK
-                    MERKEZLERİ ALANI). Parklar varsayılan olarak sayılmaz; Ayarlar'dan açılabilir. Özet: erişen nüfus payı, erişemeyen konut
-                    adaları, eşik içinde kişi başı erişilebilir toplanma alanı, kapasite (alan bölü kişi başı ölçüt) ve paylaşımlı yük (konut
-                    nüfusu erişebildiği alanlar arasında kapasiteyle orantılı bölünür, okul kapasitesindeki gibi). Planda toplanma alanı yoksa
-                    hata değil bulgu yazılır. Eşik (500 m) ve kişi başı alan (1,5 m²) mevzuatta sabit değildir: JICA ve İBB (2002) İstanbul
-                    afet önleme planının ve AFAD toplanma alanı uygulamasının değerleridir, her çıktıda varsayım olarak işaretlenir. MPYY
-                    kataloğunda itfaiye adı olmadığından ayrı itfaiye erişimi yoktur.</li>
+                <li><span class="ui-tag">Afet toplanma ve barınma</span> &rarr; iki bölümlü irdeleme.
+                    <em>Toplanma:</em> toplanma alanlarının yürüme hizmet alanı (yeşil erişimiyle aynı ağ ve hizmet alanı yapısı: bütün cephe
+                    girişleri, birleşik halka ve disk stilleri, donatı başına ve kuş uçuşu etki çapı katmanları). Toplanma alanı, parklar (park,
+                    çocuk bahçesi, oyun alanı, rekreasyon, meydan gibi açık-yeşil alanlar; varsayılan) ve fonksiyon adında TOPLANMA geçen
+                    alanlardır (ör. AFET TOPLANMA ALANI; MPYY kataloğunda bu ad yoktur, serbest metinle yazılır). Mezarlık, kent ormanı,
+                    ağaçlandırma, pasif ve ekolojik yeşil sayılmaz. MPYY afet hizmet alanı (AFET ARAMA KURTARMA HİZMET LOJİSTİK MERKEZLERİ
+                    ALANI) toplanma alanı <em>değildir</em>: arama kurtarma ve malzeme alanıdır, yalnız sayısı bilgi olarak yazılır. Özet:
+                    erişen nüfus payı, erişemeyen konut adaları, eşik içinde kişi başı erişilebilir toplanma alanı, kapasite (alan bölü kişi
+                    başı ölçüt) ve paylaşımlı yük (okul kapasitesindeki gibi).
+                    <em>Barınma:</em> büyüklük eşiğini (varsayılan 10 ha) aşan parklar ve adında BARINMA ya da ÇADIRKENT geçen ayrılmış alanlar
+                    geçici barınma (çadırkent) alanıdır. Özet: barınma kapasitesi (alan bölü 45 m²/kişi), konut nüfusunu karşılama oranı,
+                    konut adalarından en yakın barınma alanına ağ mesafesi (nüfus ağırlıklı ortalama ve en büyük), 2 km'den uzak nüfus payı ve
+                    en yakın alana atanan nüfusla yük. Planda eşiği aşan park yoksa en büyük parkın büyüklüğüyle bulgu yazılır.
+                    Toplanma ya da barınma alanı yoksa hata değil bulgu yazılır.
+                    <br>Ölçütlerin hiçbiri mevzuatta sabit değildir; varsayılanlar literatür değeridir ve her çıktıda "Mevzuatta sabit değil;
+                    literatür değeri (kaynak)" diye yazılır:
+                    toplanma 1,5 m²/kişi brüt (JICA ve İBB 2002, İstanbul afet önleme planı, Vol. 2 s. 10-26; alternatif 2,0 İstanbul AFAD
+                    2020, 4,0 İzmir İl Afet Müdahale Planı), toplanma yürüme eşiği 500 m (Çınar, Akgün ve Maral 2018, Planlama 28(2); Japonya
+                    NILIM 500 m havzası), barınma 45 m²/kişi hizmetler dahil (Sphere Handbook 2018; Türkiye uygulaması 9-10 m²), barınma eşiği
+                    10 ha (Japonya MLIT geniş alan tahliye yeri normu; Türk mevzuatı değil), barınma mesafesi 2 km (Japonya NILIM benzetmesi,
+                    yalnız bilgi). MPYY kataloğunda itfaiye adı olmadığından ayrı itfaiye erişimi yoktur.</li>
                 <li><span class="ui-tag">Merkezilik</span> &rarr; yaya ağında her aksın aradalık ve yakınlık merkeziliği (Ağ sayfası 2. araç), 800 m yarıçapta ve bütün ağda; katmanda dört adlı stil, tabloda en yüksek aradalıklı 15 aks. Çok büyük ağlarda bütün ağ hesabı atlanır ve uyarılır.</li>
                 <li><span class="ui-tag">İzokron</span> &rarr; her donatı kategorisinin (eğitim, sağlık, açık-yeşil, ibadet, sosyal-kültürel) bütün adalarının birleşik yürüme izokronu; varsayılan bantlar 400, 800 ve 1.200 m (5, 10 ve 15 dakika). Her kategori ayrı katmandır ve mesafe bandına göre boyanır (yakın bant koyu); yalnız ilk katman açık gelir. Tabloda her kategori ve bant için hizmet alanı, pedshed oranı ve erişen nüfus payı bulunur.</li>
                 <li><span class="ui-tag">OD matrisi</span> &rarr; her konut adasından her kategorinin en yakın donatısına ağ rotası (Ağ sayfası 3. araç). Katmanlar: rotalar (kategoriye göre renkli), konut adaları (en yakın donatı mesafesi ve eşiğe oranı; adlı stiller) ve gizli ön cephe servis noktaları. Tabloda her çift için ağ mesafesi, kuş uçuşu mesafe, sapma oranı ve MPYY eşiğine göre durum bulunur. Sapma oranına göre her çift üç sınıftan birine girer: <em>doğrudan</em> (1,2 altı), <em>kabul edilebilir</em> (1,2 ile eşik arası) ve <em>dolambaçlı</em> (eşik ve üstü); sayılar özette, sınıf tabloda ve rota katmanında (<em>Güzergâh sınıfı</em> adlı stil) görünür. Eşik Ayarlar'daki <em>Güzergâh doğrusallığı eşiği</em>dir ve varsayılanı 1,5'tir: yaya güzergâh doğrusallığı (route directness) çalışmalarında ağ mesafesinin kuş uçuşunun 1,5 katına kadar olması kabul edilebilir sayılır (Hess ve ark., 1997; Dill, 2004). Ağ sayfasındaki OD aracının 1,35 engel eşiği orada kalır; düzenli ızgara ağlarda köşegen çiftler 1,35'e yaklaşır ve çiftlerin yaklaşık yarısı işaretlenirdi.</li>
+                <li><span class="ui-tag">Ada künyesi</span> &rarr; planın bütün adaları için tek satır (katman, tablo ve Excel). Sütunlar:
+                    <em>nüfus</em> (brüt yapı alanı çarpı YogunlukDeger; YogunlukDeger boşsa kademe aralığının ortası, uyarıyla; alt ve üst
+                    nüfus kademe sınırlarıdır), <em>istihdam</em> ve <em>günlük araç ve yaya yolculuğu</em> (NİP &amp; DOP sayfasıyla aynı
+                    oranlar; kurallar kutusu açıksa onun değerleri), <em>DOP sınıfı</em> (kamu, özel, harice, fonksiyonsuz) ve DOP esas alanına
+                    girip girmediği, <em>brüt yapı bileşeni</em> (konut, karma konut payı, yerel donatı payı, iç yol ya da girmez; plan
+                    bilançosuyla aynı) ve konut adasına düşen donatı ve iç yol payı (m²), <em>nüfus artışı</em> (Ek-2 Kıyas sayfasının Meri plan
+                    ve Mevcut durum sekmelerinde seçili katmanlardan, revizyon adasıyla kesişen adaların alan ağırlıklı nüfusuna göre; katman
+                    seçilmemişse sütun boş), <em>okul çağı nüfusu</em>, <em>su, atık su ve katı atık</em>, <em>tahmini otomobil ve genel
+                    otopark</em> (plan bilançosunun otopark varsayımları), <em>taşıt-km ve CO2, NOx, PM2,5</em> ve konut adasından en yakın
+                    toplanma alanına ağ mesafesi. Katmanın adlı stilleri: nüfus, istihdam, araç yolculuğu, DOP sınıfı, brüt yapı bileşeni, meri
+                    plana göre artış ve CO2. Yapı kapasitesi (emsal) planda öznitelik olmadığından artış nüfus üzerinden verilir.
+                    <br>Su, atık su, katı atık, yolculuk uzunluğu ve salım katsayıları mevzuatta sabit değildir; varsayılanlar literatür
+                    değeridir ve her çıktıda kaynağıyla yazılır: su 120 l/kişi/gün (İller Bankası 2013 içmesuyu teknik şartnamesi, 100 bin
+                    üstü kent), atık su suyun 0,8'i (yaygın oran; birincil kaynağı doğrulanmadı), katı atık 1,09 kg/kişi/gün (TÜİK 2024),
+                    ortalama otomobil yolculuğu 10 km (JICA ve İBB İstanbul ulaşım ana planı, 2006 hane anketi), otomobil başına 182 g/km CO2,
+                    0,41 g/km NOx ve 0,016 g/km PM2,5 (EMEP/EEA Guidebook 2023, 2026 güncellemesi, Tier 1 yakıt katsayılarından Türkiye 2024
+                    otomobil filosuyla türetildi). Ayarlar'daki <em>Ada künyesi varsayımları</em> kutularından değişir.</li>
                 <li><span class="ui-tag">Okul kapasitesi</span> &rarr; eğitim adalarının kapasitesi alan bölü Ek-2 alt kullanım standardıdır (kişi başına metrekare). Bu standartlar toplam nüfus başınadır, öğrenci başına değildir; bu yüzden talep, yürüme eşiği içindeki bütün sakinlerdir ve yaş payı uygulanmaz (uygulanırsa aynı çocuklar iki kez sayılırdı). Basit yük her konutu eşik içindeki bütün okullara tam sayar ve bu yüzden üst sınırdır. Asıl gösterge <em>Paylaşımlı yük</em>tür ve varsayılan stildir: her konutun nüfusu, erişebildiği aynı kademedeki okullar arasında kapasiteyle orantılı bölünür. Özet ayrıca eşik içinde hiçbir okula erişemeyen nüfusu verir. <em>Tahmini öğrenci</em> yalnız bilgi içindir: paylaşımlı nüfus çarpı okul çağı payıdır (anaokulu 3-5, ilkokul 6-9, ortaokul 10-13, lise 14-17 yaş; Türkiye geneli yaklaşık TÜİK ADNKS 2024 payları, ayar <code>okul_cagi_paylari</code>); alt türü belirsiz okulda dört payın toplamı alınır. MEB'in öğrenci başına alan ya da derslik standardı eklentide yoktur, bu yüzden öğrenci kapasitesine karşı yük hesaplanmaz.</li>
             </ul>
             <h4>2. Sonuç</h4>
@@ -3204,15 +3232,26 @@
                 <li><em>Nüfus</em>: kişi başı hesaplarda plan nüfusunun üst, alt ya da orta değeri.</li>
                 <li><em>Azalma yöntemi</em>: erişim ağırlığının uzaklıkla azalması. Bant yöntemi E2SFCA'dır (Luo ve Qi, 2009); Gauss ve klasik 2SFCA seçenek olarak durur.</li>
                 <li><em>Yeşil erişim yarıçapı</em>: yeşil alana erişimde yürüme uzaklığı sınırı (varsayılan 500 m).</li>
-                <li><em>İzokron bantları (m)</em>: izokron irdelemesinin yürüme bantları, virgülle (varsayılan 400, 800, 1200; Ağ sayfasındaki izokron aracıyla aynı).</li>
-                <li><em>Hizmet alanı</em>: poligon yöntemi. <em>Ağ ızgarası (Valhalla)</em> (varsayılan) yolu ve yola 50 m içindeki blok kenarlarını izler; <em>İçbükey zarf</em> erişilen yolla çevrili blok içlerini de örter ama köşelerde uzun üçgenler çizebilir; <em>Yol tamponu</em> Ağ sayfasının izokron aracındaki varsayılandır ve yolu izler, blok içini örtmez; <em>Dışbükey zarf</em> en geniş alanı verir.</li>
+                <li>Ayarlar üç başlık altındadır: <em>İzokron</em> (Ağ sayfası 4. aracın kutuları), <em>OD matrisi</em> (Ağ sayfası 3. aracın
+                    kutuları) ve <em>Afet ve diğer</em>. Kutular Ağ sayfasındakilerle aynıdır, değerleri İrdeleme için ayrı saklanır.</li>
+                <li><em>Yürüme eşikleri (m)</em>: izokron irdelemesinin yürüme bantları, virgülle (varsayılan 400, 800, 1200; Ağ sayfasındaki izokron aracıyla aynı).</li>
+                <li><em>İzokron yöntemi</em>: hizmet alanı poligonunun yöntemi (yeşil, sosyal donatı, izokron, afet). <em>Ağ ızgarası (Valhalla)</em> (varsayılan) yolu ve yola 50 m içindeki blok kenarlarını izler; <em>İçbükey zarf</em> erişilen yolla çevrili blok içlerini de örter ama köşelerde uzun üçgenler çizebilir; <em>Yol tamponu</em> Ağ sayfasının izokron aracındaki varsayılandır ve yolu izler, blok içini örtmez; <em>Dışbükey zarf</em> en geniş alanı verir.</li>
                 <li><em>Yoldan taşma (m)</em>: ağ ızgarası yönteminde hizmet alanının yoldan en çok ne kadar taşacağı (varsayılan 50 m; 5 ile 300 arası). Donatı erişimi penceresinde de aynı kutu vardır.</li>
+                <li><em>En kısa yol rotalarını üret</em>: OD irdelemesinde ağ rotaları katmanı (varsayılan açık).</li>
+                <li><em>Arzu hatları ve engeller</em>: OD irdelemesinde konut ön cephesinden en yakın donatı girişine kuş uçuşu çizgiler,
+                    sapma oranı ve güzergâh sınıfıyla (varsayılan açık).</li>
                 <li><em>Güzergâh doğrusallığı eşiği</em>: OD matrisinde sapma oranının (ağ mesafesi bölü kuş uçuşu) bu değer ve üstü olduğu güzergâh dolambaçlıdır (varsayılan 1,5; 1,05 ile 5 arası).</li>
                 <li><em>Yaya ağında otoyolu dışla</em>: açıkken otoyol yaya ağına alınmaz.</li>
-                <li><em>Afet toplanma eşiği</em>: toplanma alanına yürüme eşiği (varsayılan 500 m; varsayım).</li>
-                <li><em>Toplanma kişi başı</em>: toplanma alanında kişi başı alan, kapasitenin paydası (varsayılan 1,5 m²; varsayım).</li>
-                <li><em>Açık-yeşil alanları da toplanma alanı say</em>: kapalıyken yalnız ayrılmış afet alanları sayılır; açıkken park, çocuk
-                    bahçesi, millet bahçesi gibi Ek-2 açık-yeşil alanları da toplanma alanıdır.</li>
+                <li><em>Afet toplanma eşiği</em>: toplanma alanına yürüme eşiği (varsayılan 500 m; literatür değeri).</li>
+                <li><em>Toplanma kişi başı</em>: toplanma alanında kişi başı alan, kapasitenin paydası (varsayılan 1,5 m²; literatür değeri).</li>
+                <li><em>Parkları toplanma alanı say</em>: açıkken (varsayılan) parklar da toplanma alanıdır; kapalıyken yalnız adında TOPLANMA
+                    geçen ayrılmış alanlar sayılır. Barınma alanı seçimi bu kutudan bağımsızdır.</li>
+                <li><em>Barınma alanı eşiği</em>: bu büyüklükte ve üstündeki park geçici barınma alanıdır (varsayılan 10 ha; literatür değeri).</li>
+                <li><em>Barınma kişi başı</em>: barınma kapasitesinin paydası (varsayılan 45 m²/kişi; ortak hizmetler dışarıdaysa 30).</li>
+                <li><em>Barınma mesafesi</em>: en yakın barınma alanına ağ mesafesinin sınıf sınırı, yalnız bilgi (varsayılan 2.000 m).</li>
+                <li><em>Ada künyesi varsayımları</em>: su, atık su oranı, katı atık, ortalama otomobil yolculuğu ve CO2, NOx, PM2,5 salım
+                    katsayıları (varsayılanlar ve kaynakları ipuçlarında). Ada künyesi ayrıca NİP &amp; DOP kurallar kutusunu (açıksa) ve Ek-2
+                    Kıyas sayfasında seçili meri plan ve mevcut durum katmanlarını kullanır.</li>
             </ul>
             <p>
                 Sosyal-kültürel tesis için mevzuatta yürüme mesafesi yoktur; 1.000 m bir varsayımdır (Donatı erişimi penceresinden değişir).

@@ -432,35 +432,57 @@ def taninir_mi(ad, tur=None) -> bool:
 # Afet ve acil durum alanları (İrdeleme "afet")
 # ---------------------------------------------------------------------------
 # MPYY Ek-1e kataloğunda afet toplanma alanı sembolü yoktur; tek afet donatısı "AFET ARAMA KURTARMA HİZMET
-# LOJİSTİK MERKEZLERİ ALANI"dır (AfetHizmetAlani). Toplanma alanı planlarda serbest metinle yazılır
-# ("AFET TOPLANMA ALANI", "ACİL DURUM TOPLANMA ALANI", "AFET VE ACİL DURUM TOPLANMA ALANI"). İtfaiye için de
-# katalogda ad yoktur (belediye ya da kamu hizmet alanı içinde kalır), bu yüzden ayrı bir itfaiye erişimi kurulmaz.
+# LOJİSTİK MERKEZLERİ ALANI"dır (AfetHizmetAlani). Bu bir hizmet ve lojistik alanıdır (arama kurtarma ekipleri,
+# malzeme deposu, araç parkı): halkın toplanacağı alan değildir, bu yüzden toplanma alanı sayılmaz (1.26). Toplanma
+# alanı planlarda serbest metinle yazılır ("AFET TOPLANMA ALANI", "ACİL DURUM TOPLANMA ALANI", "AFET VE ACİL DURUM
+# TOPLANMA ALANI"); geçici barınma alanı da öyle ("AFET BARINMA ALANI", "ÇADIRKENT ALANI"). Açık-yeşil alanlar (Ek-2
+# açık ve yeşil alan grubu: park, çocuk bahçesi, oyun alanı, rekreasyon, mesire, meydan, semt spor alanı) varsayılan
+# olarak toplanma alanıdır; mezarlık, kent ormanı, ağaçlandırma, pasif ve ekolojik yeşil alan sayılmaz (çoğu Ek-2'ye
+# de girmez). İtfaiye için katalogda ad yoktur (belediye ya da kamu hizmet alanı içinde kalır), bu yüzden ayrı bir
+# itfaiye erişimi kurulmaz.
 AFET_TOPLANMA = "toplanma"
-AFET_LOJISTIK = "lojistik"
+AFET_BARINMA = "barinma"
 AFET_YESIL = "yesil"
+AFET_LOJISTIK = "lojistik"   # yalnız afet_lojistik_mi için ad; afet_alani_turu bunu döndürmez
 _AFET_TURU = "AfetHizmetAlani"
+# Açık-yeşil olsa da toplanma ve barınma alanı sayılmayanlar (sözcük başı)
+_AFET_YESIL_DISI = (" MEZARLIK", " ORMAN", " AGACLANDIR", " PASIF ", " EKOLOJIK", " KORU ", " KORULUK", " MAKI")
 
 
-def afet_alani_turu(ad, tur=None, yesil_dahil: bool = False, ek2=None):
-    """Kullanım afet toplanma alanı sayılır mı: ``AFET_TOPLANMA`` (adında TOPLANMA geçen ayrılmış alan),
-    ``AFET_LOJISTIK`` (MPYY afet hizmet alanı: arama kurtarma lojistik merkezi), ``AFET_YESIL`` (yalnız
-    ``yesil_dahil`` ise: Ek-2 açık-yeşil grubundaki park, çocuk bahçesi, millet bahçesi, mesire ...; pasif yeşil,
-    mezarlık ve kent ormanı Ek-2'ye girmediği için sayılmaz) ya da None. ``ek2``: hazır Ek-2 eşleşmesi
-    (kategori, alt) (Ek-2 kıyasındaki elle eşleşmeler; verilmezse ``ek2_esle``)."""
+def afet_lojistik_mi(ad, tur=None) -> bool:
+    """MPYY afet hizmet alanı (AFET ARAMA KURTARMA HİZMET LOJİSTİK MERKEZLERİ ALANI, AfetHizmetAlani) mı?
+    Toplanma ya da barınma adı taşımıyorsa toplanma alanı sayılmaz; İrdeleme bunu yalnız bilgi olarak yazar."""
+    if not ad or not str(ad).strip():
+        return False
+    metin = _metin(ad)
+    if " TOPLANMA " in metin or " BARINMA " in metin:
+        return False
+    return tur_bul(ad, tur) == _AFET_TURU or (" AFET " in metin and " LOJISTIK" in metin)
+
+
+def afet_alani_turu(ad, tur=None, yesil_dahil: bool = True, ek2=None):
+    """Kullanım afet toplanma (ya da barınma) alanı sayılır mı: ``AFET_TOPLANMA`` (adında TOPLANMA geçen ayrılmış
+    alan), ``AFET_BARINMA`` (adında BARINMA ya da ÇADIRKENT geçen ayrılmış geçici barınma alanı), ``AFET_YESIL``
+    (``yesil_dahil`` ise: Ek-2 açık-yeşil grubundaki park, çocuk bahçesi, oyun alanı, millet bahçesi, rekreasyon,
+    mesire ...; mezarlık, kent ormanı, ağaçlandırma, pasif ve ekolojik yeşil sayılmaz) ya da None. MPYY afet hizmet
+    alanı (arama kurtarma lojistik merkezi) toplanma alanı değildir: None (``afet_lojistik_mi``). ``ek2``: hazır
+    Ek-2 eşleşmesi (kategori, alt) (Ek-2 kıyasındaki elle eşleşmeler; verilmezse ``ek2_esle``)."""
     if not ad or not str(ad).strip():
         return None
     metin = _metin(ad)
     t = tur_bul(ad, tur)
     if t and statu_turu_mu(t):
         return None
-    if " TOPLANMA " in metin and " AFET " not in metin and " ACIL " not in metin \
-            and t not in (None, _AFET_TURU, "AcikYesilAlan"):
-        return None  # ör. yağmur suyu toplanma: başka türde TOPLANMA sözcüğü
-    if " TOPLANMA " in metin:
-        return AFET_TOPLANMA
+    for soz, sonuc in ((" TOPLANMA ", AFET_TOPLANMA), (" BARINMA ", AFET_BARINMA), (" CADIRKENT ", AFET_BARINMA),
+                       (" CADIR KENT ", AFET_BARINMA)):
+        if soz in metin:
+            if " AFET " not in metin and " ACIL " not in metin \
+                    and t not in (None, _AFET_TURU, "AcikYesilAlan"):
+                return None  # ör. yağmur suyu toplanma, barınma evi: başka türde aynı sözcük
+            return sonuc
     if t == _AFET_TURU or (" AFET " in metin and " LOJISTIK" in metin):
-        return AFET_LOJISTIK
-    if yesil_dahil:
+        return None  # arama kurtarma lojistik merkezi: hizmet alanı, toplanma alanı değil
+    if yesil_dahil and not any(s in metin for s in _AFET_YESIL_DISI):
         e = ek2 if ek2 is not None else ek2_esle(ad, tur)
         if e and e[0] == "YESIL_ALAN":
             return AFET_YESIL

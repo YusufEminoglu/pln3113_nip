@@ -253,6 +253,14 @@ def katman_nip_ozeti(layer, sutun: str, sinir=None, project=None) -> tuple:
     """NİP & DOP motorunun bir katman için özeti (nüfus, DOP özeti "dop_ozet", Ek-2 raporu ...), panelin kural
     tablosu ve yol poligonu seçimi olmadan, varsayılanlarla (kırpma kipi). ``sinir`` katman_nufusu'ndaki gibi.
     Dönüş: (özet sözlüğü, uyarılar). Plan teslim raporu, NİP & DOP sayfası hiç çalıştırılmadıysa bunu kullanır."""
+    _it, ozet, uyarilar = katman_nip_hesabi(layer, sutun, sinir, project)
+    return ozet, uyarilar
+
+
+def katman_nip_hesabi(layer, sutun: str, sinir=None, project=None) -> tuple:
+    """katman_nip_ozeti'nin hesabı ada satırlarıyla: (ada satırları, özet, uyarılar). Ada satırı NİP & DOP
+    motorununkidir ("geom" katmanın KRS'sinde, "ust_nufus", "alt_nufus", "brut_m2", "alan_m2" ...). İrdeleme ada
+    künyesi meri plan ve fiziki mevcut durum nüfusunu buradan alır."""
     from ..maptools.mpyy_road_tool import MpyyYolCizimAraci
     from .cleaner import GeometryCleanerEngine
     from .mpyy_road import _alt
@@ -274,12 +282,12 @@ def katman_nip_ozeti(layer, sutun: str, sinir=None, project=None) -> tuple:
         sinir_geom = sinir
     oran, _tipsiz = ic_yol_orani(yolorta)
     kayitlar, _t = GeometryCleanerEngine.clean_layer(layer)
-    _it, ozet = NipCalculatorEngine.calculate(
+    items, ozet = NipCalculatorEngine.calculate(
         kayitlar, layer.fields(), sutun, None, da, sinir_geom=sinir_geom, sinir_modu="clip",
         yol_uzunlugu_m=yol_uzunlugu_m, rules_config={}, analysis_mode="NIP", yol_alani_m2=0.0, yol_kirilim_m2={},
         ic_yol_orani=oran, katman_turu=layer.customProperty(MPYY_TYPE_PROPERTY),
         asgari_taninan_pay=None)  # boş alan gibi tanınmayan adalar çoğunlukta olabilir (fiziki mevcut durum)
-    return ozet, list(uyarilar) + [str(u) for u in ozet.get("uyarilar", [])]
+    return items, ozet, list(uyarilar) + [str(u) for u in ozet.get("uyarilar", [])]
 
 
 def senaryo_olustur(kimlik, ad, layer, sutun, sinir_layer, nufus, project=None, grup_nufusu=None,

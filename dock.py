@@ -6364,7 +6364,7 @@ class TireNipDockWidget(QDockWidget):
                            "sosyal": "Sosyal donatı", "izokron": "İzokron", "od": "OD matrisi",
                            "e2sfca": "E2SFCA", "yesil_kisibasi": "Kişi başı yeşil", "konut": "Konut yoğunluğu",
                            "okul_kapasite": "Okul kapasitesi", "ticaret": "Ticaret erişimi", "birim_ek2": "Birim Ek-2",
-                           "afet": "Afet toplanma"}
+                           "afet": "Afet ve barınma", "ada_kunyesi": "Ada künyesi"}
     IRDELEME_GRUP_IKONLARI = {"Ağ": "nav_network.png", "Erişim": "nav_roads.png", "Konut": "nav_building.png",
                               "İlişkiler": "nav_nip.png"}
 
@@ -6533,17 +6533,20 @@ class TireNipDockWidget(QDockWidget):
         self.spn_irdeleme_yesil.setSuffix(" m")
         self.spn_irdeleme_yesil.setToolTip("Yeşil alana erişimde yürüme uzaklığı sınırı.")
         f_ayar.addRow("Yeşil erişim yarıçapı:", self.spn_irdeleme_yesil)
+        baslik_iso = QLabel("İzokron (Ağ sayfası 4. araç gibi)")
+        baslik_iso.setStyleSheet(text_css("subtle", "8pt", bold=True))
+        f_ayar.addRow(baslik_iso)
         self.txt_irdeleme_bantlar = QLineEdit("400, 800, 1200")
         self.txt_irdeleme_bantlar.setToolTip("İzokron irdelemesinin yürüme bantları (m), virgülle; Ağ sayfasındaki "
                                              "izokron aracıyla aynı: 5, 10 ve 15 dakika (4,8 km/sa).")
-        f_ayar.addRow("İzokron bantları (m):", self.txt_irdeleme_bantlar)
+        f_ayar.addRow("Yürüme eşikleri (m):", self.txt_irdeleme_bantlar)
         self.cmb_irdeleme_yontem = QComboBox()
         for anahtar, ad in self.IRDELEME_YONTEM:
             self.cmb_irdeleme_yontem.addItem(ad, anahtar)
-        self.cmb_irdeleme_yontem.setToolTip("Hizmet alanı poligonunun kurulumu (yeşil, sosyal donatı, izokron): "
-                                            "erişilen yol parçalarının tamponu ya da zarfı (varsayılan içbükey zarf); Ağ "
-                                            "sayfası izokron aracının yöntemleri.")
-        f_ayar.addRow("Hizmet alanı:", self.cmb_irdeleme_yontem)
+        self.cmb_irdeleme_yontem.setToolTip("İzokron ve hizmet alanı poligonunun üretim yöntemi (yeşil, sosyal "
+                                            "donatı, izokron, afet): Ağ sayfası izokron aracının yöntemleri. İrdeleme "
+                                            "varsayılanı ağ ızgarası (Valhalla); değeri Ağ sayfasından ayrı saklanır.")
+        f_ayar.addRow("İzokron yöntemi:", self.cmb_irdeleme_yontem)
         self.spn_irdeleme_tasma = QDoubleSpinBox()
         self.spn_irdeleme_tasma.setRange(5.0, 300.0)
         self.spn_irdeleme_tasma.setDecimals(0)
@@ -6563,15 +6566,30 @@ class TireNipDockWidget(QDockWidget):
         self.spn_irdeleme_dolambac.setToolTip("OD matrisinde sapma oranı (ağ mesafesi / kuş uçuşu) bu değer ve üstü olan "
                                               "güzergâh dolambaçlıdır; 1,2 altı doğrudan, arası kabul edilebilir. "
                                               "Varsayılan 1,5 (Hess ve ark. 1997; Dill 2004).")
+        baslik_od = QLabel("OD matrisi (Ağ sayfası 3. araç gibi)")
+        baslik_od.setStyleSheet(text_css("subtle", "8pt", bold=True))
+        f_ayar.addRow(baslik_od)
+        self.chk_irdeleme_od_rota = QCheckBox("En kısa yol rotalarını üret")
+        self.chk_irdeleme_od_rota.setChecked(True)
+        self.chk_irdeleme_od_rota.setToolTip("Ağ üzerindeki en kısa yol rotalarını çizgi katmanı olarak üretir.")
+        f_ayar.addRow(self.chk_irdeleme_od_rota)
+        self.chk_irdeleme_od_arzu = QCheckBox("Arzu hatları ve engeller")
+        self.chk_irdeleme_od_arzu.setChecked(True)
+        self.chk_irdeleme_od_arzu.setToolTip("Kuş uçuşu arzu hatlarını (konut ön cephesinden en yakın donatı girişine) "
+                                             "ve sapma oranını üretir; eşik aşağıdaki doğrusallık eşiğidir.")
+        f_ayar.addRow(self.chk_irdeleme_od_arzu)
         f_ayar.addRow("Güzergâh doğrusallığı eşiği:", self.spn_irdeleme_dolambac)
+        baslik_diger = QLabel("Afet ve diğer")
+        baslik_diger.setStyleSheet(text_css("subtle", "8pt", bold=True))
+        f_ayar.addRow(baslik_diger)
         self.spn_irdeleme_afet_esik = QSpinBox()
         self.spn_irdeleme_afet_esik.setRange(50, 5000)
         self.spn_irdeleme_afet_esik.setSingleStep(50)
         self.spn_irdeleme_afet_esik.setSuffix(" m")
         self.spn_irdeleme_afet_esik.setValue(500)
-        self.spn_irdeleme_afet_esik.setToolTip("Afet toplanma alanına yürüme eşiği. Mevzuatta sabit değer yok: 500 m, "
-                                               "JICA ve İBB (2002) planının ve AFAD toplanma alanı uygulamasının "
-                                               "değeridir (varsayım).")
+        self.spn_irdeleme_afet_esik.setToolTip("Afet toplanma alanına ağ üzerinden yürüme eşiği. Mevzuatta sabit "
+                                               "değil; literatür değeri: 500 m (Çınar, Akgün ve Maral 2018, Planlama "
+                                               "28(2); Japonya NILIM 500 m havzası). Alternatif 300 m.")
         f_ayar.addRow("Afet toplanma eşiği:", self.spn_irdeleme_afet_esik)
         self.spn_irdeleme_afet_m2 = QDoubleSpinBox()
         self.spn_irdeleme_afet_m2.setRange(0.5, 20.0)
@@ -6579,14 +6597,68 @@ class TireNipDockWidget(QDockWidget):
         self.spn_irdeleme_afet_m2.setDecimals(1)
         self.spn_irdeleme_afet_m2.setSuffix(" m²/kişi")
         self.spn_irdeleme_afet_m2.setValue(1.5)
-        self.spn_irdeleme_afet_m2.setToolTip("Toplanma alanında kişi başı alan; kapasite = alan / bu değer. 1,5 m² "
-                                             "JICA ve İBB (2002) ile AFAD uygulamasındaki değerdir (varsayım).")
+        self.spn_irdeleme_afet_m2.setToolTip("Toplanma alanında kişi başı alan; kapasite = alan / bu değer. Mevzuatta "
+                                             "sabit değil; literatür değeri: 1,5 m² brüt (JICA ve İBB 2002, Vol. 2 "
+                                             "s. 10-26). Alternatifler: 2,0 (İstanbul AFAD 2020 hedefi), 4,0 (İzmir İl "
+                                             "Afet Müdahale Planı).")
         f_ayar.addRow("Toplanma kişi başı:", self.spn_irdeleme_afet_m2)
-        self.chk_irdeleme_afet_yesil = QCheckBox("Açık-yeşil alanları da toplanma alanı say")
-        self.chk_irdeleme_afet_yesil.setToolTip("Kapalıyken yalnız ayrılmış afet alanları (adında TOPLANMA geçen alan, "
-                                                "MPYY afet hizmet alanı) sayılır. Açıkken park, çocuk bahçesi, millet "
-                                                "bahçesi gibi Ek-2 açık-yeşil alanları da toplanma alanıdır.")
+        self.chk_irdeleme_afet_yesil = QCheckBox("Parkları toplanma alanı say")
+        self.chk_irdeleme_afet_yesil.setChecked(True)
+        self.chk_irdeleme_afet_yesil.setToolTip("Açıkken (varsayılan) park, çocuk bahçesi, oyun alanı, rekreasyon, "
+                                                "meydan gibi açık-yeşil alanlar toplanma alanıdır; mezarlık, kent "
+                                                "ormanı, ağaçlandırma, pasif ve ekolojik yeşil sayılmaz. Kapalıyken "
+                                                "yalnız adında TOPLANMA geçen ayrılmış alanlar sayılır. MPYY afet "
+                                                "arama kurtarma lojistik merkezi hiçbir zaman toplanma alanı sayılmaz.")
         f_ayar.addRow(self.chk_irdeleme_afet_yesil)
+        self.spn_irdeleme_barinma_ha = QDoubleSpinBox()
+        self.spn_irdeleme_barinma_ha.setRange(0.5, 100.0)
+        self.spn_irdeleme_barinma_ha.setSingleStep(0.5)
+        self.spn_irdeleme_barinma_ha.setDecimals(1)
+        self.spn_irdeleme_barinma_ha.setSuffix(" ha")
+        self.spn_irdeleme_barinma_ha.setValue(10.0)
+        self.spn_irdeleme_barinma_ha.setToolTip("Bu büyüklükte ve üstündeki park geçici barınma (çadırkent) alanıdır; "
+                                                "adında BARINMA ya da ÇADIRKENT geçen ayrılmış alan her büyüklükte "
+                                                "sayılır. Mevzuatta sabit değil; literatür değeri: 10 ha (Japonya MLIT "
+                                                "geniş alan tahliye yeri normu; Türk mevzuatı değil). Alternatifler: "
+                                                "1 ha (MLIT birincil), 2 ha (NILIM).")
+        f_ayar.addRow("Barınma alanı eşiği:", self.spn_irdeleme_barinma_ha)
+        self.spn_irdeleme_barinma_m2 = QDoubleSpinBox()
+        self.spn_irdeleme_barinma_m2.setRange(5.0, 150.0)
+        self.spn_irdeleme_barinma_m2.setSingleStep(5.0)
+        self.spn_irdeleme_barinma_m2.setDecimals(1)
+        self.spn_irdeleme_barinma_m2.setSuffix(" m²/kişi")
+        self.spn_irdeleme_barinma_m2.setValue(45.0)
+        self.spn_irdeleme_barinma_m2.setToolTip("Barınma alanında kişi başı alan; kapasite = alan / bu değer. Mevzuatta "
+                                                "sabit değil; literatür değeri: 45 m² hizmetler dahil (Sphere Handbook "
+                                                "2018, Shelter std. 2, s. 250-251); ortak hizmetler dışarıdaysa 30. "
+                                                "Türkiye uygulaması daha düşüktür (JICA ve İBB 2002: 9-10 m²).")
+        f_ayar.addRow("Barınma kişi başı:", self.spn_irdeleme_barinma_m2)
+        self.spn_irdeleme_barinma_mesafe = QSpinBox()
+        self.spn_irdeleme_barinma_mesafe.setRange(250, 20000)
+        self.spn_irdeleme_barinma_mesafe.setSingleStep(250)
+        self.spn_irdeleme_barinma_mesafe.setSuffix(" m")
+        self.spn_irdeleme_barinma_mesafe.setValue(2000)
+        self.spn_irdeleme_barinma_mesafe.setToolTip("Konut adasından en yakın barınma alanına ağ mesafesinin sınıf "
+                                                    "sınırı (yalnız bilgi). Türkiye'de ve Sphere'de sayısal standart "
+                                                    "yok; 2 km Japonya NILIM bölge afet üssü havzasının benzetmesidir.")
+        f_ayar.addRow("Barınma mesafesi:", self.spn_irdeleme_barinma_mesafe)
+        baslik_kunye = QLabel("Ada künyesi varsayımları")
+        baslik_kunye.setStyleSheet(text_css("subtle", "8pt", bold=True))
+        f_ayar.addRow(baslik_kunye)
+        from .core import ada_kunyesi as _ak
+        self.spn_irdeleme_kunye = {}
+        for ad, (etiket, birim) in _ak.KUNYE_ETIKETLERI.items():
+            kutu = QDoubleSpinBox()
+            varsayilan = _ak.KUNYE_VARSAYILANLARI[ad]
+            kutu.setDecimals(3 if varsayilan < 1 else 2 if varsayilan < 10 else 1)
+            kutu.setRange(0.001, 10000.0)
+            kutu.setSingleStep(0.01 if varsayilan < 1 else 0.1 if varsayilan < 10 else 1.0)
+            kutu.setValue(varsayilan)
+            if birim:
+                kutu.setSuffix(f" {birim}")
+            kutu.setToolTip(f"{etiket}. Mevzuatta sabit değil; literatür değeri: {varsayilan:g} ({_ak.KAYNAKLAR[ad]}).")
+            f_ayar.addRow(f"{etiket}:", kutu)
+            self.spn_irdeleme_kunye[ad] = kutu
         self.chk_irdeleme_otoyol = QCheckBox("Yaya ağında otoyolu dışla")
         self.chk_irdeleme_otoyol.setToolTip("Açıkken otoyol ve benzeri yaya geçişine kapalı yollar yaya ağına "
                                             "alınmaz.")
@@ -6599,7 +6671,10 @@ class TireNipDockWidget(QDockWidget):
                        self.cmb_irdeleme_yontem.currentIndexChanged, self.txt_irdeleme_bantlar.editingFinished,
                        self.spn_irdeleme_dolambac.valueChanged, self.spn_irdeleme_tasma.valueChanged,
                        self.spn_irdeleme_afet_esik.valueChanged, self.spn_irdeleme_afet_m2.valueChanged,
-                       self.chk_irdeleme_afet_yesil.toggled):
+                       self.chk_irdeleme_afet_yesil.toggled, self.spn_irdeleme_barinma_ha.valueChanged,
+                       self.spn_irdeleme_barinma_m2.valueChanged, self.spn_irdeleme_barinma_mesafe.valueChanged,
+                       self.chk_irdeleme_od_rota.toggled, self.chk_irdeleme_od_arzu.toggled,
+                       *[k.valueChanged for k in self.spn_irdeleme_kunye.values()]):
             sinyal.connect(self._irdeleme_ayarlari_yaz)
         QgsProject.instance().readProject.connect(self._irdeleme_proje_degisti)
         QgsProject.instance().cleared.connect(self._irdeleme_proje_degisti)
@@ -6621,7 +6696,9 @@ class TireNipDockWidget(QDockWidget):
         kutular = (self.cmb_irdeleme_nufus, self.cmb_irdeleme_azalma, self.spn_irdeleme_yesil,
                    self.chk_irdeleme_otoyol, self.cmb_irdeleme_yontem, self.txt_irdeleme_bantlar,
                    self.spn_irdeleme_dolambac, self.spn_irdeleme_tasma, self.spn_irdeleme_afet_esik,
-                   self.spn_irdeleme_afet_m2, self.chk_irdeleme_afet_yesil)
+                   self.spn_irdeleme_afet_m2, self.chk_irdeleme_afet_yesil, self.spn_irdeleme_barinma_ha,
+                   self.spn_irdeleme_barinma_m2, self.spn_irdeleme_barinma_mesafe, self.chk_irdeleme_od_rota,
+                   self.chk_irdeleme_od_arzu, *self.spn_irdeleme_kunye.values())
         for k in kutular:
             k.blockSignals(True)
         try:
@@ -6639,7 +6716,7 @@ class TireNipDockWidget(QDockWidget):
                                     bool(varsayilan.get("otoyol_haric", True)))[0])
             self.cmb_irdeleme_yontem.setCurrentIndex(max(self.cmb_irdeleme_yontem.findData(
                 proje.readNumEntry("pln3113", self.IRDELEME_ONEK + "hizmet_alani_yontemi",
-                                   int(varsayilan.get("hizmet_alani_yontemi", 0)))[0]), 0))
+                                   int(varsayilan.get("hizmet_alani_yontemi", 3)))[0]), 0))
             self.spn_irdeleme_dolambac.setValue(
                 proje.readDoubleEntry("pln3113", self.IRDELEME_ONEK + "guzergah_dolambac_esigi",
                                       float(varsayilan.get("guzergah_dolambac_esigi", 1.5)))[0])
@@ -6652,9 +6729,30 @@ class TireNipDockWidget(QDockWidget):
             self.spn_irdeleme_afet_m2.setValue(
                 proje.readDoubleEntry("pln3113", self.IRDELEME_ONEK + "afet_kisi_basi_m2",
                                       float(varsayilan.get("afet_kisi_basi_m2", 1.5)))[0])
+            # 1.26: yeni anahtar; 1.25'in "afet_yesil_dahil" girdisi (varsayılanı kapalıydı) okunmaz, parklar
+            # kullanıcı kararıyla varsayılan toplanma alanıdır
             self.chk_irdeleme_afet_yesil.setChecked(
-                proje.readBoolEntry("pln3113", self.IRDELEME_ONEK + "afet_yesil_dahil",
-                                    bool(varsayilan.get("afet_yesil_dahil", False)))[0])
+                proje.readBoolEntry("pln3113", self.IRDELEME_ONEK + "afet_yesil_toplanma",
+                                    bool(varsayilan.get("afet_yesil_toplanma", True)))[0])
+            self.spn_irdeleme_barinma_ha.setValue(
+                proje.readDoubleEntry("pln3113", self.IRDELEME_ONEK + "afet_barinma_esik_ha",
+                                      float(varsayilan.get("afet_barinma_esik_ha", 10.0)))[0])
+            self.spn_irdeleme_barinma_m2.setValue(
+                proje.readDoubleEntry("pln3113", self.IRDELEME_ONEK + "afet_barinma_kisi_basi_m2",
+                                      float(varsayilan.get("afet_barinma_kisi_basi_m2", 45.0)))[0])
+            self.chk_irdeleme_od_rota.setChecked(
+                proje.readBoolEntry("pln3113", self.IRDELEME_ONEK + "od_rotalar",
+                                    bool(varsayilan.get("od_rotalar", True)))[0])
+            self.chk_irdeleme_od_arzu.setChecked(
+                proje.readBoolEntry("pln3113", self.IRDELEME_ONEK + "od_arzu_hatlari",
+                                    bool(varsayilan.get("od_arzu_hatlari", True)))[0])
+            from .core.ada_kunyesi import KUNYE_VARSAYILANLARI
+            for ad, kutu in self.spn_irdeleme_kunye.items():
+                kutu.setValue(proje.readDoubleEntry("pln3113", self.IRDELEME_ONEK + "kunye_" + ad,
+                                                    float(KUNYE_VARSAYILANLARI[ad]))[0])
+            self.spn_irdeleme_barinma_mesafe.setValue(
+                proje.readNumEntry("pln3113", self.IRDELEME_ONEK + "afet_barinma_mesafe_m",
+                                   int(varsayilan.get("afet_barinma_mesafe_m", 2000)))[0])
             bantlar = ", ".join(f"{b:g}" for b in varsayilan.get("izokron_bantlari_m", (400, 800, 1200)))
             self.txt_irdeleme_bantlar.setText(
                 proje.readEntry("pln3113", self.IRDELEME_ONEK + "izokron_bantlari_m", "")[0] or bantlar)
@@ -6674,7 +6772,31 @@ class TireNipDockWidget(QDockWidget):
         proje.writeEntry("pln3113", self.IRDELEME_ONEK + "yoldan_tasma_m", self.spn_irdeleme_tasma.value())
         proje.writeEntry("pln3113", self.IRDELEME_ONEK + "afet_esik_m", self.spn_irdeleme_afet_esik.value())
         proje.writeEntry("pln3113", self.IRDELEME_ONEK + "afet_kisi_basi_m2", self.spn_irdeleme_afet_m2.value())
-        proje.writeEntry("pln3113", self.IRDELEME_ONEK + "afet_yesil_dahil", self.chk_irdeleme_afet_yesil.isChecked())
+        proje.writeEntry("pln3113", self.IRDELEME_ONEK + "afet_yesil_toplanma", self.chk_irdeleme_afet_yesil.isChecked())
+        proje.writeEntry("pln3113", self.IRDELEME_ONEK + "afet_barinma_esik_ha", self.spn_irdeleme_barinma_ha.value())
+        proje.writeEntry("pln3113", self.IRDELEME_ONEK + "afet_barinma_kisi_basi_m2", self.spn_irdeleme_barinma_m2.value())
+        proje.writeEntry("pln3113", self.IRDELEME_ONEK + "afet_barinma_mesafe_m", self.spn_irdeleme_barinma_mesafe.value())
+        proje.writeEntry("pln3113", self.IRDELEME_ONEK + "od_rotalar", self.chk_irdeleme_od_rota.isChecked())
+        proje.writeEntry("pln3113", self.IRDELEME_ONEK + "od_arzu_hatlari", self.chk_irdeleme_od_arzu.isChecked())
+        for ad, kutu in self.spn_irdeleme_kunye.items():
+            proje.writeEntry("pln3113", self.IRDELEME_ONEK + "kunye_" + ad, kutu.value())
+
+    def _irdeleme_nip_kurallari(self):
+        """Ada künyesi için NİP & DOP kurallar tablosu (kutu açıksa; yoksa None: varsayılan oranlar)."""
+        if not hasattr(self, "tbl_rules"):
+            return None
+        return self._get_rules_config()
+
+    def _irdeleme_kiyas_katmanlari(self) -> dict:
+        """Ada künyesi için Ek-2 Kıyas sekmelerindeki meri plan ve mevcut durum katmanları: {kimlik: (kimlik, sütun)}."""
+        out = {}
+        for kimlik, g in (getattr(self, "_ek2_girdiler", None) or {}).items():
+            if kimlik not in ("meri", "fiziki"):
+                continue
+            katman, sutun = g["katman"].currentLayer(), g["sutun"].currentField()
+            if katman is not None and sutun:
+                out[kimlik] = (katman.id(), sutun)
+        return out
 
     def _irdeleme_ayarlari(self) -> dict:
         """Motora verilen ayar sözlüğü: motorun varsayılanları, üstüne kutulardaki değerler."""
@@ -6687,7 +6809,15 @@ class TireNipDockWidget(QDockWidget):
                     yoldan_tasma_m=self.spn_irdeleme_tasma.value(),
                     afet_esik_m=float(self.spn_irdeleme_afet_esik.value()),
                     afet_kisi_basi_m2=self.spn_irdeleme_afet_m2.value(),
-                    afet_yesil_dahil=self.chk_irdeleme_afet_yesil.isChecked())
+                    afet_yesil_toplanma=self.chk_irdeleme_afet_yesil.isChecked(),
+                    afet_barinma_esik_ha=self.spn_irdeleme_barinma_ha.value(),
+                    afet_barinma_kisi_basi_m2=self.spn_irdeleme_barinma_m2.value(),
+                    afet_barinma_mesafe_m=float(self.spn_irdeleme_barinma_mesafe.value()),
+                    od_rotalar=self.chk_irdeleme_od_rota.isChecked(),
+                    od_arzu_hatlari=self.chk_irdeleme_od_arzu.isChecked(),
+                    kunye_katsayilari={ad: k.value() for ad, k in self.spn_irdeleme_kunye.items()},
+                    nip_kurallari=self._irdeleme_nip_kurallari(),
+                    kiyas_katmanlari=self._irdeleme_kiyas_katmanlari())
         # Ağ sayfası izokron aracıyla aynı ayrıştırma; geçersizse (QgsProcessingException) motorun varsayılan
         # bantları kalır
         from qgis.core import QgsProcessingException

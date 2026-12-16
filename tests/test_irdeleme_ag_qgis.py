@@ -243,7 +243,7 @@ def test_alg_cokgen_tesis(tmpdir):
                                            "CIRCLES": "memory:", "EDGES": "memory:", "SUMMARY": "memory:"})
         alg = {f["mesafe_m"]: f for f in r["AREAS"].getFeatures() if f["donati"] == ALL_LABEL}
         h = ag.hizmet_alani([t.erisim for t in park], bantlar, [g.nokta for t in park for g in t.girisler], yontem, 35.0,
-                            tesis_geom=[t.geom for t in park])
+                            tesis_geom=[t.geom for t in park], cap_merkezleri=[t.on_cephe.nokta for t in park])
         fark = max(alg[b].geometry().symDifference(h[b].geometri).area() for b in bantlar)
         _ok(f"{ad}: poligon donatı + bütün cephe = İrdeleme hizmet alanı (simetrik fark < 1 m²), pedshed eşit; tesis poligonu içinde",
             fark < 1.0 and all(abs(alg[b]["pedshed"] - round(h[b].pedshed, 3)) < 1e-9 for b in bantlar)
@@ -288,12 +288,14 @@ def test_uc_katman(tmpdir):
     f = next(cember.getFeatures())
     c_t = _baglam()
     _ = c_t.ag
-    _ok("yeşil: donatı başına 3 bant nesnesi (1 park x 3), etki çapı tek poligon tamponu (park poligonu + 500 m; "
-        "ön cephe noktası dairesinden geniş)",
+    park = next(t for t in c_t.tesisler if t.kat == "acik_yesil")
+    merkez = f.geometry().boundingBox().center()
+    _ok("yeşil: donatı başına 3 bant nesnesi (1 park x 3), etki çapı tam daire (π x 500²), merkezi parkın tek noktalı "
+        "ön cephesi",
         per.featureCount() == 3 and cember.featureCount() == 1 and f["yaricap_m"] == 500.0
-        and abs(f.geometry().area() - next(t for t in c_t.tesisler if t.kat == "acik_yesil").geom.buffer(500.0, 64).area())
-        < 0.005 * f.geometry().area() and f.geometry().area() > math.pi * 500.0 ** 2,
-        f"{f.geometry().area():.0f}")
+        and abs(f.geometry().area() - math.pi * 500.0 ** 2) < 0.001 * math.pi * 500.0 ** 2
+        and abs(merkez.x() - park.on_cephe.nokta[0]) < 0.5 and abs(merkez.y() - park.on_cephe.nokta[1]) < 0.5,
+        f"{f.geometry().area():.0f} {merkez.x():.1f},{merkez.y():.1f} / {park.on_cephe.nokta}")
     dis = max(per.getFeatures(), key=lambda x: x["mesafe_m"])
     _ok("pedshed oranı donatı başına alanda: ağ alanı / daire alanı", abs(dis["pedshed"] - dis["alan_ha"] / dis["daire_ha"]) < 2e-3
         and dis["ada_no"] is not None and any("Pedshed" in k for k, _v in y.ozet), f"{dis['pedshed']}")
@@ -404,6 +406,17 @@ def test_merkezilik_ve_od(tmpdir):
     _ok("od: rota katmanında 'guzergah' alanı, engel = dolambaçlı, 'Güzergâh sınıfı' adlı stil",
         all((f["guzergah"] == "dolambaçlı") == (f["engel"] == 1) for f in rota_k.getFeatures())
         and "Güzergâh sınıfı" in rota_k.styleManager().styles())
+    arzu_k = next((k for k in o.katmanlar if "OD arzu hatları" in k.name()), None)
+    _ok("od: arzu hatları (Ağ sayfası OD aracı gibi): her çift için iki noktalı kuş uçuşu çizgi, uzunluğu = kuş uçuşu",
+        arzu_k is not None and arzu_k.featureCount() == 14
+        and all(len(f.geometry().asPolyline()) == 2 and abs(f.geometry().length() - f["kus_ucusu_m"]) < 0.5
+                for f in arzu_k.getFeatures())
+        and "Güzergâh sınıfı" in arzu_k.styleManager().styles(), str(arzu_k.featureCount() if arzu_k else None))
+    o3 = ir.calistir("od", ayarlar={"od_rotalar": False, "od_arzu_hatlari": False})
+    adlar3 = [k.name() for k in o3.katmanlar]
+    _ok("od: rota ve arzu hattı kutuları kapalıysa o katmanlar üretilmez; tablo ve konut katmanı aynı",
+        not any("OD rotaları" in a or "arzu hatları" in a for a in adlar3) and len(o3.tablo) == 14
+        and any("OD:" in a for a in adlar3), str(adlar3))
     o2 = ir.calistir("od", ayarlar={"guzergah_dolambac_esigi": 1.01})
     _ok("od: eşik ayarı sınıflamayı değiştirir (1,01: bütün sapmalı çiftler dolambaçlı)",
         sum(r[gi] == "dolambaçlı" for r in o2.tablo) >= n_dol and sum(r[gi] == "dolambaçlı" for r in o2.tablo) == sum(x >= 1.01 for x in [r[7] for r in o2.tablo]),

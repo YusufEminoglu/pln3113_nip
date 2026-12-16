@@ -654,6 +654,39 @@ def _kademe_metni() -> str:
     return "; ".join(f"{kademe_adi(k)} {kademe_araligi(k)}" for k in YOGUNLUK_KADEMELERI)
 
 
+def afet_varsayim_satirlari(ayar: dict | None = None) -> list:
+    """Afet toplanma ve barınma ölçütleri (konu, değer, kaynak); boş ayarlar İrdeleme varsayılanlarıyla dolar. Hepsi
+    mevzuatta sabit olmayan literatür değerleridir."""
+    from . import irdeleme as ird
+    a = ird._ayarlari_birlestir(ayar)
+    onek = ird.AFET_UYARI_ONEKI
+    return [
+        ("Afet toplanma yürüme eşiği", f"{sayi(float(a['afet_esik_m']))} m",
+         f"{onek} (Çınar, Akgün ve Maral 2018, Planlama 28(2); Japonya NILIM 500 m havzası)"),
+        ("Afet toplanma alanında kişi başı alan", f"{sayi(float(a['afet_kisi_basi_m2']), 1)} m²/kişi",
+         f"{onek} (JICA ve İBB 2002, Vol. 2 s. 10-26, brüt; alternatif 2,0 İstanbul AFAD 2020)"),
+        ("Parklar afet toplanma alanı sayılır", "evet" if a["afet_yesil_toplanma"] else "hayır",
+         "İrdeleme sayfası ayarı; mezarlık, kent ormanı, pasif yeşil ve afet lojistik merkezi sayılmaz"),
+        ("Geçici barınma alanı büyüklük eşiği (park)", f"{sayi(float(a['afet_barinma_esik_ha']), 1)} ha",
+         f"{onek} (Japonya MLIT geniş alan tahliye yeri normu; Türk mevzuatı değil)"),
+        ("Barınma alanında kişi başı alan", f"{sayi(float(a['afet_barinma_kisi_basi_m2']), 1)} m²/kişi",
+         f"{onek} (Sphere Handbook 2018, Shelter std. 2; ortak hizmetler dışarıdaysa 30)"),
+        ("Barınma alanına ağ mesafesi sınıf sınırı", f"{sayi(float(a['afet_barinma_mesafe_m']))} m",
+         f"{onek} (Japonya NILIM afet üssü havzası benzetmesi; yalnız bilgi)"),
+    ]
+
+
+def kunye_varsayim_satirlari(ayar: dict | None = None) -> list:
+    """Ada künyesi katsayıları (konu, değer, kaynak): su, atık, yolculuk uzunluğu ve emisyon."""
+    from . import ada_kunyesi as ak
+    k = ak.kunye_ayari((ayar or {}).get("kunye_katsayilari"))
+    out = []
+    for ad, (etiket, birim) in ak.KUNYE_ETIKETLERI.items():
+        deger = f"{k[ad]:g}".replace(".", ",") + (f" {birim}" if birim else "")
+        out.append((f"Ada künyesi: {etiket.lower()}", deger, f"{ak.UYARI_ONEKI} ({ak.KAYNAKLAR[ad]})"))
+    return out
+
+
 def varsayim_satirlari(bolge_adi: str = "", donati_dahil: bool = True, yol_dahil: bool = True,
                        irdeleme_ayarlari: dict | None = None, dop: dict | None = None, olcek: int | None = None,
                        ilce_nufusu: int | None = None, ek=()) -> list:
@@ -698,6 +731,8 @@ def varsayim_satirlari(bolge_adi: str = "", donati_dahil: bool = True, yol_dahil
             elif isinstance(deger, float):
                 deger = sayi(deger, 2)
             satirlar.append((ad, str(deger), "İrdeleme sayfası ayarı"))
+    satirlar.extend(afet_varsayim_satirlari(ayar))
+    satirlar.extend(kunye_varsayim_satirlari(ayar))
     try:
         from .plan_denetimi import esikler as denetim_esikleri
         for anahtar, deger in denetim_esikleri().items():

@@ -433,15 +433,16 @@ class YayaGrafi:
     # -- hizmet alanı ----------------------------------------------------
     def hizmet_alani(self, erisimler, esikler_m, tesis_xy=None, yontem: int = 0, tampon_m: float = TAMPON_M,
                      hull_detayi: float = HULL_DETAYI, hucre_m: float = HUCRE_M, erisim_m: float = ERISIM_M,
-                     tesis_geom=None) -> dict:
+                     tesis_geom=None, cap_merkezleri=None) -> dict:
         """Donatıların birleşik (en yakın donatı) hizmet alanı her eşik için: {eşik: HizmetAlani}.
 
         ``erisimler``: donatı başına erişim girişleri [(kenar, kesir, bağlanma mesafesi)]; ``esikler_m``:
         yürüme eşikleri (yer metresi); ``tesis_xy``: donatı noktaları (pedshed dairesi ve zarf için).
         ``tesis_geom``: donatı poligonları (QgsGeometry): verilirse her eşiğin alanına poligonun kendisi katılır
         (Esri'de olduğu gibi tesis ilk bandın içindedir) ve pedshed dairesi kuş uçuşu poligon tamponudur
-        (``tesis_xy`` daire için kullanılmaz). Algoritmanın 4. adımıyla aynı hesap (birleşik havza, ``RINGS``
-        kapalı)."""
+        (``tesis_xy`` daire için kullanılmaz). ``cap_merkezleri``: donatı başına etki çapı dairesinin merkezi (x, y)
+        (tek noktalı klasik ön cephe); verilirse pedshed dairesi bunlardan çizilen tam dairedir. Algoritmanın 4.
+        adımıyla aynı hesap (birleşik havza, ``RINGS`` kapalı)."""
         from qgis.core import QgsGeometry, QgsPointXY
 
         from .planx_engine import baglanti, isochrone, paths
@@ -482,7 +483,11 @@ class YayaGrafi:
             if geom is not None:
                 h.geometri = geom
                 h.alan_m2 = float(geom.area()) / (birim * birim)
-            if tesis_geom:
+            if cap_merkezleri:
+                daireler = [QgsGeometry.fromPointXY(QgsPointXY(*p)).buffer(esik * birim, 64) for p in cap_merkezleri]
+                h.daire_m2 = float(QgsGeometry.unaryUnion(daireler).area()) / (birim * birim)
+                h.pedshed = h.alan_m2 / h.daire_m2 if h.daire_m2 > 0 else 0.0
+            elif tesis_geom:
                 daireler = [g_.buffer(esik * birim, 64) for g_ in tesis_geom if g_ is not None]
                 h.daire_m2 = float(QgsGeometry.unaryUnion(daireler).area()) / (birim * birim)
                 h.pedshed = h.alan_m2 / h.daire_m2 if h.daire_m2 > 0 else 0.0
