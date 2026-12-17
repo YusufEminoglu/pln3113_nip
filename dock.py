@@ -1585,8 +1585,8 @@ class TireNipDockWidget(QDockWidget):
         self.chk_ultra_hizli.setToolTip(
             "Büyük planda ve dev harici katmanlarda en yüksek çizim hızı: kenarsız düz dolgu, C++ geometri "
             "sadeleştirme, 1:10.000 üstünde yol detayı gizleme, Kontrol denetimini ve otomatik yol/bilanço "
-            "güncellemesini geçici duraklatma. Çizilen yollar yalnız aks olarak eklenir; bitince Ağı kur ile "
-            "platform ve adalar tek seferde kurulur. Proje kaydı ve çıktılar her zaman tam stille yapılır.")
+            "güncellemesini geçici duraklatma. Çizilen yollar yalnız aks olarak eklenir, silinen yolların yalnız "
+            "aksı kalkar; bitince Ağı kur ile platform ve adalar tek seferde kurulur. Proje kaydı ve çıktılar her zaman tam stille yapılır.")
         self.chk_ultra_hizli.toggled.connect(self._on_ultra_hizli)
         lay_ciz.addWidget(self.chk_ultra_hizli)
         self.wdg_ultra_serit = QWidget()
@@ -1600,7 +1600,7 @@ class TireNipDockWidget(QDockWidget):
         self.btn_ultra_agi_kur.setObjectName("SecondaryButton")
         self.btn_ultra_agi_kur.setCursor(_POINTING_HAND)
         self.btn_ultra_agi_kur.setToolTip(
-            "Taslak kipinde çizilen bütün yol akslarından platformu, kavşakları, ada kenarlarını ve adaları "
+            "Taslak kipinde çizilen ve silinen akslardan sonra bütün yol akslarından platformu, kavşakları, ada kenarlarını ve adaları "
             "tek seferde kurar.")
         self.btn_ultra_agi_kur.clicked.connect(self._on_ultra_agi_kur)
         satir_ultra.addWidget(self.lbl_ultra_durum, 1)
@@ -2662,7 +2662,8 @@ class TireNipDockWidget(QDockWidget):
                 if self.iface and hasattr(self.iface, "mainWindow"):
                     cevap = QMessageBox.question(
                         self, "Ultra hızlı taslak kipi",
-                        f"Taslak kipinde eklenen {sayi(bekleyen)} yol aksının platformu ve adaları şimdi kurulsun mu?")
+                        f"Taslak kipinde {sayi(bekleyen)} yol değişikliği (eklenen ya da silinen aks) bekliyor; "
+                        "platform ve adalar şimdi kurulsun mu?")
                     if cevap == QMessageBox.StandardButton.Yes:
                         self._on_ultra_agi_kur()
                     else:
@@ -2696,7 +2697,8 @@ class TireNipDockWidget(QDockWidget):
             return
         if adet > 0:
             self.lbl_ultra_durum.setText(
-                f"Taslak kipi açık ({sayi(adet)} bekleyen yol aksı): platform ve adalar için Ağı kur düğmesine basın.")
+                f"Taslak kipi açık ({sayi(adet)} bekleyen yol değişikliği): platform ve adalar için Ağı kur "
+                "düğmesine basın.")
         else:
             self.lbl_ultra_durum.setText(
                 "Taslak kipi açık: yol platformu, Kontrol ve otomatik bilanço duraklatıldı.")

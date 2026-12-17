@@ -10,6 +10,7 @@ Mevcut Hızlı çizim (sade stil) katmanının üstüne şunları ekler:
    (nip_checks) geçici duraklatma; öznitelik tablosu ve form 0 ms GEOS yüküyle açılır.
 4. Taslak yol çizimi: yeni çizilen yollar yalnız Yolorta aksı olarak eklenir (platform/ada kurulumu
    'Ağı kur' adımına ertelenir), canlı yol izleyicisi, otomatik bilanço ve lejant daraltma bekletilir.
+   Yol sil aracı ve QGIS'in Delete komutuyla silinen akslar da bekleyen değişiklik sayılır.
 
 Güvenlik:
 - Proje kaydında (writeMapLayer) her katmanın orijinal simplifyMethod, labelsEnabled ve ölçek
@@ -24,10 +25,11 @@ from __future__ import annotations
 import contextlib
 import weakref
 
-from qgis.core import QgsProject, QgsVectorLayer
+from qgis.core import QgsFeatureRequest, QgsProject, QgsVectorLayer
 from qgis.PyQt.QtCore import QObject, QTimer, pyqtSignal
 
 from .compat import (
+    REQ_NO_GEOMETRY,
     geometri_sadelestirme_ayarla,
     sadelestirme_durumu_al,
     sadelestirme_durumu_yukle,
@@ -98,6 +100,7 @@ class UltraMod(QObject):
         self.onceki_hizli = False
         self.onceki_canli = True
         self._yedek: dict[str, dict] = {}
+        self._yol_katmani = None  # silmeleri dinlenen Yolorta (birleşik şemada alttaki çizgi katmanı)
         self._baglar = []
         self._tasarimci = 0
         _ETKIN_YONETICILER.append(weakref.ref(self))
@@ -252,8 +255,10 @@ class UltraMod(QObject):
         if self._secim is not None:
             self._secim.askiya_al(True)
         kontrol_duraklat(True)
+        self._yol_dinle()
 
     def _geri_yukle(self, tam_kapanis: bool, hizliyi_geri_al: bool) -> None:
+        self._yol_birak()
         kontrol_duraklat(False)
         if self._secim is not None:
             self._secim.askiya_al(False)
@@ -278,6 +283,46 @@ class UltraMod(QObject):
                 else:
                     self._hizli.kapat()
 
+    # -- Silinen yol aksları ------------------------------------------------------------------
+    def _yol_dinle(self) -> None:
+        """Canlı yol izleyicisi bu kipte kapalıdır: QGIS'in Delete komutuyla silinen aksın platformu ve ada
+        kenarları 'Ağı kur'a kadar yerinde kalır. Silinen akslar bekleyen değişiklik sayılır; kip kapanırken
+        ağı kurma sorusu gelir."""
+        if self._yol_katmani is not None and not silindi_mi(self._yol_katmani):
+            return
+        from ..maptools.yol_agi_izleyici import _yol_katmanlari
+        k = _yol_katmanlari(self._project)
+        katman = getattr(k[0], "layer", k[0]) if k else None
+        if katman is None or silindi_mi(katman):
+            return
+        katman.featureDeleted.connect(self._aks_silindi)
+        self._yol_katmani = katman
+
+    def _yol_birak(self) -> None:
+        katman, self._yol_katmani = self._yol_katmani, None
+        if katman is not None and not silindi_mi(katman):
+            with contextlib.suppress(TypeError, RuntimeError):
+                katman.featureDeleted.disconnect(self._aks_silindi)
+
+    def _aks_silindi(self, fid) -> None:
+        if fid < 0 or not self.etkin:
+            return  # geçici fid: kayıt ya da kaydedilmemiş aksın geri alınması (eklenirken sayıldı)
+        from ..maptools.yol_agi_izleyici import _islem_suruyor
+        if _islem_suruyor():
+            return  # eklentinin kendi işi (taslak yolun bölünmesi, Yol sil, Ağı kur) sayacı kendisi yönetir
+        katman = self._yol_katmani
+        if katman is None or silindi_mi(katman):
+            return
+        i = katman.fields().indexOf("mpyy_tur")
+        if i >= 0:
+            # Silinen nesne düzenleme tamponundan çıkmıştır; kaydedilmiş türü sağlayıcıdan okunur (birleşik
+            # şemada aynı katmanda ada kenarı da vardır).
+            istek = QgsFeatureRequest(fid).setFlags(REQ_NO_GEOMETRY).setSubsetOfAttributes([i])
+            f = next(katman.dataProvider().getFeatures(istek), None)
+            if f is None or f.attribute(i) != "Yolorta":
+                return
+        self.aks_eklendi(1)
+
     # -- Proje & tasarımcı kancaları ----------------------------------------------------------
     def _katman_yaziliyor(self, katman, eleman, _belge) -> None:
         if katman is None or silindi_mi(katman):
@@ -295,6 +340,7 @@ class UltraMod(QObject):
             eleman.setAttribute("maxScale", f"{en_buyuk:g}")
 
     def _proje_degisti(self, *_) -> None:
+        self._yol_birak()
         degisti = self.istenen or bool(self._yedek)
         self.istenen = False
         self._askida = 0
@@ -308,6 +354,9 @@ class UltraMod(QObject):
             self.durumDegisti.emit(False)
 
     def _katmanlar_kaldirildi(self, idler) -> None:
+        katman = self._yol_katmani
+        if katman is not None and (silindi_mi(katman) or katman.id() in (idler or ())):
+            self._yol_birak()
         for lid in idler or ():
             self._yedek.pop(lid, None)
 

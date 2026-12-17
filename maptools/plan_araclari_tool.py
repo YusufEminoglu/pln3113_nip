@@ -31,8 +31,8 @@ ARACLAR = {
              "doğrultusunda ilk kestiği yola kadar uzar.", "tikla", "Kırpma sınırı", 20.0),
     "enkesit": ("Enkesit aktar", "Kaynak yola, sonra enkesitini alacak yollara tıklayın (yol tipi, şerit, refüj, "
                 "kaldırım, köşe yarıçapı). Sağ tık: yeni kaynak.", "tikla", None, 0.0),
-    "yol_sil": ("Yol sil", "Silinecek yol parçasına tıklayın; platform, kavşaklar ve adalar güncellenir.",
-                "tikla", None, 0.0),
+    "yol_sil": ("Yol sil", "Silinecek yol parçasına tıklayın; platform, kavşaklar ve adalar güncellenir. Birden "
+                "çok yol için Yolorta'da yolları seçip Delete'e basın: ağ bir kez kurulur.", "tikla", None, 0.0),
     "ada_bol": ("Ada böl", "Adayı baştan sona kesen çizgiyi çizin (sağ tık bitir): parçalar aynı niteliklerle "
                 "ayrı ada olur.", "cizgi", None, 0.0),
     "ada_birlestir": ("Ada birleştir", "Birleşecek komşu adalara tıklayın, sağ tıkla birleştirin. İlk tıklanan "
@@ -734,6 +734,14 @@ class PlanAraci(QgsMapTool):
             self._ag_guncelle(eski)
             self._bildir("Enkesit aktarıldı.")
         elif self.kod == "yol_sil":
+            from ..core import ultra_mod
+            if ultra_mod.etkin_mi():
+                # Ultra hızlı taslak kipi: yalnız aks silinir, platform ve adalar 'Ağı kur'a kalır (Yol Çiz gibi).
+                with izleme_disi():
+                    pa.yol_sil(yolorta, f.id())
+                ultra_mod.taslak_aks_eklendi(1)
+                self._bildir("Yol aksı silindi; platform ve adalar 'Ağı kur' ile güncellenir.")
+                return
             eski = self._eski(self._enkesitli(_alt(yolorta), f.id()))
             with izleme_disi():
                 pa.yol_sil(yolorta, f.id())

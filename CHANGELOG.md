@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.26.4] - 2026-12-17
+
+### Değişti
+- **Ultra hızlı taslak kipinde Yol sil (`maptools/plan_araclari_tool.py`):** araç ağı her tıklamada yeniden kurmaz; yalnız aksı siler ve silmeyi bekleyen değişiklik sayar (Yol Çiz'deki gibi). Platform, kavşaklar ve adalar 'Ağı kur' ile tek seferde kurulur.
+- **Yol sil ipucu:** birden çok yol için Yolorta'da seçip Delete'e basılabileceği yazılır; canlı izleyici silmeleri toplar ve ağı bir kez kurar.
+
+### Düzeltildi
+- **Ultra hızlı taslak kipinde QGIS'in Delete komutuyla silinen yol akslarının platformu ve ada kenarları sessizce yerinde kalıyordu (`core/ultra_mod.py`):** canlı izleyici bu kipte kapalı olduğu için silme sayılmıyor, kip kapanırken 'Ağı kur' sorusu gelmiyordu. Silinen Yolorta aksları (ada kenarı değil) artık bekleyen değişiklik sayılır; durum satırı ve kapanış sorusu "bekleyen yol değişikliği" der.
+
 ## [1.26.3] - 2026-12-16
 
 ### Eklendi

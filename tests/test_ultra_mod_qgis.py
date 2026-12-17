@@ -11,6 +11,8 @@
   ve kontrol_etkin() ile Plan Denetimi / e-Plan denetiminde eksiksiz denetim.
 - U4: Taslak yol çizimi (yalnız Yolorta eklenir; platform, ada kenarı ve ada üretimi ertelenir),
   bekleyen aks sayacı ve tek tık 'Ağı kur' sonrası normal modla geometrik eşitlik.
+- U6: Taslak kipinde yol silme: Yol sil aracı yalnız aksı siler, QGIS'in Delete komutuyla silinen akslar
+  (ada kenarı değil) bekleyen değişiklik sayılır, kayıt sayacı şişirmez; 'Ağı kur' platformu günceller.
 - U5: Seçim vurgusu askıya alma, otomatik bilanço erteleme, proje temizleme ve panel kapanışında
   sıfır artık durum / sıfır sızıntı.
 
@@ -324,7 +326,7 @@ def test_taslak_yol_ve_esitlik(tmpdir):
         taslak["platform_arada"] == taslak["platform_once"]
         and taslak["kenar_arada"] == taslak["kenar_once"]
         and taslak["yol_sonra"] > taslak["yol_once"]
-        and taslak["bekleyen"] == 2 and "2 bekleyen yol aksı" in taslak["etiket"],
+        and taslak["bekleyen"] == 2 and "2 bekleyen yol değişikliği" in taslak["etiket"],
         f"plat={taslak['platform_once']}->{taslak['platform_arada']}, "
         f"kenar={taslak['kenar_once']}->{taslak['kenar_arada']}, bekleyen={taslak['bekleyen']}")
     _ok("'Ağı kur' sonrası platform alanı ve ada sayısı normal modla geometrik olarak eşleşir",
@@ -332,6 +334,74 @@ def test_taslak_yol_ve_esitlik(tmpdir):
         and abs(taslak["platform_alan"] - normal["platform_alan"]) < 1.0,
         f"ada={taslak['ada_sayisi']}/{normal['ada_sayisi']}, "
         f"plat_m2={taslak['platform_alan']:.1f}/{normal['platform_alan']:.1f}")
+
+
+def test_taslak_yol_silme(tmpdir):
+    from pln3113_nip.maptools.plan_araclari_tool import PlanAraci
+    from pln3113_nip.maptools.yol_agi_izleyici import yol_agini_guncelle
+    from pln3113_nip.tests.test_dock_qgis import Rig, pump
+    from pln3113_nip.tests.test_perf_d_qgis import _plan
+
+    print("U6: Taslak kipinde Yol sil ve QGIS Delete ile silinen akslar bekleyen sayılır")
+    QgsProject.instance().clear()
+    alan, cizgi = _plan(tmpdir, "ultra_u6", 4)
+    rig = Rig()
+
+    def platform_m2():
+        return sum(f.geometry().area() for f in alan.getFeatures()
+                   if f["mpyy_tur"] == "DigerYolNesneleri" and f.hasGeometry())
+
+    def turdekiler(tur):
+        return sorted(f.id() for f in cizgi.getFeatures() if f["mpyy_tur"] == tur)
+
+    try:
+        dock = rig.dock
+        dock.chk_ultra_hizli.setChecked(True)
+        pump(0.1)
+        rig.canvas.setDestinationCrs(alan.crs())
+        plat_once, yol_once = platform_m2(), turdekiler("Yolorta")
+
+        arac = PlanAraci(rig.iface, "yol_sil")
+        hedef = cizgi.getFeature(yol_once[len(yol_once) // 2])
+        g = hedef.geometry()
+        arac._yol_tikla(g.interpolate(g.length() / 2.0).asPoint())
+        pump(0.1)
+        yol_arac = turdekiler("Yolorta")
+        _ok("Yol sil aracı taslak kipinde yalnız aksı siler: platform aynı, bekleyen 1",
+            len(yol_arac) == len(yol_once) - 1 and abs(platform_m2() - plat_once) < 1e-6
+            and dock._ultra_mod.bekleyen_aks == 1,
+            f"yol={len(yol_once)}->{len(yol_arac)}, bekleyen={dock._ultra_mod.bekleyen_aks}")
+
+        kenar = turdekiler("AdaKenari")
+        cizgi.startEditing()
+        cizgi.deleteFeatures(yol_arac[:2] + kenar[:1])
+        pump(0.1)
+        duzenlemede = dock._ultra_mod.bekleyen_aks
+        cizgi.commitChanges()
+        pump(0.1)
+        _ok("QGIS Delete ile silinen 2 aks sayılır, ada kenarı ve kayıt sayılmaz (bekleyen 3)",
+            duzenlemede == 3 and dock._ultra_mod.bekleyen_aks == 3
+            and "3 bekleyen yol değişikliği" in dock.lbl_ultra_durum.text(),
+            f"düzenlemede={duzenlemede}, kayıttan sonra={dock._ultra_mod.bekleyen_aks}")
+
+        yol_agini_guncelle()
+        dock._ultra_mod.bekleyen_sifirla()
+        dock.chk_ultra_hizli.setChecked(False)
+        pump(0.1)
+        plat_sonra = platform_m2()
+        _ok("'Ağı kur' silinen yolların platformunu kaldırır",
+            plat_sonra < plat_once - 100.0, f"platform m2 {plat_once:.0f} -> {plat_sonra:.0f}")
+
+        cizgi.startEditing()
+        cizgi.deleteFeatures(turdekiler("Yolorta")[:1])
+        cizgi.commitChanges()
+        pump(0.1)
+        _ok("kip kapalıyken silme sayılmaz (dinleyici çözülür)", dock._ultra_mod.bekleyen_aks == 0,
+            f"bekleyen={dock._ultra_mod.bekleyen_aks}")
+    finally:
+        rig.close()
+        from pln3113_nip.core.nip_checks import register_functions
+        register_functions()
 
 
 def test_yan_isler_ve_yasam_dongusu(tmpdir):
@@ -389,6 +459,7 @@ def run_all(tmpdir):
     test_render_sadelestirme_ve_harici(tmpdir)
     test_kontrol_duraklatma(tmpdir)
     test_taslak_yol_ve_esitlik(tmpdir)
+    test_taslak_yol_silme(tmpdir)
     test_yan_isler_ve_yasam_dongusu(tmpdir)
     passed = sum(_RESULTS)
     print("-" * 60)
