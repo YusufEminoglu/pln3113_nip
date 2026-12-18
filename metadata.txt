@@ -4,7 +4,7 @@ qgisMinimumVersion=3.22
 plugin_dependencies=MPYY Studio
 qgisMaximumVersion=4.99
 description=Turkish-language studio for 1/5000 master plans (Nazım İmar Planı) in Turkey: population and MPYY amenity standards, DOP land readjustment, urban morphology, space syntax and accessibility.
-version=1.26.4
+version=1.27.0
 author=Geophilo
 email=yusuf.eminoglu@deu.edu.tr
 about=PLN3113 NİP ve Kentsel Analiz Stüdyosu, 1/5000 Nazım İmar Planı çalışmasının analiz ve hesap yükünü tek bir panelde toplar. MPYY normlarına, 3194 sayılı İmar Kanunu 18. maddeye ve PlanX kentsel analitik motoruna dayanır; şehir planlama stüdyoları, öğrenciler ve araştırmacılar için hazırlanmıştır.
@@ -23,6 +23,7 @@ hasProcessingProvider=yes
 license=GPL-2.0-or-later
 icon=icons/icon.png
 changelog=
+    1.27.0 - Plan Çiz > Çıktı ve sürümler: MPYY uyumlu lejant oluştur. Birleşik planın lejantı fonksiyon formundaki zincirle kurulur: üst konu grubu, alt sınıf, plan fonksiyonu (MPYY 1.1.7, Ek-1e). Katmanlar planın salt okunur görünümleridir, veri ve üç plan katmanı değişmez; paftalar bu lejantla üretilir. MPYY lejantını kaldır eski görünüme döner.
     1.26.4 - Ultra hızlı taslak kipinde Yol sil ağı her tıklamada kurmaz, aksı siler ve 'Ağı kur'a bırakır. Bu kipte QGIS Delete ile silinen yol aksları da bekleyen değişiklik sayılır; kip kapanırken ağı kurma sorusu gelir (önce silinen yolun platformu sessizce kalıyordu). Yol sil ipucunda toplu silme yolu.
     1.26.3 - Konut yoğunluğu ve Ada künyesi: YogunlukDeger girilse de MPYY kademe aralığı, mevzuat alt ve üst nüfusu ve değerin aralığa göre durumu. Ada künyesinde kişi başı erişilebilir yeşil ve yol parçasına yüklenen emisyon katmanı. Ağ sayfası OD engel eşiği 1,5 (İrdeleme ile aynı). Kataloğu olmayan ya da Katmanları paketle ile kaydedilmiş plan dosyası sürüklenince onarım önerisi.
     1.26.2 - (1.26.1 etiketlendi, yayımlanmadı.) Plan Çiz > Onarım ve denetim: Stilleri ve formları yenile düğmesi (bozulan semboloji, etiket, form, değer listeleri ve Kontrol alanı yerinde geri gelir, veri değişmez). Veritabanını onar ve içe aktar, QGIS Katmanları paketle ile kaydedilmiş ve tablo adları değişmiş (Alanlar, Çizgiler, Noktalar) dosyayı tanır ve onarır.

@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.27.0] - 2026-12-18
+
+### Eklendi
+- **MPYY uyumlu lejant oluştur (`core/mpyy_lejant.py`; Plan Çiz > 7. Çıktı ve sürümler):** birleşik planın lejantı fonksiyon formundaki seçim zinciriyle kurulur: üst konu grubu > alt sınıf > plan fonksiyonu (MPYY 1.1.7, Ek-1e kataloğu sırası). Katman ağacının en üstüne "MPYY 1.1.7 Lejantı" grubu açılır; her üst konu grubu bir grup, her alt sınıf bir katmandır (alt sınıfta birden çok geometri varsa, ör. KARAYOLLARI, alt sınıf grubu ve geometri katmanları). Lejantta yalnız planda çizilmiş fonksiyonlar, tür başlığı olmadan tek düzeyde durur. İsteğe bağlıdır; varsayılan görünüm değişmez.
+- **Sunum katmanları** aynı GeoPackage tablosunun süzgeçli, salt okunur görünümleridir: veri kopyalanmaz, üç birleşik katman ve veritabanı değişmez. Çizim plan katmanlarınınkiyle aynıdır (testte piksel farkı 0). Sunum açıkken plan katmanları gizlenir; katman sırası noktalar, çizgiler, sınır alanları, öbür alanlardır. "MPYY lejantını kaldır" grubu siler, görünürlüğü ve katman sırasını eski haline getirir. Kaydedilmemiş düzenleme varken araç açık bir uyarı verir.
+- **Pafta:** sunum grubu görünürken pafta lejantı aynı üst grup > alt sınıf ağacıyla kurulur (`core/pafta.py`).
+
+### Değişti
+- **Sunum katmanları plan katmanı sayılmaz (`core/nip_birlesik.py` `SUNUM_PROPERTY`, `_sunum_mu`):** sürükle-bırak düzeni, form bağlantısı onarımı ve ada kenarı koruması bu işaretli katmanları atlar.
+
 ## [1.26.4] - 2026-12-17
 
 ### Değişti

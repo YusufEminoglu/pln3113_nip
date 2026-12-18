@@ -151,6 +151,8 @@ VARSAYILAN = {
 }
 TUR = "mpyy_tur"
 SINIF_PROPERTY = "nip/birlesik"
+# MPYY lejantı sunum katmanı (core/mpyy_lejant.py): aynı tablonun süzgeçli görünümü, plan katmanı sayılmaz.
+SUNUM_PROPERTY = "nip/mpyy_lejanti"
 
 SINIFLAR = {
     "alan": {"tablo": "nip_alan", "ad": "Alanlar", "geom": ("MultiPolygon", "Polygon"),
@@ -1425,7 +1427,7 @@ def form_baglantilarini_duzelt(layer, project: QgsProject | None = None) -> int:
     Katman projeye eklenirken (QGIS bağımlılıkları çözmeden önce) yol katmanın kendi dosyasına
     çevrilir; QGIS tabloları buradan bulur, projede yoksa kendisi yükler. Düzeltilen alan sayısı.
     """
-    if not isinstance(layer, QgsVectorLayer) or layer.providerType() != "ogr":
+    if not isinstance(layer, QgsVectorLayer) or layer.providerType() != "ogr" or _sunum_mu(layer):
         return 0
     gpkg, tablo = _gpkg_ve_tablo(layer.source())
     if not gpkg.lower().endswith(".gpkg") or tablo not in {s["tablo"] for s in SINIFLAR.values()}:
@@ -1456,7 +1458,7 @@ def _katman_eklendi(layer) -> None:
     with contextlib.suppress(RuntimeError):
         form_baglantilarini_duzelt(layer)
         # Proje dosyasından açılan (eski sürümde kurulmuş) çizgi katmanı da ada kenarı korumasını alır.
-        cizgi_mi = (isinstance(layer, QgsVectorLayer) and layer.providerType() == "ogr"
+        cizgi_mi = (isinstance(layer, QgsVectorLayer) and layer.providerType() == "ogr" and not _sunum_mu(layer)
                     and _gpkg_ve_tablo(layer.source())[1] == SINIFLAR["cizgi"]["tablo"])
         if cizgi_mi:
             ada_kenarini_koru(layer)
@@ -1486,8 +1488,13 @@ _OKUMADA: dict = {}  # proje dosyası okunurken gelenler: readProject'te süzül
 _OKUNUYOR = [False]  # layerLoaded(0, n) ile başlar; readProject / cleared ile biter
 
 
+def _sunum_mu(layer) -> bool:
+    """MPYY lejantının sunum katmanı (salt okunur, süzgeçli görünüm): plan katmanı gibi ele alınmaz."""
+    return bool(layer.customProperty(SUNUM_PROPERTY))
+
+
 def _birlesik_tablo_mu(layer) -> bool:
-    if not isinstance(layer, QgsVectorLayer) or layer.providerType() != "ogr":
+    if not isinstance(layer, QgsVectorLayer) or layer.providerType() != "ogr" or _sunum_mu(layer):
         return False
     gpkg, tablo = _gpkg_ve_tablo(layer.source())
     return gpkg.lower().endswith(".gpkg") and tablo in {s["tablo"] for s in SINIFLAR.values()}
@@ -1652,7 +1659,7 @@ def birlesik_dosyayi_duzenle(gpkg: str, project: QgsProject | None = None, yeni:
     tablolar = {s["tablo"] for s in SINIFLAR.values()} | set(_KATALOG_TABLOLARI)
     ayni = []
     for lyr in project.mapLayers().values():
-        if isinstance(lyr, QgsVectorLayer) and lyr.providerType() == "ogr":
+        if isinstance(lyr, QgsVectorLayer) and lyr.providerType() == "ogr" and not _sunum_mu(lyr):
             yol, tablo = _gpkg_ve_tablo(lyr.source())
             if tablo in tablolar and _ayni_dosya(yol, gpkg):
                 ayni.append(lyr)

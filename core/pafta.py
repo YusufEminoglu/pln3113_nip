@@ -349,8 +349,13 @@ def _lejant(duzen, harita, katmanlar, x, y, g, h, carpan, sutun=1):
         leg.setAutoUpdateModel(False)
     kok = leg.model().rootGroup()
     kok.removeAllChildren()
+    # MPYY lejantı (sunum grubu) görünürse lejant onun üst grup > alt sınıf ağacıyla kurulur.
+    from .mpyy_lejant import lejant_agacina_ekle, sunum_grubu
+    sunum = sunum_grubu(duzen.project())
+    agacta = set(lejant_agacina_ekle(kok, sunum)) if sunum is not None and sunum.isVisible() else set()
     for lyr in katmanlar:
-        kok.addLayer(lyr)
+        if lyr.id() not in agacta:
+            kok.addLayer(lyr)
     leg.setLegendFilterByMapEnabled(True)
     leg.setColumnCount(sutun)
     leg.setSplitLayer(True)

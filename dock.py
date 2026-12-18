@@ -2054,6 +2054,25 @@ class TireNipDockWidget(QDockWidget):
         lay_pafta_dis.addLayout(lay_olcek)
         lay_pafta_dis.addLayout(lay_pafta)
         lay_pafta_dis.addWidget(self.btn_pafta)
+        # MPYY 1.1.7 lejantı: üst konu grubu > alt sınıf > fonksiyon (isteğe bağlı sunum görünümü). Düğmeler alt
+        # alta: yan yana dar panelde (258 px) sayfayı genişletiyordu.
+        self.btn_mpyy_lejanti = QPushButton("MPYY uyumlu lejant oluştur")
+        self.btn_mpyy_lejanti.setObjectName("SecondaryButton")
+        self.btn_mpyy_lejanti.setCursor(_POINTING_HAND)
+        self.btn_mpyy_lejanti.setToolTip(
+            "Lejantı fonksiyon formundaki seçim zinciriyle kurar: üst konu grubu > alt sınıf > plan fonksiyonu "
+            "(MPYY 1.1.7, Ek-1e). Katman ağacının en üstüne 'MPYY 1.1.7 Lejantı' grubu açılır; katmanlar planın "
+            "salt okunur görünümleridir, veri ve üç plan katmanı değişmez. Sunum açıkken plan katmanları gizlenir, "
+            "paftalar bu lejantla üretilir. Plan değişince yeniden basın; düzenlemeye dönmek için lejantı kaldırın.")
+        self.btn_mpyy_lejanti.clicked.connect(self._on_mpyy_lejanti)
+        self.btn_mpyy_lejanti_kaldir = QPushButton("MPYY lejantını kaldır")
+        self.btn_mpyy_lejanti_kaldir.setObjectName("SecondaryButton")
+        self.btn_mpyy_lejanti_kaldir.setCursor(_POINTING_HAND)
+        self.btn_mpyy_lejanti_kaldir.setToolTip(
+            "MPYY lejantı grubunu kaldırır; plan katmanları yeniden görünür, katman sırası eski haline döner.")
+        self.btn_mpyy_lejanti_kaldir.clicked.connect(self._on_mpyy_lejanti_kaldir)
+        lay_pafta_dis.addWidget(self.btn_mpyy_lejanti)
+        lay_pafta_dis.addWidget(self.btn_mpyy_lejanti_kaldir)
         lay_pafta_dis.addWidget(self.btn_teslim_raporu)
         # Plan sürümleri: planın o anki hali ayrı bir GeoPackage; şimdiki planla karşılaştırma.
         self.btn_surum_kaydet = QPushButton("Sürüm kaydet")
@@ -3983,6 +4002,30 @@ class TireNipDockWidget(QDockWidget):
         if self.iface:
             self.iface.messageBar().pushSuccess(
                 "Pafta", f"{sayi(len(yazilan))} pafta yazıldı ({klasor}); düzenler Düzen Yöneticisi'nde.")
+
+    def _on_mpyy_lejanti(self, *_):
+        from .core.mpyy_lejant import mpyy_lejanti_olustur
+        try:
+            sonuc = mpyy_lejanti_olustur(QgsProject.instance())
+        except Exception as exc:  # öğrenciye açık mesaj
+            uyari_goster(self, "MPYY lejantı", exc)
+            return
+        if self.iface:
+            ek = (f" Fonksiyonu seçilmemiş {sayi(sonuc['secilmemis'])} nesne lejanta girmedi."
+                  if sonuc["secilmemis"] else "")
+            self.iface.messageBar().pushSuccess(
+                "MPYY lejantı", f"{sayi(sonuc['ust'])} üst konu grubu, {sayi(sonuc['alt'])} alt sınıf, "
+                f"{sayi(sonuc['fonksiyon'])} fonksiyon. Plan katmanları gizlendi; düzenlemek için "
+                f"'MPYY lejantını kaldır'a basın.{ek}")
+
+    def _on_mpyy_lejanti_kaldir(self, *_):
+        from .core.mpyy_lejant import mpyy_lejanti_kaldir
+        if not mpyy_lejanti_kaldir(QgsProject.instance()):
+            if self.iface:
+                self.iface.messageBar().pushInfo("MPYY lejantı", "Projede MPYY lejantı yok.")
+            return
+        if self.iface:
+            self.iface.messageBar().pushSuccess("MPYY lejantı", "Lejant kaldırıldı; plan katmanları yeniden görünür.")
 
     def _on_sinirda_kes(self, acik):
         from .maptools.yol_agi_izleyici import SINIRDA_KES_OZELLIGI
