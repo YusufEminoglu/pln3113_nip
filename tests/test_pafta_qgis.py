@@ -151,6 +151,142 @@ def test_pafta(tmpdir):
         and os.path.getsize(yollar[0]) > 10 * 1024 and len(yonetici.printLayouts()) == len(cok), str(yollar))
 
 
+def test_ozel_boy_anahtar_elle(tmpdir):
+    """A0'a sığmayan alan: özel boy tek sayfa, paftalı çıktıda pafta anahtarı, ölçeği kilitli elle düzen."""
+    from qgis.core import QgsLayoutItemPolygon, QgsLayoutSize, QgsRectangle
+    from pln3113_nip.core import pafta as pf
+    from pln3113_nip.tests.test_yol_agi_qgis import ARALIK, X0, Y0, _izgara
+
+    print("Özel boy (saf)")
+    genis = QgsGeometry.fromRect(QgsRectangle(0, 0, 8000, 3000))
+    (g, y), yatay = pf.ozel_kagit(genis, 5000)
+    _ok("8 x 3 km, 1/5000: yatay, sayfa harita + şerit kadar (1820 x 640 mm), A0'dan büyük",
+        yatay and (g, y) == (1820.0, 640.0) and g > 1189, f"{g:.0f} x {y:.0f}")
+    hg, hy = pf.harita_alani_mm((g, y), yatay)
+    _ok("özel boyda harita çerçevesi sınır kutusunu ölçekte örter", hg >= 8000 / 5 and hy >= 3000 / 5,
+        f"{hg:.0f} x {hy:.0f} mm")
+    (g2, y2), yatay2 = pf.ozel_kagit(QgsGeometry.fromRect(QgsRectangle(0, 0, 3000, 8000)), 25000)
+    _ok("dikey alan 1/25000: dikey, en kısa kenar 420 mm", not yatay2 and g2 == 420.0 and y2 < 841, f"{g2} x {y2}")
+    try:
+        pf.ozel_kagit(QgsGeometry.fromRect(QgsRectangle(0, 0, 30000, 1000)), 5000)
+        _ok("PDF sınırını aşan özel boyda açık hata", False, "hata verilmedi")
+    except ValueError as e:
+        _ok("PDF sınırını aşan özel boyda açık hata", "paftalı" in str(e), str(e))
+    _ok("rulo uyarısı: 900 mm sessiz, 1000 mm 1067 rulo, 1500 mm paftalı öner",
+        pf.rulo_uyarisi((1820, 900)) == "" and "1067" in pf.rulo_uyarisi((1820, 1000))
+        and "paftalı" in pf.rulo_uyarisi((2000, 1500)))
+
+    print("Özel boy, pafta anahtarı ve ölçek kilidi (QGIS)")
+    alan, _cizgi, _ = _izgara(tmpdir, "ozel", 3)
+    uzun = 2 * ARALIK + 100
+    _sinir_ekle(alan, X0 - 60, Y0 - 60, X0 + uzun + 10, Y0 + uzun + 10)
+    project = QgsProject.instance()
+    kapsam = pf.pafta_alani(project)
+    yollar = pf.paftalari_yaz(project, os.path.join(tmpdir, "ozel"), 1000, pf.OZEL, yoneticiye_ekle=True, ad="Özel")
+    duzen = project.layoutManager().layoutByName("Özel 1")
+    harita = pf.harita_ogesi(duzen) if duzen else None
+    sayfa = duzen.pageCollection().page(0).pageSize() if duzen else None
+    (og, oy), _y = pf.ozel_kagit(kapsam, 1000)
+    _ok("özel boy: tek PDF, sayfa ozel_kagit boyunda, harita bütün sınırı gösterir, ölçek 1/1000",
+        len(yollar) == 1 and os.path.getsize(yollar[0]) > 10 * 1024 and sayfa is not None
+        and abs(sayfa.width() - og) < 0.01 and abs(sayfa.height() - oy) < 0.01
+        and harita.extent().contains(kapsam.boundingBox()) and abs(harita.scale() - 1000) <= 0.5,
+        f"{sayfa.width():.0f} x {sayfa.height():.0f} mm" if sayfa else "düzen yok")
+
+    harita.setScale(10000)
+    harita.refresh()
+    harita.attemptResize(QgsLayoutSize(harita.rect().width() * 0.5, harita.rect().height() * 0.5))
+    _ok("ölçek kilitli: setScale ve çerçeve küçültmeden sonra yine 1/1000", abs(harita.scale() - 1000) <= 0.5
+        and harita.dataDefinedProperties().isActive(pf.olcek_ozelligi()), f"{harita.scale():.2f}")
+
+    pf.paftalari_yaz(project, os.path.join(tmpdir, "anahtar"), 1000, "A3", yatay=False, ad="Anahtar")
+    cok = pf.paftalar(kapsam, 1000, "A3", yatay=False)
+    d1 = project.layoutManager().layoutByName(f"Anahtar {cok[0].ad}")
+    kimlikler = {i.id() for i in d1.items() if hasattr(i, "id")}
+    _ok("çok paftada her paftada pafta anahtarı: bütün paftaların hücresi, sınır çokgeni",
+        all(f"pafta_anahtari_{h.ad}" in kimlikler for h in cok)
+        and any(isinstance(i, QgsLayoutItemPolygon) for i in d1.items()), f"{len(cok)} pafta")
+    tek = project.layoutManager().layoutByName("Özel 1")
+    _ok("tek paftada anahtar yok", not any(i.id().startswith("pafta_anahtari") for i in tek.items()
+                                           if hasattr(i, "id")))
+
+    print("Elle düzen")
+    for olcek in (5000, 25000):
+        d = pf.elle_duzen(project, olcek, "A3", yatay=True)
+        h = pf.harita_ogesi(d)
+        h.setScale(olcek * 3)
+        h.refresh()
+        _ok(f"elle düzen 1/{olcek}: düzen yöneticisinde, ölçek kilitli, alanın ortasında",
+            project.layoutManager().layoutByName("Pafta (elle)") is d and abs(h.scale() - olcek) <= 0.5
+            and h.extent().center().distance(kapsam.boundingBox().center()) < 0.01, f"{h.scale():.2f}")
+    adet = sum(1 for d in project.layoutManager().printLayouts() if d.name() == "Pafta (elle)")
+    _ok("elle düzen yeniden kurulunca aynı adlı değiştirilir", adet == 1, str(adet))
+    d = pf.elle_duzen(project, 1000, pf.OZEL)
+    s = d.pageCollection().page(0).pageSize()
+    _ok("elle düzen özel boyda sayfayı alana göre açar", abs(s.width() - og) < 0.01, f"{s.width():.0f} mm")
+
+    print("Çıktı biçimleri")
+    _ok("raster DPI: A0 300 dpi kalır, 1820 x 1000 mm düşer",
+        pf.raster_dpi((1189, 841)) == 300 and pf.raster_dpi((1820, 1000)) < 300, str(pf.raster_dpi((1820, 1000))))
+    imza = {"png": b"\x89PNG", "jpg": b"\xff\xd8", "tif": (b"II*\x00", b"MM\x00*")}
+    for bicim in ("png", "jpg", "tif"):
+        sonuc = pf.paftalari_disa_aktar(project, os.path.join(tmpdir, bicim), 1000, "A3", yatay=False, bicim=bicim,
+                                        dpi=50, yoneticiye_ekle=False)
+        yollar = sonuc["yollar"]
+        with open(yollar[0], "rb") as f:
+            bas = f.read(4)
+        beklenen = imza[bicim] if isinstance(imza[bicim], tuple) else (imza[bicim],)
+        dunya = os.path.splitext(yollar[0])[0] + {"png": ".pgw", "jpg": ".jgw", "tif": ".tfw"}[bicim]
+        piksel = None
+        if os.path.isfile(dunya):
+            with open(dunya, encoding="ascii") as f:
+                piksel = float(f.readline())
+        # 1/1000, 50 dpi: bir piksel 1000 x 0,0254 / 50 = 0,508 m
+        _ok(f"{bicim.upper()}: her pafta bir dosya, imza doğru, dünya dosyası 0,508 m/piksel (ölçek doğru)",
+            len(yollar) == len(cok) and any(bas.startswith(b) for b in beklenen) and piksel is not None
+            and abs(piksel - 0.508) < 1e-3, f"{len(yollar)} dosya, {bas!r}, piksel {piksel}")
+    yollar = pf.paftalari_yaz(project, os.path.join(tmpdir, "svg"), 1000, "A3", yatay=False, bicim="svg",
+                              yoneticiye_ekle=False)
+    with open(yollar[0], encoding="utf-8", errors="replace") as f:
+        svg = f.read()
+    _ok("SVG: her pafta bir dosya, <svg> belgesi", len(yollar) == len(cok) and "<svg" in svg, f"{len(svg)} karakter")
+    sonuc = pf.paftalari_disa_aktar(project, os.path.join(tmpdir, "html"), 1000, "A3", yatay=False, bicim="jpeg",
+                                    dpi=40, yoneticiye_ekle=False)
+    _ok("'jpeg' de kabul edilir (.jpg yazılır)", sonuc["yollar"][0].endswith(".jpg"))
+    sonuc = pf.paftalari_disa_aktar(project, os.path.join(tmpdir, "html"), 1000, "A3", yatay=False, bicim="html",
+                                    yoneticiye_ekle=False)
+    with open(sonuc["yollar"][0], encoding="utf-8") as f:
+        sayfa_html = f.read()
+    _ok("HTML: tek dosya, her pafta gömülü PNG, plan adı ve ölçek, ekran notu", len(sonuc["yollar"]) == 1
+        and sayfa_html.count('src="data:image/png;base64,') == len(cok) and "Deneme Mahallesi" in sayfa_html
+        and "1/1.000" in sayfa_html and "PDF" in sayfa_html, f"{len(sayfa_html) // 1024} KB")
+    try:
+        pf.paftalari_yaz(project, tmpdir, 1000, "A3", bicim="dwg")
+        _ok("bilinmeyen biçimde açık hata", False, "hata verilmedi")
+    except ValueError as e:
+        _ok("bilinmeyen biçimde açık hata", "dwg" in str(e) and "pdf" in str(e), str(e))
+
+    print("MPYY lejantıyla pafta")
+    from pln3113_nip.core.mpyy_lejant import mpyy_lejanti_kaldir, sunum_grubu
+    mpyy_lejanti_kaldir(project)
+    sonuc = pf.paftalari_disa_aktar(project, os.path.join(tmpdir, "mpyy"), 1000, pf.OZEL, ad="MPYY",
+                                    mpyy_lejanti=True)
+    leg = pf.lejant_ogesi(project.layoutManager().layoutByName("MPYY 1"))
+    gruplar = [g.name() for g in leg.model().rootGroup().children() if g.nodeType() == 0]
+    _ok("mpyy_lejanti=True: sunum grubu kurulur, pafta lejantı üst konu gruplarıyla", sonuc["mpyy"]
+        and sunum_grubu(project) is not None and len(gruplar) >= 1, str(gruplar))
+    kimlikler = [d.layerId() for d in sunum_grubu(project).findLayers()]
+    sunum_grubu(project).setItemVisibilityChecked(False)
+    pf.paftalari_disa_aktar(project, os.path.join(tmpdir, "mpyy1"), 1000, pf.OZEL, ad="MPYY", mpyy_lejanti=True)
+    _ok("lejant varken yeniden kurulmaz, gizliyse görünür olur",
+        [d.layerId() for d in sunum_grubu(project).findLayers()] == kimlikler
+        and sunum_grubu(project).itemVisibilityChecked())
+    mpyy_lejanti_kaldir(project)
+    pf.paftalari_disa_aktar(project, os.path.join(tmpdir, "mpyy2"), 1000, pf.OZEL, ad="Duz")
+    _ok("mpyy_lejanti=False: sunum grubu kurulmaz", sunum_grubu(project) is None)
+    QgsProject.instance().clear()
+
+
 def test_kavsak_adasi_lejanti(tmpdir):
     """Kavşak adaları (PASİF YEŞİL ALAN, türü KavsakTuru'nda) lejantta ayrı satırdır: dönel kavşak orta adası,
     ayırıcı ada, damla adası, kavşak adası. Kavşak adası olmayan pasif yeşil alan kendi satırında kalır;
@@ -216,6 +352,7 @@ def test_kavsak_adasi_lejanti(tmpdir):
 
 def run_all(tmpdir):
     test_pafta(tmpdir)
+    test_ozel_boy_anahtar_elle(tmpdir)
     test_kavsak_adasi_lejanti(tmpdir)
     passed = sum(_RESULTS)
     print("-" * 60)

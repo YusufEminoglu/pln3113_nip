@@ -1,10 +1,19 @@
 # -*- coding: utf-8 -*-
-"""1/5000 plan paftası: QGIS yazdırma düzeni ve PDF.
+"""1/5000 plan paftası: QGIS yazdırma düzeni; PDF, PNG, JPG, TIFF, SVG ya da HTML çıktısı.
 
 Pafta alanı plan onama sınırıdır (PlanSiniri); çizilmemişse plan katmanlarının kapsamı alınır.
 Alan, seçilen kağıdın harita çerçevesi ölçekle metreye çevrilerek bir ızgaraya bölünür; yalnız
 alana değen hücreler pafta olur. Tek hücrede pafta adı "1", birden çok hücrede satır harfi ve
-sütun numarasıdır (A1, A2, B1 ...).
+sütun numarasıdır (A1, A2, B1 ...); çok paftada her paftanın şeridinde pafta anahtarı (ızgara, sınır ve
+o paftanın yeri) çizilir.
+
+Özel boy (kagit="OZEL"): alanın tamamı tek sayfaya sığar; sayfa, ölçekteki sınır kutusu, kenar payı ve
+şerit kadar büyütülür (plotter rulosu için). Ölçek her düzende haritaya veri tanımlı olarak kilitlenir:
+düzen QGIS'te elle düzenlenirken çerçeve büyütülür, içerik kaydırılır, sayfa değişir, ölçek değişmez.
+
+Raster çıktıların (PNG, JPG, TIFF) yanına dünya dosyası yazılır; DPI, sayfa çok büyükse bellek için düşürülür
+(raster_dpi). HTML, paftaların ekran çözünürlüğündeki PNG'lerini gömülü tek sayfadır, ölçekli baskı için değildir.
+Lejant, MPYY 1.1.7 sunum grubu görünürse onun ağacıyla kurulur; mpyy_lejanti=True ise grup önce kurulur.
 
 Düzen: harita (ölçek tam olarak 1/olcek; semboller 1/5000'e göre map unit ile tasarlandığı için),
 haritadaki nesnelere süzülmüş lejant, kuzey oku, metre çizgi ölçeği ve künye. Yatay kağıtta lejant
@@ -14,10 +23,14 @@ Saf kısım (kağıt boyutu, harita alanı, ızgara adları) QGIS çizimi gerekt
 """
 from __future__ import annotations
 
+import base64
 import datetime
+import html
 import math
 import os
 import re
+import shutil
+import tempfile
 
 from qgis.core import (
     Qgis,
@@ -31,21 +44,24 @@ from qgis.core import (
     QgsLayoutItemLegend,
     QgsLayoutItemMap,
     QgsLayoutItemPicture,
+    QgsLayoutItemPolygon,
     QgsLayoutItemScaleBar,
     QgsLayoutItemShape,
     QgsLayoutMeasurement,
+    QgsLayoutObject,
     QgsLayoutPoint,
     QgsLayoutSize,
     QgsLegendStyle,
     QgsPrintLayout,
     QgsProject,
+    QgsProperty,
     QgsRectangle,
     QgsTextFormat,
     QgsVectorLayer,
     QgsWkbTypes,
 )
-from qgis.PyQt.QtCore import Qt
-from qgis.PyQt.QtGui import QFont
+from qgis.PyQt.QtCore import QPointF, Qt
+from qgis.PyQt.QtGui import QFont, QPolygonF
 
 # ISO kağıt boyutları, dikey (genişlik, yükseklik) mm
 KAGITLAR = {"A0": (841.0, 1189.0), "A1": (594.0, 841.0), "A2": (420.0, 594.0), "A3": (297.0, 420.0)}
@@ -54,6 +70,15 @@ SERIT_MM = {"A0": 170.0, "A1": 140.0, "A2": 110.0, "A3": 85.0}
 # Yazı boyutu çarpanı: küçük kağıtta yazılar da küçülür
 YAZI_CARPANI = {"A0": 1.2, "A1": 1.0, "A2": 0.85, "A3": 0.75}
 PAY_MM = 10.0   # kağıt kenarından boşluk
+OZEL = "OZEL"   # özel boy: alan tek sayfaya sığar
+OZEL_HARITA_PAY_MM = 10.0   # özel boyda sınır kutusu ile harita çerçevesi arası
+OZEL_EN_KISA_MM = 420.0     # özel boyda şeride (lejant, künye) yer kalsın diye en kısa kenar
+PDF_EN_BUYUK_MM = 5080.0    # PDF sayfasının bir kenarı en çok 200 inç
+RULO_MM = (914.0, 1067.0)   # yaygın plotter rulo genişlikleri
+BICIMLER = ("pdf", "png", "jpg", "tif", "svg", "html")
+RASTER_DPI = 300
+HTML_DPI = 120              # HTML'e gömülen görüntüler ekran için
+RASTER_EN_COK_PIKSEL = 150_000_000   # bir sayfa en çok ~150 MP (A0 300 dpi sığar); büyük özel boyda DPI düşer
 ARA_MM = 5.0    # harita ile şerit arası
 KUZEY_OKU = "arrows/NorthArrow_02.svg"
 TUR = "mpyy_tur"
@@ -63,8 +88,19 @@ PLAN_SINIRI = "PlanSiniri"
 # ---------------------------------------------------------------------------
 # Kağıt ve ızgara (saf)
 # ---------------------------------------------------------------------------
-def kagit_boyutu(kagit: str, yatay: bool = True) -> tuple:
-    """(genişlik, yükseklik) mm. Bilinmeyen kağıtta ValueError."""
+def _ozel_mi(kagit) -> bool:
+    return isinstance(kagit, (tuple, list))
+
+
+def _kagit_anahtari(kagit) -> str:
+    """Şerit ve yazı boyu için kağıt adı; özel boy A0 gibi yazılır."""
+    return "A0" if _ozel_mi(kagit) else str(kagit).strip().upper()
+
+
+def kagit_boyutu(kagit, yatay: bool = True) -> tuple:
+    """(genişlik, yükseklik) mm. kagit (g, y) ise özel boydur, olduğu gibi döner. Bilinmeyen kağıtta ValueError."""
+    if _ozel_mi(kagit):
+        return float(kagit[0]), float(kagit[1])
     k = str(kagit or "").strip().upper()
     if k not in KAGITLAR:
         raise ValueError(f"Bilinmeyen kağıt boyutu: {kagit!r}. Geçerli boyutlar: {', '.join(KAGITLAR)}")
@@ -75,7 +111,7 @@ def kagit_boyutu(kagit: str, yatay: bool = True) -> tuple:
 def _yerlesim(kagit: str, yatay: bool, pay_mm: float = PAY_MM) -> dict:
     """Haritanın ve şeridin kağıttaki yeri (mm): {'kagit': (g, y), 'harita': (x, y, g, y), 'serit': (...)}"""
     g, y = kagit_boyutu(kagit, yatay)
-    s = SERIT_MM[str(kagit).strip().upper()]
+    s = SERIT_MM[_kagit_anahtari(kagit)]
     if yatay:
         harita = (pay_mm, pay_mm, g - 2 * pay_mm - s - ARA_MM, y - 2 * pay_mm)
         serit = (g - pay_mm - s, pay_mm, s, y - 2 * pay_mm)
@@ -91,6 +127,44 @@ def harita_alani_mm(kagit: str = "A1", yatay: bool = True, pay_mm: float = PAY_M
     """Kağıttaki harita çerçevesinin (genişlik, yükseklik) mm'si: kenar payı ve künye şeridi düşülmüş."""
     _x, _y, g, y = _yerlesim(kagit, yatay, pay_mm)["harita"]
     return g, y
+
+
+def ozel_kagit(alan: QgsGeometry, olcek=5000, pay_mm: float = PAY_MM) -> tuple:
+    """Alanın tamamını 1/olcek'te tek sayfaya sığdıran özel kağıt: ((genişlik, yükseklik) mm, yatay).
+
+    Harita çerçevesi sınır kutusu + her yanda OZEL_HARITA_PAY_MM; alan enine genişse sayfa yataydır ve şerit
+    sağa, değilse dikeydir ve şerit alta eklenir. Kenarlar 10 mm'ye yuvarlanır. PDF sınırını (200 inç) aşarsa
+    ValueError: o zaman paftalı çıktı alınmalı.
+    """
+    if not olcek or olcek <= 0:
+        raise ValueError(f"Geçersiz ölçek: {olcek}")
+    if alan is None or alan.isEmpty():
+        raise ValueError("Pafta alanı boş")
+    kutu = alan.boundingBox()
+    hg = kutu.width() * 1000.0 / olcek + 2 * OZEL_HARITA_PAY_MM
+    hy = kutu.height() * 1000.0 / olcek + 2 * OZEL_HARITA_PAY_MM
+    yatay = hg >= hy
+    s = SERIT_MM["A0"]
+    if yatay:
+        g, y = hg + 2 * pay_mm + s + ARA_MM, max(hy + 2 * pay_mm, OZEL_EN_KISA_MM)
+    else:
+        g, y = max(hg + 2 * pay_mm, OZEL_EN_KISA_MM), hy + 2 * pay_mm + s + ARA_MM
+    g, y = math.ceil(g / 10.0 - 1e-9) * 10.0, math.ceil(y / 10.0 - 1e-9) * 10.0
+    if max(g, y) > PDF_EN_BUYUK_MM:
+        raise ValueError(f"Alan 1/{olcek:g} ölçekte tek sayfaya sığmıyor: {g:.0f} x {y:.0f} mm gerekir, PDF sayfası "
+                         f"en çok {PDF_EN_BUYUK_MM:.0f} mm. A0/A1 seçip paftalı çıktı alın.")
+    return (g, y), yatay
+
+
+def rulo_uyarisi(boyut: tuple) -> str:
+    """Özel boyun kısa kenarı yaygın plotter rulolarından genişse uyarı metni; sığıyorsa boş."""
+    kisa = min(boyut)
+    if kisa <= RULO_MM[0]:
+        return ""
+    if kisa <= RULO_MM[1]:
+        return f"Kısa kenar {kisa:.0f} mm: 914 mm ruloya sığmaz, 1067 mm rulo gerekir."
+    return (f"Kısa kenar {kisa:.0f} mm: yaygın plotter rulolarından (914/1067 mm) geniş; basılamıyorsa "
+            f"A0 seçip paftalı çıktı alın.")
 
 
 def satir_harfi(i: int) -> str:
@@ -400,6 +474,59 @@ def _kunye(duzen, kunye: dict, x, y, g, h, carpan):
             for i, (k, m, b, kalin) in enumerate(satirlar)]
 
 
+def _pafta_anahtari(duzen, alan, hucreler, secili, x, y, g, h, carpan):
+    """Çok paftalı çıktıda pafta anahtarı: bütün paftaların ızgarası, plan sınırı ve bu paftanın yeri (dolu)."""
+    _etiket(duzen, "pafta_anahtari_baslik", "PAFTA ANAHTARI", x, y, g, 5 * carpan, 8 * carpan, True)
+    y += 6 * carpan
+    h -= 6 * carpan
+    kutu = QgsRectangle(hucreler[0])
+    for hc in hucreler[1:]:
+        kutu.combineExtentWith(hc)
+    f = min(g / kutu.width(), h / kutu.height())
+    x0 = x + (g - kutu.width() * f) / 2.0
+    y0 = y + (h - kutu.height() * f) / 2.0
+
+    def yere(px, py):
+        return QPointF(x0 + (px - kutu.xMinimum()) * f, y0 + (kutu.yMaximum() - py) * f)
+
+    for hc in hucreler:
+        sec = hc.ad == getattr(secili, "ad", None)
+        sol_ust = yere(hc.xMinimum(), hc.yMaximum())
+        sekil = _cerceve(duzen, f"pafta_anahtari_{hc.ad}", sol_ust.x(), sol_ust.y(), hc.width() * f,
+                         hc.height() * f, 0.2)
+        if sec:
+            sekil.setSymbol(QgsFillSymbol.createSimple({"color": "190,190,190,255", "outline_color": "0,0,0",
+                                                        "outline_width": "0.4", "outline_width_unit": "MM"}))
+        _etiket(duzen, f"pafta_anahtari_ad_{hc.ad}", hc.ad, sol_ust.x(), sol_ust.y(), hc.width() * f,
+                hc.height() * f, 6 * carpan, sec, Qt.AlignmentFlag.AlignHCenter)
+    if alan is None or alan.isEmpty():
+        return
+    sade = alan.simplify(max(kutu.width(), kutu.height()) / 300.0)
+    if sade is None or sade.isEmpty():
+        sade = alan
+    for i, parca in enumerate(sade.constParts()):
+        halka = parca.exteriorRing() if hasattr(parca, "exteriorRing") else None
+        if halka is None:
+            continue
+        cokgen = QgsLayoutItemPolygon(QPolygonF([yere(n.x(), n.y()) for n in halka.points()]), duzen)
+        cokgen.setId(f"pafta_anahtari_sinir_{i}")
+        cokgen.setSymbol(QgsFillSymbol.createSimple({"color": "255,255,255,0", "outline_color": "200,0,0",
+                                                     "outline_width": "0.3", "outline_width_unit": "MM"}))
+        duzen.addLayoutItem(cokgen)
+
+
+def olcek_ozelligi():
+    """Harita ölçeğinin veri tanımlı özelliği."""
+    return getattr(QgsLayoutObject, "DataDefinedProperty", QgsLayoutObject).MapScale
+
+
+def olcegi_kilitle(harita: QgsLayoutItemMap, olcek) -> None:
+    """Harita ölçeğini veri tanımlı olarak 1/olcek'e sabitler: düzen elle düzenlenirken çerçeve büyütülür,
+    içerik kaydırılır, sayfa değişir, ölçek değişmez (Öğe Özellikleri'nde ölçek kutusu kilitli görünür)."""
+    harita.dataDefinedProperties().setProperty(olcek_ozelligi(), QgsProperty.fromValue(float(olcek)))
+    harita.refreshDataDefinedProperty(olcek_ozelligi())
+
+
 def _kunye_degerleri(project, kunye, olcek, kapsam) -> dict:
     d = {
         "plan_adi": _plan_adi(project),
@@ -416,12 +543,17 @@ def _kunye_degerleri(project, kunye, olcek, kapsam) -> dict:
 
 
 def pafta_duzeni(project, kapsam: QgsRectangle, olcek=5000, kagit="A1", yatay=True, kunye: dict | None = None,
-                 ad="Pafta", pay_mm=PAY_MM) -> QgsPrintLayout:
-    """Tek paftanın yazdırma düzeni. Harita kapsama ortalanır, ölçeği tam olarak 1/olcek'tir."""
+                 ad="Pafta", pay_mm=PAY_MM, anahtar: list | None = None, alan: QgsGeometry | None = None
+                 ) -> QgsPrintLayout:
+    """Tek paftanın yazdırma düzeni. Harita kapsama ortalanır, ölçeği 1/olcek'e kilitlidir.
+
+    kagit: "A0".."A3" ya da özel boy (genişlik, yükseklik) mm. anahtar: bütün paftalar (birden çoksa şeritte
+    pafta anahtarı çizilir); alan: anahtardaki plan sınırı.
+    """
     project = project or QgsProject.instance()
     yer = _yerlesim(kagit, yatay, pay_mm)
-    k = str(kagit).strip().upper()
-    carpan = YAZI_CARPANI[k]
+    carpan = YAZI_CARPANI[_kagit_anahtari(kagit)]
+    anahtar = anahtar if anahtar and len(anahtar) > 1 else None
     duzen = QgsPrintLayout(project)
     duzen.initializeDefaults()
     duzen.setName(ad)
@@ -441,6 +573,8 @@ def pafta_duzeni(project, kapsam: QgsRectangle, olcek=5000, kagit="A1", yatay=Tr
     yg, yy = hg * olcek / 2000.0, hh * olcek / 2000.0
     harita.setExtent(QgsRectangle(merkez.x() - yg, merkez.y() - yy, merkez.x() + yg, merkez.y() + yy))
     harita.setScale(olcek)
+    olcegi_kilitle(harita, olcek)
+    duzen.setReferenceMap(harita)  # raster çıktının dünya dosyası bu haritaya göre
     harita.setFrameEnabled(True)
     harita.setFrameStrokeWidth(QgsLayoutMeasurement(0.3, Qgis.LayoutUnit.Millimeters))
 
@@ -452,6 +586,10 @@ def pafta_duzeni(project, kapsam: QgsRectangle, olcek=5000, kagit="A1", yatay=Tr
         _kuzey_oku(duzen, harita, sx + (sg - ok) / 2, sy, ok, ok, carpan)
         _olcek_cubugu(duzen, harita, olcek, sx, sy + ok + 3, sg, 12 * carpan, carpan)
         ly = sy + ok + 3 + 14 * carpan + 3
+        if anahtar:
+            ah = min(sg * 0.75, 70.0 * carpan)
+            _pafta_anahtari(duzen, alan, anahtar, kapsam, sx, ly, sg, ah, carpan)
+            ly += ah + 4
         _lejant(duzen, harita, katmanlar, sx, ly, sg, sy + sh - kunye_h - 3 - ly, carpan)
         _kunye(duzen, _kunye_degerleri(project, kunye, olcek, kapsam), sx, sy + sh - kunye_h, sg, kunye_h, carpan)
     else:
@@ -463,6 +601,9 @@ def pafta_duzeni(project, kapsam: QgsRectangle, olcek=5000, kagit="A1", yatay=Tr
         ox = sx + lg + 3
         _kuzey_oku(duzen, harita, ox + (og - min(ok, og)) / 2, sy, min(ok, og), min(ok, og), carpan)
         _olcek_cubugu(duzen, harita, olcek, ox, sy + min(ok, og) + 3, og, 12 * carpan, carpan)
+        ay = sy + min(ok, og) + 3 + 14 * carpan + 3
+        if anahtar and sy + sh - ay > 20:
+            _pafta_anahtari(duzen, alan, anahtar, kapsam, ox, ay, og, sy + sh - ay, carpan)
         _kunye(duzen, _kunye_degerleri(project, kunye, olcek, kapsam), sx + sg - kg, sy, kg, sh, carpan)
     return duzen
 
@@ -476,26 +617,103 @@ def lejant_ogesi(duzen) -> QgsLayoutItemLegend | None:
 
 
 # ---------------------------------------------------------------------------
-# PDF
+# Dışa aktarma: PDF, PNG/JPG/TIFF, SVG, HTML
 # ---------------------------------------------------------------------------
 def pdf_yaz(duzen, yol) -> str:
     """Düzeni PDF'e yazar; yolu döndürür. Yazılamazsa ValueError."""
+    yol = _hazirla(duzen, yol, "PDF")
+    ayar = QgsLayoutExporter.PdfExportSettings()
+    ayar.rasterizeWholeImage = False
+    disa = QgsLayoutExporter(duzen)
+    _sonuc_denetle(disa, disa.exportToPdf(yol, ayar), yol, "PDF")
+    return yol
+
+
+def raster_dpi(kagit_mm: tuple, dpi=RASTER_DPI) -> int:
+    """Raster çıktının DPI'ı: istenen DPI, sayfa RASTER_EN_COK_PIKSEL'i aşarsa ona inecek kadar düşürülür."""
+    inc2 = (kagit_mm[0] / 25.4) * (kagit_mm[1] / 25.4)
+    return max(30, min(int(dpi), int(math.sqrt(RASTER_EN_COK_PIKSEL / inc2))))
+
+
+def _hazirla(duzen, yol, tur) -> str:
     yol = str(yol)
     klasor = os.path.dirname(os.path.abspath(yol))
     try:
         os.makedirs(klasor, exist_ok=True)
     except OSError as e:
-        raise ValueError(f"PDF klasörü oluşturulamadı ({klasor}): {e}") from e
+        raise ValueError(f"{tur} klasörü oluşturulamadı ({klasor}): {e}") from e
     leg = lejant_ogesi(duzen)
     if leg is not None:
         leg.updateFilterByMap(False)
-    ayar = QgsLayoutExporter.PdfExportSettings()
-    ayar.rasterizeWholeImage = False
-    disa = QgsLayoutExporter(duzen)
-    sonuc = disa.exportToPdf(yol, ayar)
+    return yol
+
+
+def _sonuc_denetle(disa, sonuc, yol, tur):
     if sonuc != QgsLayoutExporter.ExportResult.Success or not os.path.isfile(yol):
         neden = disa.errorMessage() if hasattr(disa, "errorMessage") else ""
-        raise ValueError(f"PDF yazılamadı ({yol}): dışa aktarma sonucu {int(sonuc)}" + (f", {neden}" if neden else ""))
+        raise ValueError(f"{tur} yazılamadı ({yol}): dışa aktarma sonucu {int(sonuc)}" + (f", {neden}" if neden else ""))
+
+
+def goruntu_yaz(duzen, yol, dpi=RASTER_DPI) -> str:
+    """Düzeni PNG/JPG/TIFF'e yazar (biçim uzantıdan); dünya dosyası (.pgw/.jgw/.tfw) yanına yazılır, harita
+    koordinatlı açılır. Yazılamazsa ValueError."""
+    yol = _hazirla(duzen, yol, "Görüntü")
+    ayar = QgsLayoutExporter.ImageExportSettings()
+    ayar.dpi = float(dpi)
+    ayar.generateWorldFile = True
+    # Koordinat ve üst veri yalnız GeoTIFF'e gömülür; GDAL PNG/JPEG'i güncelleyemez (dünya dosyası yeter).
+    tiff = os.path.splitext(yol)[1].lower() in (".tif", ".tiff")
+    ayar.appendGeoreference = tiff
+    ayar.exportMetadata = tiff
+    disa = QgsLayoutExporter(duzen)
+    _sonuc_denetle(disa, disa.exportToImage(yol, ayar), yol, "Görüntü")
+    return yol
+
+
+def svg_yaz(duzen, yol) -> str:
+    """Düzeni SVG'ye yazar (vektör). Yazılamazsa ValueError."""
+    yol = _hazirla(duzen, yol, "SVG")
+    ayar = QgsLayoutExporter.SvgExportSettings()
+    ayar.forceVectorOutput = True
+    disa = QgsLayoutExporter(duzen)
+    _sonuc_denetle(disa, disa.exportToSvg(yol, ayar), yol, "SVG")
+    return yol
+
+
+def html_yaz(project, goruntuler: list, yol, olcek, kagit_mm: tuple) -> str:
+    """Pafta görüntülerini (PNG) gömülü tek HTML: plan adı, ölçek, tarih, her pafta bir şekil. Tarayıcıda açılır,
+    paylaşılır; ölçekli baskı için PDF kullanılır."""
+    plan = html.escape(_plan_adi(project))
+    tarih = datetime.date.today().strftime("%d.%m.%Y")
+    olcek_y = f"1/{olcek:,}".replace(",", ".")
+    sekiller = []
+    for ad, png in goruntuler:
+        with open(png, "rb") as f:
+            veri = base64.b64encode(f.read()).decode("ascii")
+        sekiller.append(f'<figure><img src="data:image/png;base64,{veri}" alt="Pafta {html.escape(ad)}">'
+                        f"<figcaption>Pafta {html.escape(ad)}</figcaption></figure>")
+    metin = f"""<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{plan} - {olcek_y} paftalar</title>
+<style>
+body {{ margin: 0; padding: 16px; background: #f4f4f2; color: #1d1d1b; font-family: system-ui, sans-serif; }}
+header {{ max-width: 1400px; margin: 0 auto 16px; }}
+h1 {{ font-size: 1.4rem; margin: 0 0 4px; }}
+p {{ margin: 2px 0; color: #555; }}
+figure {{ max-width: 1400px; margin: 0 auto 24px; background: #fff; padding: 8px; border: 1px solid #ccc; }}
+img {{ width: 100%; height: auto; display: block; }}
+figcaption {{ padding-top: 6px; font-weight: 600; }}
+</style></head><body>
+<header><h1>{plan}</h1>
+<p>{olcek_y} Nazım İmar Planı · {len(goruntuler)} pafta · sayfa {kagit_mm[0]:.0f} x {kagit_mm[1]:.0f} mm · {tarih}</p>
+<p>Bu sayfa ekranda görüntüleme içindir; ölçekli baskı için PDF çıktısını kullanın.</p></header>
+{chr(10).join(sekiller)}
+</body></html>
+"""
+    yol = str(yol)
+    os.makedirs(os.path.dirname(os.path.abspath(yol)), exist_ok=True)
+    with open(yol, "w", encoding="utf-8") as f:
+        f.write(metin)
     return yol
 
 
@@ -503,27 +721,110 @@ def _dosya_adi(metin: str) -> str:
     return re.sub(r"[^\w.-]+", "_", metin, flags=re.UNICODE).strip("_") or "pafta"
 
 
-def paftalari_yaz(project, klasor, olcek=5000, kagit="A1", yatay=True, kunye=None, yoneticiye_ekle=True,
-                  ad="Pafta", pay_mm=PAY_MM) -> list:
-    """Pafta alanını paftalara böler, her paftayı ayrı PDF'e yazar; yolları döndürür.
-
-    yoneticiye_ekle: düzenler projenin düzen yöneticisine de eklenir (aynı adlı düzen değiştirilir),
-    kullanıcı onları QGIS'te açıp düzenleyebilir.
-    """
+def mpyy_lejantini_hazirla(project=None) -> bool:
+    """Pafta MPYY 1.1.7 lejantıyla basılsın diye sunum grubu yoksa planın kaydedilmiş haliyle kurar; varsa
+    yeniden kurmaz, gizliyse görünür yapar (planı değiştirdikten sonra 'MPYY uyumlu lejant oluştur' ile
+    yenilenir). Sunum grubunu üst üste kurup kaldırmak QGIS'i rastgele düşürebiliyor (1.27'den beri, GeoPackage
+    sunum katmanları); bu yüzden kendiliğinden yenilenmez. Resmî şemada (birleşik katman yok) False döner.
+    Kaydedilmemiş düzenlemede ValueError."""
+    from .mpyy_lejant import SINIF_SIRASI, mpyy_lejanti_olustur, sunum_grubu
+    from .nip_birlesik import birlesik_katman
     project = project or QgsProject.instance()
-    hucreler = paftalar(pafta_alani(project), olcek, kagit, yatay, pay_mm)
+    grup = sunum_grubu(project)
+    if grup is not None:
+        if not grup.itemVisibilityChecked():
+            grup.setItemVisibilityChecked(True)
+        return True
+    if not any(birlesik_katman(s, project) is not None for s in SINIF_SIRASI):
+        return False
+    mpyy_lejanti_olustur(project)
+    return True
+
+
+def paftalari_disa_aktar(project, klasor, olcek=5000, kagit="A1", yatay=True, kunye=None, yoneticiye_ekle=True,
+                         ad="Pafta", pay_mm=PAY_MM, bicim="pdf", dpi=RASTER_DPI, mpyy_lejanti=False) -> dict:
+    """Pafta alanını paftalara böler, her paftayı seçilen biçimde yazar.
+
+    kagit="OZEL": alanın tamamı özel boyda tek sayfadır (ozel_kagit). bicim: pdf, png, jpg, tif, svg ya da html
+    (paftaların PNG'leri gömülü tek sayfa). mpyy_lejanti: önce MPYY lejantı kurulur (mpyy_lejantini_hazirla).
+    yoneticiye_ekle: düzenler projenin düzen yöneticisine de eklenir (aynı adlı düzen değiştirilir).
+    Dönüş: {"yollar": [...], "kagit": (g, y) mm, "dpi": raster DPI ya da None, "mpyy": lejant kuruldu mu}.
+    """
+    bicim = str(bicim or "pdf").strip().lower().lstrip(".")
+    bicim = {"jpeg": "jpg", "tiff": "tif"}.get(bicim, bicim)
+    if bicim not in BICIMLER:
+        raise ValueError(f"Bilinmeyen çıktı biçimi: {bicim!r}. Geçerli biçimler: {', '.join(BICIMLER)}")
+    project = project or QgsProject.instance()
+    mpyy = mpyy_lejantini_hazirla(project) if mpyy_lejanti else False
+    alan = pafta_alani(project)
+    if str(kagit).strip().upper() == OZEL:
+        kagit, yatay = ozel_kagit(alan, olcek, pay_mm)
+        hucreler = [Pafta(alan.boundingBox(), "1")]
+    else:
+        hucreler = paftalar(alan, olcek, kagit, yatay, pay_mm)
+    kagit_mm = kagit_boyutu(kagit, yatay)
+    etkin_dpi = raster_dpi(kagit_mm, HTML_DPI if bicim == "html" else dpi) if bicim in ("png", "jpg", "tif",
+                                                                                       "html") else None
     os.makedirs(klasor, exist_ok=True)
-    yollar = []
-    for p in hucreler:
-        bilgi = dict(kunye or {})
-        bilgi.setdefault("pafta", p.ad if len(hucreler) == 1 else f"{p.ad} ({len(hucreler)} paftadan)")
-        duzen_adi = f"{ad} {p.ad}"
-        duzen = pafta_duzeni(project, p, olcek, kagit, yatay, bilgi, duzen_adi, pay_mm)
-        yollar.append(pdf_yaz(duzen, os.path.join(klasor, f"{_dosya_adi(duzen_adi)}.pdf")))
-        if yoneticiye_ekle:
-            yonetici = project.layoutManager()
-            eski = yonetici.layoutByName(duzen_adi)
-            if eski is not None:
-                yonetici.removeLayout(eski)
-            yonetici.addLayout(duzen)
-    return yollar
+    yollar, gomulecek = [], []
+    gecici = tempfile.mkdtemp(prefix="pafta-html-") if bicim == "html" else None
+    try:
+        for p in hucreler:
+            bilgi = dict(kunye or {})
+            bilgi.setdefault("pafta", p.ad if len(hucreler) == 1 else f"{p.ad} ({len(hucreler)} paftadan)")
+            duzen_adi = f"{ad} {p.ad}"
+            duzen = pafta_duzeni(project, p, olcek, kagit, yatay, bilgi, duzen_adi, pay_mm, anahtar=hucreler,
+                                 alan=alan)
+            dosya = _dosya_adi(duzen_adi)
+            if bicim == "pdf":
+                yollar.append(pdf_yaz(duzen, os.path.join(klasor, f"{dosya}.pdf")))
+            elif bicim == "svg":
+                yollar.append(svg_yaz(duzen, os.path.join(klasor, f"{dosya}.svg")))
+            elif bicim == "html":
+                gomulecek.append((p.ad, goruntu_yaz(duzen, os.path.join(gecici, f"{dosya}.png"), etkin_dpi)))
+            else:
+                yollar.append(goruntu_yaz(duzen, os.path.join(klasor, f"{dosya}.{bicim}"), etkin_dpi))
+            if yoneticiye_ekle:
+                _yoneticiye_ekle(project, duzen)
+        if bicim == "html":
+            yollar.append(html_yaz(project, gomulecek, os.path.join(klasor, f"{_dosya_adi(ad)}.html"), olcek,
+                                   kagit_mm))
+    finally:
+        if gecici:
+            shutil.rmtree(gecici, ignore_errors=True)
+    return {"yollar": yollar, "kagit": kagit_mm, "dpi": etkin_dpi, "mpyy": mpyy}
+
+
+def paftalari_yaz(project, klasor, olcek=5000, kagit="A1", yatay=True, kunye=None, yoneticiye_ekle=True,
+                  ad="Pafta", pay_mm=PAY_MM, bicim="pdf", dpi=RASTER_DPI, mpyy_lejanti=False) -> list:
+    """paftalari_disa_aktar'ın yalnız yazılan dosya yollarını döndüren kısa yolu (varsayılan PDF)."""
+    return paftalari_disa_aktar(project, klasor, olcek, kagit, yatay, kunye, yoneticiye_ekle, ad, pay_mm, bicim,
+                                dpi, mpyy_lejanti)["yollar"]
+
+
+def _yoneticiye_ekle(project, duzen) -> None:
+    """Düzeni düzen yöneticisine ekler; aynı adlı düzen değiştirilir."""
+    yonetici = project.layoutManager()
+    eski = yonetici.layoutByName(duzen.name())
+    if eski is not None:
+        yonetici.removeLayout(eski)
+    yonetici.addLayout(duzen)
+
+
+def elle_duzen(project=None, olcek=5000, kagit="A1", yatay=True, kunye=None, ad="Pafta (elle)",
+               pay_mm=PAY_MM, mpyy_lejanti=False) -> QgsPrintLayout:
+    """Elle ayarlanacak tek düzen: harita bütün alanın ortasında, ölçek 1/olcek'e kilitli; düzen yöneticisine
+    eklenir (aynı adlı değiştirilir). Kullanıcı Düzen Tasarımcısı'nda sayfa boyunu, harita çerçevesini ve
+    içeriğin yerini değiştirir, PNG/JPG/TIFF/SVG/PDF'i oradan alır; ölçek değişmez. Özel boyda sayfa alanı
+    baştan sığdırır. mpyy_lejanti: önce MPYY lejantı kurulur."""
+    project = project or QgsProject.instance()
+    if mpyy_lejanti:
+        mpyy_lejantini_hazirla(project)
+    alan = pafta_alani(project)
+    if str(kagit).strip().upper() == OZEL:
+        kagit, yatay = ozel_kagit(alan, olcek, pay_mm)
+    bilgi = dict(kunye or {})
+    bilgi.setdefault("pafta", "1")
+    duzen = pafta_duzeni(project, Pafta(alan.boundingBox(), "1"), olcek, kagit, yatay, bilgi, ad, pay_mm)
+    _yoneticiye_ekle(project, duzen)
+    return duzen

@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.30.0] - 2026-12-20
+
+### Eklendi
+- **Çıktı biçimleri (`core/pafta.py` `paftalari_disa_aktar`, `goruntu_yaz`, `svg_yaz`, `html_yaz`; Plan Çiz > 7. Çıktı ve sürümler, Biçim listesi):** paftalar PDF, PNG, JPG/JPEG, TIFF, SVG ya da HTML yazılır. Raster çıktılar 300 dpi'dır, yanlarına dünya dosyası (.pgw, .jgw, .tfw) yazılır, TIFF GeoTIFF'tir; sayfa yaklaşık 150 MP'yi aşarsa DPI düşürülür (`raster_dpi`) ve ileti çubuğunda söylenir. HTML bütün paftaların ekran çözünürlüğündeki PNG'lerini gömülü tek sayfadır (plan adı, ölçek, tarih, ölçekli baskı için PDF notu).
+- **Özel boy, tek sayfa (`ozel_kagit`, `rulo_uyarisi`; kağıt listesinde "Özel boy (tek sayfa)"):** plan sınırının tamamı ölçek bozulmadan tek sayfaya sığar; sayfa, sınır kutusunun ölçekteki boyu, kenar payı ve lejant şeridi kadar büyütülür, 10 mm'ye yuvarlanır. Kısa kenar 914/1067 mm plotter rulosundan genişse uyarılır; PDF sayfa sınırını (5080 mm) aşarsa açık hata ve paftalı çıktı önerisi.
+- **Pafta anahtarı (`_pafta_anahtari`):** birden çok paftada her paftanın şeridinde bütün paftaların ızgarası, kırmızıyla plan sınırı ve o paftanın yeri (gri).
+- **Düzeni elle ayarla (`elle_duzen`; yeni düğme):** tek düzen kurulur, Düzen Tasarımcısı'nda açılır; sayfa, çerçeve ve içerik elle değişir, ölçek değişmez.
+- **MPYY lejantıyla (`mpyy_lejantini_hazirla`; kutu, varsayılan açık):** MPYY 1.1.7 lejantı yoksa pafta ve elle düzenden önce kurulur, gizliyse görünür yapılır; varsa yeniden kurulmaz (sunum grubunu üst üste kurmak QGIS'i düşürebiliyor, bkz. Bilinen sorunlar).
+
+### Değişti
+- **Ölçek kilidi (`olcegi_kilitle`):** her pafta düzeninde harita ölçeği veri tanımlı olarak plan ölçeğine (1/5000, 1/10000, 1/25000) sabitlenir; düzen elle düzenlenirken ölçek değişmez. Raster dünya dosyası için düzenin referans haritası pafta haritasıdır.
+
+### Bilinen sorunlar
+- MPYY lejantını art arda kurup kaldırmak ("MPYY uyumlu lejant oluştur" / "MPYY lejantını kaldır") QGIS'i ender ve rastgele düşürebilir (1.27.0'dan beri; döngüde 5-36 tur). Bir kez kurmak güvenlidir. İnceleniyor.
+
 ## [1.29.0] - 2026-12-19
 
 ### Eklendi

@@ -2043,7 +2043,8 @@ class TireNipDockWidget(QDockWidget):
         box_pafta = QGroupBox("7. Çıktı ve sürümler")
         box_pafta.setToolTip("Plan onama sınırını (yoksa planın kapsamını) seçilen ölçekte kaplayan paftalar: "
                              "harita, lejant (yalnız çizilen türler), kuzey oku, ölçek çubuğu ve künye. Her pafta "
-                             "PDF olarak yazılır ve Düzen Yöneticisi'ne eklenir, orada elle düzenlenebilir.")
+                             "seçilen biçimde (PDF, PNG, JPG, TIFF, SVG, HTML) yazılır ve Düzen Yöneticisi'ne "
+                             "eklenir, orada ölçeği kilitli olarak elle düzenlenebilir.")
         lay_pafta_dis = QVBoxLayout(box_pafta)
         lay_pafta_dis.setSpacing(4)
         lay_pafta = QHBoxLayout()
@@ -2064,12 +2065,39 @@ class TireNipDockWidget(QDockWidget):
         for kagit in ("A0", "A1", "A2", "A3"):
             for yon, yatay in (("yatay", True), ("dikey", False)):
                 self.cmb_pafta_kagit.addItem(f"{kagit} {yon}", (kagit, yatay))
+        self.cmb_pafta_kagit.addItem("Özel boy (tek sayfa)", ("OZEL", True))
         self.cmb_pafta_kagit.setCurrentIndex(self.cmb_pafta_kagit.findText("A1 yatay"))
-        self.cmb_pafta_kagit.setToolTip("Kağıt boyutu ve yönü")
+        self.cmb_pafta_kagit.setToolTip(
+            "Kağıt boyutu ve yönü. Alan seçilen kağıda sığmazsa paftalara bölünür (A1, A2, B1 ...; her paftada "
+            "pafta anahtarı). 'Özel boy': plan sınırının tamamı ölçekte tek sayfaya sığar, sayfa buna göre "
+            "büyütülür (plotter rulosu için). Ölçek her durumda seçilen plan ölçeğidir.")
+        self.cmb_pafta_bicim = QComboBox()
+        for etiket, bicim in (("PDF", "pdf"), ("PNG", "png"), ("JPG / JPEG", "jpg"), ("TIFF", "tif"), ("SVG", "svg"),
+                              ("HTML (ekran)", "html")):
+            self.cmb_pafta_bicim.addItem(etiket, bicim)
+        self.cmb_pafta_bicim.setToolTip(
+            "Paftaların dosya biçimi. PDF ve SVG vektördür. PNG, JPG ve TIFF 300 dpi'dır (çok büyük özel boyda "
+            "bellek için düşer), yanlarına dünya dosyası yazılır, QGIS'te koordinatlı açılır. HTML paftaları tek "
+            "sayfada gösterir; ekran ve paylaşım içindir, ölçekli baskı için PDF alın.")
+        self.chk_pafta_mpyy = QCheckBox("MPYY lejantıyla")
+        self.chk_pafta_mpyy.setChecked(True)
+        self.chk_pafta_mpyy.setToolTip(
+            "Açıksa pafta ve elle düzenden önce MPYY 1.1.7 lejantı (üst konu grubu > alt sınıf > fonksiyon) yoksa "
+            "planın kaydedilmiş haliyle kurulur; lejant bu ağaçla basılır. Lejant zaten varsa yeniden kurulmaz: "
+            "planı değiştirdiyseniz önce 'MPYY uyumlu lejant oluştur'a basın. Plan katmanları gizli kalır, çizime "
+            "dönmek için 'MPYY lejantını kaldır'a basın. Resmî şemada etkisizdir.")
         self.btn_pafta = QPushButton("Paftaları üret…")
         self.btn_pafta.setObjectName("SecondaryButton")
         self.btn_pafta.setCursor(_POINTING_HAND)
         self.btn_pafta.clicked.connect(self._on_pafta)
+        self.btn_elle_duzen = QPushButton("Düzeni elle ayarla…")
+        self.btn_elle_duzen.setObjectName("SecondaryButton")
+        self.btn_elle_duzen.setCursor(_POINTING_HAND)
+        self.btn_elle_duzen.setToolTip(
+            "Tek bir yazdırma düzeni kurar ve Düzen Tasarımcısı'nda açar: harita plan sınırının ortasında, ölçek "
+            "seçilen plan ölçeğine kilitli. Sayfa boyunu (Sayfa Özellikleri), harita çerçevesini ve içeriğin yerini "
+            "elle değiştirin; ölçek değişmez. PDF, PNG, JPG, TIFF ya da SVG'yi tasarımcıdan alın.")
+        self.btn_elle_duzen.clicked.connect(self._on_elle_duzen)
         self.btn_teslim_raporu = QPushButton("Plan teslim raporu…")
         self.btn_teslim_raporu.setObjectName("SecondaryButton")
         self.btn_teslim_raporu.setCursor(_POINTING_HAND)
@@ -2086,7 +2114,14 @@ class TireNipDockWidget(QDockWidget):
         lay_pafta.addWidget(self.cmb_pafta_kagit, 1)
         lay_pafta_dis.addLayout(lay_olcek)
         lay_pafta_dis.addLayout(lay_pafta)
+        lay_bicim = QHBoxLayout()
+        lay_bicim.setSpacing(4)
+        lay_bicim.addWidget(QLabel("Biçim:"))
+        lay_bicim.addWidget(self.cmb_pafta_bicim, 1)
+        lay_pafta_dis.addLayout(lay_bicim)
+        lay_pafta_dis.addWidget(self.chk_pafta_mpyy)
         lay_pafta_dis.addWidget(self.btn_pafta)
+        lay_pafta_dis.addWidget(self.btn_elle_duzen)
         # MPYY 1.1.7 lejantı: üst konu grubu > alt sınıf > fonksiyon (isteğe bağlı sunum görünümü). Düğmeler alt
         # alta: yan yana dar panelde (258 px) sayfayı genişletiyordu.
         self.btn_mpyy_lejanti = QPushButton("MPYY uyumlu lejant oluştur")
@@ -4085,21 +4120,56 @@ class TireNipDockWidget(QDockWidget):
                 f"Plan ölçeği {olcek_etiketi(olcek)} olarak güncellendi ({sayi(guncellenen)} katman).")
 
     def _on_pafta(self, *_):
-        from .core.pafta import paftalari_yaz
+        from .core.pafta import OZEL, RASTER_DPI, mpyy_lejantini_hazirla, paftalari_disa_aktar, rulo_uyarisi
         klasor = QFileDialog.getExistingDirectory(self, "Paftaların yazılacağı klasör")
         if not klasor:
             return
         try:
             kagit, yatay = self.cmb_pafta_kagit.currentData()
+            bicim = self.cmb_pafta_bicim.currentData()
             olcek = self._secili_plan_olcegi()
+            # MPYY lejantı "MPYY uyumlu lejant oluştur" gibi tam stil bloğunun dışında kurulur (yoksa).
+            mpyy = self.chk_pafta_mpyy.isChecked() and mpyy_lejantini_hazirla(QgsProject.instance())
             with self._tam_stille():  # hızlı çizim açıksa pafta yine tam stille
-                yazilan = paftalari_yaz(QgsProject.instance(), klasor, olcek=olcek, kagit=kagit, yatay=yatay)
+                sonuc = paftalari_disa_aktar(QgsProject.instance(), klasor, olcek=olcek, kagit=kagit, yatay=yatay,
+                                             bicim=bicim)
+            sonuc["mpyy"] = mpyy
+        except Exception as exc:  # öğrenciye açık mesaj
+            uyari_goster(self, "Pafta", exc)
+            return
+        if not self.iface:
+            return
+        g, y = sonuc["kagit"]
+        ek = [f"Sayfa {g:.0f} x {y:.0f} mm."] if kagit == OZEL else []
+        if kagit == OZEL and rulo_uyarisi((g, y)):
+            ek.append(rulo_uyarisi((g, y)))
+        if bicim in ("png", "jpg", "tif") and sonuc["dpi"] < RASTER_DPI:
+            ek.append(f"Sayfa büyük olduğu için {sonuc['dpi']} dpi yazıldı.")
+        if sonuc["mpyy"]:
+            ek.append("Lejant MPYY 1.1.7 ağacıyla; çizime dönmek için 'MPYY lejantını kaldır'.")
+        ne = "HTML sayfası" if bicim == "html" else f"{sayi(len(sonuc['yollar']))} pafta ({bicim.upper()})"
+        self.iface.messageBar().pushSuccess(
+            "Pafta", f"{ne} yazıldı ({klasor}); düzenler Düzen Yöneticisi'nde, ölçek kilitli. " + " ".join(ek))
+
+    def _on_elle_duzen(self, *_):
+        from .core.pafta import elle_duzen, mpyy_lejantini_hazirla
+        from .core.plan_olcegi import olcek_etiketi
+        try:
+            kagit, yatay = self.cmb_pafta_kagit.currentData()
+            olcek = self._secili_plan_olcegi()
+            if self.chk_pafta_mpyy.isChecked():  # yoksa kurulur, tam stil bloğunun dışında (bkz. _on_pafta)
+                mpyy_lejantini_hazirla(QgsProject.instance())
+            with self._tam_stille():
+                duzen = elle_duzen(QgsProject.instance(), olcek=olcek, kagit=kagit, yatay=yatay)
         except Exception as exc:  # öğrenciye açık mesaj
             uyari_goster(self, "Pafta", exc)
             return
         if self.iface:
-            self.iface.messageBar().pushSuccess(
-                "Pafta", f"{sayi(len(yazilan))} pafta yazıldı ({klasor}); düzenler Düzen Yöneticisi'nde.")
+            self.iface.openLayoutDesigner(duzen)
+            self.iface.messageBar().pushInfo(
+                "Pafta", f"'{duzen.name()}' düzeni açıldı; ölçek {olcek_etiketi(olcek)} kilitli. Sayfa boyunu ve "
+                "harita çerçevesini elle değiştirin; PDF, PNG, JPG, TIFF ya da SVG'yi tasarımcının Düzen menüsünden "
+                "alın.")
 
     def _on_mpyy_lejanti(self, *_):
         from .core.mpyy_lejant import mpyy_lejanti_olustur

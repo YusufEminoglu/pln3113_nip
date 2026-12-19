@@ -590,7 +590,7 @@ def test_tam_stil_isleri(tmpdir):
             gorulen.append((ad, [hc.acik_mi(x) for x in hc.plan_katmanlari()]))
             return asil(*a, **k) if asil is not None else None
         return sar
-    asil_surum, asil_pafta = plan_surumu.surum_kaydet, pafta.paftalari_yaz
+    asil_surum, asil_pafta = plan_surumu.surum_kaydet, pafta.paftalari_disa_aktar
     asil_dizin, asil_isleme = QFileDialog.getExistingDirectory, dock_modulu.processing
     try:
         dock = rig.dock
@@ -602,7 +602,9 @@ def test_tam_stil_isleri(tmpdir):
         pump(0.1)
         _ok("anahtar açılınca plan katmanları sade görünümde", all(hc.acik_mi(k) for k in katmanlar))
         plan_surumu.surum_kaydet = kaydedici("sürüm", asil_surum)
-        pafta.paftalari_yaz = kaydedici("pafta", lambda *a, **k: [])
+        pafta.paftalari_disa_aktar = kaydedici("pafta", lambda *a, **k: {"yollar": [], "kagit": (841.0, 594.0),
+                                                                         "dpi": None, "mpyy": False})
+        dock.chk_pafta_mpyy.setChecked(False)  # MPYY lejantı bu testin konusu değil
         QFileDialog.getExistingDirectory = staticmethod(lambda *a, **k: tmpdir)
 
         class _Isleme:
@@ -644,7 +646,7 @@ def test_tam_stil_isleri(tmpdir):
         pump(0.1)
         _ok("proje kapanınca anahtar kapanır", not dock.chk_hizli_cizim.isChecked())
     finally:
-        plan_surumu.surum_kaydet, pafta.paftalari_yaz = asil_surum, asil_pafta
+        plan_surumu.surum_kaydet, pafta.paftalari_disa_aktar = asil_surum, asil_pafta
         QFileDialog.getExistingDirectory, dock_modulu.processing = asil_dizin, asil_isleme
         rig.close()
         from pln3113_nip.core.nip_checks import register_functions

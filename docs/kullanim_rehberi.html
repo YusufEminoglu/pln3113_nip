@@ -2720,19 +2720,40 @@
                 ortalaması seçilebilir. Erişemeyen konut adaları ve her donatı kategorisi için üç hizmet alanı katmanı "Donatı erişimi" grubuna eklenir: birleşik (bant bant halkalar, açık), donatı başına (gizli) ve MPYY etki çapı (gizli); İrdeleme ile aynı yapıdadır.
             </p>
 
-            <h4 id="t-pafta">7. Çıktı ve sürümler: plan paftaları (PDF)</h4>
+            <h4 id="t-pafta">7. Çıktı ve sürümler: plan paftaları (PDF, PNG, JPG, TIFF, SVG, HTML)</h4>
             <p>
                 Bu kutu planı teslim paftasına çevirir. Pafta alanı plan onama sınırıdır (<code>PlanSiniri</code>); sınır çizilmemişse plan katmanlarının kapsamı alınır.
             </p>
             <ol class="step-list">
-                <li>Listeden kağıdı seçin: A0, A1, A2 ya da A3, yatay ya da dikey (varsayılan A1 yatay).</li>
-                <li><kbd>Paftaları üret…</kbd> düğmesine basın ve PDF'lerin yazılacağı klasörü seçin.</li>
-                <li>İleti çubuğu kaç pafta yazıldığını söyler. Her pafta klasörde ayrı bir PDF'tir ve QGIS'in Düzen Yöneticisi'ne de eklenir; orada açıp elle düzenleyebilir, yeniden dışa aktarabilirsiniz.</li>
+                <li>Listeden kağıdı seçin: A0, A1, A2 ya da A3, yatay ya da dikey (varsayılan A1 yatay), ya da <em>Özel boy (tek sayfa)</em>.</li>
+                <li><em>Biçim</em> listesinden dosya türünü seçin: PDF (varsayılan), PNG, JPG/JPEG, TIFF, SVG ya da HTML.</li>
+                <li><em>MPYY lejantıyla</em> açıksa (varsayılan) MPYY 1.1.7 lejantı yoksa önce kurulur ve paftalar o lejantla basılır.</li>
+                <li><kbd>Paftaları üret…</kbd> düğmesine basın ve dosyaların yazılacağı klasörü seçin.</li>
+                <li>İleti çubuğu kaç pafta yazıldığını söyler. Her pafta klasörde ayrı bir dosyadır ve QGIS'in Düzen Yöneticisi'ne de eklenir; orada açıp elle düzenleyebilir, yeniden dışa aktarabilirsiniz.</li>
             </ol>
             <p>
-                Harita her paftada <strong>tam 1/5000</strong> ölçektedir; plan sembolleri 1/5000'e göre tasarlandığı için ölçek yuvarlanmaz. Plan sınırı tek kağıda
-                sığmıyorsa alan kağıdın harita çerçevesi boyunda bir ızgaraya bölünür ve yalnız sınıra değen hücreler pafta olur. Paftalar plana özgü adlar alır:
-                tek paftada "1", birden çok paftada satır harfi ve sütun numarası (A1, A2, B1 …; A üst satırdır). Bu adlar ülke 1/5000 pafta bölümlemesi değildir.
+                Harita her paftada <strong>tam plan ölçeğindedir</strong> (1/5000 planda 1/5000, 1/25000 planda 1/25000); plan sembolleri bu ölçeğe göre tasarlandığı için
+                ölçek yuvarlanmaz. Ölçek düzende kilitlidir; Düzen Tasarımcısı'nda çerçeveyi büyütmek, içeriği kaydırmak ya da sayfa boyunu değiştirmek
+                ölçeği değiştirmez. Plan sınırı tek kağıda sığmıyorsa alan kağıdın harita çerçevesi boyunda bir ızgaraya bölünür ve yalnız sınıra değen hücreler pafta olur.
+                Paftalar plana özgü adlar alır: tek paftada "1", birden çok paftada satır harfi ve sütun numarası (A1, A2, B1 …; A üst satırdır). Bu adlar ülke 1/5000
+                pafta bölümlemesi değildir. Birden çok paftada her paftanın şeridinde <strong>pafta anahtarı</strong> vardır: bütün paftaların ızgarası, kırmızıyla plan
+                sınırı ve o paftanın yeri (gri).
+            </p>
+            <ul class="bullet-list">
+                <li>Özel boyda alanın tamamı tek sayfaya sığar; sayfa, sınırın ölçekteki boyu, kenar payı ve lejant şeridi kadar büyütülür
+                    (A0'dan büyük olabilir, plotter rulosu içindir). İleti çubuğu sayfa boyunu yazar; kısa kenar 914 ya da 1067 mm'lik rulodan genişse uyarır.
+                    Sayfa PDF sınırını (yaklaşık 5 m) aşarsa A0/A1 seçip paftalı çıktı almanız istenir.</li>
+                <li>PNG, JPG ve TIFF 300 dpi'dır; yanlarına dünya dosyası (.pgw, .jgw, .tfw) yazılır, TIFF ayrıca GeoTIFF'tir ve QGIS'te koordinatlı açılır.
+                    Çok büyük özel boyda bellek için DPI düşürülür ve ileti çubuğunda söylenir. SVG vektördür.</li>
+                <li>HTML bütün paftaları tek sayfada, görüntü olarak gömülü gösterir (plan adı, ölçek, tarih). Ekranda göstermek ve paylaşmak içindir;
+                    ölçekli baskı için PDF alın.</li>
+                <li>MPYY lejantı zaten kuruluysa yeniden kurulmaz. Planı değiştirdiyseniz önce <kbd>MPYY uyumlu lejant oluştur</kbd>'a basın;
+                    çizime dönmek için <kbd>MPYY lejantını kaldır</kbd>.</li>
+            </ul>
+            <p>
+                <kbd>Düzeni elle ayarla…</kbd> tek bir yazdırma düzeni kurar ve Düzen Tasarımcısı'nda açar: harita plan sınırının ortasında, ölçek kilitli. Sayfa boyunu
+                (Sayfa Özellikleri), harita çerçevesini ve içeriğin yerini elle değiştirin; PDF, PNG, JPG, TIFF ya da SVG'yi tasarımcının Düzen menüsünden alın.
+                Özel boy seçiliyse sayfa alanı baştan sığdıracak boyda açılır.
             </p>
             <p>
                 <em>Ölçek</em> kutusu planın ve paftaların ölçeğini (1/5.000, 1/10.000, 1/25.000) gösterir; paneli kaydırırken yanlışlıkla değişmemesi için fare tekerleğiyle yalnız tıklayıp odaklanınca değişir. Plan ölçeği GeoPackage veritabanında (<code>mpyy_metadata.plan_olcegi</code>) saklanır ve plan açılınca semboller, taramalar, yazılar ve pafta ölçeği veritabanındaki kayda göre kurulur; açık planın ölçeğini başka bir ölçeğe çevirmek onay ister ve onaylanınca yeni ölçek veritabanına da yazılır.
