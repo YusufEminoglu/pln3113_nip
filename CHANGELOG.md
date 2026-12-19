@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.28.0] - 2026-12-19
+
+### Eklendi
+- **Yeni ada üstte: alttakini kes (`core/ada_ustte.py`, `maptools/ada_ustte_izleyici.py`; Plan Çiz > 2. Çizim yardımcıları, üçüncü sıranın sonu):** başka bir katmandan kopyalanıp plana yapıştırılan ya da QGIS'in poligon ekleme aracıyla çizilen ada olduğu gibi kalır; örtüştüğü mevcut adalardan ortak alan çıkarılır, ada-ada çakışması doğmaz. Kesilen ada birden çok parçaya ayrılırsa en büyük parça adanın kendisinde (AdaNo ile) kalır, diğerleri aynı niteliklerle ayrı ada olur; 50 m²'den küçük kırıntı ada olmaz (yol motorunun kuralı). Yalnız adalar kesilir: yol platformu ve plan sınırı kesilmez. Tamamen örtülen ada silinmez, dokunulmaz ve uyarılır. Aynı anda yapıştırılan adalar birbirini kesmez. Kesim ayrı geri alma adımıdır (ilk Ctrl+Z kesimi, ikincisi yapıştırmayı geri alır). Açık/kapalı düğme; varsayılan açık, ayar hatırlanır. Resmî şemada fonksiyon tabloları ve ara katman da kesilir.
+
+### Değişti
+- **Eklentinin düzenleme komutları işaretli açılır (`core/mpyy_road.py` `eklenti_komutu_ac`):** yol ağı, ada bölme, kavşak adası gibi eklenti işlemlerinin eklediği adalar "yeni ada üstte" kesimine girmez; yalnız QGIS'in kendi komutları (yapıştırma, nesne ekleme) kesimi tetikler.
+
 ## [1.27.0] - 2026-12-18
 
 ### Eklendi

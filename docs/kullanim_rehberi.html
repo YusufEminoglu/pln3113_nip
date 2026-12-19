@@ -2367,6 +2367,11 @@
                         <td><strong>Sınırı ötele</strong></td>
                         <td>Ölçü satırına mesafeyi girin (varsayılan 10 m). Plan onama sınırının içine tıklarsanız sınır içe, dışına tıklarsanız dışa ötelenir. Sonuç geçici "Ötelenmiş sınır" katmanına kırmızı kesik çizgi olarak yazılır; plan sınırı değişmez. Çizgiyi koruma kuşağı ya da statü sınırı çizerken yakalama kılavuzu olarak kullanın. Katman bellektedir, proje kapanınca kaybolur.</td>
                     </tr>
+                    <tr>
+                        <td><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><rect x="4" y="4" width="26" height="26" fill="none" stroke="#1f2937" stroke-width="3"/><rect x="18" y="18" width="26" height="26" fill="#1f2937" stroke="#1f2937" stroke-width="3"/></svg></td>
+                        <td><strong>Yeni ada üstte: alttakini kes</strong></td>
+                        <td>Araç değil, açık/kapalı bir ayardır; varsayılan açıktır. Başka bir katmandan kopyalayıp plana yapıştırdığınız ya da QGIS'in poligon ekleme aracıyla çizdiğiniz ada olduğu gibi kalır, altında kalan adalardan ortak alan çıkarılır; böylece ada-ada çakışması doğmaz. Kesilen ada birden çok parçaya ayrılırsa en büyük parça adanın kendisinde (ada numarasıyla) kalır, diğer parçalar aynı niteliklerle ayrı ada olur; 50 m²'den küçük kırıntı ada olmaz. Yol platformu ve plan sınırı kesilmez. Yeni adanın tamamen örttüğü ada silinmez; dokunulmaz ve ileti çubuğu uyarır. Eklentinin kendi araçları (yol ağı, ada bölme, kavşak adası) bu ayardan etkilenmez. Kesim ayrı bir geri alma adımıdır: ilk <kbd>Ctrl</kbd>+<kbd>Z</kbd> kesimi, ikincisi yapıştırmayı geri alır.</td>
+                    </tr>
                 </tbody>
             </table>
 

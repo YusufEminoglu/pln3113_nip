@@ -1756,6 +1756,28 @@ class TireNipDockWidget(QDockWidget):
         for satir, kodlar in enumerate((SIRA_1, SIRA_2, SIRA_3)):
             for sutun, kod in enumerate(kodlar):
                 izgara_arac.addWidget(arac_dugmesi(kod), satir, sutun)
+        # Yeni ada üstte: araç değil, açık/kapalı ayar (varsayılan açık); üçüncü sıranın sonunda.
+        from .core import ada_ustte
+        self.btn_ada_ustte = QToolButton()
+        self.btn_ada_ustte.setIcon(arac_simgesi("ust_kes", renk))
+        self.btn_ada_ustte.setIconSize(QSize(20, 20))
+        self.btn_ada_ustte.setToolTip(
+            "<b>Yeni ada üstte: alttakini kes</b> (açık/kapalı)<br>Başka katmandan kopyalayıp yapıştırdığınız ya da "
+            "QGIS'in poligon ekleme aracıyla çizdiğiniz ada olduğu gibi kalır; altında kalan adalardan ortak alan "
+            "çıkarılır, ayrılan parçalar aynı niteliklerle ayrı ada olur. Yol platformu ve plan sınırı kesilmez; "
+            "tamamen örtülen ada silinmez, uyarılır. Ctrl+Z kesimi geri alır.")
+        self.btn_ada_ustte.setCheckable(True)
+        self.btn_ada_ustte.setChecked(ada_ustte.acik_mi())
+        self.btn_ada_ustte.setAutoRaise(True)
+        self.btn_ada_ustte.setCursor(_POINTING_HAND)
+        self.btn_ada_ustte.toggled.connect(self._on_ada_ustte)
+        izgara_arac.addWidget(self.btn_ada_ustte, 2, len(SIRA_3))
+        from .maptools.ada_ustte_izleyici import AdaUstteIzleyici
+        self._ada_ustte = AdaUstteIzleyici(self)
+        self._ada_ustte.sonuc.connect(self._on_ada_ustte_sonuc)
+        self._ada_ustte.hata.connect(
+            lambda m: self.iface.messageBar().pushWarning("Yeni ada üstte", m) if self.iface else None)
+        self._ada_ustte.etkin(ada_ustte.acik_mi())
         lay_arac.addLayout(izgara_arac)
         olcu_satiri = QHBoxLayout()
         self.lbl_plan_olcu = QLabel("Ölçü:")
@@ -2786,6 +2808,23 @@ class TireNipDockWidget(QDockWidget):
         self._plan_araci.deactivated.connect(self._plan_araci_kapandi)
         canvas.setMapTool(self._plan_araci)
 
+    def _on_ada_ustte(self, acik):
+        from .core import ada_ustte
+        ada_ustte.ayarla(acik)
+        self._ada_ustte.etkin(acik)
+        if self.iface:
+            self.iface.messageBar().pushInfo(
+                "Yeni ada üstte", "Açık: yapıştırılan ya da çizilen ada altındaki adaları keser." if acik
+                else "Kapalı: yeni ada mevcut adaları kesmez (çakışma Kontrol'de görünür).")
+
+    def _on_ada_ustte_sonuc(self, sonuc):
+        from .core.ada_ustte import sonuc_metni
+        duzey, metin = sonuc_metni(sonuc)
+        if not metin or not self.iface:
+            return
+        bar = self.iface.messageBar()
+        (bar.pushWarning if duzey == "uyari" else bar.pushSuccess)("Yeni ada üstte", metin)
+
     def _on_kavsak_araligi(self):
         from .maptools.kavsak_cozumu_tool import kavsak_araligi_penceresi
         if kavsak_araligi_penceresi(self) is not None and self.iface:
@@ -3724,6 +3763,10 @@ class TireNipDockWidget(QDockWidget):
         if izleyici is not None:
             with contextlib.suppress(RuntimeError):
                 izleyici.etkin(False)
+        ustte = getattr(self, "_ada_ustte", None)
+        if ustte is not None:
+            with contextlib.suppress(RuntimeError):
+                ustte.etkin(False)
         ultra = getattr(self, "_ultra_mod", None)
         if ultra is not None:
             with hatayi_kaydet_ve_gec("Panel kapatılırken ultra hızlı kip çözülemedi"):

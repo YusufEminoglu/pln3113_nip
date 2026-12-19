@@ -88,10 +88,24 @@ class geri_alma_etiketi:
         return False
 
 
+# beginEditCommand eklentiden açılırken 1: editCommandStarted'ı dinleyen izleyiciler (yeni ada üstte) komutun
+# eklentinin mi, QGIS'in (yapıştırma, nesne ekleme) mi olduğunu buradan ayırır.
+EKLENTI_KOMUTU = [0]
+
+
+def eklenti_komutu_ac(katman, ad: str) -> None:
+    """Eklentinin düzenleme komutu: beginEditCommand, eklentiden açıldığı işaretlenerek."""
+    EKLENTI_KOMUTU[0] += 1
+    try:
+        katman.beginEditCommand(ad)
+    finally:
+        EKLENTI_KOMUTU[0] -= 1
+
+
 def komut_ac(katman, ad: str) -> None:
     """beginEditCommand; etkin işlem varsa adına etiketi ekler ve kancalara bildirir."""
     n = _ETIKET[0]
-    katman.beginEditCommand(f"{ad} ⟨ağ {n}⟩" if n else ad)
+    eklenti_komutu_ac(katman, f"{ad} ⟨ağ {n}⟩" if n else ad)
     if n:
         for kanca in list(KOMUT_KANCALARI):
             kanca(_alt(katman), n)
@@ -3889,7 +3903,7 @@ def sembolleri_ata(yolorta, aci: float = _SERIT_ACISI) -> dict:
     acildi = not alt.isEditable()
     if acildi and not alt.startEditing():
         raise YolYazmaHatasi(f"{alt.name()} düzenlemeye açılamadı.")
-    alt.beginEditCommand("Yol genişlik sembollerini ata")
+    eklenti_komutu_ac(alt, "Yol genişlik sembollerini ata")
     try:
         for f in nesneler:
             durum = f.attribute(di) if di >= 0 else None
@@ -3985,7 +3999,7 @@ def _sembol_elle(yolorta, nokta, tol, ekle):
     acildi = not alt.isEditable()
     if acildi:
         alt.startEditing()
-    alt.beginEditCommand("Yol genişlik sembolü " + ("ekle" if ekle else "kaldır"))
+    eklenti_komutu_ac(alt, "Yol genişlik sembolü " + ("ekle" if ekle else "kaldır"))
     if ekle:
         g = f.geometry()
         oran = g.lineLocatePoint(p) / g.length() if g.length() > 0 else 0.5

@@ -936,6 +936,11 @@ def arac_simgesi(kod: str, renk: str = "#1f2937") -> QIcon:
         p.setPen(k)
         for x in (17.3, 30.7):
             p.drawLine(QPointF(x, 6), QPointF(x, 42))
+    elif kod == "ust_kes":  # yeni ada (dolu, üstte) alttaki adayı (çerçeve) keser
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRect(QRectF(4, 4, 26, 26))
+        p.setBrush(QColor(renk))
+        p.drawRect(QRectF(18, 18, 26, 26))
     elif kod == "sinir_otele":  # plan sınırı ve içinde ötelenmiş kesik sınır
         p.drawRect(QRectF(4, 4, 40, 40))
         k = QPen(QColor(220, 38, 38))

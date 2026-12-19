@@ -776,7 +776,8 @@ def _adalari_uret(project, secimle: bool, yerel) -> dict:
                     raise ValueError(f"{hedef.name()} düzenlemeye açılamadı.")
                 acildi = True
             yakala = hedef.featureAdded.connect(eklenenler.append)
-            hedef.beginEditCommand("Ada kenarlarından adalar")
+            from ..core.mpyy_road import eklenti_komutu_ac
+            eklenti_komutu_ac(hedef, "Ada kenarlarından adalar")
             for geom in adalar:
                 hedef.addFeature(QgsVectorLayerUtils.createFeature(hedef, geom))
             hedef.endEditCommand()
