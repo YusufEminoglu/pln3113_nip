@@ -333,6 +333,11 @@ def test_kavsak_araligi(tmpdir):
     u = uyarilar()
     _ok("60 m arayla iki kavşak uyarılır (240 m'lik aralık uyarılmaz), eşik ve uzaklık yazılır",
         len(u) == 1 and "60 m arayla" in u[0] and "eşik 200 m" in u[0] and "birinci derece yol" in u[0], str(u))
+    from pln3113_nip.core.eplan_denetim import kavsak_denetimi
+    kd = kavsak_denetimi()
+    _ok("kavşak denetimi (Aralık eşikleri düğmesi) ön denetimle aynı aralık bulgusunu verir, başka madde yok",
+        [b["aciklama"] for b in kd["bulgular"]] == u and all(b["tur"] == "kavşak aralığı" for b in kd["bulgular"])
+        and kd["bulgular"][0].get("geometri") is not None, str(kd["ozet"]))
     kc.cozum_ata(kc.SAG_GIRIS_CIKIS, _nokta(160, 100))
     _ok("refüjlü yolda sağ giriş - sağ çıkış (refüj açıklığı yok) sayılmaz", uyarilar() == [], str(uyarilar()))
     kc.cozum_kaldir(_nokta(160, 100))

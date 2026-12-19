@@ -15,7 +15,8 @@ Denetimler (tür, seviye):
   (gelişme, mevcut) otoyola doğrudan cephe veriyorsa uyarı;
 - fonksiyonsuz ada (uyarı), numarasız ada (not);
 - yoğunluk değeri (uyarı, not): öznitelik tablosuna elle yazılan yoğunluk değerleri. Konut adasında YogunlukDeger
-  kademesinin Ek-1e aralığı dışında, sıfır, eksi ya da sayı değil; kademesi ve değeri boş (uyarı); değeri boş
+  kademesinin Ek-1e aralığı dışında, sıfır, eksi ya da sayı değil; kademesi ve değeri boş (uyarı); açık uçlu
+  kademede (seyrek, çok yüksek; gelişme ve mevcut) değeri boş (uyarı, toplu); öbür kademelerde değeri boş
   (not, nüfus kademe aralığından). Karma adada KarmaKademe ile YogunlukDeger uyuşmuyor, KarmaKademe geçersiz,
   ikisi de boş; KonutPayi yüzde olarak (0, 100] dışında (uyarı) ya da 0-1 arasında, oran gibi (not). Ölçüt
   plan bilançosuyla aynıdır (plan_bilancosu.yogunluk_sorunlari). Yoğunluk şeridi bu değerleri yazarken zaten
@@ -588,17 +589,17 @@ def _yogunluk_bulgulari(bulgular, veri, esik_toplu) -> None:
     """Yoğunluk değeri bulguları: uyarılar ada başına; aynı nottaki adalar katman başına ``esik_toplu``tan çoksa
     tek bulguda (değeri boş konut adaları çoğu planda çoktur)."""
     from .plan_bilancosu import yogunluk_sorunlari
-    notlar = {}
+    notlar = {}  # (seviye, metin) -> adalar: notlar ve açık uçlu kademede boş değer uyarısı toplanır
     for k, fid, g, no, sinif, kod, deger, pay in veri.yogunluk:
         for seviye, metin in yogunluk_sorunlari(sinif, kod, deger, pay):
             ad = _ada_adi(no, fid)
-            if seviye == NOT:
-                notlar.setdefault(metin, []).append((k, fid, g, None, no))
+            if seviye == NOT or metin.startswith("YogunlukDeger boş; açık uçlu"):
+                notlar.setdefault((seviye, metin), []).append((k, fid, g, None, no))
             else:
                 nitelik = "karma alan" if sinif == "karma" else "konut"
                 bulgular.append(bulgu(seviye, TUR_YOGUNLUK, k, [fid], f"{ad} ({nitelik}): {metin}", g))
-    for metin, adalar in notlar.items():
-        _toplu(bulgular, NOT, TUR_YOGUNLUK, adalar,
+    for (seviye, metin), adalar in notlar.items():
+        _toplu(bulgular, seviye, TUR_YOGUNLUK, adalar,
                lambda a, metin=metin: f"{_ada_adi(a[4], a[1])}: {metin}",
                lambda n, f, metin=metin: f"{n} ada: {metin} Satırı seçince hepsi seçilir.",
                esik_toplu)

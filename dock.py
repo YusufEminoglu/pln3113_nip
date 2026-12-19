@@ -1908,8 +1908,9 @@ class TireNipDockWidget(QDockWidget):
         self.btn_kavsak_araligi.setIcon(cozum_simgesi(ARALIK, renk))
         self.btn_kavsak_araligi.setIconSize(QSize(24, 24))
         self.btn_kavsak_araligi.setToolTip(
-            "<b>Kavşak aralığı eşikleri</b><br>Ana yolda ardışık kavşaklar arasındaki en az uzaklık (yol tipine göre). "
-            "e-Plan ön denetimi eşikten yakın kavşakları uyarır.")
+            "<b>Kavşak aralığı eşikleri ve kavşak denetimi</b><br>Ana yolda ardışık kavşaklar arasındaki en az uzaklığı "
+            "(yol tipine göre) girin, \"Kaydet ve denetle\"ye basın: eşikten yakın kavşaklar ve otoyolda katlı olmayan "
+            "kesişmeler bir listede çıkar, satıra tıklayınca haritada gösterilir. e-Plan ön denetimi de aynı eşikleri kullanır.")
         self.btn_kavsak_araligi.setAutoRaise(True)
         self.btn_kavsak_araligi.setCursor(_POINTING_HAND)
         self.btn_kavsak_araligi.clicked.connect(self._on_kavsak_araligi)
@@ -1989,6 +1990,16 @@ class TireNipDockWidget(QDockWidget):
             "standart yoktur: sonuç yasal gereklilik değil, tahmindir.")
         self.btn_otopark_varsayim.clicked.connect(self._on_otopark_varsayim)
         lay_bil.addLayout(satir_pay)
+        self.btn_acik_uclu = QPushButton("Açık uçlu yoğunluk gir…")
+        self.btn_acik_uclu.setObjectName("SecondaryButton")
+        self.btn_acik_uclu.setCursor(_POINTING_HAND)
+        self.btn_acik_uclu.setToolTip(
+            "Seyrek (50 kişi/ha altı) ve çok yüksek (gelişmede 401, mevcutta 601 kişi/ha üstü) kademelerin bir ucu "
+            "açıktır; YogunlukDeger girilmezse nüfus belirsizdir ve plan denetimi uyarır. Bu pencere YogunlukDeger'i "
+            "boş bu adaları gelişme konut, mevcut konut ve karma alan için ayrı ayrı listeler; her biri için bir "
+            "kişi/ha değeri girersiniz, değer o adaların hepsine yazılır (tek Ctrl+Z). Dolu değerler değişmez.")
+        self.btn_acik_uclu.clicked.connect(self._on_acik_uclu)
+        lay_bil.addWidget(self.btn_acik_uclu)
         self.lbl_bilanco = QLabel("Planı çizip Hesapla'ya basın.")
         self.lbl_bilanco.setWordWrap(True)
         self.lbl_bilanco.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -2826,9 +2837,26 @@ class TireNipDockWidget(QDockWidget):
         (bar.pushWarning if duzey == "uyari" else bar.pushSuccess)("Yeni ada üstte", metin)
 
     def _on_kavsak_araligi(self):
+        """Aralık eşikleri penceresi; "Kaydet ve denetle" eşikleri kaydeder ve kavşak denetimini hemen çalıştırır."""
         from .maptools.kavsak_cozumu_tool import kavsak_araligi_penceresi
-        if kavsak_araligi_penceresi(self) is not None and self.iface:
-            self.iface.messageBar().pushInfo("Kavşak aralığı", "Eşikler kaydedildi; e-Plan ön denetimi bunları kullanır.")
+        if kavsak_araligi_penceresi(self) is None:
+            return None
+        return self._on_kavsak_denetimi()
+
+    def _on_kavsak_denetimi(self):
+        from .core.arayuz import hata_goster
+        from .core.eplan_denetim import kavsak_denetimi
+        try:
+            sonuc = kavsak_denetimi()
+        except Exception as exc:  # beklenmeyen hata: kısa ileti, iz günlüğe
+            hata_goster(self, "Kavşak denetimi", exc)
+            return None
+        if self.iface:
+            n = len(sonuc["bulgular"])
+            (self.iface.messageBar().pushWarning if n else self.iface.messageBar().pushSuccess)(
+                "Kavşak denetimi", f"{n} bulgu: yakın kavşaklar ve otoyolda hemzemin kesişme." if n
+                else "Kavşaklar eşiklere uyuyor; otoyolda hemzemin kesişme yok.")
+        return self._denetim_penceresini_ac(sonuc, kavsak_denetimi, "Kavşak denetimi")
 
     def _kavsak_cozumu_baslat(self, kod: str):
         """Kavşak çözümü düğmesi: ölçü penceresi (kanalize, dönel), sonra düğüme tıklama aracı. Etkin
@@ -3466,6 +3494,33 @@ class TireNipDockWidget(QDockWidget):
             return
         gecen = (time.monotonic() - getattr(self, "_bilanco_son_kayit", 0.0)) * 1000.0
         self._bilanco_zamanlayici.start(max(0, int(self.BILANCO_GECIKMESI_MS - gecen)))
+
+    def _on_acik_uclu(self, *_):
+        """Açık uçlu kademelerde (seyrek, çok yüksek) YogunlukDeger'i boş adalara grup başına bir değer yazar."""
+        from .core.yogunluk_araclari import acik_uclu_bos_adalar, acik_uclu_yaz
+        from .maptools.yogunluk_penceresi import acik_uclu_penceresi
+        try:
+            adalar = acik_uclu_bos_adalar()
+        except Exception as exc:  # öğrenciye açık mesaj
+            uyari_goster(self, "Açık uçlu kademeler", exc)
+            return None
+        if not adalar:
+            if self.iface:
+                self.iface.messageBar().pushSuccess(
+                    "Açık uçlu kademeler", "Seyrek ve çok yüksek kademeli bütün adalarda YogunlukDeger girilmiş.")
+            return None
+        degerler = acik_uclu_penceresi(adalar, self)
+        if not degerler:
+            return None
+        try:
+            n = acik_uclu_yaz(adalar, degerler)
+        except Exception as exc:  # öğrenciye açık mesaj
+            uyari_goster(self, "Açık uçlu kademeler", exc)
+            return None
+        if self.iface:
+            self.iface.messageBar().pushSuccess("Açık uçlu kademeler",
+                                                f"{n} adanın YogunlukDeger alanı yazıldı (Ctrl+Z geri alır).")
+        return n
 
     def _on_otopark_varsayim(self, *_):
         """Genel otopark varsayımları penceresi; kaydedilince bilanço yenilenir. Dönüş: kaydedilen değerler ya da

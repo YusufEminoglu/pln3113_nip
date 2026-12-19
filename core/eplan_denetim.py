@@ -225,6 +225,29 @@ def eplan_on_denetim(project=None, gpkg: str | None = None) -> dict:
     return _sonuc(bulgular)
 
 
+def kavsak_denetimi(project=None) -> dict:
+    """Yalnız kavşak denetimleri (Plan Çiz > Kavşak çözümü > Aralık eşikleri): otoyolda hemzemin kesişme ve ana
+    yolda kavşak aralığı; e-Plan ön denetiminin 8. ve 9. maddeleriyle aynı bulgular. Dönüş: {"hazir", "bulgular",
+    "ozet"}."""
+    from ..maptools.mpyy_road_tool import MpyyYolCizimAraci
+    project = project or QgsProject.instance()
+    bulgular = []
+
+    def ekle(seviye, tur, katman, fid, aciklama, geometri=None, fidler=None, lyr=None, krs=None):
+        b = _bulgu(seviye, tur, lyr if lyr is not None else katman,
+                   fidler if fidler is not None else ([fid] if fid is not None else []), aciklama, geometri, krs)
+        b["katman"], b["fid"] = katman, fid
+        bulgular.append(b)
+    _k, eksik = MpyyYolCizimAraci.katmanlari_bul()
+    if eksik:
+        ekle(HATA, "katman yok", "", None, "Projede MPYY yol katmanları (Yolorta) bulunamadı; önce plan "
+             "veritabanını yükleyin.")
+        return _sonuc(bulgular)
+    _otoyol_hemzemin(project, ekle)
+    _kavsak_araligi(project, ekle)
+    return _sonuc(bulgular)
+
+
 def _geometrileri_tamamla(bulgular, katmanlar, birlesik) -> None:
     """Nesne numarası olup katmanı ya da geometrisi bilinmeyen bulgulara katmanını ve nesnenin geometrisini
     ekler. Katman adı denetlenen katmanlardan birinin adı ya da topoloji denetiminin yazdığı tür başlığıdır

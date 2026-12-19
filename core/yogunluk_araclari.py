@@ -246,3 +246,75 @@ def oneriyi_uygula(yogunluk: dict, project=None) -> int:
         for katman, degerler in gruplar.values():
             toplam += _yaz(katman, "YogunlukDeger", degerler, "Yoğunluğu öneriyle ata")
     return toplam
+
+
+# ---------------------------------------------------------------------------
+# Açık uçlu kademeler: seyrek (50 kişi/ha altı) ve çok yüksek (gelişmede 401, mevcutta 601 kişi/ha üstü)
+# ---------------------------------------------------------------------------
+def acik_uclu_mu(kod) -> bool:
+    """Ek-1e aralığının bir ucu açık kademe mi (seyrek ya da çok yüksek; gelişme ve mevcut konut)."""
+    from .plan_bilancosu import YOGUNLUK_KADEMELERI
+    alt, ust = YOGUNLUK_KADEMELERI.get(str(kod) if kod else "", (0.0, 0.0))
+    return (alt is None) != (ust is None)
+
+
+def acik_uclu_giris_araligi(kod) -> tuple:
+    """Açık uçlu kademenin değer girişi aralığı (kişi/ha): seyrekte 1-50, çok yüksekte alt sınır - 5.000."""
+    from .plan_bilancosu import YOGUNLUK_KADEMELERI
+    alt, ust = YOGUNLUK_KADEMELERI[str(kod)]
+    return (1.0, float(ust)) if alt is None else (float(alt), 5000.0)
+
+
+ACIK_UCLU_GRUPLARI = {"GelismeKonut": "Gelişme konut", "MevcutKonut": "Mevcut konut", "karma": "Karma alan"}
+
+
+def acik_uclu_grup_adi(anahtar) -> str:
+    """("GelismeKonut", "Seyrek50HAAltinda") -> "Gelişme konut, seyrek (50 kişi/ha altı)"."""
+    from .plan_bilancosu import kademe_araligi
+    grup, kod = anahtar
+    return f"{ACIK_UCLU_GRUPLARI.get(grup, grup)}, {kademe_adi(kod).lower()} ({kademe_araligi(kod)})"
+
+
+def acik_uclu_bos_adalar(project=None) -> dict:
+    """YogunlukDeger'i boş (ya da 0, eksi, sayı değil) açık uçlu kademeli konut ve karma adalar:
+    {(grup, kademe kodu): [(katman, fid)]}; grup "GelismeKonut", "MevcutKonut" ya da "karma" (gelişme ve mevcut
+    seyrek aynı kodu taşır, ayrı değer alır). Okuma plan denetimininkiyle aynıdır (iki şema)."""
+    from .plan_bilancosu import _sayi_mi
+    from .plan_denetimi import plan_verisi
+    veri = plan_verisi(project or QgsProject.instance())
+    turler = {(k.id(), fid): tur for k, fid, _g, tur, _no, _kv in veri.adalar}
+    out = {}
+    for k, fid, _g, _no, sinif, kod, deger, _pay in veri.yogunluk:
+        if not kod or not acik_uclu_mu(kod):
+            continue
+        d, _bozuk = _sayi_mi(deger)
+        if d is not None and d > 0:
+            continue
+        grup = "karma" if sinif == "karma" else turler.get((k.id(), fid))
+        if grup not in ACIK_UCLU_GRUPLARI:
+            continue
+        out.setdefault((grup, str(kod)), []).append((k, fid))
+    return out
+
+
+def acik_uclu_yaz(adalar: dict, degerler: dict) -> int:
+    """``acik_uclu_bos_adalar`` sonucundaki adalara grup başına bir YogunlukDeger yazar (``degerler``:
+    {(grup, kod): kişi/ha}; 0 ya da eksik anahtar atlanır). Değer kademenin aralığında olmalı. Tek geri alma
+    adımı. Dönüş: yazılan ada sayısı."""
+    for anahtar, d in degerler.items():
+        if not d or anahtar not in adalar:
+            continue
+        en_az, en_cok = acik_uclu_giris_araligi(anahtar[1])
+        if not en_az <= float(d) <= en_cok:
+            raise ValueError(f"{acik_uclu_grup_adi(anahtar)}: {float(d):g} kişi/ha aralık dışı.")
+    toplam = 0
+    with geri_alma_etiketi():
+        gruplar = {}
+        for anahtar, d in degerler.items():
+            if not d:
+                continue
+            for katman, fid in adalar.get(anahtar, []):
+                gruplar.setdefault(_alt(katman).id(), (_alt(katman), {}))[1][fid] = float(d)
+        for katman, yazilacak in gruplar.values():
+            toplam += _yaz(katman, "YogunlukDeger", yazilacak, "Açık uçlu kademelere yoğunluk gir")
+    return toplam

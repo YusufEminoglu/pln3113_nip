@@ -232,7 +232,11 @@ def _seviyeler(sorunlar):
     ("Orta121-250HA", -5, ["uyari"]),
     ("Orta121-250HA", "yüksek", ["uyari"]),           # sayı değil
     ("Orta121-250HA", None, ["not"]),                 # boş: aralıkla alt-üst
-    ("CokYuksek401HAUstunde", None, ["not"]),         # boş, açık uçlu
+    ("CokYuksek401HAUstunde", None, ["uyari"]),       # boş, açık uçlu: uyarı (hata değil)
+    ("CokYuksek601HAUstunde", None, ["uyari"]),       # mevcut konut çok yüksek
+    ("Seyrek50HAAltinda", None, ["uyari"]),           # seyrek (gelişme ve mevcut aynı kod)
+    ("Seyrek50HAAltinda", 30, []),
+    ("CokYuksek601HAUstunde", 700, []),
     (None, None, ["uyari"]),                          # kademe yok, değer yok: nüfus 0
     (None, 180, []),                                  # kademe yok ama değer var: değer kullanılır
 ])
@@ -247,6 +251,7 @@ def test_yogunluk_sorunlari_metinler():
     assert s == "uyari" and "300 kişi/ha" in m and "121–250 kişi/ha" in m and "orta" in m
     (_s, m), = yogunluk_sorunlari("konut", "CokYuksek401HAUstunde", None)
     assert "açık uçlu" in m and "401 kişi/ha üstü" in m
+    assert _s == "uyari" and "Açık uçlu yoğunluk gir" in m
 
 
 @pytest.mark.parametrize("kod, deger, pay, beklenen", [
@@ -264,6 +269,8 @@ def test_yogunluk_sorunlari_metinler():
     ("Orta121-250HA", None, 0.6, ["not"]),            # oran gibi girilmiş
     ("Orta121-250HA", None, 1, ["not"]),
     ("Orta121-250HA", None, 100, []),
+    ("CokYuksek401HAUstunde", None, None, ["uyari"]),  # açık uçlu KarmaKademe, değer boş
+    ("Seyrek50HAAltinda", 20, None, []),
 ])
 def test_yogunluk_sorunlari_karma(kod, deger, pay, beklenen):
     from pln3113_nip.core.plan_bilancosu import yogunluk_sorunlari

@@ -1993,8 +1993,10 @@
             </p>
             <p>
                 Bölümün sonundaki ölçü simgeli düğme kavşak aralığı eşiklerini açar: ana yolda ardışık kavşaklar arasındaki en az uzaklık, yol tipine
-                göre ayarlar (varsayılan birinci derece yolda 200 m, ikinci derece yolda 100 m). e-Plan ön denetimi bu yollarda eşikten yakın kavşakları
-                uyarır. Kentsel arter için resmî bir eşik bulunamadı; varsayılanlar Karayolları Kenarında Yapılacak ve Açılacak Tesisler Hakkında
+                göre ayarlar (varsayılan birinci derece yolda 200 m, ikinci derece yolda 100 m). Penceredeki <kbd>Kaydet ve denetle</kbd> eşikleri kaydeder ve
+                kavşak denetimini hemen çalıştırır; e-Plan ön denetimine gitmek gerekmez. Bulgular (eşikten yakın kavşaklar ve otoyolda katlı olmayan
+                kesişmeler) bir listede çıkar, satıra tıklayınca yer haritada gösterilir; kavşağı düzeltip <em>Yeniden denetle</em> ile listeyi
+                yenileyin. e-Plan ön denetimi de aynı eşikleri kullanır. Kentsel arter için resmî bir eşik bulunamadı; varsayılanlar Karayolları Kenarında Yapılacak ve Açılacak Tesisler Hakkında
                 Yönetmelik'in 17. maddesinden benzetmedir (tesis bağlantısının kavşağa uzaklığı: bölünmüş devlet yolunda en az 200 m, diğer il yollarında
                 en az 100 m). Aynı madde, bölünmüş yolda ayırıcıda açıklık bırakmadan yalnız sağdan bağlanan yolları saymaz; denetim de sağ giriş – sağ
                 çıkışı saymaz. Planınızın yol kademesine göre eşikleri gözden geçirin.
@@ -2625,6 +2627,7 @@
                 <li><em>Donatı payı</em> ve <em>İç yol payı</em> kutuları varsayılan olarak işaretlidir. Birini kaldırırsanız o pay brüt yapı alanına girmez; ikisi de kapalıyken sonuç yalnız konut alanı üzerinden nüfusa eşit olur.</li>
                 <li><kbd>Hesapla</kbd> düğmesine basın. Kutunun içinde özet görünür. Ada (ve yol) en çok örtüştüğü planlama birimine sayılır; dışarıda kalan kısmı en büyük örtüşmeden büyükse birim dışıdır.</li>
                 <li>Plan açıklama raporu tabloları için <kbd>Rapor (Excel)…</kbd> düğmesine basın ve dosya adını verin.</li>
+                <li>Seyrek (50 kişi/ha altı) ve çok yüksek (gelişmede 401, mevcutta 601 kişi/ha üstü) kademelerin bir sınırı yoktur; bu adalarda YogunlukDeger boşsa nüfus belirsizdir ve plan denetimi <em>uyarı</em> verir (hata değil). <kbd>Açık uçlu yoğunluk gir…</kbd> düğmesi bu adaları gelişme konut, mevcut konut ve karma alan için ayrı ayrı listeler; her satıra bir kişi/ha değeri girin, değer o satırdaki bütün adalara yazılır. 0 bırakılan satır yazılmaz, dolu değerler değişmez; <kbd>Ctrl</kbd>+<kbd>Z</kbd> geri alır.</li>
                 <li>Genel otopark tahmininin varsayımlarını değiştirmek için <kbd>Otopark varsayımları…</kbd> düğmesine basın.</li>
             </ol>
             <p>Özet dört satırdır:</p>

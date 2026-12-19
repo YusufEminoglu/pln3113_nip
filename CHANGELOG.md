@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.29.0] - 2026-12-19
+
+### Eklendi
+- **Açık uçlu yoğunluk gir (`core/yogunluk_araclari.py` `acik_uclu_bos_adalar`, `acik_uclu_yaz`; `maptools/yogunluk_penceresi.py`; Plan Çiz > 6. Plan bilançosu):** seyrek (50 kişi/ha altı) ve çok yüksek (gelişmede 401, mevcutta 601 kişi/ha üstü) kademelerin Ek-1e aralığının bir ucu açıktır. Pencere YogunlukDeger'i boş bu adaları gelişme konut, mevcut konut ve karma alan için ayrı ayrı (gelişme ve mevcut seyrek ayrı satır) ada sayısıyla listeler; her satıra bir kişi/ha değeri girilir ve o adaların hepsine yazılır. Değer kademenin aralığında olmalı (seyrek 1-50, çok yüksek alt sınırdan yukarı); 0 bırakılan satır yazılmaz, dolu değerler değişmez; tek Ctrl+Z.
+
+### Değişti
+- **Açık uçlu kademede YogunlukDeger boşsa UYARI (`core/plan_bilancosu.py` `ACIK_UCLU_UYARI`, `core/plan_denetimi.py`):** önceden not olan bulgu artık uyarıdır (hata değil): seyrek ve çok yüksek kademeli konut adası (gelişme ve mevcut) ve açık uçlu KarmaKademe'li karma alan, değer girilmediği için nüfusu belirsiz. Adalar tek bulguda toplanır, metin "Açık uçlu yoğunluk gir"i gösterir. Öbür kademelerde boş değer not kalır.
+- **Aralık eşikleri düğmesi kavşak denetimini de çalıştırır (`core/eplan_denetim.py` `kavsak_denetimi`; Plan Çiz > 3. Kavşak çözümü, altıncı simge):** pencerenin "Kaydet ve denetle" düğmesi eşikleri kaydeder ve yalnız kavşak denetimlerini (ana yolda kavşak aralığı, otoyolda hemzemin kesişme) hemen çalıştırır; e-Plan ön denetimine gitmek gerekmez. Bulgular ön denetimle aynı pencerede listelenir, satır haritada gösterilir, "Yeniden denetle" listeyi yeniler. İptal eşikleri değiştirmez, denetim çalışmaz.
+
 ## [1.28.0] - 2026-12-19
 
 ### Eklendi

@@ -281,6 +281,7 @@ def damla_olculeri(parent=None) -> dict | None:
     lay.addWidget(not_)
     dugmeler = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
                                 | QDialogButtonBox.StandardButton.RestoreDefaults)
+    dugmeler.button(QDialogButtonBox.StandardButton.Ok).setText("Kaydet ve denetle")
     dugmeler.accepted.connect(pencere.accept)
     dugmeler.rejected.connect(pencere.reject)
 
@@ -407,7 +408,9 @@ def kavsak_araligi_penceresi(parent=None, ac=True) -> dict | None:
         form.addRow(adlar.get(tip, tip), kutu)
         kutular[tip] = kutu
     lay.addLayout(form)
-    not_ = QLabel("e-Plan ön denetimi bu yollarda ardışık kavşakları (refüj açıklıklarını) eşikten yakınsa uyarır. "
+    not_ = QLabel("Kaydet ve denetle: eşikler kaydedilir ve kavşak denetimi hemen çalışır (e-Plan ön denetimi de "
+                  "aynı eşikleri kullanır). Bu yollarda ardışık kavşaklar (refüj açıklıkları) eşikten yakınsa ve "
+                  "otoyolda katlı olmayan kesişme varsa uyarılır. "
                   "Katlı kesişme ve refüjlü yolda sağ giriş - sağ çıkış sayılmaz. Kentsel arter için resmî bir eşik "
                   "bulunamadı; varsayılanlar Karayolları Kenarında Yapılacak ve Açılacak Tesisler Hakkında Yönetmelik "
                   "md. 17'den benzetmedir (bölünmüş devlet yolunda 200 m, diğer il yollarında 100 m).")

@@ -192,6 +192,12 @@ def _aralik_disi(d, kod) -> bool:
     return (alt is not None and d < alt) or (ust is not None and d > ust)
 
 
+# Açık uçlu kademede (seyrek, çok yüksek) YogunlukDeger boşsa nüfus belirsizdir: uyarı (hata değil).
+ACIK_UCLU_UYARI = ("YogunlukDeger boş; açık uçlu {kademe} kademede ({aralik}) planın yoğunluğu belirsiz, nüfus "
+                   "kademenin bilinen sınırıyla hesaplanır. Değeri girin: Plan Çiz > Plan bilançosu > \"Açık uçlu "
+                   "yoğunluk gir\".")
+
+
 def yogunluk_sorunlari(sinif, kod, deger, konut_payi=None) -> list:
     """Elle girilmiş yoğunluk değerlerinin denetimi (plan denetimi "yoğunluk değeri" bulgusu); saf.
 
@@ -222,8 +228,7 @@ def yogunluk_sorunlari(sinif, kod, deger, konut_payi=None) -> list:
         elif gecerli and d is None and not bozuk and not sifir:
             alt, ust = YOGUNLUK_KADEMELERI[kod]
             if alt is None or ust is None:
-                out.append(("not", f"YogunlukDeger boş; açık uçlu {kademe_adi(kod).lower()} kademede ({aralik}) "
-                                   "nüfus kademenin bilinen sınırıyla hesaplanır. Planın yoğunluğunu girin."))
+                out.append(("uyari", ACIK_UCLU_UYARI.format(kademe=kademe_adi(kod).lower(), aralik=aralik)))
             else:
                 out.append(("not", f"YogunlukDeger boş; nüfus {kademe_adi(kod).lower()} kademenin aralığıyla "
                                    f"({aralik}) alt-üst olarak hesaplanır."))
@@ -234,6 +239,8 @@ def yogunluk_sorunlari(sinif, kod, deger, konut_payi=None) -> list:
     if gecerli and d is not None and _aralik_disi(d, kod):
         out.append(("uyari", f"KarmaKademe {kademe_adi(kod).lower()} ({aralik}) ile YogunlukDeger {_kisi_ha(d)} "
                              "kişi/ha uyuşmuyor; bilanço YogunlukDeger'i kullanır. Kademeyi ya da değeri düzeltin."))
+    if gecerli and d is None and not bozuk and not sifir and None in YOGUNLUK_KADEMELERI[kod]:
+        out.append(("uyari", ACIK_UCLU_UYARI.format(kademe=kademe_adi(kod).lower(), aralik=aralik)))
     if d is None and not gecerli:
         out.append(("uyari", "Karma alanda YogunlukDeger ve geçerli KarmaKademe yok: nüfus 0 sayılır. Plan Çiz "
                              "sayfasındaki \"Karma adalara yoğunluk ata\" komşu konutun kademesini atar."))
