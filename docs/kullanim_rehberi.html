@@ -2128,7 +2128,9 @@
             <h4 id="t-yol-sembol">Yol genişlik sembolü (Ek-1e NİP)</h4>
             <p>
                 Ek-1e'ye göre NİP'te yolun genişliği aksın üzerine konan bir daireyle gösterilir. Eklenti bu sembolü gerçek ölçüde çizer: dairenin merkezi aksın üzerindedir,
-                çapı yol genişliğinin (YolGenisligi) <strong>1,50 katıdır</strong>. 12 m'lik yolda daire 18 m, 12,50 m'lik yolda 18,75 m çapındadır.
+                çapı yol genişliğinin (YolGenisligi) <strong>1,65 katıdır</strong>. 12 m'lik yolda daire 19,80 m, 12,50 m'lik yolda 20,63 m çapındadır.
+                Sembol bütünüyle ölçeklenir: dairenin çerçevesi ve küsuratın altındaki çizgi çapın %1,5'i kalınlığındadır (baskıda en az 0,1 mm), yazıların
+                beyaz halesi yazı boyunun %6'sıdır. Böylece 1/5000 paftada ~4 mm'lik daire, ekranda yakından görüldüğü oranlarla basılır.
             </p>
             <figure class="sym-figure">
                 <svg viewBox="-150 -100 300 200" width="420" role="img" aria-labelledby="symTitle symDesc">
@@ -2727,7 +2729,8 @@
             <ol class="step-list">
                 <li>Listeden kağıdı seçin: A0, A1, A2 ya da A3, yatay ya da dikey (varsayılan A1 yatay), ya da <em>Özel boy (tek sayfa)</em>.</li>
                 <li><em>Biçim</em> listesinden dosya türünü seçin: PDF (varsayılan), PNG, JPG/JPEG, TIFF, SVG ya da HTML.</li>
-                <li><em>MPYY lejantıyla</em> açıksa (varsayılan) MPYY 1.1.7 lejantı yoksa önce kurulur ve paftalar o lejantla basılır.</li>
+                <li><em>MPYY lejantıyla</em> açıksa (varsayılan) MPYY 1.1.7 lejantı planın kaydedilmiş haliyle kurulur (varsa yenilenir) ve paftalar o lejantla basılır.</li>
+                <li><em>Ada kenarı ve yol aksıyla</em> kapalıysa (varsayılan) ADA KENARI ve YOL ORTA AKSI çizgileri paftada ve lejantında yoktur: ada kenarı yalnız geometri bölmeleri içindir, MPYY'de sembolü yoktur. Yol genişlik sembolü basılır; plan stili ve ekran değişmez.</li>
                 <li><kbd>Paftaları üret…</kbd> düğmesine basın ve dosyaların yazılacağı klasörü seçin.</li>
                 <li>İleti çubuğu kaç pafta yazıldığını söyler. Her pafta klasörde ayrı bir dosyadır ve QGIS'in Düzen Yöneticisi'ne de eklenir; orada açıp elle düzenleyebilir, yeniden dışa aktarabilirsiniz.</li>
             </ol>
@@ -2747,8 +2750,11 @@
                     Çok büyük özel boyda bellek için DPI düşürülür ve ileti çubuğunda söylenir. SVG vektördür.</li>
                 <li>HTML bütün paftaları tek sayfada, görüntü olarak gömülü gösterir (plan adı, ölçek, tarih). Ekranda göstermek ve paylaşmak içindir;
                     ölçekli baskı için PDF alın.</li>
-                <li>MPYY lejantı zaten kuruluysa yeniden kurulmaz. Planı değiştirdiyseniz önce <kbd>MPYY uyumlu lejant oluştur</kbd>'a basın;
-                    çizime dönmek için <kbd>MPYY lejantını kaldır</kbd>.</li>
+                <li>MPYY lejantı her pafta üretiminde planın kaydedilmiş haliyle yenilenir; kaydedilmemiş düzenleme varsa önce kaydetmeniz istenir.
+                    Çizime dönmek için <kbd>MPYY lejantını kaldır</kbd>.</li>
+                <li>Bütün çizgi kalınlıkları ve sembol ölçüleri kâğıt milimetresinde ya da zemin metresindedir; pafta PDF, PNG, JPG, TIFF ve SVG'de aynı ölçüyle basılır.
+                    e-Plan taramaları (konut yoğunluğu çizgileri, ızgaralar, noktalar) vektör dolgudur; 300 dpi baskıda bulanık ya da basamaklı çıkmaz.
+                    Yol genişlik sembolü (daire, çerçevesi ve yazıları) yol genişliğiyle birlikte ölçeklenir.</li>
             </ul>
             <p>
                 <kbd>Düzeni elle ayarla…</kbd> tek bir yazdırma düzeni kurar ve Düzen Tasarımcısı'nda açar: harita plan sınırının ortasında, ölçek kilitli. Sayfa boyunu

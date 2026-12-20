@@ -20,6 +20,8 @@ from dataclasses import dataclass, field
 
 from qgis.core import QgsFeatureRequest, QgsGeometry, QgsPointXY, QgsProject, QgsVectorLayer
 
+from .guvenli_dizin import dizine_ekle
+
 TABLO = "pln_kavsak_cozumu"
 OZELLIK = "pln3113_kavsak_cozumu"
 KATMAN_ADI = "Kavşak çözümleri"
@@ -186,7 +188,7 @@ class AksDizini(list):
             dizin = QgsSpatialIndex()
             for i, (geom, _p) in enumerate(self):
                 if geom is not None and not geom.isEmpty():
-                    dizin.addFeature(i, geom.boundingBox())
+                    dizine_ekle(dizin, i, geom.boundingBox())
             self._geo["dizin"] = dizin
         return self._geo["dizin"]
 

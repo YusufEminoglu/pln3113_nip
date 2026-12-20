@@ -278,8 +278,8 @@ def test_ozel_boy_anahtar_elle(tmpdir):
     kimlikler = [d.layerId() for d in sunum_grubu(project).findLayers()]
     sunum_grubu(project).setItemVisibilityChecked(False)
     pf.paftalari_disa_aktar(project, os.path.join(tmpdir, "mpyy1"), 1000, pf.OZEL, ad="MPYY", mpyy_lejanti=True)
-    _ok("lejant varken yeniden kurulmaz, gizliyse görünür olur",
-        [d.layerId() for d in sunum_grubu(project).findLayers()] == kimlikler
+    _ok("lejant varken yeniden kurulur (plan değiştiyse güncel), gizliyse görünür olur",
+        [d.layerId() for d in sunum_grubu(project).findLayers()] != kimlikler
         and sunum_grubu(project).itemVisibilityChecked())
     mpyy_lejanti_kaldir(project)
     pf.paftalari_disa_aktar(project, os.path.join(tmpdir, "mpyy2"), 1000, pf.OZEL, ad="Duz")
@@ -350,10 +350,78 @@ def test_kavsak_adasi_lejanti(tmpdir):
     QgsProject.instance().clear()
 
 
+def test_kenar_aks_ve_birimler(tmpdir):
+    """Ada kenarı ve yol aksı çıktıda varsayılan kapalı (stil geçersiz kılması, lejantta yok), yol genişlik
+    sembolü basılır, plan stili değişmez; kenar_aks=True ile görünür. Tam stilde piksel birimi kalmaz."""
+    from qgis.core import Qgis
+    from pln3113_nip.core import pafta as pf
+    from pln3113_nip.core.nip_birlesik import lejant_daralt, tam_renderer
+    from pln3113_nip.core.sld_font_markers import _hedefler
+    from pln3113_nip.tests.test_yol_agi_qgis import ARALIK, X0, Y0, _izgara
+
+    print("Çıktıda ada kenarı ve yol aksı; piksel birimi")
+    alan, cizgi, _ = _izgara(tmpdir, "kenar_aks", 3)
+    uzun = 2 * ARALIK + 100
+    _sinir_ekle(alan, X0 - 60, Y0 - 60, X0 + uzun + 10, Y0 + uzun + 10)
+    cizgi.startEditing()
+    yolorta = next(f for f in cizgi.getFeatures() if f["mpyy_tur"] == "Yolorta")
+    cizgi.changeAttributeValue(yolorta.id(), cizgi.fields().indexOf("SembolKonumu"), 0.5)
+    cizgi.commitChanges()
+    lejant_daralt(cizgi)
+    lejant_daralt(alan)
+    project = QgsProject.instance()
+    hucre = pf.paftalar(pf.pafta_alani(project), 5000, "A3", yatay=False)[0]
+
+    def satirlar(duzen):
+        model = pf.lejant_ogesi(duzen).model()
+        return [str(n.data(0)) for nl in model.rootGroup().findLayers() for n in model.layerLegendNodes(nl)]
+    for kenar in (False, True):
+        duzen = pf.pafta_duzeni(project, hucre, 5000, "A3", yatay=False, kenar_aks=kenar)
+        harita = pf.harita_ogesi(duzen)
+        s = satirlar(duzen)
+        gorunur = "ADA KENARI" in s and "YOL ORTA AKSI" in s
+        _ok(f"kenar_aks={kenar}: ada kenarı ve yol aksı {'basılır' if kenar else 'basılmaz, lejantta yok'}; "
+            "yol genişlik sembolü lejantta", gorunur == kenar and "YOL GENİŞLİK SEMBOLÜ" in s
+            and (cizgi.id() in harita.layerStyleOverrides()) != kenar, str(s))
+    _ok("plan stilinde kapalı kural yok", all(r.active() for r in cizgi.renderer().rootRule().descendants()))
+
+    piksel = Qgis.RenderUnit.Pixels
+    kalan = []
+    for sinif in ("alan", "cizgi", "nokta"):
+        for hedef in _hedefler(tam_renderer(sinif, 5000)):
+            yigin = [hedef.symbol()]
+            while yigin:
+                sym = yigin.pop()
+                for i in range(sym.symbolLayerCount()):
+                    k = sym.symbolLayer(i)
+                    for ad in ("width", "strokeWidth", "offset", "customDashPattern"):
+                        f = getattr(k, ad + "Unit", None)
+                        if f is not None and f() == piksel:
+                            kalan.append(f"{sinif}:{hedef.label()}:{k.layerType()}.{ad}")
+                    if k.subSymbol() is not None:
+                        yigin.append(k.subSymbol())
+    _ok("tam stilde piksel birimli kalınlık, ofset ya da desen yok (çıktı her biçimde aynı ölçüde)", not kalan,
+        ", ".join(kalan[:5]))
+    sayim = {"RasterFill": 0, "SVGFill": 0}
+    for hedef in _hedefler(tam_renderer("alan", 5000)):
+        yigin = [hedef.symbol()]
+        while yigin:
+            sym = yigin.pop()
+            for i in range(sym.symbolLayerCount()):
+                k = sym.symbolLayer(i)
+                if k.layerType() in sayim:
+                    sayim[k.layerType()] += 1
+                if k.subSymbol() is not None:
+                    yigin.append(k.subSymbol())
+    _ok("e-Plan PNG taramaları vektör SVG dolgusu (yalnız vektörü kötü çıkan 1 karo PNG kalır)",
+        sayim["SVGFill"] >= 150 and sayim["RasterFill"] <= 2, str(sayim))
+
+
 def run_all(tmpdir):
     test_pafta(tmpdir)
     test_ozel_boy_anahtar_elle(tmpdir)
     test_kavsak_adasi_lejanti(tmpdir)
+    test_kenar_aks_ve_birimler(tmpdir)
     passed = sum(_RESULTS)
     print("-" * 60)
     print(f"  {passed}/{len(_RESULTS)} passed")

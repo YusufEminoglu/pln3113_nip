@@ -83,6 +83,9 @@ ARA_MM = 5.0    # harita ile şerit arası
 KUZEY_OKU = "arrows/NorthArrow_02.svg"
 TUR = "mpyy_tur"
 PLAN_SINIRI = "PlanSiniri"
+# Çıktıda varsayılan kapalı türler: ada kenarı yalnız geometri bölmesi içindir (MPYY'de sembolü yok), yol aksı
+# çizim yardımcısıdır. Yol genişlik sembolü basılır (ayrı kural).
+CIKTIDA_GIZLI_TURLER = ("AdaKenari", "Yolorta")
 
 
 # ---------------------------------------------------------------------------
@@ -410,7 +413,7 @@ def _olcek_cubugu(duzen, harita, olcek, x, y, g, h, carpan):
     return sb
 
 
-def _lejant(duzen, harita, katmanlar, x, y, g, h, carpan, sutun=1):
+def _lejant(duzen, harita, katmanlar, x, y, g, h, carpan, sutun=1, gizli: dict | None = None):
     leg = QgsLayoutItemLegend(duzen)
     leg.setId("lejant")
     leg.setTitle("LEJANT")
@@ -430,6 +433,7 @@ def _lejant(duzen, harita, katmanlar, x, y, g, h, carpan, sutun=1):
     for lyr in katmanlar:
         if lyr.id() not in agacta:
             kok.addLayer(lyr)
+    _gizlileri_cikar(leg.model(), kok, gizli or {})
     leg.setLegendFilterByMapEnabled(True)
     leg.setColumnCount(sutun)
     leg.setSplitLayer(True)
@@ -444,6 +448,28 @@ def _lejant(duzen, harita, katmanlar, x, y, g, h, carpan, sutun=1):
     _yerlestir(leg, x, y, g, h)
     leg.updateLegend()
     return leg
+
+
+def _gizlileri_cikar(model, kok, gizli: dict) -> None:
+    """Çıktıda kapatılan kuralların (ciktida_gizle) lejant satırlarını çıkarır. Satır sırası katmanın lejant
+    düğümlerinin sırasıdır: kural tabanlı stilde legendSymbolItems."""
+    from qgis.core import QgsMapLayerLegendUtils
+    for dugum in kok.findLayers():
+        anahtarlar = gizli.get(dugum.layerId())
+        lyr = dugum.layer()
+        if not anahtarlar or lyr is None or lyr.renderer() is None:
+            continue
+        hepsi = [o.ruleKey() for o in lyr.renderer().legendSymbolItems()]
+        kalan = [i for i, k in enumerate(hepsi) if k not in anahtarlar]
+        if kalan:
+            QgsMapLayerLegendUtils.setLegendNodeOrder(dugum, kalan)
+            model.refreshLayerLegend(dugum)
+            continue
+        ust = dugum.parent()  # bütün satırları kapalı (ör. sunumda ADA KENARI katmanı): başlığı da kalmasın
+        ust.removeChildNode(dugum)
+        while ust is not kok and ust is not None and not ust.children():
+            bos, ust = ust, ust.parent()
+            ust.removeChildNode(bos)
 
 
 def _cerceve(duzen, kimlik, x, y, g, h, kalinlik=0.3):
@@ -527,6 +553,50 @@ def olcegi_kilitle(harita: QgsLayoutItemMap, olcek) -> None:
     harita.refreshDataDefinedProperty(olcek_ozelligi())
 
 
+def _ciktida_gizli_mi(suzgec: str, etiket: str, turler) -> bool:
+    from .yol_genislik_sembolu import SEMBOL_ETIKETI
+    return not etiket.startswith(SEMBOL_ETIKETI) and any(f"\"{TUR}\" = '{t}'" in suzgec for t in turler)
+
+
+def ciktida_gizle(harita: QgsLayoutItemMap, katmanlar, turler=CIKTIDA_GIZLI_TURLER) -> dict:
+    """Pafta haritasında ``turler``in çizim kurallarını kapatır (katman stili geçersiz kılması): plan
+    stili, katman ağacı ve ekran değişmez; haritaya bağlı lejant da onları göstermez. Yol genişlik sembolü
+    Yolorta'da olsa da ayrı kuraldır, basılır. Sunum (MPYY lejantı) katmanlarında da çalışır: düzleştirilmiş
+    kuralların süzgeci türü taşır. Dönüş: {katman kimliği: kapatılan kural anahtarları (alt kurallar dahil)};
+    lejantın haritaya göre süzgeci kapalı kuralları ayıklamadığı için _lejant onları bununla çıkarır."""
+    from qgis.core import QgsMapLayerStyle, QgsRuleBasedRenderer
+    from qgis.PyQt.QtXml import QDomDocument
+    gecersiz = dict(harita.layerStyleOverrides())
+    gizli = {}
+    for lyr in katmanlar:
+        if not isinstance(lyr, QgsVectorLayer) or not isinstance(lyr.renderer(), QgsRuleBasedRenderer):
+            continue
+        stil = QgsMapLayerStyle()
+        stil.readFromLayer(lyr)
+        doc = QDomDocument()
+        if not doc.setContent(stil.xmlData()):
+            continue
+        cizim = doc.elementsByTagName("renderer-v2")
+        if cizim.isEmpty():
+            continue
+        kurallar = cizim.at(0).toElement().elementsByTagName("rule")  # etiket kuralları dışarıda kalır
+        anahtarlar = set()
+        for i in range(kurallar.count()):
+            e = kurallar.at(i).toElement()
+            if _ciktida_gizli_mi(e.attribute("filter"), e.attribute("label"), turler):
+                e.setAttribute("checkstate", "0")
+                altlar = e.elementsByTagName("rule")
+                anahtarlar.add(e.attribute("key"))
+                anahtarlar.update(altlar.at(j).toElement().attribute("key") for j in range(altlar.count()))
+        if anahtarlar:
+            gecersiz[lyr.id()] = doc.toString()
+            gizli[lyr.id()] = anahtarlar
+    if gizli:
+        harita.setKeepLayerStyles(True)
+        harita.setLayerStyleOverrides(gecersiz)
+    return gizli
+
+
 def _kunye_degerleri(project, kunye, olcek, kapsam) -> dict:
     d = {
         "plan_adi": _plan_adi(project),
@@ -543,12 +613,13 @@ def _kunye_degerleri(project, kunye, olcek, kapsam) -> dict:
 
 
 def pafta_duzeni(project, kapsam: QgsRectangle, olcek=5000, kagit="A1", yatay=True, kunye: dict | None = None,
-                 ad="Pafta", pay_mm=PAY_MM, anahtar: list | None = None, alan: QgsGeometry | None = None
-                 ) -> QgsPrintLayout:
+                 ad="Pafta", pay_mm=PAY_MM, anahtar: list | None = None, alan: QgsGeometry | None = None,
+                 kenar_aks=False) -> QgsPrintLayout:
     """Tek paftanın yazdırma düzeni. Harita kapsama ortalanır, ölçeği 1/olcek'e kilitlidir.
 
     kagit: "A0".."A3" ya da özel boy (genişlik, yükseklik) mm. anahtar: bütün paftalar (birden çoksa şeritte
-    pafta anahtarı çizilir); alan: anahtardaki plan sınırı.
+    pafta anahtarı çizilir); alan: anahtardaki plan sınırı. kenar_aks: ada kenarları ve yol aksları da basılır
+    (varsayılan kapalı, ciktida_gizle).
     """
     project = project or QgsProject.instance()
     yer = _yerlesim(kagit, yatay, pay_mm)
@@ -569,6 +640,7 @@ def pafta_duzeni(project, kapsam: QgsRectangle, olcek=5000, kagit="A1", yatay=Tr
     harita.setCrs(plan_crs(project))
     harita.setLayers(katmanlar)
     harita.setKeepLayerSet(True)
+    gizli = {} if kenar_aks else ciktida_gizle(harita, katmanlar)
     merkez = kapsam.center()
     yg, yy = hg * olcek / 2000.0, hh * olcek / 2000.0
     harita.setExtent(QgsRectangle(merkez.x() - yg, merkez.y() - yy, merkez.x() + yg, merkez.y() + yy))
@@ -590,14 +662,14 @@ def pafta_duzeni(project, kapsam: QgsRectangle, olcek=5000, kagit="A1", yatay=Tr
             ah = min(sg * 0.75, 70.0 * carpan)
             _pafta_anahtari(duzen, alan, anahtar, kapsam, sx, ly, sg, ah, carpan)
             ly += ah + 4
-        _lejant(duzen, harita, katmanlar, sx, ly, sg, sy + sh - kunye_h - 3 - ly, carpan)
+        _lejant(duzen, harita, katmanlar, sx, ly, sg, sy + sh - kunye_h - 3 - ly, carpan, gizli=gizli)
         _kunye(duzen, _kunye_degerleri(project, kunye, olcek, kapsam), sx, sy + sh - kunye_h, sg, kunye_h, carpan)
     else:
         # Şerit yatay: solda lejant, ortada kuzey oku ve çizgi ölçeği, sağda künye
         lg = sg * 0.5
         og = sg * 0.18
         kg = sg - lg - og - 6
-        _lejant(duzen, harita, katmanlar, sx, sy, lg, sh, carpan, sutun=2)
+        _lejant(duzen, harita, katmanlar, sx, sy, lg, sh, carpan, sutun=2, gizli=gizli)
         ox = sx + lg + 3
         _kuzey_oku(duzen, harita, ox + (og - min(ok, og)) / 2, sy, min(ok, og), min(ok, og), carpan)
         _olcek_cubugu(duzen, harita, olcek, ox, sy + min(ok, og) + 3, og, 12 * carpan, carpan)
@@ -722,19 +794,12 @@ def _dosya_adi(metin: str) -> str:
 
 
 def mpyy_lejantini_hazirla(project=None) -> bool:
-    """Pafta MPYY 1.1.7 lejantıyla basılsın diye sunum grubu yoksa planın kaydedilmiş haliyle kurar; varsa
-    yeniden kurmaz, gizliyse görünür yapar (planı değiştirdikten sonra 'MPYY uyumlu lejant oluştur' ile
-    yenilenir). Sunum grubunu üst üste kurup kaldırmak QGIS'i rastgele düşürebiliyor (1.27'den beri, GeoPackage
-    sunum katmanları); bu yüzden kendiliğinden yenilenmez. Resmî şemada (birleşik katman yok) False döner.
+    """Pafta MPYY 1.1.7 lejantıyla basılsın diye sunum grubunu planın kaydedilmiş haliyle kurar; varsa yeniden
+    kurar (plan değiştiyse lejant güncel olur; grup görünür). Resmî şemada (birleşik katman yok) False döner.
     Kaydedilmemiş düzenlemede ValueError."""
-    from .mpyy_lejant import SINIF_SIRASI, mpyy_lejanti_olustur, sunum_grubu
+    from .mpyy_lejant import SINIF_SIRASI, mpyy_lejanti_olustur
     from .nip_birlesik import birlesik_katman
     project = project or QgsProject.instance()
-    grup = sunum_grubu(project)
-    if grup is not None:
-        if not grup.itemVisibilityChecked():
-            grup.setItemVisibilityChecked(True)
-        return True
     if not any(birlesik_katman(s, project) is not None for s in SINIF_SIRASI):
         return False
     mpyy_lejanti_olustur(project)
@@ -742,12 +807,14 @@ def mpyy_lejantini_hazirla(project=None) -> bool:
 
 
 def paftalari_disa_aktar(project, klasor, olcek=5000, kagit="A1", yatay=True, kunye=None, yoneticiye_ekle=True,
-                         ad="Pafta", pay_mm=PAY_MM, bicim="pdf", dpi=RASTER_DPI, mpyy_lejanti=False) -> dict:
+                         ad="Pafta", pay_mm=PAY_MM, bicim="pdf", dpi=RASTER_DPI, mpyy_lejanti=False,
+                         kenar_aks=False) -> dict:
     """Pafta alanını paftalara böler, her paftayı seçilen biçimde yazar.
 
     kagit="OZEL": alanın tamamı özel boyda tek sayfadır (ozel_kagit). bicim: pdf, png, jpg, tif, svg ya da html
     (paftaların PNG'leri gömülü tek sayfa). mpyy_lejanti: önce MPYY lejantı kurulur (mpyy_lejantini_hazirla).
     yoneticiye_ekle: düzenler projenin düzen yöneticisine de eklenir (aynı adlı düzen değiştirilir).
+    kenar_aks: ada kenarları ve yol aksları da basılır (varsayılan kapalı).
     Dönüş: {"yollar": [...], "kagit": (g, y) mm, "dpi": raster DPI ya da None, "mpyy": lejant kuruldu mu}.
     """
     bicim = str(bicim or "pdf").strip().lower().lstrip(".")
@@ -774,7 +841,7 @@ def paftalari_disa_aktar(project, klasor, olcek=5000, kagit="A1", yatay=True, ku
             bilgi.setdefault("pafta", p.ad if len(hucreler) == 1 else f"{p.ad} ({len(hucreler)} paftadan)")
             duzen_adi = f"{ad} {p.ad}"
             duzen = pafta_duzeni(project, p, olcek, kagit, yatay, bilgi, duzen_adi, pay_mm, anahtar=hucreler,
-                                 alan=alan)
+                                 alan=alan, kenar_aks=kenar_aks)
             dosya = _dosya_adi(duzen_adi)
             if bicim == "pdf":
                 yollar.append(pdf_yaz(duzen, os.path.join(klasor, f"{dosya}.pdf")))
@@ -796,10 +863,10 @@ def paftalari_disa_aktar(project, klasor, olcek=5000, kagit="A1", yatay=True, ku
 
 
 def paftalari_yaz(project, klasor, olcek=5000, kagit="A1", yatay=True, kunye=None, yoneticiye_ekle=True,
-                  ad="Pafta", pay_mm=PAY_MM, bicim="pdf", dpi=RASTER_DPI, mpyy_lejanti=False) -> list:
+                  ad="Pafta", pay_mm=PAY_MM, bicim="pdf", dpi=RASTER_DPI, mpyy_lejanti=False, kenar_aks=False) -> list:
     """paftalari_disa_aktar'ın yalnız yazılan dosya yollarını döndüren kısa yolu (varsayılan PDF)."""
     return paftalari_disa_aktar(project, klasor, olcek, kagit, yatay, kunye, yoneticiye_ekle, ad, pay_mm, bicim,
-                                dpi, mpyy_lejanti)["yollar"]
+                                dpi, mpyy_lejanti, kenar_aks)["yollar"]
 
 
 def _yoneticiye_ekle(project, duzen) -> None:
@@ -812,11 +879,12 @@ def _yoneticiye_ekle(project, duzen) -> None:
 
 
 def elle_duzen(project=None, olcek=5000, kagit="A1", yatay=True, kunye=None, ad="Pafta (elle)",
-               pay_mm=PAY_MM, mpyy_lejanti=False) -> QgsPrintLayout:
+               pay_mm=PAY_MM, mpyy_lejanti=False, kenar_aks=False) -> QgsPrintLayout:
     """Elle ayarlanacak tek düzen: harita bütün alanın ortasında, ölçek 1/olcek'e kilitli; düzen yöneticisine
     eklenir (aynı adlı değiştirilir). Kullanıcı Düzen Tasarımcısı'nda sayfa boyunu, harita çerçevesini ve
     içeriğin yerini değiştirir, PNG/JPG/TIFF/SVG/PDF'i oradan alır; ölçek değişmez. Özel boyda sayfa alanı
-    baştan sığdırır. mpyy_lejanti: önce MPYY lejantı kurulur."""
+    baştan sığdırır. mpyy_lejanti: önce MPYY lejantı kurulur. kenar_aks: ada kenarları ve yol aksları da
+    basılır (varsayılan kapalı; tasarımcıda haritanın "Katman stillerini kilitle"si kaldırılınca da görünür)."""
     project = project or QgsProject.instance()
     if mpyy_lejanti:
         mpyy_lejantini_hazirla(project)
@@ -825,6 +893,7 @@ def elle_duzen(project=None, olcek=5000, kagit="A1", yatay=True, kunye=None, ad=
         kagit, yatay = ozel_kagit(alan, olcek, pay_mm)
     bilgi = dict(kunye or {})
     bilgi.setdefault("pafta", "1")
-    duzen = pafta_duzeni(project, Pafta(alan.boundingBox(), "1"), olcek, kagit, yatay, bilgi, ad, pay_mm)
+    duzen = pafta_duzeni(project, Pafta(alan.boundingBox(), "1"), olcek, kagit, yatay, bilgi, ad, pay_mm,
+                         kenar_aks=kenar_aks)
     _yoneticiye_ekle(project, duzen)
     return duzen

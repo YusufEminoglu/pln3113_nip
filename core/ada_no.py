@@ -14,6 +14,8 @@ import statistics
 
 from qgis.core import QgsFeatureRequest, QgsProject
 
+from .kural_kopyasi import cpp_kopya
+
 ADA_NO = "AdaNo"
 GORUNUR_DEGISKENI = "nip_ada_no_goster"
 ETIKET = "ADA NO"
@@ -138,9 +140,9 @@ def etiket_kur(katman, olcek: int | None = None) -> None:
             if kok.children()[i].description() == ETIKET:
                 kok.removeChildAt(i)
     else:
-        kok = QgsRuleBasedLabeling.Rule(None)
+        kok = cpp_kopya(QgsRuleBasedLabeling.Rule(None))
         if isinstance(mevcut, QgsVectorLayerSimpleLabeling):
-            kok.appendChild(QgsRuleBasedLabeling.Rule(QgsPalLayerSettings(mevcut.settings())))
+            kok.appendChild(cpp_kopya(QgsRuleBasedLabeling.Rule(QgsPalLayerSettings(mevcut.settings()))))
     secili = olcek_gecerli(olcek) if olcek is not None else katman_olcegi(katman, QgsProject.instance())
     carpan = secili / 1000.0
     ayar = QgsPalLayerSettings()
@@ -159,7 +161,7 @@ def etiket_kur(katman, olcek: int | None = None) -> None:
     hale.setColor(QColor(255, 255, 255))
     fmt.setBuffer(hale)
     ayar.setFormat(fmt)
-    kural = QgsRuleBasedLabeling.Rule(ayar)
+    kural = cpp_kopya(QgsRuleBasedLabeling.Rule(ayar))
     kural.setFilterExpression(f"\"{ADA_NO}\" IS NOT NULL AND coalesce(@{GORUNUR_DEGISKENI}, 1) = 1")
     kural.setDescription(ETIKET)
     kok.appendChild(kural)

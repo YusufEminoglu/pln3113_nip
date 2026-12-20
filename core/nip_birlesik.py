@@ -48,6 +48,7 @@ from qgis.PyQt.QtCore import QTimer
 from .compat import REQ_NO_GEOMETRY, stili_veritabanina_yaz
 from .hizli_cizim import OZELLIK as HIZLI_CIZIM, RENDERER_OZELLIGI as HIZLI_CIZIM_STILI
 from .hizli_cizim import _renderer_yukle as _stil_yukle
+from .kural_kopyasi import cpp_kopya
 from .mpyy_road import _TOPLU  # yol motorunun toplu yazım sayacı: bir kez bağlanır, yuvada içe aktarılmaz
 from .sld_xml import cocuk, dom, metin, tum
 from .nip_checks import (
@@ -860,8 +861,8 @@ def alt_turu_bos_kurali(ust, tur: str):
     hicbiri = " OR ".join(f"({c.filterExpression()})" for c in cocuklar)
     genel = next((r["fonksiyon"] for r in katalog_satirlari()
                   if r["mpyy_tur"] == tur and r["kosullar"] == "{}"), None)
-    return QgsRuleBasedRenderer.Rule(sembol.clone(), 0, 0, f"NOT coalesce({hicbiri}, false)",
-                                     genel or f"{tur_etiketi(tur)} (ALT TÜRÜ SEÇİLMEMİŞ)")
+    return cpp_kopya(QgsRuleBasedRenderer.Rule(sembol.clone(), 0, 0, f"NOT coalesce({hicbiri}, false)",
+                                     genel or f"{tur_etiketi(tur)} (ALT TÜRÜ SEÇİLMEMİŞ)"))
 
 
 def tam_renderer(sinif: str, olcek: int = 5000) -> QgsRuleBasedRenderer:
@@ -877,13 +878,14 @@ def tam_renderer(sinif: str, olcek: int = 5000) -> QgsRuleBasedRenderer:
         _RENDERER_CACHE[anahtar] = kopya
         return kopya
     _SINIR_YAZILARI[sinif] = []
-    root = QgsRuleBasedRenderer.Rule(None)
+    root = cpp_kopya(QgsRuleBasedRenderer.Rule(None))
     for ft in turler(sinif):
         uri = SINIFLAR[sinif]["uri"] + "?crs=EPSG:5253&" + "&".join(
             f"field={f['name']}:{'double' if f['type'] in ('double',) else 'integer' if f['type'] in ('int', 'long') else 'string'}"
             for f in ft["fields"])
         mem = QgsVectorLayer(uri, ft["name"], "memory")
-        ust = QgsRuleBasedRenderer.Rule(None, 0, 0, f"\"{TUR}\" = '{ft['name']}'", tur_etiketi(ft["name"]))
+        ust = cpp_kopya(QgsRuleBasedRenderer.Rule(None, 0, 0, f"\"{TUR}\" = '{ft['name']}'",
+                                                  tur_etiketi(ft["name"])))
         rb = None
         if apply_sld_to_layer(mem, ft["name"]) and mem.renderer() is not None:
             rb = QgsRuleBasedRenderer.convertFromRenderer(mem.renderer())
@@ -926,9 +928,11 @@ def tam_renderer(sinif: str, olcek: int = 5000) -> QgsRuleBasedRenderer:
         root.appendChild(ust)
     root.appendChild(_secilmemis_kurali(sinif))
     # Eklentinin kendi sembolleri de (yedek ve "fonksiyonu seçilmemiş") 1:5000 zemin metresinde.
-    from .sld_font_markers import harita_birimine, sembol_boyutunu_ayarla
+    # Piksel birimli kalınlıklar (SLD'de birimsiz) milimetreye: çıktı her biçimde aynı ölçüyle basılır.
+    from .sld_font_markers import ciktiya_hazirla, harita_birimine, sembol_boyutunu_ayarla
     for kural in root.descendants():
         harita_birimine(kural.symbol())
+        ciktiya_hazirla(kural.symbol())  # piksel -> mm, PNG tarama -> vektör: pafta her biçimde keskin
     secilmemis = root.children()[-1]
     if sinif == "nokta":  # SLD'den gelmeyen kendi işaretimiz de 7 mm
         sembol_boyutunu_ayarla(secilmemis.symbol(), nokta=True)
@@ -1026,7 +1030,7 @@ def _secilmemis_kurali(sinif: str):
     else:
         sembol = QgsMarkerSymbol.createSimple({"name": "circle", "color": "#fef3c7", "outline_color": "#d97706",
                                                "size": "3"})
-    return QgsRuleBasedRenderer.Rule(sembol, 0, 0, SECILMEMIS_SUZGEC, SECILMEMIS_ETIKET)
+    return cpp_kopya(QgsRuleBasedRenderer.Rule(sembol, 0, 0, SECILMEMIS_SUZGEC, SECILMEMIS_ETIKET))
 
 
 def hizli_cizimde(layer) -> bool:
@@ -1213,7 +1217,7 @@ def _lejant_imzasi(layer, sinif: str) -> tuple:
 
 
 def _daraltilmis_renderer(tam, imza) -> QgsRuleBasedRenderer:
-    root = QgsRuleBasedRenderer.Rule(None)
+    root = cpp_kopya(QgsRuleBasedRenderer.Rule(None))
     for i, kullanilan in imza:
         yeni = tam.rootRule().children()[i].clone()
         for j, alt in enumerate(list(yeni.children())):
@@ -1877,6 +1881,10 @@ def birlesik_katmanlarini_izle(project: QgsProject | None = None) -> int:
         if sinif == "cizgi":  # eski sürümün kaydettiği stilde yol genişlik sembolü eski çap oranında olabilir
             from .yol_genislik_sembolu import eski_orani_yenile
             eski_orani_yenile(lyr, f"\"{TUR}\" = '{ROAD_CENTER_TYPE}'", olcek=katman_olcegi(lyr))
+        if not hizli_cizimde(lyr):  # eski sürümlerin kaydettiği stilde piksel kalınlıklar ve PNG taramalar
+            from .sld_font_markers import renderer_ciktiya_hazirla
+            if renderer_ciktiya_hazirla(lyr.renderer()):
+                lyr.triggerRepaint()
         if not hizli_cizimde(lyr):
             durum = _LEJANT_DURUM.get(lyr.id())
             if durum is None or durum[0] != _stil_adresi(lyr):

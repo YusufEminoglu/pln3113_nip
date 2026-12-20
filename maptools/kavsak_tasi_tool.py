@@ -18,6 +18,7 @@ from qgis.gui import QgsMapTool, QgsRubberBand
 from qgis.PyQt.QtCore import Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor
 
+from ..core.guvenli_dizin import dizine_ekle
 from ..core.mpyy_road import hedefleri_tasi, profil_alanlardan, tasima_hedefleri, yari_genislik
 from .kavsak_cozumu_tool import KatmanIzi
 
@@ -124,7 +125,7 @@ class KavsakTasimaAraci(QgsMapTool):
                 QgsFeatureRequest().setNoAttributes()) if f.hasGeometry()}
             dizin = QgsSpatialIndex()
             for fid, g in geometriler.items():
-                dizin.addFeature(fid, g.boundingBox())
+                dizine_ekle(dizin, fid, g.boundingBox())
             if self._iz.katman is None:  # araç etkin değil: dizin saklanmaz
                 return {fid: geometriler[fid] for fid in sorted(dizin.intersects(
                     QgsGeometry.fromPointXY(nokta).buffer(tol, 4).boundingBox()))}

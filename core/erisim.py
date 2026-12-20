@@ -33,6 +33,8 @@ import math
 import time
 from dataclasses import dataclass, field
 
+from .kural_kopyasi import cpp_kopya
+
 AYAR_KOKU = "pln3113_nip/erisim"
 OTOYOL = "ErismeKontrolluKarayoluOtoyol"
 ERISIM_ADIMI = 40.0       # m: Ağ sayfası araçlarında poligon donatı sınırında erişim noktaları aralığı
@@ -793,14 +795,14 @@ def eksik_adalar_katmani(sonuc: ErisimSonucu, krs=None, kategori: str | None = N
         f.setAttributes(degerler)
         nesneler.append(f)
     adalar.dataProvider().addFeatures(nesneler)
-    kok = QgsRuleBasedRenderer.Rule(None)
+    kok = cpp_kopya(QgsRuleBasedRenderer.Rule(None))
     for ifade, renk, etiket in (("\"eksik_sayisi\" >= 3", "#B42318", "Üç ya da daha çok donatıya erişemiyor"),
                                 ("\"eksik_sayisi\" = 2", "#E07A3F", "İki donatıya erişemiyor"),
                                 ("\"eksik_sayisi\" = 1", "#F2C200", "Bir donatıya erişemiyor")):
         r, g, b = int(renk[1:3], 16), int(renk[3:5], 16), int(renk[5:7], 16)
         sembol = QgsFillSymbol.createSimple({"color": f"{r},{g},{b},170", "outline_color": "#FFFFFF",
                                              "outline_width": "0.2", "outline_width_unit": "MM"})
-        kok.appendChild(QgsRuleBasedRenderer.Rule(sembol, 0, 0, ifade, etiket))
+        kok.appendChild(cpp_kopya(QgsRuleBasedRenderer.Rule(sembol, 0, 0, ifade, etiket)))
     adalar.setRenderer(QgsRuleBasedRenderer(kok))
     return adalar
 

@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """Ek-1e NİP yol genişlik sembolü.
 
-Sembol yol aksının üzerinde, gerçek ölçüdedir: çapı yol genişliğinin 1,50 katıdır (12 m yolda
-18 m). Dairenin içinde yol "röntgenlenir": taşıt yolunun siyah dolgusu beyaz görünür, yalnız
+Sembol yol aksının üzerinde, gerçek ölçüdedir: çapı yol genişliğinin 1,65 katıdır (12 m yolda
+19,80 m). Dairenin içinde yol "röntgenlenir": taşıt yolunun siyah dolgusu beyaz görünür, yalnız
 yolun çizgileri kalır (Ek-1e çizimindeki gibi hepsi ince, 0,3 mm; dışarıda cephe çizgisi 0,8 mm sürer). Genişliğin
 tam kısmı dairenin sol ortasında, küsurat sağ üstte kısa bir çizginin üzerinde yazılır; tam sayıda
 küsurat 00'dır (12,50 m: "12" ve "50"; 12 m: "12" ve "00").
@@ -20,16 +20,25 @@ from qgis.core import (
     QgsFillSymbol,
     QgsGeometryGeneratorSymbolLayer,
     QgsLineSymbol,
+    QgsMapUnitScale,
     QgsProperty,
     QgsRuleBasedRenderer,
+    QgsSymbolLayer,
 )
+
+from .kural_kopyasi import cpp_kopya
 
 SEMBOL_ETIKETI = "YOL GENİŞLİK SEMBOLÜ"
 GORUNUR_DEGISKENI = "nip_yol_genislik_sembolu"
-CAP_ORANI = 1.50  # sembol çapı / yol genişliği
+CAP_ORANI = 1.65  # sembol çapı / yol genişliği
 YAZI_AILESI = "Arial"
-YAZI_HALESI_MM = 0.5
+HALE_ORANI = 0.06  # yazı halesi / yazı boyu (daireyle birlikte ölçeklenir)
 CIZGI_MM = 0.3  # dairenin içinde bütün çizgiler ince (Ek-1e çizimi)
+# Daire çerçevesi ve küsurat çizgisi daireyle (ve yazıyla) birlikte ölçeklenir: kalınlık çapın %1,5'i
+# (çizerken 1/1000'de ~0,3 mm); sabit 0,3 mm 1/5000 paftada ~4 mm'lik dairede kalın kalıyordu. Baskıda
+# kaybolmasın diye en az 0,1 mm.
+CERCEVE_ORANI = 0.015
+CERCEVE_EN_AZ_MM = 0.1
 
 _W = "\"YolGenisligi\""
 _D = f"({_W} * {CAP_ORANI})"
@@ -70,6 +79,21 @@ def _cizgi(kalinlik_mm: float):
     return s
 
 
+def _olcekli_cizgi():
+    """Kalınlığı daire çapıyla orantılı (harita birimi), en az CERCEVE_EN_AZ_MM çizgi."""
+    s = _cizgi(CIZGI_MM)
+    k = s.symbolLayer(0)
+    k.setWidthUnit(Qgis.RenderUnit.MetersInMapUnits)
+    k.setWidth(1.0)
+    k.setDataDefinedProperty(QgsSymbolLayer.Property.StrokeWidth,
+                             QgsProperty.fromExpression(f"{CERCEVE_ORANI} * {_D}"))
+    olcek = QgsMapUnitScale()
+    olcek.minSizeMMEnabled = True
+    olcek.minSizeMM = CERCEVE_EN_AZ_MM
+    k.setWidthMapUnitScale(olcek)
+    return s
+
+
 def genislik_sembolu() -> QgsLineSymbol:
     """Yolorta parçasına çizilen sembol (geometri üreticileri).
 
@@ -90,12 +114,12 @@ def genislik_sembolu() -> QgsLineSymbol:
     # 3. Cephe çizgileri: dairenin içinde onlar da ince; dışarıda ada kenarı 0,8 mm sürer.
     cephe = f"array(offset_curve($geometry, {_SOL_CEPHE}), offset_curve($geometry, -{_SAG_CEPHE}))"
     sembol.appendSymbolLayer(_uret(_kirpik(cephe), _cizgi(CIZGI_MM), cizgi))
-    # 4. Daire.
-    sembol.appendSymbolLayer(_uret(f"boundary({_DAIRE})", _cizgi(CIZGI_MM), cizgi))
+    # 4. Daire (çerçeve daireyle ölçeklenir).
+    sembol.appendSymbolLayer(_uret(f"boundary({_DAIRE})", _olcekli_cizgi(), cizgi))
     # 5. Küsuratın altındaki kısa çizgi (yazılar etiketle: etiket_kurallari).
     cizgi_yer = (f"make_line(translate({_MERKEZ}, 0.14 * {_D}, 0), "
                  f"translate({_MERKEZ}, 0.45 * {_D}, 0))")
-    sembol.appendSymbolLayer(_uret(cizgi_yer, _cizgi(CIZGI_MM), cizgi))
+    sembol.appendSymbolLayer(_uret(cizgi_yer, _olcekli_cizgi(), cizgi))
     return sembol
 
 
@@ -112,8 +136,8 @@ def en_uzak_olcek(olcek: int = 5000) -> int:
 
 
 def sembol_kurali(tur_suzgeci: str = "", olcek: int = 5000) -> QgsRuleBasedRenderer.Rule:
-    return QgsRuleBasedRenderer.Rule(genislik_sembolu(), 0, en_uzak_olcek(olcek), sembol_suzgeci(tur_suzgeci),
-                                     SEMBOL_ETIKETI)
+    return cpp_kopya(QgsRuleBasedRenderer.Rule(genislik_sembolu(), 0, en_uzak_olcek(olcek),
+                                               sembol_suzgeci(tur_suzgeci), SEMBOL_ETIKETI))
 
 
 def sembol_kurali_ekle(layer, tur_suzgeci: str = "", olcek: int = 5000) -> None:
@@ -141,9 +165,22 @@ def _uretec_ifadeleri(sembol) -> str:
                     if hasattr(sembol.symbolLayer(i), "geometryExpression"))
 
 
+def _kalinlik_ifadeleri(sembol) -> str:
+    """Üretici alt sembollerinin veri tanımlı çizgi kalınlıkları (ölçeklenen çerçeve)."""
+    parcalar = []
+    for i in range(sembol.symbolLayerCount() if sembol is not None else 0):
+        alt = sembol.symbolLayer(i).subSymbol()
+        if alt is not None and alt.symbolLayerCount():
+            ozellik = alt.symbolLayer(0).dataDefinedProperties().property(QgsSymbolLayer.Property.StrokeWidth)
+            if ozellik.isActive():
+                parcalar.append(ozellik.expressionString())
+    return " ".join(parcalar)
+
+
 def eski_orani_yenile(layer, tur_suzgeci: str = "", olcek: int = 5000) -> bool:
-    """Projeye kaydedilmiş stilde sembol eski çap oranıyla (ör. 1,40) kuruluysa sembol kuralını ve yazıları
-    güncel CAP_ORANI ile yeniden kurar. Stil güncelse dokunmaz. Yenilendi mi?"""
+    """Projeye kaydedilmiş stilde sembol eski çap oranıyla (ör. 1,40) ya da sabit kalınlıklı çerçeveyle
+    kuruluysa sembol kuralını ve yazıları güncel CAP_ORANI ve CERCEVE_ORANI ile yeniden kurar. Stil güncelse
+    dokunmaz. Yenilendi mi?"""
     renderer = layer.renderer()
     if not isinstance(renderer, QgsRuleBasedRenderer):
         return False
@@ -154,7 +191,7 @@ def eski_orani_yenile(layer, tur_suzgeci: str = "", olcek: int = 5000) -> bool:
         if kural.label() != SEMBOL_ETIKETI:
             continue
         ifade = _uretec_ifadeleri(kural.symbol())
-        if ifade and guncel not in ifade:
+        if ifade and (guncel not in ifade or f"{CERCEVE_ORANI} * " not in _kalinlik_ifadeleri(kural.symbol())):
             kok.removeChild(kural)
             kok.insertChild(i, sembol_kurali(tur_suzgeci, olcek=olcek))
             degisti = True
@@ -199,13 +236,14 @@ def _etiket(ifade: str, yer: str, boy: str):
     fmt.setColor(QColor(0, 0, 0))
     hale = QgsTextBufferSettings()
     hale.setEnabled(True)
-    hale.setSize(YAZI_HALESI_MM)
-    hale.setSizeUnit(Qgis.RenderUnit.Millimeters)
+    hale.setSize(1.0)  # yazı boyuna oranlı (veri tanımlı): sabit mm hale 1/5000'de rakamları boğuyordu
+    hale.setSizeUnit(Qgis.RenderUnit.MetersInMapUnits)
     hale.setColor(QColor(255, 255, 255))
     fmt.setBuffer(hale)
     ayar.setFormat(fmt)
     dd = ayar.dataDefinedProperties() if hasattr(ayar, "dataDefinedProperties") else QgsPropertyCollection()
     dd.setProperty(QgsPalLayerSettings.Property.Size, QgsProperty.fromExpression(boy))
+    dd.setProperty(QgsPalLayerSettings.Property.BufferSize, QgsProperty.fromExpression(f"{HALE_ORANI} * ({boy})"))
     ayar.setDataDefinedProperties(dd)
     return ayar
 
@@ -222,7 +260,7 @@ def etiket_kurallari(tur_suzgeci: str = "", olcek: int = 5000):
                   f"translate({_MERKEZ}, 0.29 * {_D}, 0.10 * {_D})", f"0.24 * {_D}")
     out = []
     for ad, ayar, ek in ((SEMBOL_ETIKETI, tam, ""), (SEMBOL_ETIKETI + " (KÜSURAT)", kus, "")):
-        kural = QgsRuleBasedLabeling.Rule(ayar)
+        kural = cpp_kopya(QgsRuleBasedLabeling.Rule(ayar))
         kural.setFilterExpression(suzgec + ek)
         kural.setDescription(ad)
         kural.setMinimumScale(sinir)  # sembolün kendisiyle aynı ölçek sınırı
@@ -233,7 +271,7 @@ def etiket_kurallari(tur_suzgeci: str = "", olcek: int = 5000):
 def etiketleri_kur(layer, tur_suzgeci: str = "", olcek: int = 5000) -> None:
     """Katmanın etiketlemesini sembol yazılarına ayarlar (başka etiket yoksa)."""
     from qgis.core import QgsRuleBasedLabeling
-    kok = QgsRuleBasedLabeling.Rule(None)
+    kok = cpp_kopya(QgsRuleBasedLabeling.Rule(None))
     for kural in etiket_kurallari(tur_suzgeci, olcek=olcek):
         kok.appendChild(kural)
     layer.setLabeling(QgsRuleBasedLabeling(kok))

@@ -174,6 +174,29 @@ def _resim_rengi(yol: str):
     return sonuc
 
 
+def _svg_rengi(yol: str):
+    """Vektör taramanın (eklentinin SVG karosu, sld_font_markers.taramalari_vektore) baskın rengi ve örtme oranı:
+    karonun ilk öğesi tam boy zemin dikdörtgeniyse onun rengi (örter), değilse ilk çizim rengi (seyrek)."""
+    anahtar = zlib.crc32(str(yol).encode("utf-8"))
+    if anahtar in _RESIM_ONBELLEGI:
+        return _RESIM_ONBELLEGI[anahtar]
+    sonuc = (None, 0.0)
+    metin = ""
+    if str(yol).startswith("base64:"):
+        try:
+            metin = bytes(QByteArray.fromBase64(str(yol)[7:].encode("ascii"))).decode("utf-8")
+        except (UnicodeDecodeError, ValueError):
+            metin = ""
+    zemin = re.search(r'<svg[^>]*>\s*<rect width="[^"]+" height="[^"]+" fill="(#[0-9a-fA-F]{6})"', metin)
+    ilk = re.search(r'fill="(#[0-9a-fA-F]{6})"', metin)
+    if zemin:
+        sonuc = (QColor(zemin.group(1)), 1.0)
+    elif ilk:
+        sonuc = (QColor(ilk.group(1)), 0.2)
+    _RESIM_ONBELLEGI[anahtar] = sonuc
+    return sonuc
+
+
 def _sembol_renkleri(sembol):
     """(dolgu, kenar) ana renkler. Dolgu yoksa (yalnız sınır çizen, seyrek taramalı tür) None."""
     dolgu = kenar = None
@@ -192,6 +215,12 @@ def _sembol_renkleri(sembol):
                 renk.setAlphaF(max(0.0, min(1.0, sl.opacity())))
                 dolgu = renk
             elif renk is not None and kenar is None:  # seyrek tarama: sınır gibi
+                kenar = renk
+        elif tip == "SVGFill" and str(sl.svgFilePath()).startswith("base64:"):  # vektöre çevrilmiş e-Plan taraması
+            renk, ortme = _svg_rengi(sl.svgFilePath())
+            if renk is not None and ortme >= 0.5 and dolgu is None:
+                dolgu = renk
+            elif renk is not None and kenar is None:
                 kenar = renk
         elif tip in ("SVGFill", "LinePatternFill", "PointPatternFill", "GradientFill", "ShapeburstFill"):
             if kenar is None and sl.color().alpha() > 0:

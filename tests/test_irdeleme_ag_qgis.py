@@ -298,7 +298,8 @@ def test_uc_katman(tmpdir):
         f"{f.geometry().area():.0f} {merkez.x():.1f},{merkez.y():.1f} / {park.on_cephe.nokta}")
     dis = max(per.getFeatures(), key=lambda x: x["mesafe_m"])
     _ok("pedshed oranı donatı başına alanda: ağ alanı / daire alanı", abs(dis["pedshed"] - dis["alan_ha"] / dis["daire_ha"]) < 2e-3
-        and dis["ada_no"] is not None and any("Pedshed" in k for k, _v in y.ozet), f"{dis['pedshed']}")
+        # ada_no alanı var (bu parkta boş: QGIS 3 boşu NULL QVariant, QGIS 4 None döndürür)
+        and "ada_no" in dis.fields().names() and any("Pedshed" in k for k, _v in y.ozet), f"{dis['pedshed']}")
     iz = ir.calistir("izokron")
     _ok("izokron tablosunda donatı başına pedshed sütunu; etki çapı katmanı her bant için daire",
         iz.tablo_basliklari[-1] == "Pedshed (donatı ort.)" and all(r[-1] is not None for r in iz.tablo)

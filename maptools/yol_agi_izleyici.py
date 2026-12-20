@@ -19,6 +19,7 @@ from qgis.core import (
 )
 from qgis.PyQt.QtCore import QObject, QTimer, pyqtSignal
 
+from ..core.guvenli_dizin import dizine_ekle
 from ..core.compat import REQ_NO_GEOMETRY, ozellik_istegi
 from ..core.mpyy_road import ENKESIT_ALANLARI as _MOTOR_ENKESIT_ALANLARI
 
@@ -83,7 +84,8 @@ def _yol_katmanlari(project=None):
 
 
 def ag_durumu_geometrilerden(akslar: list, iptal_mi=None) -> str | None:
-    """Saf geometri denetimi (iş parçacığı güvenli: katman ya da proje okumaz)."""
+    """Saf geometri denetimi (iş parçacığı güvenli: katman ya da proje okumaz). Boş geometriler atlanır."""
+    akslar = [g for g in akslar if g is not None and not g.isEmpty()]
     if not akslar:
         return None
     from ..core.mpyy_road import _kesim_noktalari
@@ -92,7 +94,7 @@ def ag_durumu_geometrilerden(akslar: list, iptal_mi=None) -> str | None:
     for i, kutu in enumerate(kutular):
         if iptal_mi is not None and (i & 63) == 0 and iptal_mi():
             return None
-        dizin.addFeature(i, kutu)
+        dizine_ekle(dizin, i, kutu)
     bolunmemis = 0
     for i, g in enumerate(akslar):
         if iptal_mi is not None and (i & 31) == 0 and iptal_mi():
@@ -155,7 +157,7 @@ class AgDurumuGorevi(QgsTask):
             for i, f in enumerate(self._kaynak.getFeatures(self._istek)):
                 if (i & 63) == 0 and self.isCanceled():
                     return False
-                if f.hasGeometry():
+                if f.hasGeometry() and not f.geometry().isEmpty():  # boş geometri dizini düşürür (guvenli_dizin)
                     akslar.append(QgsGeometry(f.geometry()))
             if self.isCanceled():
                 return False

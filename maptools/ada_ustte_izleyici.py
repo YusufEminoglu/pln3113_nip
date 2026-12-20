@@ -21,6 +21,7 @@ class AdaUstteIzleyici(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._bagli = {}  # katman kimliği -> [(sinyal, yuva)]
+        self._katmanlar = {}  # katman kimliği -> katman (sinyalinden ayrılırken hâlâ yaşıyor mu)
         self._komut = {}  # katman kimliği -> True (QGIS komutu) / False (eklenti komutu); yoksa komut dışı
         self._bekleyen = {}  # katman kimliği -> [fid]
         self._acik = False
@@ -55,14 +56,37 @@ class AdaUstteIzleyici(QObject):
         # Katman eklenince türü (birleşik sınıf özelliği) yükleme bitince yazılır: bir sonraki turda bağlanır.
         QTimer.singleShot(0, self._yeniden_bagla)
 
-    def _coz(self) -> None:
-        for baglar in self._bagli.values():
+    def _yasiyor(self, lid) -> bool:
+        """Katman projede ve C++ nesnesi yerinde mi. Projeyle yüklenen (C++'ta kurulan) katman silinince SIP
+        haberdar olmayabilir; ölü katmanın sinyalinden ayrılmak RuntimeError değil erişim ihlali verir."""
+        from qgis.PyQt import sip
+        katman = self._katmanlar.get(lid)
+        return katman is not None and not sip.isdeleted(katman) and QgsProject.instance().mapLayer(lid) is katman
+
+    def _ayril(self, lid) -> None:
+        baglar = self._bagli.pop(lid, [])
+        if self._yasiyor(lid):
             for sinyal, yuva in baglar:
                 try:
                     sinyal.disconnect(yuva)
                 except (TypeError, RuntimeError):
                     pass
+        self._katmanlar.pop(lid, None)
+        self._komut.pop(lid, None)
+        self._bekleyen.pop(lid, None)
+
+    def _gidiyor(self, lid) -> None:
+        """Katman silinmek üzere: bağlantılar onunla ölür, yalnız kayıt düşer."""
+        self._bagli.pop(lid, None)
+        self._katmanlar.pop(lid, None)
+        self._komut.pop(lid, None)
+        self._bekleyen.pop(lid, None)
+
+    def _coz(self) -> None:
+        for lid in list(self._bagli):
+            self._ayril(lid)
         self._bagli.clear()
+        self._katmanlar.clear()
         self._komut.clear()
         self._bekleyen.clear()
 
@@ -75,23 +99,19 @@ class AdaUstteIzleyici(QObject):
         except Exception:  # resmî şemada katman taraması: proje yarım yüklüyken okunamayabilir
             katmanlar = {}
         for lid in [lid for lid in self._bagli if lid not in katmanlar]:
-            for sinyal, yuva in self._bagli.pop(lid):
-                try:
-                    sinyal.disconnect(yuva)
-                except (TypeError, RuntimeError):
-                    pass
-            self._komut.pop(lid, None)
-            self._bekleyen.pop(lid, None)
+            self._ayril(lid)
         for lid, katman in katmanlar.items():
             if lid in self._bagli:
                 continue
             baglar = [(katman.editCommandStarted, lambda _t, lid=lid: self._basladi(lid)),
                       (katman.editCommandEnded, lambda lid=lid: self._bitti(lid)),
                       (katman.editCommandDestroyed, lambda lid=lid: self._vazgecildi(lid)),
-                      (katman.featureAdded, lambda fid, lid=lid: self._eklendi(lid, fid))]
+                      (katman.featureAdded, lambda fid, lid=lid: self._eklendi(lid, fid)),
+                      (katman.willBeDeleted, lambda lid=lid: self._gidiyor(lid))]
             for sinyal, yuva in baglar:
                 sinyal.connect(yuva)
             self._bagli[lid] = baglar
+            self._katmanlar[lid] = katman
 
     # -- sinyaller ----------------------------------------------------------
     def _basladi(self, lid) -> None:

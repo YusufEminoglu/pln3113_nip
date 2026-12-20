@@ -41,6 +41,7 @@ from qgis.core import (
     QgsWkbTypes,
 )
 
+from .guvenli_dizin import dizine_ekle
 from . import mpyy_road as mr
 from .tire_constants import norm_tr
 
@@ -469,7 +470,7 @@ def mozaik_kur(parcalar: list, kopya_iou: float = 0.95, kiymik_alan: float = 20.
                 c = f"{es.anahtar} ⟷ {p.anahtar}"
                 r["celiskiler"][c] = r["celiskiler"].get(c, 0) + 1
             continue
-        dizin.addFeature(len(kalan), p.geom.boundingBox())
+        dizine_ekle(dizin, len(kalan), p.geom.boundingBox())
         kalan.append(p)
     # Küçük üstte: alan küçükten büyüğe, öncekilerin birleşimi çıkarılır.
     kabul, kdizin = [], QgsSpatialIndex()
@@ -488,7 +489,7 @@ def mozaik_kur(parcalar: list, kopya_iou: float = 0.95, kiymik_alan: float = 20.
                 r["kiymik"] += 1
                 r["kiymik_ha"] += q.area() / 1e4
                 continue
-            kdizin.addFeature(len(kabul), q.boundingBox())
+            dizine_ekle(kdizin, len(kabul), q.boundingBox())
             kabul.append(Parca(q, p.anahtar, p.kip, p.hedef, p.statu, p.fid, p.dolu, p.ada_no))
     r["parca"] = len(kabul)
     return kabul, r
@@ -528,7 +529,7 @@ def akslari_temizle(akslar: list, birlesme: float = 0.5, uzatma: float = 5.0) ->
         if any(ayni_aks(g, kalan[i]) for i in dizin.intersects(g.boundingBox())):
             r["kopya"] += 1
             continue
-        dizin.addFeature(len(kalan), g.boundingBox())
+        dizine_ekle(dizin, len(kalan), g.boundingBox())
         kalan.append(g)
     pay = max(birlesme, uzatma) + 1.0
     for i, g in enumerate(kalan):
@@ -559,7 +560,7 @@ class GenislikOlcer:
         self.motorlar = {}
         self.dizin = QgsSpatialIndex()
         for i, g in enumerate(self.adalar):
-            self.dizin.addFeature(i, g.boundingBox())
+            dizine_ekle(self.dizin, i, g.boundingBox())
         self.isin, self.en_az = en_cok_isin, en_az
 
     def _motor(self, i):
@@ -792,7 +793,7 @@ def blok_parcalari(blok: QgsGeometry, kullanimlar: list, pay: float = 0.9, en_ku
     # kenarı paylaştığı (boşluk olmayan, henüz katılmamış) parçaya bağlanır, zincirler köke çözülür.
     dizin = QgsSpatialIndex()
     for i, (_h, g) in enumerate(parcalar):
-        dizin.addFeature(i, g.boundingBox())
+        dizine_ekle(dizin, i, g.boundingBox())
     kucukler = sorted((i for i, (h, g) in enumerate(parcalar) if h is _BOSLUK or g.area() < en_kucuk),
                       key=lambda i: parcalar[i][1].area())
     baglanan = {}
@@ -1129,7 +1130,7 @@ def _yollari_yaz(ayar, hedef: _Hedef, mozaik, donusum) -> dict:
     sil = set()
     dizin = QgsSpatialIndex()
     for fid, g in segler.items():
-        dizin.addFeature(fid, g.boundingBox())
+        dizine_ekle(dizin, fid, g.boundingBox())
     for fid in sorted(segler):
         if fid in sil:
             continue
@@ -1187,7 +1188,7 @@ def _bloklara_dagit(ayar, hedef: _Hedef, mozaik, sinir) -> tuple:
          "fonksiyonsuz_ha": 0.0, "kalan_ada": 0, "kalan_ha": 0.0, "kalan_atilan_ha": 0.0}
     dizin = QgsSpatialIndex()
     for i, p in enumerate(mozaik):
-        dizin.addFeature(i, p.geom.boundingBox())
+        dizine_ekle(dizin, i, p.geom.boundingBox())
     atama = {}
     bloklar = _bloklar(alan)
     r["blok"] = len(bloklar)
@@ -1223,12 +1224,12 @@ def _bloklara_dagit(ayar, hedef: _Hedef, mozaik, sinir) -> tuple:
     mr._ilerle(0.90, "Bloklara düşmeyen meri alanları ekleniyor")
     bdizin = QgsSpatialIndex()
     for fid, g in yeni_bloklar.items():
-        bdizin.addFeature(fid, g.boundingBox())
+        dizine_ekle(bdizin, fid, g.boundingBox())
     engel = [QgsGeometry(f.geometry()) for f in mr.TurluKatman(alan, "DigerYolNesneleri", "alan").getFeatures()
              if f.hasGeometry()]
     edizin = QgsSpatialIndex()
     for i, g in enumerate(engel):
-        edizin.addFeature(i, g.boundingBox())
+        dizine_ekle(edizin, i, g.boundingBox())
     for p in mozaik:
         if p.hedef is None:
             continue
@@ -1298,7 +1299,7 @@ def _numarala(ayar, hedef: _Hedef, mozaik) -> dict:
     if ayar.ada_no_alani and ni >= 0:
         dizin = QgsSpatialIndex()
         for i, p in enumerate(mozaik):
-            dizin.addFeature(i, p.geom.boundingBox())
+            dizine_ekle(dizin, i, p.geom.boundingBox())
         from .nip_checks import MOSAIC_TYPES
         turler = ", ".join(f"'{t}'" for t in MOSAIC_TYPES if t != "DigerYolNesneleri")
         istek = QgsFeatureRequest().setFilterExpression(f"\"mpyy_tur\" IN ({turler})").setNoAttributes()

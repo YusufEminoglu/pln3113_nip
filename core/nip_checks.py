@@ -43,6 +43,7 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QThread
 from qgis.PyQt.QtGui import QColor, QFont
 
+from .guvenli_dizin import dizine_ekle
 from .compat import FIELD_STRING
 
 CHECK_FIELD = "Kontrol"
@@ -367,7 +368,7 @@ class _Kayit:
             self._deger_yaz(fid, value)
         kutu = geom.boundingBox()
         if not geom.isEmpty() and _dizine_uygun(kutu):  # boş geometri hiçbir şeyle kesişmez
-            self.dizin.addFeature(fid, kutu)
+            dizine_ekle(self.dizin, fid, kutu)
             self.kutu[fid] = kutu
 
     def deger_degistir(self, fid, value):
@@ -425,7 +426,7 @@ class _Kayit:
                     continue
                 kutu = geom.boundingBox()
                 if _dizine_uygun(kutu):
-                    dizin.addFeature(feature.id(), kutu)
+                    dizine_ekle(dizin, feature.id(), kutu)
             self.taze = dizin
         return self.taze
 

@@ -64,6 +64,7 @@ import math
 import time
 from dataclasses import dataclass, field
 
+from .guvenli_dizin import dizine_ekle
 from .erisim import (
     MESAFELER,
     OTOYOL,
@@ -1455,7 +1456,7 @@ def _kiyas_nufuslari(c: _Baglam, kimlik: str) -> tuple:
         if g.isEmpty() or g.area() <= 0:
             continue
         satirlar.append((g, float(it.get("ust_nufus") or 0.0), g.area()))
-        indeks.addFeature(len(satirlar) - 1, g.boundingBox())
+        dizine_ekle(indeks, len(satirlar) - 1, g.boundingBox())
     return (satirlar, indeks), None
 
 

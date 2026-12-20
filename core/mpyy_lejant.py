@@ -26,14 +26,17 @@ from qgis.core import (
     QgsExpression,
     QgsExpressionContext,
     QgsExpressionContextUtils,
+    QgsFeatureRenderer,
     QgsFeatureRequest,
     QgsLayerTreeGroup,
     QgsLayerTreeLayer,
     QgsProject,
+    QgsReadWriteContext,
     QgsRenderContext,
     QgsRuleBasedRenderer,
     QgsVectorLayer,
 )
+from qgis.PyQt.QtXml import QDomDocument
 
 from .nip_birlesik import ALT, FONK, SINIFLAR, SUNUM_PROPERTY, UST, birlesik_katman, katalog_satirlari
 
@@ -115,9 +118,36 @@ def _ve(suzgecler: list) -> str:
     return " AND ".join(f"({s})" for s in suzgecler) if suzgecler else ""
 
 
+def _xml_kurallari_duzle(dugum, ata: list, kullanilan: set, hedef, semboller: set) -> None:
+    """<rule> ağacını tek düzeyli olarak hedef <rules> altına düzler (ata süzgeçleri birleşir)."""
+    c = dugum.firstChildElement("rule")
+    while not c.isNull():
+        if c.attribute("checkstate", "1") != "0":
+            filtre = c.attribute("filter", "")
+            if filtre.upper() == "ELSE":
+                filtre = ""
+            suz = ata + [filtre] if filtre else ata
+            if c.hasAttribute("symbol") and c.attribute("key") in kullanilan:
+                tek = c.cloneNode(False).toElement()  # sembol, ölçek aralığı ve etiket aynı; alt kurallar yok
+                ve_metin = _ve(suz)
+                if ve_metin:
+                    tek.setAttribute("filter", ve_metin)
+                else:
+                    tek.removeAttribute("filter")
+                hedef.appendChild(tek)
+                semboller.add(tek.attribute("symbol"))
+            _xml_kurallari_duzle(c, suz, kullanilan, hedef, semboller)
+        c = c.nextSiblingElement("rule")
+
+
 def duz_renderer(tam: QgsRuleBasedRenderer, katman: QgsVectorLayer) -> QgsRuleBasedRenderer:
     """Tam stilin yalnız katmandaki nesnelerin kullandığı sembollü kuralları, tek düzeyde (ata süzgeçleri
-    kurala katılır). Lejant tür başlığı olmadan doğrudan fonksiyonları gösterir; çizim aynıdır."""
+    kurala katılır). Lejant tür başlığı olmadan doğrudan fonksiyonları gösterir; çizim aynıdır.
+
+    Düzleştirme XML (save -> DOM -> QgsFeatureRenderer.load) üzerinden yapılır: Python'dan kurulan
+    QgsRuleBasedRenderer.Rule nesneleri SIP alt sınıfı (sipQgsRuleBasedRenderer_Rule) üretir; C++
+    ~Rule() sanal olmadığından renderer silinince SIP haberdar olmaz ve Python çöp toplayıcısı daha
+    sonra serbest bırakılmış adresteki sipPySelf (+0x78) alanına 0 yazarak yığını bozar."""
     r = tam.clone()  # kural anahtarları korunur
     ctx = QgsRenderContext()
     ctx.setExpressionContext(QgsExpressionContext(QgsExpressionContextUtils.globalProjectLayerScopes(katman)))
@@ -129,27 +159,26 @@ def duz_renderer(tam: QgsRuleBasedRenderer, katman: QgsVectorLayer) -> QgsRuleBa
             kullanilan.update(r.legendKeysForFeature(f, ctx))
     finally:
         r.stopRender(ctx)
-    kok = QgsRuleBasedRenderer.Rule(None)
-
-    def gez(kural, ata):
-        for c in kural.children():
-            if not c.active():
-                continue
-            suz = ata + [c.filterExpression()] if c.filterExpression() else ata
-            if c.symbol() is not None and c.ruleKey() in kullanilan:
-                tek = c.clone()  # sembol, ölçek aralığı ve etiket aynı; alt kurallar ayrı satır olur
-                for alt in list(tek.children()):
-                    tek.removeChild(alt)
-                tek.setFilterExpression(_ve(suz))
-                kok.appendChild(tek)
-            gez(c, suz)
-
-    gez(r.rootRule(), [])
-    sonuc = QgsRuleBasedRenderer(kok)
-    sonuc.setOrderBy(tam.orderBy())  # yol genişlik sembolü en üstte
-    sonuc.setOrderByEnabled(tam.orderByEnabled())
-    sonuc.setUsingSymbolLevels(tam.usingSymbolLevels())
-    return sonuc
+    doc = QDomDocument()
+    rw = QgsReadWriteContext()
+    elem = r.save(doc, rw)
+    doc.appendChild(elem)
+    eski_kurallar = elem.firstChildElement("rules")
+    yeni_kurallar = doc.createElement("rules")
+    if eski_kurallar.hasAttribute("key"):
+        yeni_kurallar.setAttribute("key", eski_kurallar.attribute("key"))
+    semboller: set = set()
+    _xml_kurallari_duzle(eski_kurallar, [], kullanilan, yeni_kurallar, semboller)
+    elem.replaceChild(yeni_kurallar, eski_kurallar)
+    sembol_grubu = elem.firstChildElement("symbols")
+    if not sembol_grubu.isNull():
+        s = sembol_grubu.firstChildElement("symbol")
+        while not s.isNull():
+            sonraki = s.nextSiblingElement("symbol")
+            if s.attribute("name") not in semboller:
+                sembol_grubu.removeChild(s)
+            s = sonraki
+    return QgsFeatureRenderer.load(elem, rw)
 
 
 def _fonksiyon_suzgeci(fonksiyonlar: list) -> str:

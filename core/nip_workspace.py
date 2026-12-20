@@ -35,6 +35,7 @@ from qgis.PyQt.QtGui import QImage
 from qgis.PyQt.QtXml import QDomDocument
 
 from .compat import FIELD_DOUBLE, FIELD_INT, FIELD_STRING
+from .kural_kopyasi import cpp_kopya
 from .nip_checks import apply_checks
 from .plan_bilancosu import KARMA_KADEME_ALANI, KARMA_PAY_ALANI
 from .secim_vurgusu import vurgu_uygula
@@ -447,10 +448,12 @@ def apply_sld_to_layer(layer: QgsVectorLayer, tname: str, olcek: int = 5000) -> 
                 kavsak_adasi_kurallari(layer.renderer().rootRule())
             # Merkez sembolleri ve taramalar 1:5000 zemin metresine (katalog düzeltmesinden sonra).
             # Sembol büyüklüğü NİP'te 7 mm: MPYY Studio'nun mürekkep ölçüleriyle; yoksa yazı tipi boyutu.
-            from .sld_font_markers import _hedefler, harita_birimine, olcumle_boyutla, sembol_boyutunu_ayarla
+            from .sld_font_markers import (_hedefler, ciktiya_hazirla, harita_birimine, olcumle_boyutla,
+                                           sembol_boyutunu_ayarla)
             nokta = layer.geometryType() == Qgis.GeometryType.Point
             for hedef in _hedefler(layer.renderer()):
                 harita_birimine(hedef.symbol())
+                ciktiya_hazirla(hedef.symbol())  # birimsiz SLD kalınlıkları mm, PNG taramalar vektör
             if nokta or olcumle_boyutla(layer.renderer(), tname) is None:
                 for hedef in _hedefler(layer.renderer()):
                     sembol_boyutunu_ayarla(hedef.symbol(), nokta=nokta)
@@ -542,9 +545,9 @@ def sinir_yazilari(layer: QgsVectorLayer, girdiler, olcek: int = PLAN_OLCEGI) ->
     if isinstance(mevcut, QgsRuleBasedLabeling):
         root = mevcut.rootRule().clone()
     else:
-        root = QgsRuleBasedLabeling.Rule(None)
+        root = cpp_kopya(QgsRuleBasedLabeling.Rule(None))
         if isinstance(mevcut, QgsVectorLayerSimpleLabeling):
-            root.appendChild(QgsRuleBasedLabeling.Rule(QgsPalLayerSettings(mevcut.settings())))
+            root.appendChild(cpp_kopya(QgsRuleBasedLabeling.Rule(QgsPalLayerSettings(mevcut.settings()))))
     carpan = olcek_gecerli(olcek, PLAN_OLCEGI) / 1000.0
     for suzgec, yazi, renk in girdiler:
         ayar = QgsPalLayerSettings()
@@ -562,7 +565,7 @@ def sinir_yazilari(layer: QgsVectorLayer, girdiler, olcek: int = PLAN_OLCEGI) ->
         fmt.setSize(3 * carpan)
         fmt.setColor(QColor(*[int(v) for v in renk.split("/")]))
         ayar.setFormat(fmt)
-        kural = QgsRuleBasedLabeling.Rule(ayar)
+        kural = cpp_kopya(QgsRuleBasedLabeling.Rule(ayar))
         kural.setFilterExpression(suzgec)
         kural.setDescription(yazi)
         root.appendChild(kural)

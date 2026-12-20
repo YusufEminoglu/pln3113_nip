@@ -33,6 +33,7 @@ from qgis.core import (
     QgsWkbTypes,
 )
 
+from .guvenli_dizin import dizine_ekle
 from .compat import CAP_FLAT, JOIN_MITER, SIDE_LEFT, SIDE_RIGHT
 
 
@@ -564,7 +565,7 @@ def bos_uclar(akslar) -> list:
     dizin = QgsSpatialIndex()
     for i, geom in enumerate(akslar):
         if not geom.isEmpty():
-            dizin.addFeature(i, geom.boundingBox())
+            dizine_ekle(dizin, i, geom.boundingBox())
     uclar = []
     for i, geom in enumerate(akslar):
         cizgi = geom.asPolyline() if not geom.isMultipart() else [n for p in geom.asMultiPolyline() for n in p]
@@ -1767,7 +1768,7 @@ def _ilgili_adaylar(adaylar, ilgili, pay: float = 1.0) -> set:
         kutu = QgsRectangle(aday.boundingBox())
         kutu.grow(pay)
         kutular.append(kutu)
-        dizin.addFeature(no, kutu)
+        dizine_ekle(dizin, no, kutu)
     alinan, bekleyen = set(), []
     for dikdortgen in ilgili:
         for no in dizin.intersects(dikdortgen):
@@ -1953,7 +1954,7 @@ def adalari_olustur(ada_kenari, diger, sinir: QgsGeometry | None = None, mevcut:
             onceki = gorulen[i]
             if aday.intersects(onceki) and hassas_kesisim(aday, onceki).area() > 0.5 * min(aday.area(), onceki.area()):
                 return
-        gorulen_dizini.addFeature(len(gorulen), aday.boundingBox())
+        dizine_ekle(gorulen_dizini, len(gorulen), aday.boundingBox())
         gorulen.append(aday)
         if mevcut is not None and _degiyor(mevcut_motoru, mevcut, aday):
             if hassas_kesisim(aday, mevcut).area() > 0.5 * aday.area():
@@ -2918,7 +2919,7 @@ def _yerel_pencere(akslar, degisen):
         if not geom.isEmpty():
             kutu = geom.boundingBox()
             kutu.grow(yari_genislik(p) + 1.0 + 0.01)  # tamponun kutusu bunun içinde kalır
-            dizin.addFeature(i, kutu)
+            dizine_ekle(dizin, i, kutu)
     izler = {}  # sıra -> (iz, etki yarıçapı)
     parcalar = []
     for fid, geom, yari, etki in degisen:
@@ -3551,7 +3552,7 @@ def dugumlerde_bol(yolorta, fidler=None, ag=None) -> dict:
                   if f.hasGeometry() and len(_noktalari(f.geometry())) >= 2}
     dizin = QgsSpatialIndex()
     for fid, g in akslar.items():
-        dizin.addFeature(fid, g.boundingBox())
+        dizine_ekle(dizin, fid, g.boundingBox())
     if fidler is None:
         hedefler = set(akslar)
     else:

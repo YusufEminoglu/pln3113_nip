@@ -1694,7 +1694,7 @@ class TireNipDockWidget(QDockWidget):
         # Ek-1e NİP yol genişlik sembolü: genişliğin değiştiği yollara kendiliğinden, elle ekle/kaldır.
         box_sembol = QGroupBox("Yol genişlik sembolü")
         box_sembol.setToolTip(
-            "Ek-1e NİP: aksın üzerinde, çapı yol genişliğinin 1,50 katı olan daire; içinde yol beyaz "
+            "Ek-1e NİP: aksın üzerinde, çapı yol genişliğinin 1,65 katı olan daire; içinde yol beyaz "
             "görünür, genişliğin tam kısmı sol ortada, küsurat sağ üstte altı çizili yazılır (12,50 m: 12 ve 50; 12 m: 12 ve 00).")
         lay_sembol = QHBoxLayout(box_sembol)
         lay_sembol.setSpacing(6)
@@ -2082,10 +2082,15 @@ class TireNipDockWidget(QDockWidget):
         self.chk_pafta_mpyy = QCheckBox("MPYY lejantıyla")
         self.chk_pafta_mpyy.setChecked(True)
         self.chk_pafta_mpyy.setToolTip(
-            "Açıksa pafta ve elle düzenden önce MPYY 1.1.7 lejantı (üst konu grubu > alt sınıf > fonksiyon) yoksa "
-            "planın kaydedilmiş haliyle kurulur; lejant bu ağaçla basılır. Lejant zaten varsa yeniden kurulmaz: "
-            "planı değiştirdiyseniz önce 'MPYY uyumlu lejant oluştur'a basın. Plan katmanları gizli kalır, çizime "
-            "dönmek için 'MPYY lejantını kaldır'a basın. Resmî şemada etkisizdir.")
+            "Açıksa pafta ve elle düzenden önce MPYY 1.1.7 lejantı (üst konu grubu > alt sınıf > fonksiyon) "
+            "planın kaydedilmiş haliyle kurulur (varsa yenilenir); lejant bu ağaçla basılır. Plan katmanları gizli "
+            "kalır, çizime dönmek için 'MPYY lejantını kaldır'a basın. Resmî şemada etkisizdir.")
+        self.chk_pafta_kenar_aks = QCheckBox("Ada kenarı ve yol aksıyla")
+        self.chk_pafta_kenar_aks.setChecked(False)
+        self.chk_pafta_kenar_aks.setToolTip(
+            "Kapalıysa (varsayılan) Çizgiler katmanının ADA KENARI ve YOL ORTA AKSI çizgileri paftada ve lejantında "
+            "çizilmez: ada kenarı yalnız geometri bölmeleri içindir, MPYY'de sembolü yoktur. Yol genişlik sembolü "
+            "basılır. Plan stili ve ekran değişmez.")
         self.btn_pafta = QPushButton("Paftaları üret…")
         self.btn_pafta.setObjectName("SecondaryButton")
         self.btn_pafta.setCursor(_POINTING_HAND)
@@ -2120,6 +2125,7 @@ class TireNipDockWidget(QDockWidget):
         lay_bicim.addWidget(self.cmb_pafta_bicim, 1)
         lay_pafta_dis.addLayout(lay_bicim)
         lay_pafta_dis.addWidget(self.chk_pafta_mpyy)
+        lay_pafta_dis.addWidget(self.chk_pafta_kenar_aks)
         lay_pafta_dis.addWidget(self.btn_pafta)
         lay_pafta_dis.addWidget(self.btn_elle_duzen)
         # MPYY 1.1.7 lejantı: üst konu grubu > alt sınıf > fonksiyon (isteğe bağlı sunum görünümü). Düğmeler alt
@@ -4132,7 +4138,7 @@ class TireNipDockWidget(QDockWidget):
             mpyy = self.chk_pafta_mpyy.isChecked() and mpyy_lejantini_hazirla(QgsProject.instance())
             with self._tam_stille():  # hızlı çizim açıksa pafta yine tam stille
                 sonuc = paftalari_disa_aktar(QgsProject.instance(), klasor, olcek=olcek, kagit=kagit, yatay=yatay,
-                                             bicim=bicim)
+                                             bicim=bicim, kenar_aks=self.chk_pafta_kenar_aks.isChecked())
             sonuc["mpyy"] = mpyy
         except Exception as exc:  # öğrenciye açık mesaj
             uyari_goster(self, "Pafta", exc)
@@ -4160,7 +4166,8 @@ class TireNipDockWidget(QDockWidget):
             if self.chk_pafta_mpyy.isChecked():  # yoksa kurulur, tam stil bloğunun dışında (bkz. _on_pafta)
                 mpyy_lejantini_hazirla(QgsProject.instance())
             with self._tam_stille():
-                duzen = elle_duzen(QgsProject.instance(), olcek=olcek, kagit=kagit, yatay=yatay)
+                duzen = elle_duzen(QgsProject.instance(), olcek=olcek, kagit=kagit, yatay=yatay,
+                                   kenar_aks=self.chk_pafta_kenar_aks.isChecked())
         except Exception as exc:  # öğrenciye açık mesaj
             uyari_goster(self, "Pafta", exc)
             return

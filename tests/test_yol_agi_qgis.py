@@ -860,6 +860,28 @@ def test_dugumden_dugume(tmpdir):
     return alan, cizgi
 
 
+def test_bos_geometri_dizini():
+    """QgsSpatialIndex'e boş geometrinin null kutusu QGIS 3.44'ü düşürür (1.30'da öğrenci çökmesi, ağ durumu
+    görevi): kutuyla eklemeler guvenli_dizin'den geçer, ağ durumu boş aksları atlar."""
+    from qgis.core import QgsRectangle, QgsSpatialIndex
+    from pln3113_nip.core.guvenli_dizin import dizine_ekle, kutu_gecerli
+    from pln3113_nip.maptools.yol_agi_izleyici import ag_durumu_geometrilerden
+
+    print("Boş geometri ve uzamsal dizin")
+    bos = QgsGeometry.fromWkt("LineString EMPTY")
+    _ok("null, NaN ve aşırı büyük kutu geçersiz; sıfır genişlikli (düz yol) geçerli",
+        not kutu_gecerli(bos.boundingBox()) and not kutu_gecerli(QgsRectangle(float("nan"), 0, 1, 1))
+        and not kutu_gecerli(QgsRectangle(-1e308, -1e308, 1e308, 1e308))
+        and kutu_gecerli(QgsRectangle(5, 0, 5, 100)))
+    dizin = QgsSpatialIndex()
+    eklenen = sum(dizine_ekle(dizin, i, (bos if i % 7 == 0 else _line([(i, 0), (i + 30, 1)])).boundingBox())
+                  for i in range(3000))
+    _ok("boş geometrili 3000 kutu dizine düşmeden eklenir, boşlar atlanır", eklenen == 3000 - 429, str(eklenen))
+    akslar = [_line([(0, 0), (100, 0)]), _line([(50, -50), (50, 50)]), bos, QgsGeometry()]
+    _ok("ağ durumu boş aksı atlar, bölünmemiş kesişimi yine bulur",
+        "bölünmemiş" in (ag_durumu_geometrilerden(akslar) or ""), str(ag_durumu_geometrilerden(akslar)))
+
+
 def test_eski_sembol_orani(tmpdir):
     """Eski sürümün kaydettiği stilde (çap 1,40) yol genişlik sembolü güncel orana döner; güncel stile dokunulmaz."""
     from pln3113_nip.core.yol_genislik_sembolu import CAP_ORANI, SEMBOL_ETIKETI, eski_orani_yenile, sembol_kurali_ekle
@@ -881,6 +903,25 @@ def test_eski_sembol_orani(tmpdir):
         eski_orani_yenile(cizgi, suzgec)
         and all(guncel in sl.geometryExpression() and eski not in sl.geometryExpression() for sl in ifadeler())
         and len([k for k in cizgi.renderer().rootRule().children() if k.label() == SEMBOL_ETIKETI]) == 1)
+
+    # 1.30'un sembolü: çerçeve kalınlığı daireye oranlı değil -> daireyle ölçeklenen çerçeve. Stil XML'de
+    # değiştirilip yeniden yüklenir: alt sembol katmanlarına Python sarmalayıcı zinciriyle yerinde dokunmak test
+    # sürecinde ara sıra yığını bozuyordu (sonraki project.clear() erişim ihlali).
+    from qgis.core import QgsFeatureRenderer, QgsReadWriteContext
+    from qgis.PyQt.QtXml import QDomDocument
+    from pln3113_nip.core.nip_birlesik import _renderer_xml
+    from pln3113_nip.core.yol_genislik_sembolu import CERCEVE_ORANI
+    oranli = f"{CERCEVE_ORANI} * "
+
+    def oranli_sayisi():
+        return _renderer_xml(cizgi.renderer()).count(oranli)
+    _ok("düzenek: çerçeve ve küsurat çizgisi daireyle ölçeklenir", oranli_sayisi() == 2, str(oranli_sayisi()))
+    belge = QDomDocument()
+    belge.setContent(_renderer_xml(cizgi.renderer()).replace(oranli, ""))
+    cizgi.setRenderer(QgsFeatureRenderer.load(belge.documentElement(), QgsReadWriteContext()))
+    _ok("düzenek: 1.30 çerçevesi (orana bağlı değil)", oranli_sayisi() == 0)
+    _ok("orana bağlı olmayan çerçeve ölçeklenen çerçeveye çevrilir", eski_orani_yenile(cizgi, suzgec)
+        and oranli_sayisi() == 2, str(oranli_sayisi()))
 
 
 def test_genislik_sembolu(tmpdir):
@@ -1779,6 +1820,7 @@ def run_all(tmpdir):
     test_dugumden_dugume(tmpdir)
     test_genislik_sembolu(tmpdir)
     test_eski_sembol_orani(tmpdir)
+    test_bos_geometri_dizini()
     test_ada_birlesmesi(tmpdir)
     test_ada_birlesmesi_paylasilan_blok(tmpdir)
     QgsProject.instance().clear()

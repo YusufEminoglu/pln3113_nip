@@ -30,6 +30,8 @@ from qgis.core import Qgis, QgsMapSettings, QgsProject, QgsRenderContext, QgsVec
 from qgis.PyQt.QtCore import QObject, Qt
 from qgis.PyQt.QtGui import QColor
 
+from .guvenli_dizin import dizine_ekle
+
 OZELLIK = "pln3113/secim_vurgusu"  # kurulan sembolün imzası: "seçim rengi|sınır türleri"
 VARSAYILAN_RENK = QColor(255, 255, 0)  # QGIS'in öntanımlı seçim rengi
 KENAR_RENGI = "35,35,35,255"
@@ -85,7 +87,9 @@ def _resim_dolgulu(renderer) -> bool:
     """Stilde opak resim dolgusu (e-Plan taraması) var mı: varsa seçim rengi onun altında kalır."""
     if renderer is None:
         return False
-    return any(k.layerType() == RESIM_DOLGUSU for k in _sembol_katmanlari(renderer.symbols(QgsRenderContext())))
+    return any(k.layerType() == RESIM_DOLGUSU or (k.layerType() == "SVGFill"  # vektöre çevrilmiş tarama da opak
+                                                  and str(k.svgFilePath()).startswith("base64:"))
+               for k in _sembol_katmanlari(renderer.symbols(QgsRenderContext())))
 
 
 @lru_cache(maxsize=1)
@@ -339,7 +343,7 @@ def _ortulenler(katman, ustler, ayar, dolgulu_onbellek: dict | None = None) -> l
     ortuculer = _ortuculer(ustler + ([katman] if alan else []), kutu, ayar, katman, dolgulu_onbellek)
     dizin = QgsSpatialIndex()
     for i, (_k, _fid, geometri) in enumerate(ortuculer):
-        dizin.addFeature(i, geometri.boundingBox())
+        dizine_ekle(dizin, i, geometri.boundingBox())
     motorlar, noktalar = {}, {}  # örtücü başına bir kez (geometriler canlı tutulur: motor onlara bakar)
 
     def motoru(i):

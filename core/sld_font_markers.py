@@ -462,6 +462,149 @@ def harita_birimine(symbol, olcek: float = PLAN_OLCEGI) -> int:
     return sayi
 
 
+PIKSEL_MM = 25.4 / 96.0  # SLD içe aktarıcısının pikseli 96 dpi'dır
+
+
+def _piksel_birimleri():
+    if hasattr(Qgis, "RenderUnit"):
+        return Qgis.RenderUnit.Pixels, Qgis.RenderUnit.Millimeters
+    from qgis.core import QgsUnitTypes
+    return QgsUnitTypes.RenderUnit.RenderPixels, QgsUnitTypes.RenderUnit.RenderMillimeters
+
+
+def pikselden_mm(symbol) -> int:
+    """Piksel birimli çizgi kalınlıklarını, ofsetleri ve kesik desenlerini milimetreye çevirir (96 dpi).
+
+    e-Plan SLD'lerinde birimi yazılmamış kalınlıkları QGIS piksel sayar. Piksel aygıta bağlıdır: ekranda
+    ~0,26 mm, 300 dpi PNG'de 0,085 mm, PDF'te başka; aynı çizgi her çıktıda başka kalınlıkta basılır.
+    Milimetrede ekran görünümü aynı kalır, pafta her biçimde aynı ölçüyle basılır. Dönüş: çevrilen ölçü sayısı.
+    """
+    if symbol is None:
+        return 0
+    piksel, mm = _piksel_birimleri()
+    from qgis.PyQt.QtCore import QPointF
+    sayi = 0
+    for i in range(symbol.symbolLayerCount()):
+        k = symbol.symbolLayer(i)
+        tur = k.layerType()
+        if tur == "SimpleLine":
+            if k.widthUnit() == piksel:
+                k.setWidth(k.width() * PIKSEL_MM)
+                k.setWidthUnit(mm)
+                sayi += 1
+            if k.offsetUnit() == piksel:
+                k.setOffset(k.offset() * PIKSEL_MM)
+                k.setOffsetUnit(mm)
+                sayi += 1
+            if k.customDashPatternUnit() == piksel:
+                k.setCustomDashVector([v * PIKSEL_MM for v in k.customDashVector()])
+                k.setCustomDashPatternUnit(mm)
+                sayi += 1
+            if hasattr(k, "dashPatternOffsetUnit") and k.dashPatternOffsetUnit() == piksel:
+                k.setDashPatternOffset(k.dashPatternOffset() * PIKSEL_MM)
+                k.setDashPatternOffsetUnit(mm)
+        elif tur in ("MarkerLine", "HashLine"):
+            if k.offsetUnit() == piksel:
+                k.setOffset(k.offset() * PIKSEL_MM)
+                k.setOffsetUnit(mm)
+                sayi += 1
+        else:
+            if hasattr(k, "strokeWidthUnit") and k.strokeWidthUnit() == piksel:
+                k.setStrokeWidth(k.strokeWidth() * PIKSEL_MM)
+                k.setStrokeWidthUnit(mm)
+                sayi += 1
+            if tur in ("SimpleFill", "ShapeburstFill", "GradientFill") and k.offsetUnit() == piksel:
+                o = k.offset()
+                k.setOffset(QPointF(o.x() * PIKSEL_MM, o.y() * PIKSEL_MM))
+                k.setOffsetUnit(mm)
+                sayi += 1
+        sayi += pikselden_mm(k.subSymbol())
+    return sayi
+
+
+TARAMA_SVG = Path(__file__).resolve().parent.parent / "resources" / "tarama_svg.json"
+
+
+@lru_cache(maxsize=1)
+def _tarama_svgleri() -> dict:
+    """{(genişlik, yükseklik, piksel crc32): SVG karo}: e-Plan taramalarının vektör karşılıkları
+    (tests/_tarama_vektor_uret.py; dosyada [g, y, crc, svg] satırları)."""
+    try:
+        return {(int(g), int(y), int(c)): svg for g, y, c, svg in json.loads(TARAMA_SVG.read_text(encoding="utf-8"))}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+_KARO_ANAHTARLARI: dict = {}
+
+
+def karo_anahtari(png: bytes):
+    """(genişlik, yükseklik, crc32) PNG karonun çözülmüş RGBA piksellerinden; tam saydam pikselin rengi sıfır.
+    PNG baytları kodlayıcıya göre değişir (Qt5 ile Qt6 aynı görüntüyü başka baytlarla gömer); pikseller değişmez."""
+    import zlib
+
+    import numpy as np
+    from qgis.PyQt.QtGui import QImage
+    img = QImage()
+    if not img.loadFromData(png):
+        return None
+    img = img.convertToFormat(QImage.Format.Format_RGBA8888)
+    g, y = img.width(), img.height()
+    ptr = img.constBits()
+    ptr.setsize(img.sizeInBytes() if hasattr(img, "sizeInBytes") else img.byteCount())
+    satir = img.bytesPerLine()
+    a = np.frombuffer(bytes(ptr), dtype=np.uint8).reshape(y, satir)[:, :g * 4].reshape(y, g, 4).copy()
+    a[a[..., 3] == 0, :3] = 0
+    return g, y, zlib.crc32(a.tobytes())
+
+
+def taramalari_vektore(symbol) -> int:
+    """RasterFill taramalarını (96 dpi PNG karo) aynı karonun vektör SVG dolgusuyla değiştirir.
+
+    PNG karo 1/5000'de piksel başına ~0,26 mm'dir; 300 dpi paftada büyütülür, çizgiler bulanık ya da basamaklı
+    çıkar. SVG karo her çözünürlükte keskin çizilir; karo genişliği (zemin metresi) ve açı aynı kalır.
+    Saydamlığı olan ya da sözlükte bulunmayan karo değişmez. Dönüş: değiştirilen katman sayısı."""
+    if symbol is None:
+        return 0
+    import zlib
+    from qgis.core import QgsSVGFillSymbolLayer  # kenar alt sembolü yok: kayıtta ayrı çizgi katmanına dönerdi
+    svgler = _tarama_svgleri()
+    sayi = 0
+    for i in range(symbol.symbolLayerCount()):
+        k = symbol.symbolLayer(i)
+        if k.layerType() == "RasterFill" and svgler:
+            yol = k.imageFilePath()
+            svg = None
+            if yol.startswith("base64:"):
+                imza = zlib.crc32(yol.encode("ascii"))
+                if imza not in _KARO_ANAHTARLARI:
+                    _KARO_ANAHTARLARI[imza] = karo_anahtari(base64.b64decode(yol[7:]))
+                svg = svgler.get(_KARO_ANAHTARLARI[imza])
+            if svg is not None and k.opacity() >= 0.999:
+                yeni = QgsSVGFillSymbolLayer("base64:" + base64.b64encode(svg.encode("utf-8")).decode("ascii"),
+                                             k.width(), k.angle())
+                yeni.setPatternWidthUnit(k.sizeUnit() if hasattr(k, "sizeUnit") else k.widthUnit())
+                yeni.setPatternWidthMapUnitScale(k.sizeMapUnitScale() if hasattr(k, "sizeMapUnitScale")
+                                                 else k.widthMapUnitScale())
+                yeni.setEnabled(k.enabled())
+                yeni.setLocked(k.isLocked())
+                symbol.changeSymbolLayer(i, yeni)
+                sayi += 1
+                continue
+        sayi += taramalari_vektore(k.subSymbol())
+    return sayi
+
+
+def ciktiya_hazirla(symbol) -> int:
+    """Çıktı her biçimde aynı ölçüde ve keskin: piksel birimleri milimetreye, PNG taramalar vektöre."""
+    return pikselden_mm(symbol) + taramalari_vektore(symbol)
+
+
+def renderer_ciktiya_hazirla(renderer) -> int:
+    """Renderer'ın bütün sembollerinde ciktiya_hazirla (kayıtlı projelerin eski stilleri için de)."""
+    return sum(ciktiya_hazirla(h.symbol()) for h in _hedefler(renderer)) if renderer is not None else 0
+
+
 def _dizilis_uygula(ust, dizilis, daire) -> None:
     """GraphicStroke işaretinin aralığı: içe aktarıcı aralığı 0 bırakır, işaretler üst üste
     basılıp kalın bir çizgi olur. SLD'deki dasharray toplamı aralık, dashoffset kaydırmadır."""

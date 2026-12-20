@@ -23,6 +23,7 @@ from qgis.core import (
     QgsVectorLayer,
 )
 
+from ..core.guvenli_dizin import dizine_ekle
 from ..core import vulnerability as vu
 from ..core.tire_constants import norm_tr
 from .alg_nufus_projeksiyonu import (
@@ -213,7 +214,7 @@ class _MeasureEngine:
         items = self._transformed(src)
         index = QgsSpatialIndex()
         for i, (_, g) in enumerate(items):
-            index.addFeature(i, g.boundingBox())
+            dizine_ekle(index, i, g.boundingBox())
         per_zone = []
         for z in self.geoms:
             check_cancel(self.feedback)
