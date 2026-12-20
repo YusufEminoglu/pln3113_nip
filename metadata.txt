@@ -4,7 +4,7 @@ qgisMinimumVersion=3.22
 plugin_dependencies=MPYY Studio
 qgisMaximumVersion=4.99
 description=Turkish-language studio for 1/5000 master plans (Nazım İmar Planı) in Turkey: population and MPYY amenity standards, DOP land readjustment, urban morphology, space syntax and accessibility.
-version=1.32.0
+version=1.33.0
 author=Geophilo
 email=yusuf.eminoglu@deu.edu.tr
 about=PLN3113 NİP ve Kentsel Analiz Stüdyosu, 1/5000 Nazım İmar Planı çalışmasının analiz ve hesap yükünü tek bir panelde toplar. MPYY normlarına, 3194 sayılı İmar Kanunu 18. maddeye ve PlanX kentsel analitik motoruna dayanır; şehir planlama stüdyoları, öğrenciler ve araştırmacılar için hazırlanmıştır.
@@ -23,6 +23,7 @@ hasProcessingProvider=yes
 license=GPL-2.0-or-later
 icon=icons/icon.png
 changelog=
+    1.33.0 - Yeni eklenti simgesi ve panel rozeti: 3. sınıf NİP stüdyosu (kaide üzerinde 1/5000 NİP paftası, pergel ve ölçek cetveli); kardeş PLN4141'in mezuniyet kepinin bir alt basamağı.
     1.32.0 - Statüler adaların üstünde çizilir: sit alanı, plan onama sınırı, müdahale ve koruma sınırları gibi statüler artık adaların altında kalmaz, paftada görünür (önce adalar, sonra opak statüler, en üstte sınır statüleri; hızlı çizimde ve MPYY lejantında da). Resmî şemada katman sırası noktalar, çizgiler, alanlar oldu; kayıtlı projeler açılışta düzelir.
     1.31.0 - MPYY lejantını art arda kurup kaldırırken QGIS'in rastgele düşmesi düzeltildi; pafta MPYY lejantını her üretimde planın kaydedilmiş haliyle yeniler. Yol aksı boş geometrili planda arka plandaki yol ağı denetiminin QGIS'i düşürmesi düzeltildi; eklenti kapanırken ada üstte izleyicisindeki çökme ve eski projede yol genişlik sembolü yenilendikten sonra proje kapanırken görülen çökme düzeltildi. Paftada ada kenarı ve yol aksı varsayılan basılmaz (Ada kenarı ve yol aksıyla kutusu); yol genişlik sembolü basılır, ekran değişmez. Yol genişlik sembolü yol genişliğinin 1,65 katı; daire çerçevesi ve yazı halesi sembolle birlikte ölçeklenir. Birimi yazılmamış e-Plan çizgi kalınlıkları ve desenleri piksel yerine milimetre: pafta PDF, PNG, JPG ve TIFF'te aynı ölçüde basılır. e-Plan taramaları (ekran çözünürlüğünde PNG) vektör SVG dolgusuna çevrildi: paftada çizgiler ve noktalar her çözünürlükte keskin.
     1.30.0 - Plan Çiz > Çıktı ve sürümler: paftalar PDF yanında PNG, JPG, TIFF (dünya dosyasıyla, QGIS'te koordinatlı açılır), SVG ya da HTML (bütün paftalar tek sayfada) yazılır. Özel boy (tek sayfa): A0'a sığmayan plan sınırı ölçek bozulmadan tek sayfaya basılır, sayfa plotter rulosu için büyütülür. Birden çok paftada her paftada pafta anahtarı. Ölçek düzende kilitli (1/5000 planda 1/5000, 1/25000 planda 1/25000). Yeni Düzeni elle ayarla düğmesi düzeni Düzen Tasarımcısı'nda açar. MPYY lejantıyla kutusu MPYY lejantı yoksa önce kurar.
