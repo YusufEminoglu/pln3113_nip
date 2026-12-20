@@ -303,14 +303,26 @@ def mpyy_lejanti_olustur(project: QgsProject | None = None) -> dict:
             gizlenen.append(lyr.id())
     grup.setCustomProperty(GIZLENEN_OZELLIGI, json.dumps(gizlenen))
 
-    # Grupların sırası katalog sırasıdır; çizimde noktalar ve çizgiler alanların üstünde kalmalı.
-    # Sınır alanları (plan onama sınırı ...) yalnız sınır çizgisiyle çizilir; adaların altında kalmasın.
-    eklenen["alan"].sort(key=lambda k: k.customProperty(UST_OZELLIGI) != SINIR_UST)
+    # Grupların sırası katalog sırasıdır; çizimde noktalar ve çizgiler alanların üstünde kalmalı. Alanlarda statüler
+    # adaların üstünde, sınır ya da seyrek taramayla çizilen statü (plan onama sınırı, sit alanı ...) en üstte
+    # (birleşik alan stilinin çizim sırası, nip_birlesik.alan_kademesi); kademe içinde katalog sırası.
+    eklenen["alan"].sort(key=lambda k: (-_katman_kademesi(k), k.customProperty(UST_OZELLIGI) != SINIR_UST))
     sunum = [lyr for s in SINIF_SIRASI for lyr in eklenen[s]]
     kimlik = {lyr.id() for lyr in sunum}
     kok.setCustomLayerOrder(sunum + [k for k in kok.layerOrder() if k.id() not in kimlik])
     kok.setHasCustomLayerOrder(True)
     return sayac
+
+
+def _katman_kademesi(lyr) -> int:
+    """Sunum katmanındaki türlerin en yüksek çizim kademesi (0 ada, 1 opak statü, 2 sınır statüsü)."""
+    from .nip_birlesik import TUR, alan_kademesi
+    alanlar = lyr.fields()
+    if alanlar.indexFromName(TUR) < 0:
+        return 0
+    req = QgsFeatureRequest().setSubsetOfAttributes([TUR], alanlar)
+    req.setFlags(req.flags() | QgsFeatureRequest.Flag.NoGeometry)
+    return max((alan_kademesi(f.attribute(TUR)) for f in lyr.getFeatures(req)), default=0)
 
 
 # ---------------------------------------------------------------------------

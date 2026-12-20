@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.32.0] - 2026-12-20
+
+### Düzeltildi
+- **Statüler adaların altında kalıyordu (`core/nip_birlesik.py` `statuleri_uste_al`, `alan_kademesi`):** birleşik alan katmanında çizim sırası yoktu; statüler (Kontrol'de çakışma sayılmaz) nesnelerin okunma sırasına göre adaların altında kalabiliyor, paftada hiç görünmüyordu (ör. kentsel sit sınırı). Alan stili artık üç kademeyle çizilir: önce adalar (arazi kullanımı), sonra opak dolgulu statüler (afet tehlikeli alan, askerî yasak bölge, OSB ve serbest bölge, milli park, kaptaj, sulak alan ...), en üstte sınır ya da seyrek taramayla çizilen statüler (sit alanı, plan onama sınırı, müdahale sınırları, koruma ve idari sınırlar ...). Hızlı çizim ve ultra kipte de aynı; kayıtlı projelerde açılışta kurulur.
+- **Resmî şemada alanlar noktaları ve çizgileri örtüyordu (`core/nip_workspace.py` `RESMI_GRUP_SIRASI`, `resmi_katman_sirasini_duzelt`):** katman ağacında gruplar Alanlar, Çizgiler, Noktalar sırasıyla kuruluyordu (üstteki grup üstte çizilir). Sıra Noktalar, Çizgiler, Alanlar oldu; Alanlar grubunda statü katmanları adaların üstünde, sınır statüleri en üstte. Kayıtlı projelerde açılışta bir kez düzelir (katmanlar yerinde kalır).
+- **Seçim vurgusu statüler arasında (`core/secim_vurgusu.py` `_ortuculer`):** resmî şemada seçili bir statü (ör. sit alanı) üstündeki başka bir statünün çizgileri altında yarı görünür kalıyordu; üstündeki statü katmanları sınırla çizilse de örtücü sayılır, seçim en üste çizilir.
+- **MPYY lejantı sunum katmanları (`core/mpyy_lejant.py`):** yalnız SINIRLAR grubu üste alınıyordu; sit, afet ve koruma alanları başka gruplarda adaların altında kalabiliyordu. Sunum katmanları da aynı kademeyle dizilir.
+
 ## [1.31.0] - 2026-12-20
 
 ### Değişti

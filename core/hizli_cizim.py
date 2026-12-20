@@ -398,7 +398,11 @@ def sade_renderer(katman, ultra: bool = False, kaynak=None):
                      f"THEN '__gizli__' ELSE coalesce(\"{TUR}\", '') END")
         else:
             ifade = TUR
-        return QgsCategorizedSymbolRenderer(ifade, kategoriler)
+        sade = QgsCategorizedSymbolRenderer(ifade, kategoriler)
+        if sinif == "alan":  # tam stildeki gibi: adalar altta, statüler üstte
+            from .nip_birlesik import statuleri_uste_al
+            statuleri_uste_al(sade)
+        return sade
     tur = katman.customProperty(MPYY_TYPE_PROPERTY)
     if not tur or ref_r is None:
         return None

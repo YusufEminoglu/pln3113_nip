@@ -287,16 +287,26 @@ def _katman_dolgulu_mu(katman, dolgulu_onbellek: dict | None = None) -> bool:
     return _dolgulu(renderer.symbols(QgsRenderContext()))
 
 
+def _statu_katmani_mi(katman) -> bool:
+    """Resmî şemada statü katmanı mı (sit, plan onama sınırı, müdahale ve koruma sınırları ...)."""
+    from .statu import statu_turu_mu
+    return bool(statu_turu_mu(katman.customProperty(_ozellik_adlari()[1]))) and not _birlesik_alan_mi(katman)
+
+
 def _ortuculer(katmanlar, kutu, ayar, hedef, dolgulu_onbellek: dict | None = None):
     """Kutudaki örtücü geometriler (``hedef`` katmanın KRS'sinde): dolgulu stilli plan alanlarının nesneleri;
-    birleşik alan katmanında yalnız sınırla çizilen türler (plan onama sınırı gibi) örtmez. [(katman, fid, geometri)]"""
+    birleşik alan katmanında yalnız sınırla çizilen türler (plan onama sınırı gibi) örtmez. Hedef resmî şemada bir
+    statü katmanıysa üstündeki statü katmanları sınırla çizilse de örter (statüler adaların üstünde, kendi
+    aralarında üst üste: seçili sit alanı öbür statünün çizgileri altında kalmasın). [(katman, fid, geometri)]"""
     from qgis.core import QgsCoordinateTransform, QgsFeatureRequest
     out = []
+    hedef_statu = _statu_katmani_mi(hedef)
     for katman in katmanlar:
         if not katman.featureCount():
             continue
         birlesik = _birlesik_alan_mi(katman)
-        if not birlesik and not _katman_dolgulu_mu(katman, dolgulu_onbellek):
+        if not birlesik and not _katman_dolgulu_mu(katman, dolgulu_onbellek) and not (
+                hedef_statu and katman is not hedef and _statu_katmani_mi(katman)):
             continue
         ayni = katman.crs() == hedef.crs()
         istek = QgsFeatureRequest().setFilterRect(kutu if ayni else QgsCoordinateTransform(

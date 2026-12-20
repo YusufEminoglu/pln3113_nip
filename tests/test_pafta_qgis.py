@@ -417,11 +417,78 @@ def test_kenar_aks_ve_birimler(tmpdir):
         sayim["SVGFill"] >= 150 and sayim["RasterFill"] <= 2, str(sayim))
 
 
+def test_cizim_sirasi(tmpdir):
+    """Statüler adaların üstünde çizilir (kentsel sit sınırı paftada adaların altında kalmasın): birleşik alan
+    stilinde kademe çizim sırası, hızlı çizimde de; resmî şemada noktalar, çizgiler, alanlar ve alanlarda statüler
+    üstte; eski sıralı ağaç açılışta düzelir, katman kaybolmaz."""
+    from qgis.core import QgsExpression, QgsExpressionContext, QgsFeature, QgsFields, QgsField, QgsVectorLayer
+    from qgis.PyQt.QtCore import QVariant
+    from pln3113_nip.core import nip_birlesik as nb
+    from pln3113_nip.core import nip_workspace as nw
+
+    print("Çizim sırası: statüler üstte")
+    r = nb.tam_renderer("alan", 5000)
+    maddeler = r.orderBy().list()
+    ifade = maddeler[0].expression().expression() if r.orderByEnabled() and maddeler else ""
+    alanlar = QgsFields()
+    alanlar.append(QgsField(nb.TUR, QVariant.String))
+
+    def kademe(tur):
+        f = QgsFeature(alanlar)
+        f.setAttribute(0, tur)
+        ctx = QgsExpressionContext()
+        ctx.setFeature(f)
+        return QgsExpression(ifade).evaluate(ctx)
+    _ok("tam alan stilinde çizim sırası açık; sit alanı ve plan onama sınırı en üstte (2), afet tehlikeli alan "
+        "adaların üstünde (1), konut ve fonksiyonsuz ada altta (0)", bool(ifade) and kademe("SitAlanlari") == 2
+        and kademe("PlanSiniri") == 2 and kademe("AfetTehlikeliAlanlar") == 1 and kademe("GelismeKonut") == 0
+        and kademe(None) == 0, f"{kademe('SitAlanlari')} {kademe('PlanSiniri')} {kademe('AfetTehlikeliAlanlar')} "
+        f"{kademe('GelismeKonut')}")
+    _ok("sıra zaten kuruluysa yeniden kurulmaz", not nb.statuleri_uste_al(r))
+    eski = r.clone()
+    eski.setOrderByEnabled(False)
+    _ok("1.31 öncesi stile (sırasız) açılışta kurulur", nb.statuleri_uste_al(eski) and eski.orderByEnabled())
+
+    from pln3113_nip.core.hizli_cizim import sade_renderer
+    from pln3113_nip.tests.test_yol_agi_qgis import _izgara
+    alan, _cizgi, _ = _izgara(tmpdir, "sira", 2)
+    sade = sade_renderer(alan)
+    _ok("hızlı çizimin sade alan stilinde de aynı sıra", sade is not None and sade.orderByEnabled()
+        and sade.orderBy().list()[0].expression().expression() == ifade)
+
+    project = QgsProject.instance()
+    project.clear()
+    kok = project.layerTreeRoot()
+    base = kok.insertGroup(0, nw.GROUP_NAME)
+    katmanlar = {}
+    for grup_adi, turler in (("Alanlar (Poligonlar)", ("GelismeKonut", "SitAlanlari", "AfetTehlikeliAlanlar")),
+                             ("Çizgiler (Ulaşım, Hatlar ve Sınırlar)", ("Yolorta",)),
+                             ("Noktalar (Özel Tesis ve Donatılar)", ("Trafo",)), ("Tablolar", ())):
+        g = base.addGroup(grup_adi)
+        for tur in turler:
+            lyr = QgsVectorLayer("Polygon?crs=EPSG:5253", tur, "memory")
+            lyr.setCustomProperty(nw.MPYY_TYPE_PROPERTY, tur)
+            project.addMapLayer(lyr, False)
+            g.addLayer(lyr)
+            katmanlar[tur] = lyr.id()
+    _ok("eski sıralı resmî ağaç düzeltilir", nw.resmi_katman_sirasini_duzelt(project))
+    gruplar = [d.name() for d in base.children()]
+    alan_sirasi = [d.layer().customProperty(nw.MPYY_TYPE_PROPERTY) for d in base.findGroup("Alanlar (Poligonlar)").children()]
+    _ok("resmî şemada noktalar, çizgiler, alanlar; alanlarda sit (sınır) en üstte, afet sonra, konut altta; "
+        "katman kaybolmaz", gruplar == list(nw.RESMI_GRUP_SIRASI) and alan_sirasi == ["SitAlanlari",
+                                                                                      "AfetTehlikeliAlanlar",
+                                                                                      "GelismeKonut"]
+        and all(project.mapLayer(k) is not None for k in katmanlar.values()), f"{gruplar} {alan_sirasi}")
+    _ok("sıra doğruysa dokunulmaz", not nw.resmi_katman_sirasini_duzelt(project))
+    project.clear()
+
+
 def run_all(tmpdir):
     test_pafta(tmpdir)
     test_ozel_boy_anahtar_elle(tmpdir)
     test_kavsak_adasi_lejanti(tmpdir)
     test_kenar_aks_ve_birimler(tmpdir)
+    test_cizim_sirasi(tmpdir)
     passed = sum(_RESULTS)
     print("-" * 60)
     print(f"  {passed}/{len(_RESULTS)} passed")

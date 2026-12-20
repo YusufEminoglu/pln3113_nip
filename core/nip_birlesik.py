@@ -943,8 +943,72 @@ def tam_renderer(sinif: str, olcek: int = 5000) -> QgsRuleBasedRenderer:
     if sinif == "cizgi":
         from .yol_genislik_sembolu import en_uste_al
         en_uste_al(renderer)
-    _RENDERER_CACHE[(sinif, VARSAYILAN_OLCEK)] = renderer
+    _RENDERER_CACHE[(sinif, VARSAYILAN_OLCEK)] = renderer  # alan_sira_ifadesi önbellekten okur
+    if sinif == "alan":
+        _ALAN_KADEMELERI.clear()
+        _ALAN_KADEMELERI.update(_alan_kademeleri(renderer))
+        statuleri_uste_al(renderer)
     return renderer
+
+
+# Alan katmanında çizim sırası (kademe): 0 arazi kullanımı (adalar), 1 opak dolgulu statü (afet tehlikeli alan,
+# OSB, milli park ...), 2 sınır ya da seyrek taramayla çizilen statü (sit alanı, plan onama sınırı, müdahale
+# sınırları ...). Statü adaların üstünde bir statüdür (core/statu.py) ve Kontrol'de çakışma sayılmaz; sırasız
+# çizimde nesnelerin okunma sırasına göre adaların altında kalıp paftada görünmüyordu.
+_ALAN_KADEMELERI: dict = {}
+_TUR_KURALI = re.compile(r'^"mpyy_tur" = \'([^\']+)\'$')
+
+
+def _alan_kademeleri(renderer) -> dict:
+    """{statü türü: 1 (opak dolgulu) ya da 2 (sınır, seyrek tarama)}: tam stilin tür kurallarından."""
+    from .hizli_cizim import _sembol_renkleri
+    from .statu import statu_turu_mu
+    kademeler = {}
+    for ust in renderer.rootRule().children():
+        m = _TUR_KURALI.match(ust.filterExpression())
+        if not m or not statu_turu_mu(m.group(1)):
+            continue
+        opak = False
+        for kural in [ust] + list(ust.descendants()):
+            if kural.symbol() is not None:
+                dolgu, _kenar = _sembol_renkleri(kural.symbol())
+                opak = opak or (dolgu is not None and dolgu.alpha() > 200)
+        kademeler[m.group(1)] = 1 if opak else 2
+    return kademeler
+
+
+def alan_kademesi(tur) -> int:
+    """Alan türünün çizim kademesi (0 ada, 1 opak statü, 2 sınır statüsü); resmî şemada katman sırası için de."""
+    if not _ALAN_KADEMELERI:
+        tam_renderer("alan")
+    return _ALAN_KADEMELERI.get(str(tur), 0) if tur else 0
+
+
+def alan_sira_ifadesi() -> str:
+    """Kademe ifadesi: çizim sırası (orderBy) bununla küçükten büyüğe, en büyük en üstte."""
+    if not _ALAN_KADEMELERI:
+        tam_renderer("alan")
+    parca = []
+    for kademe in (2, 1):
+        turler_ = sorted(t for t, k in _ALAN_KADEMELERI.items() if k == kademe)
+        if turler_:
+            liste = ", ".join(QgsExpression.quotedString(t) for t in turler_)
+            parca.append(f"WHEN \"{TUR}\" IN ({liste}) THEN {kademe}")
+    return f"CASE {' '.join(parca)} ELSE 0 END" if parca else "0"
+
+
+def statuleri_uste_al(renderer) -> bool:
+    """Alan stiline kademe çizim sırasını kurar: adalar altta, statüler üstte. Sıra zaten buysa False."""
+    from qgis.core import QgsFeatureRequest
+    if renderer is None:
+        return False
+    ifade = alan_sira_ifadesi()
+    mevcut = renderer.orderBy().list()
+    if renderer.orderByEnabled() and len(mevcut) == 1 and mevcut[0].expression().expression() == ifade:
+        return False
+    renderer.setOrderBy(QgsFeatureRequest.OrderBy([QgsFeatureRequest.OrderByClause(ifade, True)]))
+    renderer.setOrderByEnabled(True)
+    return True
 
 
 # Kavşak adaları (kavşak bir arazi kullanımı olmadığı için PASİF YEŞİL ALAN; türü KavsakTuru niteliğinde)
@@ -1610,6 +1674,9 @@ def _proje_okundu(*_a) -> None:
         lyr = project.mapLayer(lid)
         if lyr is not None and not _eklentinin(lyr, project) and not katalog_bagli_mi(lyr, project):
             _beklet(lid)
+    with contextlib.suppress(Exception):  # resmî şemada katman sırası (noktalar, çizgiler, alanlar; statüler üstte)
+        from .nip_workspace import resmi_katman_sirasini_duzelt
+        resmi_katman_sirasini_duzelt(project)
 
 
 def _proje_temizlendi() -> None:
@@ -1884,6 +1951,8 @@ def birlesik_katmanlarini_izle(project: QgsProject | None = None) -> int:
         if not hizli_cizimde(lyr):  # eski sürümlerin kaydettiği stilde piksel kalınlıklar ve PNG taramalar
             from .sld_font_markers import renderer_ciktiya_hazirla
             if renderer_ciktiya_hazirla(lyr.renderer()):
+                lyr.triggerRepaint()
+            if sinif == "alan" and statuleri_uste_al(lyr.renderer()):  # 1.31'e kadar alan stilinde sıra yoktu
                 lyr.triggerRepaint()
         if not hizli_cizimde(lyr):
             durum = _LEJANT_DURUM.get(lyr.id())

@@ -1061,18 +1061,24 @@ def load_mpyy_117_layers(path: str, project: QgsProject | None = None, olcek: in
     loaded = []
     typed = {}
 
+    # Ağaçta üstteki çizimde üsttedir: noktalar, çizgiler, alanlar (alanlar noktaları ve çizgileri örtmesin).
     groups_def = [
-        ("Alanlar (Poligonlar)", ("MultiPolygon", "Polygon")),
-        ("Çizgiler (Ulaşım, Hatlar ve Sınırlar)", ("LineString", "MultiLineString")),
         ("Noktalar (Özel Tesis ve Donatılar)", ("Point", "MultiPoint")),
+        ("Çizgiler (Ulaşım, Hatlar ve Sınırlar)", ("LineString", "MultiLineString")),
+        ("Alanlar (Poligonlar)", ("MultiPolygon", "Polygon")),
         ("Tablolar", (None,)),
     ]
+    from .nip_birlesik import alan_kademesi
+
+    def _sira(t):
+        # Yolorta çizgi grubunun üstünde (genişlik sembolü üstte); alanlarda statüler adaların üstünde, sınır ya da
+        # seyrek taramayla çizilen statü (sit, plan onama sınırı) en üstte (birleşik şemadaki çizim sırasıyla aynı).
+        if t["geometry"] in ("MultiPolygon", "Polygon"):
+            return (-alan_kademesi(t["name"]), t["name"])
+        return (t["name"] != "Yolorta", t["name"])
 
     for group_name, geometries in groups_def:
-        members = sorted(
-            [t for t in schema["feature_types"] if t["geometry"] in geometries],
-            key=lambda t: (t["name"] != "Yolorta", t["name"])  # Yolorta grubun üstünde: genişlik sembolü üstte
-        )
+        members = sorted([t for t in schema["feature_types"] if t["geometry"] in geometries], key=_sira)
         if not members:
             continue
         group = base.findGroup(group_name) or base.addGroup(group_name)
@@ -1118,6 +1124,46 @@ def load_mpyy_117_layers(path: str, project: QgsProject | None = None, olcek: in
     if secili_olcek != PLAN_OLCEGI or olcek is not None:
         proje_olcegi_yaz(secili_olcek, project, kirli_koru=True)
     return {lyr.name(): lyr for lyr in loaded}
+
+
+RESMI_GRUP_SIRASI = ("Noktalar (Özel Tesis ve Donatılar)", "Çizgiler (Ulaşım, Hatlar ve Sınırlar)",
+                     "Alanlar (Poligonlar)", "Tablolar")
+
+
+def _sirala(grup, sira) -> bool:
+    """Grubun çocuklarını ``sira`` (çocuk -> anahtar) ile dizer; düğüm kopyası taşınır (görünürlük, açıklık aynı)."""
+    cocuklar = list(grup.children())
+    hedef = sorted(cocuklar, key=sira)
+    if hedef == cocuklar:
+        return False
+    for i, dugum in enumerate(hedef):
+        if grup.children()[i] is not dugum:
+            # Önce kopya eklenir, sonra asıl kaldırılır: ağaçta kalmayan katmanı QGIS projeden de siler.
+            grup.insertChildNode(i, dugum.clone())
+            grup.removeChildNode(dugum)
+    return True
+
+
+def resmi_katman_sirasini_duzelt(project: QgsProject | None = None) -> bool:
+    """Resmî şema grubunda sıra: noktalar, çizgiler, alanlar (ağaçta üstteki çizimde üsttedir); alanlarda statüler
+    adaların üstünde, sınır statüleri en üstte. 1.31'e kadar alanlar en üstteydi, noktaları ve çizgileri örterdi.
+    Kayıtlı projeler açılınca bir kez düzelir. Değişti mi?"""
+    from qgis.core import QgsLayerTreeGroup, QgsLayerTreeLayer
+    from .nip_birlesik import alan_kademesi
+    project = project or QgsProject.instance()
+    base = project.layerTreeRoot().findGroup(GROUP_NAME)
+    if base is None:
+        return False
+    sira = {ad: i for i, ad in enumerate(RESMI_GRUP_SIRASI)}
+    degisti = _sirala(base, lambda d: (sira.get(d.name(), len(sira)) if isinstance(d, QgsLayerTreeGroup)
+                                       else len(sira), d.name()))
+    alanlar = base.findGroup("Alanlar (Poligonlar)")
+    if alanlar is not None:
+        def anahtar(d):
+            tur = d.layer().customProperty(MPYY_TYPE_PROPERTY) if isinstance(d, QgsLayerTreeLayer) and d.layer() else None
+            return (-alan_kademesi(tur), str(tur or d.name()))
+        degisti = _sirala(alanlar, anahtar) or degisti
+    return degisti
 
 
 def load_nip_layers(path: str, project: QgsProject | None = None, schema_type: str | None = None,

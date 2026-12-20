@@ -327,7 +327,24 @@ def _bilesik_olc(katmanlar, ogeler) -> dict:
     sonuc = {}
     for ad, katman, fid, iz_turu in ogeler:
         iz = _iz(ms, katman, fid, iz_turu)
-        ust_ms = _ayar([katman] + [k for k in katmanlar if k is not katman], SAHNE_KUTU, 256)
+        # En üstte: alan nesnesinin katmanı bütün alanların üstünde; noktalar ve çizgiler yine onun üstünde (katman
+        # sırası noktalar, çizgiler, alanlar: alanın üstünden geçen çizgi doğru kartografidir, örtme sayılmaz).
+        # Statüler adaların üstündedir (alan_kademesi): alan nesnesi kendi kademesinin en üstüne alınır, daha üst
+        # kademedeki statüler (birleşik şemada aynı katmanın çizim sırası) yine onun üstünde.
+        from pln3113_nip.core.nip_birlesik import alan_kademesi
+        from pln3113_nip.core.nip_workspace import MPYY_TYPE_PROPERTY
+
+        def kademe(k):
+            return alan_kademesi(k.customProperty(MPYY_TYPE_PROPERTY))
+        digerleri = [k for k in katmanlar if k is not katman]
+        if katman.geometryType() == Qgis.GeometryType.Polygon:
+            alan_mi = [k.geometryType() == Qgis.GeometryType.Polygon for k in digerleri]
+            sira = ([k for k, a in zip(digerleri, alan_mi) if not a]
+                    + [k for k, a in zip(digerleri, alan_mi) if a and kademe(k) > kademe(katman)] + [katman]
+                    + [k for k, a in zip(digerleri, alan_mi) if a and kademe(k) <= kademe(katman)])
+        else:
+            sira = [katman] + digerleri
+        ust_ms = _ayar(sira, SAHNE_KUTU, 256)
         ust_bos, _ = _isle(ust_ms)
         katman.selectByIds([fid])
         duz, _ = _isle(ms)
@@ -598,7 +615,8 @@ def test_resmi(tmpdir, gpkg):
     _ok("bütün plan da aynı (resmî şemanın bütün katmanları)", once == yoksa and _murekkep(once) > 2000,
         f"{_fark(once, yoksa)} piksel farklı")
 
-    # Bileşik çizim: resmî şemanın bütün katmanları ağaç sırasıyla; çizgi ve nokta bütün alanların altında.
+    # Bileşik çizim: resmî şemanın bütün katmanları ağaç sırasıyla; noktalar ve çizgiler alanların üstünde, alanlarda
+    # statüler adaların üstünde (1.32).
     ogeler = []
     for ad, _sinif, tur, _sekil, iz, _ek in SAHNE:
         k = find_mpyy_layer(tur, project)
@@ -610,7 +628,8 @@ def test_resmi(tmpdir, gpkg):
         ", ".join(ad for ad, *_r in ogeler))
     sonuc = _bilesik_olc(_gorunur_katmanlar(project), ogeler)
     _bilesik_dogrula(sonuc, "resmî şema, bileşik çizim")
-    _tuval_dogrula(project, next(o for o in ogeler if o[0] == "ada kenarı"))
+    # Gerçek tuval: üstündeki statünün örttüğü seçili sit alanı (çizgiler artık alanların üstünde, ada kenarı örtülmez).
+    _tuval_dogrula(project, next(o for o in ogeler if o[0] == "taramalı statü (sit)"))
 
     konut = next(n for n in nesneler if n[0] == "GelismeKonut")
     hc.ac(project)
