@@ -4,7 +4,7 @@ qgisMinimumVersion=3.22
 plugin_dependencies=MPYY Studio
 qgisMaximumVersion=4.99
 description=Turkish-language studio for 1/5000 master plans (Nazım İmar Planı) in Turkey: population and MPYY amenity standards, DOP land readjustment, urban morphology, space syntax and accessibility.
-version=1.33.0
+version=1.34.0
 author=Geophilo
 email=yusuf.eminoglu@deu.edu.tr
 about=PLN3113 NİP ve Kentsel Analiz Stüdyosu, 1/5000 Nazım İmar Planı çalışmasının analiz ve hesap yükünü tek bir panelde toplar. MPYY normlarına, 3194 sayılı İmar Kanunu 18. maddeye ve PlanX kentsel analitik motoruna dayanır; şehir planlama stüdyoları, öğrenciler ve araştırmacılar için hazırlanmıştır.
@@ -23,6 +23,7 @@ hasProcessingProvider=yes
 license=GPL-2.0-or-later
 icon=icons/icon.png
 changelog=
+    1.34.0 - Plan Çiz > Statü ata: Başka katmandan statü getir. Başka bir poligon katmanındaki nesneler (kentsel sit, koruma kuşağı ...) seçilen statü olarak plana alınır; adalara dokunulmaz, nitelik değerinden statü önerilir, plan sınırıyla kırpılabilir. Düzeltme: başka katmandan fonksiyonsuz yapıştırılan poligon (ör. sonradan kentsel sit yapılan) altındaki adaları kesiyordu; artık fonksiyon verilene kadar bekler, statü olursa adalara dokunmaz, ada kullanımı olursa o zaman keser.
     1.33.0 - Yeni eklenti simgesi ve panel rozeti: 3. sınıf NİP stüdyosu (kaide üzerinde 1/5000 NİP paftası, pergel ve ölçek cetveli); kardeş PLN4141'in mezuniyet kepinin bir alt basamağı.
     1.32.0 - Statüler adaların üstünde çizilir: sit alanı, plan onama sınırı, müdahale ve koruma sınırları gibi statüler artık adaların altında kalmaz, paftada görünür (önce adalar, sonra opak statüler, en üstte sınır statüleri; hızlı çizimde ve MPYY lejantında da). Resmî şemada katman sırası noktalar, çizgiler, alanlar oldu; kayıtlı projeler açılışta düzelir.
     1.31.0 - MPYY lejantını art arda kurup kaldırırken QGIS'in rastgele düşmesi düzeltildi; pafta MPYY lejantını her üretimde planın kaydedilmiş haliyle yeniler. Yol aksı boş geometrili planda arka plandaki yol ağı denetiminin QGIS'i düşürmesi düzeltildi; eklenti kapanırken ada üstte izleyicisindeki çökme ve eski projede yol genişlik sembolü yenilendikten sonra proje kapanırken görülen çökme düzeltildi. Paftada ada kenarı ve yol aksı varsayılan basılmaz (Ada kenarı ve yol aksıyla kutusu); yol genişlik sembolü basılır, ekran değişmez. Yol genişlik sembolü yol genişliğinin 1,65 katı; daire çerçevesi ve yazı halesi sembolle birlikte ölçeklenir. Birimi yazılmamış e-Plan çizgi kalınlıkları ve desenleri piksel yerine milimetre: pafta PDF, PNG, JPG ve TIFF'te aynı ölçüde basılır. e-Plan taramaları (ekran çözünürlüğünde PNG) vektör SVG dolgusuna çevrildi: paftada çizgiler ve noktalar her çözünürlükte keskin.

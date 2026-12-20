@@ -209,6 +209,134 @@ def test_ada_ustte(tmpdir):
     alan.rollBack()
 
 
+def _nitelik_ver(alan, fid, fonksiyon):
+    """Öznitelik formunda fonksiyon seçip kaydetmek gibi: tek komut, olay döngüsü işletilir."""
+    alan.beginEditCommand("Attributes changed")
+    alan.changeAttributeValue(fid, alan.fields().indexOf("fonksiyon"), fonksiyon)
+    alan.endEditCommand()
+    for _ in range(3):
+        QgsApplication.processEvents()
+
+
+def test_fonksiyonsuz_yapistirma(tmpdir):
+    """Başka katmandan fonksiyonsuz yapıştırılan poligon (kentsel sit gibi) adaları hemen kesmez:
+    statü olursa hiç kesmez, ada kullanımı olursa fonksiyon verilince keser."""
+    from pln3113_nip.core import ada_ustte
+    from pln3113_nip.maptools.ada_ustte_izleyici import AdaUstteIzleyici
+    from pln3113_nip.tests.test_yol_agi_qgis import _izgara
+
+    print("Yeni ada üstte: fonksiyonsuz yapıştırma beklenir (statü kesmez)")
+    alan, _cizgi, _ = _izgara(tmpdir, "fonksiyonsuz", 3)
+    ada_ustte.ayarla(True)
+    izleyici = AdaUstteIzleyici()
+    sonuclar, bilgiler = [], []
+    izleyici.sonuc.connect(sonuclar.append)
+    izleyici.bilgi.connect(bilgiler.append)
+    izleyici.etkin(True)
+    for _ in range(3):
+        QgsApplication.processEvents()
+    if not alan.isEditable():
+        alan.startEditing()
+    a, b = _ada_at(alan, 125, 125), _ada_at(alan, 275, 125)
+    a_alan, b_alan = a.geometry().area(), b.geometry().area()
+    adalar_once = {fid: f.geometry().area() for fid, f in _adalar(alan).items()}
+
+    def adalar_ayni():
+        return all(alan.getFeature(fid).isValid() and abs(alan.getFeature(fid).geometry().area() - ar) < 0.01
+                   for fid, ar in adalar_once.items())
+
+    # 1) Kentsel sit: fonksiyonsuz yapıştırılır, sonra formda statü verilir
+    sit_g = _kare(60, 60, 340, 190)
+    sit = _yapistir(alan, [sit_g], fonksiyon=None)
+    _ok("fonksiyonsuz yapıştırma adaları kesmez", adalar_ayni() and not sonuclar, str(sonuclar[-1:]))
+    _ok("bekleme iletisi verilir", len(bilgiler) == 1 and "fonksiyonsuz" in bilgiler[0], str(bilgiler))
+    _nitelik_ver(alan, sit[0], "KENTSEL SİT ALANI")
+    s = alan.getFeature(sit[0])
+    _ok("statü verilince MPYY türü statü olur", s["mpyy_tur"] == "SitAlanlari", str(s["mpyy_tur"]))
+    _ok("statü verilince de adalar kesilmez, silinmez", adalar_ayni() and not sonuclar, str(sonuclar[-1:]))
+    _ok("statü geometrisi olduğu gibi kalır", abs(s.geometry().area() - sit_g.area()) < 0.01)
+    _ok("statü beklemeden çıkar", not izleyici._siniflanacak, str(izleyici._siniflanacak))
+
+    # 2) Bekleyen fonksiyonsuz nesneyi başka yeni ada kesmez
+    bekleyen = _yapistir(alan, [_kare(150, 100, 250, 150)], fonksiyon=None)
+    g_once = alan.getFeature(bekleyen[0]).geometry().area()
+    _yapistir(alan, [_kare(200, 120, 260, 140)])
+    _ok("bekleyen nesne başka yapıştırmayla kesilmez", abs(alan.getFeature(bekleyen[0]).geometry().area() - g_once) < 0.01)
+    alan.rollBack()
+    _ok("vazgeçince bekleyen kalmaz", not izleyici._siniflanacak)
+    alan.startEditing()
+
+    # 3) Fonksiyonsuz yapıştırılıp sonra ada kullanımı verilen nesne o anda keser
+    yeni_g = _kare(150, 100, 250, 150)
+    beklenen_a = a.geometry().intersection(yeni_g).area()
+    yeni = _yapistir(alan, [yeni_g], fonksiyon=None)
+    _ok("ada olacak nesne de fonksiyon verilene kadar kesmez", abs(alan.getFeature(a.id()).geometry().area() - a_alan) < 0.01)
+    _nitelik_ver(alan, yeni[0], "PARK ALANI")
+    _ok("ada kullanımı verilince alttaki adalar kesilir",
+        abs(alan.getFeature(a.id()).geometry().area() - (a_alan - beklenen_a)) < 0.05
+        and alan.getFeature(b.id()).geometry().area() < b_alan - 1, f"{alan.getFeature(a.id()).geometry().area():.1f}")
+    _ok("kesim iletisi", sonuclar and sonuclar[-1]["kesilen"] == 2, str(sonuclar[-1:]))
+    yigin = alan.undoStack()
+    yigin.undo()
+    _ok("Ctrl+Z kesimi geri alır, fonksiyon durur",
+        abs(alan.getFeature(a.id()).geometry().area() - a_alan) < 0.01 and alan.getFeature(yeni[0])["fonksiyon"] == "PARK ALANI")
+    alan.rollBack()
+    izleyici.etkin(False)
+
+
+def test_statu_getir(tmpdir):
+    """Başka katmandan statü getir: öneri, tek adım, adalara dokunmaz, kaynak plan katmanı olamaz."""
+    from qgis.core import QgsFeature, QgsVectorLayer
+
+    from pln3113_nip.core import ada_ustte
+    from pln3113_nip.core import plan_araclari as pa
+    from pln3113_nip.maptools.ada_ustte_izleyici import AdaUstteIzleyici
+    from pln3113_nip.tests.test_yol_agi_qgis import _izgara
+
+    print("Başka katmandan statü getir")
+    alan, _cizgi, _ = _izgara(tmpdir, "statu_getir", 3)
+    ada_ustte.ayarla(True)
+    izleyici = AdaUstteIzleyici()
+    izleyici.etkin(True)
+    adalar_once = {fid: f.geometry().area() for fid, f in _adalar(alan).items()}
+    kaynak = QgsVectorLayer(f"Polygon?crs={alan.crs().authid()}&field=ad:string&field=no:integer", "Koruma", "memory")
+    for ad, g in (("KENTSEL SİT", _kare(60, 60, 340, 190)), ("Kentsel sit alanı", _kare(60, 200, 160, 340))):
+        f = QgsFeature(kaynak.fields())
+        f.setAttributes([ad, 1])
+        f.setGeometry(g)
+        kaynak.dataProvider().addFeatures([f])
+    QgsProject.instance().addMapLayer(kaynak)
+    _ok("nitelikten öneri: KENTSEL SİT ALANI", pa.statu_onerisi(kaynak) == "KENTSEL SİT ALANI", str(pa.statu_onerisi(kaynak)))
+    _ok("plan katmanı kaynak sayılmaz", pa.plan_katmani_mi(alan) and not pa.plan_katmani_mi(kaynak))
+    try:
+        pa.katmandan_statu_al("KENTSEL SİT ALANI", alan)
+        _ok("planın kendi katmanı reddedilir", False)
+    except ValueError:
+        _ok("planın kendi katmanı reddedilir", True)
+    once = alan.featureCount()
+    s = pa.katmandan_statu_al("KENTSEL SİT ALANI", kaynak)
+    for _ in range(3):
+        QgsApplication.processEvents()
+    statuler = [f for f in alan.getFeatures() if f["fonksiyon"] == "KENTSEL SİT ALANI"]
+    _ok("iki statü yazılır", s["eklenen"] == 2 and len(statuler) == 2 and alan.featureCount() == once + 2,
+        f"{s} {len(statuler)}")
+    _ok("statü türü SitAlanlari", all(f["mpyy_tur"] == "SitAlanlari" for f in statuler))
+    _ok("adalar kesilmez, silinmez", all(alan.getFeature(fid).isValid()
+                                        and abs(alan.getFeature(fid).geometry().area() - ar) < 0.01
+                                        for fid, ar in adalar_once.items()))
+    if alan.isEditable():
+        alan.undoStack().undo()
+        _ok("tek Ctrl+Z ikisini geri alır", alan.featureCount() == once, str(alan.featureCount()))
+        alan.rollBack()
+    kaynak.selectByIds([next(kaynak.getFeatures()).id()])
+    alan.startEditing()
+    s = pa.katmandan_statu_al("KENTSEL SİT ALANI", kaynak, birlestir=True)
+    _ok("seçim varsa yalnız seçili alınır", s["eklenen"] == 1 and s["kaynak"] == 1, str(s))
+    alan.rollBack()
+    izleyici.etkin(False)
+    QgsProject.instance().removeMapLayer(kaynak.id())
+
+
 def test_dugme():
     from pln3113_nip.core import ada_ustte
     from pln3113_nip.maptools.plan_araclari_tool import arac_simgesi
@@ -222,6 +350,8 @@ def test_dugme():
 
 def run_all(tmpdir):
     test_ada_ustte(tmpdir)
+    test_fonksiyonsuz_yapistirma(tmpdir)
+    test_statu_getir(tmpdir)
     test_dugme()
     passed = sum(_RESULTS)
     print("-" * 60)

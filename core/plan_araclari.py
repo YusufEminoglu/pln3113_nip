@@ -793,42 +793,169 @@ def secili_adalarin_birlesimi(project=None):
     return _polygonal(QgsGeometry.unaryUnion(geomlar))
 
 
-def statu_ekle(fonksiyon: str, geom: QgsGeometry, project=None) -> dict:
-    """Statüyü kendi türüne yazar (birleşik şemada alan katmanı, resmî şemada türün tablosu).
-    Adalara dokunmaz; statü arazi kullanımı değildir. Dönüş: {"katman", "alan_m2"}."""
-    from qgis.core import QgsVectorLayerUtils
-
-    from ..maptools.mpyy_road_tool import _duzenle
-    from .mpyy_road import _alt, _polygonal, _yazilabilir
+def _statu_hedefi(fonksiyon: str, project):
+    """(statü katalog satırı, yazılacak katman)."""
     from .nip_workspace import find_mpyy_layer
-    project = project or QgsProject.instance()
     satir = next((s for s in statu_fonksiyonlari() if s["fonksiyon"] == fonksiyon), None)
     if satir is None:
         raise ValueError(f"Bir statü değil: {fonksiyon}")
-    geom = _polygonal(QgsGeometry(geom).makeValid())
-    if geom is None or geom.area() < 1.0:
-        raise ValueError("Statü alanı en az 1 m² olmalı.")
     alan = birlesik_alan(project)
     hedef = alan if alan is not None else find_mpyy_layer(satir["mpyy_tur"], project)
     if hedef is None:
         raise ValueError(f"{satir['mpyy_tur']} tablosu projede yüklü değil.")
+    return satir, hedef
+
+
+def _statu_yaz(fonksiyon: str, geomlar: list, project, komut: str) -> tuple:
+    """Statü nesnelerini tek geri alma adımıyla yazar. Dönüş: (katman, [yazılan geometri])."""
+    from qgis.core import QgsVectorLayerUtils
+
+    from ..maptools.mpyy_road_tool import _duzenle
+    from .mpyy_road import _alt, _yazilabilir
+    satir, hedef = _statu_hedefi(fonksiyon, project)
     alanlar = hedef.fields()
     degerler = dict(json.loads(satir["kosullar"]))
     if alanlar.indexOf("fonksiyon") >= 0:
         degerler.update({"fonksiyon": fonksiyon, "ust_grup": satir["detay_sinifi"],
                          "alt_sinif": satir["detay_alt_sinifi"], "mpyy_tur": satir["mpyy_tur"]})
-    nesne = QgsVectorLayerUtils.createFeature(
-        _alt(hedef), _yazilabilir(hedef, geom),
-        {alanlar.indexOf(k): v for k, v in degerler.items() if alanlar.indexOf(k) >= 0})
-    if alanlar.indexOf("fid") >= 0:
-        nesne.setAttribute(alanlar.indexOf("fid"), None)
+    nitelik = {alanlar.indexOf(k): v for k, v in degerler.items() if alanlar.indexOf(k) >= 0}
+    nesneler = []
+    for geom in geomlar:
+        nesne = QgsVectorLayerUtils.createFeature(_alt(hedef), _yazilabilir(hedef, geom), nitelik)
+        if alanlar.indexOf("fid") >= 0:
+            nesne.setAttribute(alanlar.indexOf("fid"), None)
+        nesneler.append(nesne)
 
     def ekle():
-        if not _alt(hedef).addFeature(nesne):
-            raise ValueError(f"{hedef.name()} katmanına yazılamadı.")
-    _duzenle(_alt(hedef), f"Statü: {fonksiyon}", ekle)
+        for nesne in nesneler:
+            if not _alt(hedef).addFeature(nesne):
+                raise ValueError(f"{hedef.name()} katmanına yazılamadı.")
+    _duzenle(_alt(hedef), komut, ekle)
     _alt(hedef).triggerRepaint()
-    return {"katman": _alt(hedef), "alan_m2": round(geom.area(), 1)}
+    return _alt(hedef), geomlar
+
+
+def statu_ekle(fonksiyon: str, geom: QgsGeometry, project=None) -> dict:
+    """Statüyü kendi türüne yazar (birleşik şemada alan katmanı, resmî şemada türün tablosu).
+    Adalara dokunmaz; statü arazi kullanımı değildir. Dönüş: {"katman", "alan_m2"}."""
+    from .mpyy_road import _polygonal
+    project = project or QgsProject.instance()
+    _statu_hedefi(fonksiyon, project)
+    geom = _polygonal(QgsGeometry(geom).makeValid())
+    if geom is None or geom.area() < 1.0:
+        raise ValueError("Statü alanı en az 1 m² olmalı.")
+    katman, _g = _statu_yaz(fonksiyon, [geom], project, f"Statü: {fonksiyon}")
+    return {"katman": katman, "alan_m2": round(geom.area(), 1)}
+
+
+def plan_katmani_mi(katman, project=None) -> bool:
+    """Katman planın kendi katmanı mı (birleşik nip_* ya da resmî şemanın MPYY tabloları, ara katman)?"""
+    from .nip_birlesik import birlesik_katman
+    project = project or QgsProject.instance()
+    kimlikler = {k.id() for k in ada_katmanlari(project)}
+    for sinif in ("alan", "cizgi", "nokta"):
+        k = birlesik_katman(sinif, project)
+        if k is not None:
+            kimlikler.add(k.id())
+    if katman.id() in kimlikler:
+        return True
+    try:
+        from .nip_workspace import find_mpyy_layer
+        return any(find_mpyy_layer(s["mpyy_tur"], project) is katman for s in statu_fonksiyonlari())
+    except Exception:  # resmî şema taraması yarım projede okunamayabilir
+        return False
+
+
+def statu_onerisi(kaynak, fidler=None) -> str | None:
+    """Kaynak nesnelerin nitelik değerlerinden statü önerisi: değeri bir statünün adını (ya da adın tamamını
+    içeren) metin olan en sık statü. "KENTSEL SİT", "Kentsel sit alanı", "III. derece arkeolojik sit" gibi."""
+    from collections import Counter
+
+    from .tire_constants import norm_tr
+    adlar = [(norm_tr(s["fonksiyon"]), s["fonksiyon"]) for s in statu_fonksiyonlari()]
+    kisalar = [(a.replace(" ALANI", "").replace(" SINIRI", "").strip(), f) for a, f in adlar]
+    metin_alanlari = [i for i in range(kaynak.fields().count()) if not kaynak.fields().at(i).isNumeric()]
+    if not metin_alanlari:
+        return None
+    sayac = Counter()
+    istek = QgsFeatureRequest().setSubsetOfAttributes(metin_alanlari).setFlags(QgsFeatureRequest.Flag.NoGeometry)
+    if fidler:
+        istek.setFilterFids(list(fidler))
+    istek.setLimit(500)
+    for f in kaynak.getFeatures(istek):
+        for i in metin_alanlari:
+            v = f.attribute(i)
+            if v is None or (hasattr(v, "isNull") and v.isNull()) or not str(v).strip():
+                continue
+            d = norm_tr(str(v))
+            en = None
+            for (a, fonk), (k, _f) in zip(adlar, kisalar):
+                if d == a or d == k:
+                    en = (1000, fonk)
+                    break
+                if len(k) >= 6 and k in d and (en is None or len(k) > en[0]):
+                    en = (len(k), fonk)
+            if en:
+                sayac[en[1]] += 1
+    return sayac.most_common(1)[0][0] if sayac else None
+
+
+def katmandan_statu_al(fonksiyon: str, kaynak, sadece_secili: bool | None = None, birlestir: bool = False,
+                       kirp: bool = False, project=None) -> dict:
+    """Başka bir poligon katmanının nesnelerinden statü (sit alanı, koruma kuşağı ...): geometri olduğu gibi
+    alınır, fonksiyon ve MPYY türü statünün kendisidir. Adalara dokunmaz, tek geri alma adımıdır.
+
+    ``sadece_secili`` None ise kaynakta seçim varsa yalnız seçililer, yoksa hepsi. ``birlestir``: tek statü
+    nesnesi. ``kirp``: plan onama sınırıyla kırp (sınır yoksa kırpılmaz). Dönüş: {"eklenen", "kaynak",
+    "atlanan", "alan_m2", "kirpildi"}."""
+    from qgis.core import QgsCoordinateTransform, QgsWkbTypes
+
+    from .mpyy_road import _polygonal, hassas_kesisim
+    project = project or QgsProject.instance()
+    _satir, hedef = _statu_hedefi(fonksiyon, project)
+    if kaynak is None or not kaynak.isValid():
+        raise ValueError("Kaynak katman yok.")
+    if QgsWkbTypes.geometryType(kaynak.wkbType()) != QgsWkbTypes.GeometryType.PolygonGeometry:
+        raise ValueError(f"{kaynak.name()} poligon katmanı değil.")
+    if plan_katmani_mi(kaynak, project):
+        raise ValueError("Kaynak, planın kendi katmanı olamaz: planın adalarından statü kurmak için adaları "
+                         "seçip Statü ata menüsünden statüyü seçin.")
+    if sadece_secili is None:
+        sadece_secili = kaynak.selectedFeatureCount() > 0
+    istek = QgsFeatureRequest().setNoAttributes()
+    if sadece_secili:
+        if not kaynak.selectedFeatureCount():
+            raise ValueError(f"{kaynak.name()} katmanında seçili nesne yok.")
+        istek.setFilterFids(list(kaynak.selectedFeatureIds()))
+    donusum = QgsCoordinateTransform(kaynak.crs(), hedef.crs(), project) if kaynak.crs() != hedef.crs() else None
+    sinir = plan_siniri(project, hedef.crs()) if kirp else None
+    geomlar, atlanan, toplam = [], 0, 0
+    for f in kaynak.getFeatures(istek):
+        toplam += 1
+        if not f.hasGeometry() or f.geometry().isEmpty():
+            atlanan += 1
+            continue
+        g = QgsGeometry(f.geometry())
+        if donusum is not None:
+            try:
+                g.transform(donusum)
+            except Exception:  # dönüştürülemeyen nesne atlanır, sayısı bildirilir
+                atlanan += 1
+                continue
+        g = _polygonal(g.makeValid())
+        if g is not None and sinir is not None:
+            g = _polygonal(hassas_kesisim(g, sinir)) if g.intersects(sinir) else None
+        if g is None or g.area() < 1.0:
+            atlanan += 1
+            continue
+        geomlar.append(g)
+    if not geomlar:
+        raise ValueError(f"{kaynak.name()}: statüye çevrilecek alan bulunamadı ({atlanan} nesne atlandı).")
+    if birlestir and len(geomlar) > 1:
+        geomlar = [_polygonal(QgsGeometry.unaryUnion(geomlar))]
+    _statu_yaz(fonksiyon, geomlar, project, f"Statü getir: {fonksiyon} ({kaynak.name()})")
+    return {"eklenen": len(geomlar), "kaynak": toplam, "atlanan": atlanan,
+            "alan_m2": round(sum(g.area() for g in geomlar), 1), "kirpildi": sinir is not None}
 
 
 # ---------------------------------------------------------------------------

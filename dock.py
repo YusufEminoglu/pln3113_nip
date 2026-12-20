@@ -1765,7 +1765,8 @@ class TireNipDockWidget(QDockWidget):
             "<b>Yeni ada üstte: alttakini kes</b> (açık/kapalı)<br>Başka katmandan kopyalayıp yapıştırdığınız ya da "
             "QGIS'in poligon ekleme aracıyla çizdiğiniz ada olduğu gibi kalır; altında kalan adalardan ortak alan "
             "çıkarılır, ayrılan parçalar aynı niteliklerle ayrı ada olur. Yol platformu ve plan sınırı kesilmez; "
-            "tamamen örtülen ada silinmez, uyarılır. Ctrl+Z kesimi geri alır.")
+            "tamamen örtülen ada silinmez, uyarılır. Fonksiyonu boş yapıştırılan nesne fonksiyon verilene kadar "
+            "kesmez; statü (sit alanı, koruma kuşağı ...) olursa hiç kesmez. Ctrl+Z kesimi geri alır.")
         self.btn_ada_ustte.setCheckable(True)
         self.btn_ada_ustte.setChecked(ada_ustte.acik_mi())
         self.btn_ada_ustte.setAutoRaise(True)
@@ -1777,6 +1778,8 @@ class TireNipDockWidget(QDockWidget):
         self._ada_ustte.sonuc.connect(self._on_ada_ustte_sonuc)
         self._ada_ustte.hata.connect(
             lambda m: self.iface.messageBar().pushWarning("Yeni ada üstte", m) if self.iface else None)
+        self._ada_ustte.bilgi.connect(
+            lambda m: self.iface.messageBar().pushInfo("Yeni ada üstte", m) if self.iface else None)
         self._ada_ustte.etkin(ada_ustte.acik_mi())
         lay_arac.addLayout(izgara_arac)
         olcu_satiri = QHBoxLayout()
@@ -1863,6 +1866,12 @@ class TireNipDockWidget(QDockWidget):
         self.btn_statu_ata.setCursor(_POINTING_HAND)
         self.btn_statu_ata.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.mnu_statu = QMenu(self.btn_statu_ata)
+        self.act_statu_getir = self.mnu_statu.addAction(
+            QgsApplication.getThemeIcon("/mActionEditPaste.svg"), "Başka katmandan statü getir…")
+        self.act_statu_getir.setToolTip("Başka bir poligon katmanındaki nesneleri (kentsel sit, koruma kuşağı ...) "
+                                        "seçilen statü olarak plana alır; adalara dokunmaz.")
+        self.act_statu_getir.triggered.connect(self._on_statu_getir)
+        self.mnu_statu.addSeparator()
         from .core.plan_araclari import statu_fonksiyonlari
         mudahale = {f for _h, f in MUDAHALE}
         gruplar = {}
@@ -2823,6 +2832,30 @@ class TireNipDockWidget(QDockWidget):
         dugme = self.sender()
         if dugme is not None and dugme.property("statu"):
             self._statu_baslat(dugme.property("statu"))
+
+    def _on_statu_getir(self, *_):
+        """Başka bir poligon katmanından statü: pencere, sonra tek geri alma adımıyla yazım."""
+        from .core import plan_araclari as pa
+        from .maptools.statu_getir_penceresi import StatuGetirPenceresi
+        pencere = StatuGetirPenceresi(self)
+        if not pencere.exec():
+            return None
+        secim = pencere.secim()
+        if secim is None:
+            uyari_goster(self, "Statü", ValueError("Listeden bir statü seçin."))
+            return None
+        try:
+            s = pa.katmandan_statu_al(secim["fonksiyon"], secim["kaynak"], secim["sadece_secili"],
+                                      secim["birlestir"], secim["kirp"])
+        except Exception as exc:  # öğrenciye açık mesaj
+            uyari_goster(self, "Statü", exc)
+            return None
+        if self.iface:
+            ek = f", {s['atlanan']} nesne atlandı" if s["atlanan"] else ""
+            self.iface.messageBar().pushSuccess(
+                "Statü", f"{secim['fonksiyon']}: {secim['kaynak'].name()} katmanından {s['eklenen']} statü "
+                f"({sayi(s['alan_m2'] / 10000, 2)} ha){ek}. Adalara dokunulmadı.")
+        return s
 
     def _on_statu_menu(self, eylem):
         if eylem is not None and eylem.data():

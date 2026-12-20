@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.34.0] - 2026-12-20
+
+### Eklendi
+- **Başka katmandan statü getir (`core/plan_araclari.py` `katmandan_statu_al`, `statu_onerisi`, `plan_katmani_mi`; `maptools/statu_getir_penceresi.py`; Plan Çiz > Statü ata menüsünün başı):** başka bir poligon katmanındaki nesneler (kurum verisi, meri plan, çizilmiş sınır) seçilen statü olarak plana yazılır. Geometri olduğu gibi alınır, fonksiyon ve MPYY türü statünün kendisidir; adalara dokunulmaz, tek Ctrl+Z. Seçim varsa yalnız seçili nesneler; isteğe bağlı tek statü olarak birleştirme ve plan onama sınırıyla kırpma. Statü listesi aramalıdır; nitelik değerlerinde statü adı varsa ("KENTSEL SİT", "Kentsel sit alanı") o statü önerilir. Planın kendi katmanları kaynak olamaz.
+
+### Düzeltildi
+- **Yapıştırılan statü altındaki adaları kesiyordu (`core/ada_ustte.py` `siniflanmamis_mi`, `ayir`; `maptools/ada_ustte_izleyici.py`):** başka katmandan kopyalanıp birleşik alan katmanına yapıştırılan poligonun fonksiyonu boş olduğu için "Yeni ada üstte" onu ada sayıyor, altındaki adalardan ortak alanı hemen kesiyordu; fonksiyon sonradan statü (ör. kentsel sit alanı) yapılınca sit sınırının içindeki ada parçaları kaybolmuş oluyordu. Fonksiyonu boş yapıştırılan nesne artık beklemeye alınır ve iletiyle bildirilir: fonksiyonu bir ada kullanımı olursa kesim o komut bitince yapılır (ayrı Ctrl+Z adımı), statü olursa hiçbir adaya dokunulmaz. Bekleyen nesneyi başka bir yeni ada da kesmez; kaydetme ya da vazgeçme bekleyenleri bırakır.
+
 ## [1.33.0] - 2026-12-20
 
 ### Değişti

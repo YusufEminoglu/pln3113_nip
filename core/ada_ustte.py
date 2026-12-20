@@ -11,6 +11,9 @@ olduğu gibi kalır; örtüştüğü mevcut adalardan ortak alan çıkarılır. 
 - Yeni adanın tamamen (ya da kırıntı dışında) örttüğü ada silinmez: dokunulmaz ve uyarılır.
 - Aynı anda eklenen adalar birbirini kesmez.
 - Kesim kendi geri alma adımıdır: bir Ctrl+Z kesimi, ikincisi yapıştırmayı geri alır.
+- Fonksiyonu boş yapıştırılan nesne (birleşik şema) henüz ada da statü de değildir: hemen kesmez. Fonksiyonu
+  verilince ada ise o anda keser; statü (sit alanı, koruma kuşağı ...) ise hiçbir adaya dokunmaz. Beklerken
+  başka bir yeni ada onu da kesmez.
 
 Ayar Plan Çiz > 2. Çizim yardımcıları'ndaki düğmeyle açılıp kapanır (varsayılan açık).
 """
@@ -39,8 +42,34 @@ def _ada_mi(katman, f) -> bool:
 
 
 def _okunacak(katman) -> list:
-    i = katman.fields().indexOf("mpyy_tur")
-    return [i] if i >= 0 else []
+    return [i for i in (katman.fields().indexOf(a) for a in ("mpyy_tur", "fonksiyon")) if i >= 0]
+
+
+def siniflanmamis_mi(katman, f) -> bool:
+    """Birleşik şemada fonksiyonu ve MPYY türü boş nesne: ada mı statü mü henüz belli değil.
+    Resmî şemada ada tabloları yalnız ada taşır (statülerin kendi tabloları vardır): hep False."""
+    alanlar = katman.fields()
+    if alanlar.indexOf("mpyy_tur") < 0 or alanlar.indexOf("fonksiyon") < 0:
+        return False
+
+    def bos(v):
+        return v is None or (hasattr(v, "isNull") and v.isNull()) or not str(v).strip()
+    return bos(f.attribute("fonksiyon")) and bos(f.attribute("mpyy_tur"))
+
+
+def ayir(katman, fidler) -> tuple[list, list]:
+    """Eklenen nesneleri ikiye ayırır: (şimdi kesecek fid'ler, fonksiyonu beklenecek fid'ler).
+    İkisine de girmeyenler (statü, yol platformu, silinmiş nesne) kesmez."""
+    istek = QgsFeatureRequest().setFilterFids(list(fidler)).setSubsetOfAttributes(_okunacak(katman))
+    hazir, bekleyen = [], []
+    for f in katman.getFeatures(istek):
+        if not f.hasGeometry() or f.geometry().isEmpty():
+            continue
+        if siniflanmamis_mi(katman, f):
+            bekleyen.append(f.id())
+        elif _ada_mi(katman, f):
+            hazir.append(f.id())
+    return hazir, bekleyen
 
 
 def yeni_adalar(katman, fidler) -> list:
@@ -48,13 +77,15 @@ def yeni_adalar(katman, fidler) -> list:
     istek = QgsFeatureRequest().setFilterFids(list(fidler)).setSubsetOfAttributes(_okunacak(katman))
     out = []
     for f in katman.getFeatures(istek):
-        if f.hasGeometry() and not f.geometry().isEmpty() and f.geometry().area() > EN_AZ_ORTAK and _ada_mi(katman, f):
+        if f.hasGeometry() and not f.geometry().isEmpty() and f.geometry().area() > EN_AZ_ORTAK and _ada_mi(katman, f) \
+                and not siniflanmamis_mi(katman, f):
             out.append((f.id(), QgsGeometry(f.geometry())))
     return out
 
 
-def alttaki_adalari_kes(yeniler: dict, project=None) -> dict:
+def alttaki_adalari_kes(yeniler: dict, project=None, dokunma=()) -> dict:
     """``yeniler``: {katman: [fid, ...]} (yeni eklenen adalar). Örtüştükleri mevcut adalardan ortak alanı çıkarır.
+    ``dokunma``: kesilmeyecek (katman kimliği, fid) çiftleri (fonksiyonu beklenen yapıştırılmış nesneler).
 
     Dönüş: {"kesilen": ada sayısı, "alan_m2": çıkarılan alan, "yeni_parca": ayrı ada olan parça sayısı,
     "ortulen": [(katman adı, fid)] tamamen örtüldüğü için dokunulmayan adalar}."""
@@ -64,7 +95,7 @@ def alttaki_adalari_kes(yeniler: dict, project=None) -> dict:
     from .plan_araclari import ada_katmanlari
     project = project or QgsProject.instance()
     sonuc = {"kesilen": 0, "alan_m2": 0.0, "yeni_parca": 0, "ortulen": []}
-    haric = {(k.id(), fid) for k, fidler in yeniler.items() for fid in fidler}
+    haric = {(k.id(), fid) for k, fidler in yeniler.items() for fid in fidler} | set(dokunma)
     yeni_geom = []  # (KRS, geometri)
     for katman, fidler in yeniler.items():
         for _fid, g in yeni_adalar(katman, fidler):
@@ -118,6 +149,13 @@ def alttaki_adalari_kes(yeniler: dict, project=None) -> dict:
         alt.triggerRepaint()
     sonuc["alan_m2"] = round(sonuc["alan_m2"], 2)
     return sonuc
+
+
+def bekleme_metni(sayi: int) -> str:
+    """Fonksiyonu boş yapıştırılan nesneler için ileti."""
+    return (f"{sayi} nesne fonksiyonsuz yapıştırıldı; alttaki adalar kesilmedi. Fonksiyon olarak bir ada "
+            "kullanımı verirseniz altındaki adalar o zaman kesilir; statü (sit alanı, koruma kuşağı ...) "
+            "verirseniz adalara dokunulmaz.")
 
 
 def sonuc_metni(sonuc: dict) -> tuple[str, str]:
